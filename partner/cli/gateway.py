@@ -363,14 +363,6 @@ def cmd_gateway_status(args):
             except (OSError, ValueError):
                 pass
 
-        # Check world model enabled
-        wm_enabled = False
-        try:
-            from partner.model_services import load_model_service
-            wm_enabled = bool(load_model_service(instance_ws, "world_model").get("enabled", False))
-        except Exception:
-            pass
-
         # Last heartbeat time
         active_plan_path = os.path.join(instance_ws, "state", "active_plan.json")
         heartbeat = "N/A"
@@ -384,12 +376,10 @@ def cmd_gateway_status(args):
 
         instance_status = f"{C_GREEN}Running{C_RESET}" if inst_running else f"{C_RED}Stopped{C_RESET}"
         qq_status = f"{C_GREEN}Running{C_RESET}" if qq_running else f"{C_RED}Stopped{C_RESET}"
-        wm_status = f"{C_GREEN}Enabled{C_RESET}" if wm_enabled else f"{C_DIM}Disabled{C_RESET}"
 
         print(f"    {C_BOLD}{instance_id}:{C_RESET}")
         print(f"      Instance:  {instance_status}" + (f" (PID: {inst_pid})" if inst_pid else ""))
         print(f"      QQ Bot:    {qq_status}" + (f" (PID: {qq_pid})" if qq_pid else ""))
-        print(f"      World Model: {wm_status}")
         print(f"      Heartbeat: {C_DIM}{heartbeat}{C_RESET}")
         print()
 

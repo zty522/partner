@@ -73,7 +73,6 @@ COMMAND_GROUPS = [
             ("partner doctor", _cli_txt("检查本机运行环境", "Check local environment")),
             ("partner gateway status", _cli_txt("查看后台服务状态", "Check background service status")),
             ("partner instance list", _cli_txt("列出所有实例", "List all instances")),
-            ("partner world-model status/test/...", _cli_txt("管理世界模型", "Manage world model connection")),
         ],
     },
     {
@@ -411,7 +410,6 @@ def _get_instance_status(instance_id: str, workspace: str) -> dict:
         "pid": None,
         "qq_running": False,
         "qq_pid": None,
-        "world_model_enabled": False,
         "heartbeat": "N/A",
         "plan_status": "",
     }
@@ -446,14 +444,6 @@ def _get_instance_status(instance_id: str, workspace: str) -> dict:
                 pass
         except (OSError, ValueError):
             pass
-
-    # World model enabled
-    try:
-        from partner.model_services import load_model_service
-        result["world_model_enabled"] = bool(
-            load_model_service(workspace, "world_model").get("enabled", False))
-    except Exception:
-        pass
 
     # Heartbeat / plan status
     plan_path = os.path.join(state_dir, "active_plan.json")

@@ -164,7 +164,7 @@ PROJECT_ITERATION = Flow("project_iteration", "3.0.0", (
     # predicts and judges in shadow before freezing the domain's final choice.
     Node("plan", "project.plan_propose", ("inspect",)),
     Node("core_state", "core.state_build", ("plan",), parameters={"domain": "project"}),
-    # v5 冻结模块剔除（2026-10-18）：世界模型 latent_forecast / JEV jev_evaluate 已冻结不开发
+    # v5 附加节点剔除：世界模型与 JEV 影子节点已于 2026-12-07 移除，不再规划/执行
     Node("core_commit", "core.commitment_freeze", ("core_state",)),
     Node("execute", "project.action_execute", ("core_commit",), continue_on_failure=True),
     Node("verify", "project.outcome_verify", ("execute",)),
@@ -316,7 +316,7 @@ ACTIVE_LEARNING_V2 = Flow("active_learning", "2.0.0", (
     Node("synthesize", "active_learning.synthesize", ("crosscheck",)),
     Node("adoption", "active_learning.adoption_candidate", ("synthesize",)),
     Node("core_state", "core.state_build", ("adoption",), parameters={"domain": "active_learning"}),
-    # v5 冻结模块剔除（2026-10-18）：世界模型 latent_forecast / JEV jev_evaluate 已冻结不开发
+    # v5 附加节点剔除：世界模型与 JEV 影子节点已于 2026-12-07 移除，不再规划/执行
     Node("core_commit", "core.commitment_freeze", ("core_state",)),
     Node("matched", "active_learning.matched_verify", ("core_commit",)),
     Node("core_settlement", "core.settlement", ("matched",),
@@ -373,7 +373,7 @@ SELF_EVOLUTION = Flow("self_evolution", "2.0.0", (
     Node("candidate", "self_evolution.candidate_propose", ("diagnose",)),
     Node("critic", "self_evolution.candidate_critic", ("candidate",)),
     Node("core_state", "core.state_build", ("critic",), parameters={"domain": "self_evolution"}),
-    # v5 冻结模块剔除（2026-10-18）：世界模型 latent_forecast / JEV jev_evaluate 已冻结不开发
+    # v5 附加节点剔除：世界模型与 JEV 影子节点已于 2026-12-07 移除，不再规划/执行
     Node("core_commit", "core.commitment_freeze", ("core_state",)),
     Node("isolate", "self_evolution.candidate_isolate", ("core_commit",)),
     Node("baseline", "self_evolution.baseline_execute", ("isolate",)),

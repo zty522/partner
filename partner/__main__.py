@@ -10,7 +10,7 @@ from pathlib import Path
 KNOWN_CLI_COMMANDS = frozenset({
     "setup", "status", "help", "doctor", "start", "stop", "restart", "bot",
     "update", "instance", "showcase", "server", "ollama", "onboard", "gateway",
-    "world-model", "wm", "tui", "queue", "config", "desktop",
+    "tui", "queue", "config", "desktop",
 })
 
 

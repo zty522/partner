@@ -24,10 +24,6 @@ def _whitelist(ctx: Any) -> list[dict[str, str]]:
     catalog = getattr(ctx, "catalog", None)
     if catalog is None:
         return []
-    # v5 冻结模块（2026-10-18）：世界模型 latent_forecast / JEV jev_evaluate 已冻结
-    # 不开发，从软编排共享 Event 池剔除，LLM 编排时不允许选回冻结模块。
-    FROZEN_EVENTS = {"core.latent_forecast", "core.jev_evaluate",
-                     "benchmark.jev_evaluate", "benchmark.latent_forecast"}
     rows = []
     try:
         names = catalog.names() if hasattr(catalog, "names") else []
@@ -36,8 +32,6 @@ def _whitelist(ctx: Any) -> list[dict[str, str]]:
             if item is None:
                 continue
             event_type = str(getattr(item, "name", "") or "")
-            if event_type in FROZEN_EVENTS:
-                continue
             rows.append({"event_type": event_type,
                          "description": str(getattr(item, "description", "") or "")[:120]})
     except Exception:

@@ -13,7 +13,6 @@ import statistics
 ARMS = [
     "single_turn_llm", "partner_no_memory", "read_not_consumed",
     "memory_consumed", "learning_without_evolution", "full_partner",
-    "full_partner_jev", "full_partner_world_model_shadow",
 ]
 
 

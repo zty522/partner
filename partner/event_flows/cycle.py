@@ -17,9 +17,7 @@ ROUND_V2 = Flow('project_cycle_round', '2.0.0', (
     Node('inspect', 'project.state_inspect', ('recall',)),
     Node('plan', 'project.plan_propose', ('inspect',)),
     Node('core_state', 'core.state_build', ('plan',), parameters={'domain': 'project'}),
-    Node('core_forecast', 'core.latent_forecast', ('core_state',)),
-    Node('core_jev', 'core.jev_evaluate', ('core_state',)),
-    Node('core_commit', 'core.commitment_freeze', ('core_forecast', 'core_jev')),
+    Node('core_commit', 'core.commitment_freeze', ('core_state',)),
     Node('execute', 'project.action_execute', ('core_commit',), continue_on_failure=True),
     Node('verify', 'project.outcome_verify', ('execute',), continue_on_failure=True),
     Node('reflect', 'project.outcome_reflect', ('verify',), continue_on_failure=True),
@@ -34,9 +32,7 @@ ROUND_V3_2 = Flow('project_cycle_round', '3.2.0', (
     Node('inspect', 'project.state_inspect', ('recall',)),
     Node('plan', 'project.plan_propose', ('inspect',)),
     Node('core_state', 'core.state_build', ('plan',), parameters={'domain': 'project'}),
-    Node('core_forecast', 'core.latent_forecast', ('core_state',)),
-    Node('core_jev', 'core.jev_evaluate', ('core_state',)),
-    Node('core_commit', 'core.commitment_freeze', ('core_forecast', 'core_jev')),
+    Node('core_commit', 'core.commitment_freeze', ('core_state',)),
     Node('execute', 'project.action_execute', ('core_commit',), continue_on_failure=True),
     Node('verify', 'project.outcome_verify', ('execute',), continue_on_failure=True),
     Node('reflect', 'project.outcome_reflect', ('verify',), continue_on_failure=True),
@@ -55,9 +51,7 @@ ROUND = Flow('project_cycle_round', '3.3.0', (
     Node('inspect', 'project.state_inspect', ('recall',)),
     Node('plan', 'project.plan_propose', ('inspect',)),
     Node('core_state', 'core.state_build', ('plan',), parameters={'domain': 'project'}),
-    Node('core_forecast', 'core.latent_forecast', ('core_state',)),
-    Node('core_jev', 'core.jev_evaluate', ('core_state',)),
-    Node('core_commit', 'core.commitment_freeze', ('core_forecast', 'core_jev')),
+    Node('core_commit', 'core.commitment_freeze', ('core_state',)),
     Node('execute', 'project.action_execute', ('core_commit',), continue_on_failure=True),
     Node('verify', 'project.outcome_verify', ('execute',), continue_on_failure=True),
     Node('reflect', 'project.outcome_reflect', ('verify',), continue_on_failure=True),
@@ -120,10 +114,6 @@ for _node in ROUND.nodes:
         continue
     if _node.node_id == 'design':
         _node = replace(_node, depends_on=('round_plan',))
-    # v5 冻结模块剔除（2026-10-18）：世界模型 latent_forecast / JEV jev_evaluate 已冻结
-    # 不开发，模板不再为每轮规划/执行这两个空转节点；core_commit 直连 core_state。
-    if _node.node_id == 'core_forecast' or _node.node_id == 'core_jev':
-        continue
     if _node.node_id == 'core_commit':
         _node = replace(_node, depends_on=('core_state',))
     # v5 检索强制（2026-10-18）：模板统一挂 active_learning.source_retrieve 节点，
@@ -138,7 +128,7 @@ for _node in ROUND.nodes:
 ROUND = replace(ROUND, version='3.8.0', nodes=tuple(_round_38_nodes),
                 description='v3.8.0: 轮级规划节点 round_plan 替代 notes_recall（读完整 notes + LLM 规划本轮 flow 组合'
                             ' + 落盘本轮预期文档供外层 Supervisor 对照）；后续设计/规划只读结构化上下文。'
-                            'v5(2026-10-18): 剔除冻结模块 latent_forecast/jev_evaluate；挂 source_retrieve 检索节点'
+                            'v5(2026-10-18): 世界模型/JEV 附加节点已移除；挂 source_retrieve 检索节点'
                             '（检索类目标真实检索，非检索类快速跳过）。'
                             'Soft-orchestrated: the LLM may adjust the remaining graph at runtime against the shared Event pool.',
                 soft_orchestrated=True)
@@ -150,9 +140,7 @@ ROUND_V3 = Flow('project_cycle_round', '3.0.0', (
     Node('inspect', 'project.state_inspect', ('recall',)),
     Node('plan', 'project.plan_propose', ('inspect',)),
     Node('core_state', 'core.state_build', ('plan',), parameters={'domain': 'project'}),
-    Node('core_forecast', 'core.latent_forecast', ('core_state',)),
-    Node('core_jev', 'core.jev_evaluate', ('core_state',)),
-    Node('core_commit', 'core.commitment_freeze', ('core_forecast', 'core_jev')),
+    Node('core_commit', 'core.commitment_freeze', ('core_state',)),
     Node('execute', 'project.action_execute', ('core_commit',), continue_on_failure=True),
     Node('verify', 'project.outcome_verify', ('execute',), continue_on_failure=True),
     Node('reflect', 'project.outcome_reflect', ('verify',), continue_on_failure=True),

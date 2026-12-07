@@ -1,17 +1,23 @@
-"""Canonical Events forming the Partner Core v1 decision spine."""
+"""Canonical Events forming the Partner Core v1 decision spine.
+
+The latent-forecast world model and the typed JEV shadow judge were removed on
+2026-12-07 (product decision).  The spine now goes state -> freeze -> settle ->
+route, and the removed advisory stages are recorded explicitly instead of
+emitting fabricated forecast/judgment rows.
+"""
 from __future__ import annotations
 
 from typing import Any, Mapping
 
 from partner.event_fabric.catalog import EventDefinition
-from partner.core_v1.latent import LatentDynamicsModel
-from partner.core_v1.models import Forecast, TypedJudgment
 from partner.core_v1.policy import TriggerEvidence, route_next
 from partner.core_v1.service import (
-    build_state, candidate_from_dict, forecast_from_dict, freeze_decision,
-    jev_client, judgment_from_dict, settle_and_learn, state_from_dict,
+    build_state, candidate_from_dict, freeze_decision,
+    settle_and_learn, state_from_dict,
 )
 from partner.core_v1.store import CoreStore
+
+REMOVED_ADVISORY_STAGES = "世界模型前瞻预测与JEV影子评价已于2026-12-07移除，不再产出预测/判断结果"
 
 
 def _outputs(params: Mapping[str, Any]) -> dict[str, Any]:
@@ -34,50 +40,21 @@ def state_build(_ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
                                 "selected_id": selected_id}}
 
 
-def latent_forecast(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
-    source = _semantic(params, "core_state")
-    if not source:
-        return {"ok": False, "status": "failed", "error": "missing core_state"}
-    state = state_from_dict(source["state"])
-    candidates = tuple(candidate_from_dict(v) for v in source.get("candidates") or [])
-    model = LatentDynamicsModel.load(CoreStore(ctx.workspace).root / "latent_model.json")
-    forecasts = tuple(model.forecast(state, candidate) for candidate in candidates)
-    return {"ok": True, "status": "completed", "summary": "shadow latent forecasts recorded",
-            "semantic_output": {"forecasts": [v.to_dict() for v in forecasts],
-                                "authoritative": False,
-                                "model_status": model.artifact.get("status", "unfitted")}}
-
-
-def jev_evaluate(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
-    source = _semantic(params, "core_state")
-    if not source:
-        return {"ok": False, "status": "failed", "error": "missing core_state"}
-    judgment = jev_client(ctx.workspace).evaluate(state_from_dict(source["state"]))
-    return {"ok": True, "status": "completed", "summary": f"Jev {judgment.status}",
-            "semantic_output": {"judgment": judgment.to_dict(),
-                                "advisory_only": not judgment.authoritative},
-            "token_usage": dict(judgment.usage)}
-
-
 def commitment_freeze(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
     source = _semantic(params, "core_state")
     if not source:
         return {"ok": False, "status": "failed", "error": "missing core_state"}
     state = state_from_dict(source["state"])
     candidates = tuple(candidate_from_dict(v) for v in source.get("candidates") or [])
-    forecast_rows = _semantic(params, "core_forecast").get("forecasts") or []
-    forecasts = tuple(forecast_from_dict(v) for v in forecast_rows)
-    judgment_row = _semantic(params, "core_jev").get("judgment") or {}
-    judgment = judgment_from_dict(judgment_row) if judgment_row else TypedJudgment(
-        "unavailable", "jev-latest", {}, reason="Jev event produced no judgment")
     record = freeze_decision(state=state, candidates=candidates,
                              selected_id=str(source.get("selected_id") or ""),
-                             forecasts=forecasts, judgment=judgment, workspace=ctx.workspace)
+                             workspace=ctx.workspace)
     path = CoreStore(ctx.workspace).save_decision(record)
     return {"ok": True, "status": "completed", "summary": f"frozen {record.decision_id}",
             "evidence_refs": [str(path)],
             "semantic_output": {"decision": record.to_dict(), "decision_id": record.decision_id,
-                                "commitment_path": str(path)}}
+                                "commitment_path": str(path),
+                                "removed_advisory_stages": REMOVED_ADVISORY_STAGES}}
 
 
 def settlement(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
@@ -126,7 +103,6 @@ def route(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
                                     "reason": ("execute 已产出真实业务文件且核验未否定本轮目标；"
                                                "剩余工作仅为生成图/PDF/报告交付物，外部检索无增益，"
                                                "收敛到报告路径而非 active_learning（证据驱动确定性闭包）"),
-                                    "jev_agrees": None,
                                     "next_event_candidates": next_candidates},
                 "next_event_candidates": next_candidates}
     if not raw:
@@ -136,21 +112,16 @@ def route(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
                                     "next_event_candidates": []}}
     fields = TriggerEvidence.__dataclass_fields__
     evidence = TriggerEvidence(**{name: bool(raw.get(name)) for name in fields})
-    judgment_row = _semantic(params, "core_jev").get("judgment") or {}
-    judgment = judgment_from_dict(judgment_row) if judgment_row else None
-    decision = route_next(evidence, judgment)
+    decision = route_next(evidence)
     return {"ok": True, "status": "completed", "summary": decision.reason,
             "semantic_output": {"primary_route": decision.route.value, "side_routes": [],
-                                "reason": decision.reason, "jev_agrees": decision.jev_agrees,
+                                "reason": decision.reason,
                                 "next_event_candidates": next_candidates},
             "next_event_candidates": next_candidates}
 
 
 DEFINITIONS = [
     EventDefinition("core.state_build", "core", "构建统一的冻结前决策状态", state_build),
-    EventDefinition("core.latent_forecast", "core", "潜空间动力学影子预测候选后果", latent_forecast),
-    EventDefinition("core.jev_evaluate", "core", "Jev 对有限候选进行类型化影子判断", jev_evaluate,
-                    execution_method="external", external_call=True),
     EventDefinition("core.commitment_freeze", "core", "冻结选择、预期、评价器、预算和失败条件",
                     commitment_freeze, produces_artifact=True),
     EventDefinition("core.settlement", "core", "依据真实执行和独立评价裁决冻结决策",

@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from .models import Route, TypedJudgment
+from .models import Route
 
 
 @dataclass(frozen=True)
@@ -34,18 +34,10 @@ class TriggerEvidence:
 class RouteDecision:
     route: Route
     reason: str
-    jev_agrees: bool | None = None
 
 
-def _jev_route(judgment: TypedJudgment | None) -> str:
-    if judgment is None or judgment.status != "completed":
-        return ""
-    answer = judgment.answers.get("route") if isinstance(judgment.answers, dict) else None
-    return str(answer.get("choice") or "") if isinstance(answer, dict) else ""
-
-
-def route_next(evidence: TriggerEvidence, judgment: TypedJudgment | None = None) -> RouteDecision:
-    """Choose a route from measured facts; Jev is recorded only as agreement.
+def route_next(evidence: TriggerEvidence) -> RouteDecision:
+    """Choose a route from measured facts.
 
     (2026-10-25, 问题79 四性软编码) 浅停根因修复：此前 objective_complete 即
     COMPLETE——verify 一过就停，无批判驱动深挖。现在：
@@ -105,5 +97,4 @@ def route_next(evidence: TriggerEvidence, judgment: TypedJudgment | None = None)
     else:
         chosen = Route.WAITING
         reason = "no deterministic trigger contract is fully satisfied"
-    advice = _jev_route(judgment)
-    return RouteDecision(chosen, reason, None if not advice else advice == chosen.value)
+    return RouteDecision(chosen, reason)

@@ -13,7 +13,7 @@ L4 owns everything the partner *knows and learns*:
     ``partner/events/local_learning.py``, ``partner/events/learning_source_recovery.py``.
   - Event memory (observations/lessons/preferences/habits/beliefs/growth):
     ``partner/memory/event_memory.py`` — storage unified into the note ledger.
-  - World model / JEV channels: ``partner/world_model/``, ``partner/events/core.py``.
+  - (World-model and JEV shadow channels were removed on 2026-12-07.)
   - Candidate registry: ``partner/mind_lab/registry.py`` — implemented vs
     blueprint components (the 8 reserved EVENT.md slots are registered there
     as instantiate-on-evidence blueprints).

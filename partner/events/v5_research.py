@@ -243,22 +243,13 @@ def ablation_execute(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
         for arm in ARMS:
             arm_started = time.perf_counter()
             reads = arm not in {"single_turn_llm", "partner_no_memory"}
-            consumes = arm in {"memory_consumed", "learning_without_evolution", "full_partner",
-                               "full_partner_jev", "full_partner_world_model_shadow"}
+            consumes = arm in {"memory_consumed", "learning_without_evolution", "full_partner"}
             choice = str(learned_choice if consumes and source_supports else baseline_choice)
             score = _candidate_value(task, choice)
             arm_rows.append({"arm": arm, "source_read": reads, "memory_consumed": consumes,
                              "selected_candidate": choice, "metric": score,
                              "duration_ms": (time.perf_counter()-arm_started)*1000,
-                             "source_sha256": "sha256:" + sha256(source_path.read_bytes()).hexdigest() if reads else None,
-                             "jev": {"mode": "shadow", "executed": False,
-                                     "reason": "external judge is optional and was not required for action"}
-                                    if arm == "full_partner_jev" else None,
-                             "world_model": {"mode": "direction_only_shadow",
-                                             "predicted_direction": "improve",
-                                             "measured_direction": "improve" if gain > 0 else "no_improvement",
-                                             "direction_correct": gain > 0, "action_influence": False}
-                                            if arm == "full_partner_world_model_shadow" else None})
+                             "source_sha256": "sha256:" + sha256(source_path.read_bytes()).hexdigest() if reads else None})
         value = {"task_id": task["task_id"], "domain": task["domain"],
                  "holdout_id": task["holdout_id"], "direction": direction,
                  "baseline_candidate": baseline_choice, "learned_candidate": learned_choice,
@@ -390,8 +381,7 @@ def statistics_event(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
                  float(row["duration_ms"]) for task in executed["tasks"] for row in task["arms"]
                  if row["arm"] == arm)/len(executed["tasks"]) +
                  (baseline_model_ms if arm == "single_turn_llm" else grounded_model_ms
-                  if arm in {"memory_consumed", "learning_without_evolution", "full_partner",
-                             "full_partner_jev", "full_partner_world_model_shadow"} else 0)),
+                  if arm in {"memory_consumed", "learning_without_evolution", "full_partner"} else 0)),
                  "mean_normalized_effect": sum(by_arm[arm])/len(by_arm[arm])} for arm in ARMS},
              "model_latency_allocation": {"single_turn_ms_per_task": baseline_model_ms,
                                            "grounded_ms_per_task": grounded_model_ms},
@@ -447,7 +437,7 @@ def report(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
     html_path.write_text(f'''<!doctype html><meta charset="utf-8"><title>Partner v5 Research Report</title>
 <style>body{{margin:0;background:#f3fbf6;color:#183c2d;font:16px system-ui}}main{{max-width:1100px;margin:auto;padding:42px}}section{{background:white;border:1px solid #b9dccb;border-radius:18px;padding:26px;margin:18px 0;box-shadow:0 8px 24px #164d3814}}h1,h2{{color:#176b55}}.grid{{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}}.m{{background:#e3f5ea;padding:15px;border-radius:12px}}.m b{{display:block;font-size:24px}}table{{width:100%;border-collapse:collapse}}td,th{{padding:10px;border-bottom:1px solid #d5e9df;text-align:left}}.pending{{border-left:5px solid #d49c28;background:#fff8e5;padding:14px}}</style><main>
 <section><p>Partner v5 · {frozen['study_id']}</p><h1>跨项目学习与受控自进化是否产生可归因净收益？</h1><div class="grid"><div class="m">领域数<b>{executed.get('task_count')}</b></div><div class="m">消融臂<b>{executed.get('arms_per_task')}</b></div><div class="m">领域成功率<b>{stats.get('domain_success_rate',0):.0%}</b></div><div class="m">负迁移率<b>{stats.get('negative_transfer_rate',0):.0%}</b></div></div></section>
-<section><h2>研究设计</h2><p>研究在执行前冻结 H1–H4、留出项目、来源、评价产物、八个消融臂与 bootstrap seed。读取来源和消费知识分开记录；Jev 与世界模型仅允许作为声明清楚的附加或 shadow 层。</p></section>
+<section><h2>研究设计</h2><p>研究在执行前冻结 H1–H4、留出项目、来源、评价产物、六个消融臂与 bootstrap seed。读取来源和消费知识分开记录；世界模型与 JEV 附加臂已于 2026-12-07 移除，不再产出 shadow 结果。</p></section>
 <section><h2>跨项目结果</h2><table><tr><th>领域</th><th>baseline</th><th>learned</th><th>matched gain</th></tr>{rows}</table></section>
 <section><h2>消融解释</h2><p>single-turn、无记忆、只读不消费保持基线；从 memory-consumed 起，行动必须可追溯到冻结来源。完整 Partner 的作用由同任务 matched 差值衡量，不混合不同量纲。</p><pre>{html.escape(json.dumps(stats.get('normalized_utility_by_arm'),ensure_ascii=False,indent=2))}</pre></section>
 <section><h2>自进化净收益</h2><p>复算 v4.3 留出缺陷证据，并同时检查 repair@1、错误晋升与只读 replay 边界。项目指标没有被记作 Partner 自进化。</p></section>
@@ -465,7 +455,7 @@ def report(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
     styles=getSampleStyleSheet(); title=ParagraphStyle("t",parent=styles["Title"],fontName=font,textColor=colors.HexColor("#176b55")); body=ParagraphStyle("b",parent=styles["BodyText"],fontName=font,leading=17); h=ParagraphStyle("h",parent=styles["Heading1"],fontName=font,textColor=colors.HexColor("#176b55"))
     data=[["领域","Baseline","学习后","Matched gain"]]+[[str(t["domain"]),f"{t['baseline_metric']:.4f}",f"{t['learned_metric']:.4f}",f"{t['matched_gain']:.4f}"] for t in executed.get("tasks") or []]
     table=Table(data,repeatRows=1,colWidths=[170,90,90,90]); table.setStyle(TableStyle([("FONTNAME",(0,0),(-1,-1),font),("BACKGROUND",(0,0),(-1,0),colors.HexColor("#dff3e8")),("GRID",(0,0),(-1,-1),.3,colors.HexColor("#9ac9b4")),("FONTSIZE",(0,0),(-1,-1),8)]))
-    story=[Paragraph("Partner v5 跨项目开放泛化研究报告",title),Paragraph("研究问题",h),Paragraph("跨项目主动学习、长期记忆和受控自进化能否在冻结协议下产生可归因净收益？",body),Spacer(1,12),Paragraph("核心结果",h),table,Spacer(1,12),Paragraph(f"四领域成功率 {stats.get('domain_success_rate',0):.0%}；负迁移率 {stats.get('negative_transfer_rate',0):.0%}。读取与消费分离，完整证据见复现包。",body),PageBreak(),Paragraph("消融与因果边界",h),Paragraph("八臂覆盖 single-turn、无记忆、只读不消费、记忆消费、无自进化、完整 Partner、Jev 附加层和世界模型 shadow。Jev 未执行时明确标为未执行，world model shadow 不影响行动。",body),Spacer(1,12),Paragraph("外部验证门",h),Paragraph(f"人工双盲状态：{human.get('status')}；跨机器={repro.get('cross_machine_complete')}；跨日期={repro.get('cross_date_complete')}。这些条件未满足前，不宣称论文级总体泛化。",body),Spacer(1,12),Paragraph("裁决",h),Paragraph(str(settlement_value.get("decision")),body),Paragraph(str(settlement_value.get("claim_boundary")),body)]
+    story=[Paragraph("Partner v5 跨项目开放泛化研究报告",title),Paragraph("研究问题",h),Paragraph("跨项目主动学习、长期记忆和受控自进化能否在冻结协议下产生可归因净收益？",body),Spacer(1,12),Paragraph("核心结果",h),table,Spacer(1,12),Paragraph(f"四领域成功率 {stats.get('domain_success_rate',0):.0%}；负迁移率 {stats.get('negative_transfer_rate',0):.0%}。读取与消费分离，完整证据见复现包。",body),PageBreak(),Paragraph("消融与因果边界",h),Paragraph("六臂覆盖 single-turn、无记忆、只读不消费、记忆消费、无自进化、完整 Partner；世界模型与 JEV 附加臂已移除，不再产出声明性 shadow 结果。",body),Spacer(1,12),Paragraph("外部验证门",h),Paragraph(f"人工双盲状态：{human.get('status')}；跨机器={repro.get('cross_machine_complete')}；跨日期={repro.get('cross_date_complete')}。这些条件未满足前，不宣称论文级总体泛化。",body),Spacer(1,12),Paragraph("裁决",h),Paragraph(str(settlement_value.get("decision")),body),Paragraph(str(settlement_value.get("claim_boundary")),body)]
     SimpleDocTemplate(str(pdf_path),pagesize=A4,rightMargin=44,leftMargin=44,topMargin=42,bottomMargin=42).build(story)
     result_path = _write(root / "study_result.json", {"study_id": frozen["study_id"],
                          "settlement": settlement_value, "statistics": stats,
