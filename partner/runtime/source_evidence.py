@@ -27,7 +27,7 @@ def fetch(url,directory):
             response.raise_for_status()
             for chunk in response.iter_bytes():
                 body.extend(chunk)
-                if len(body)>12_000_000:raise ValueError('source exceeds bounded download size')
+                if len(body)>60_000_000:raise ValueError('source exceeds bounded download size')
             final_url=str(response.url);content_type=response.headers.get('content-type','')
     if bytes(body).startswith(b'%PDF'):
         import fitz

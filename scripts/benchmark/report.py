@@ -157,7 +157,7 @@ def main() -> int:
 
     # Figure 1 + 4 data + best-effort PNG render
     try:
-        sys.path.insert(0, str(Path("/mnt/e/work/partner")))
+        sys.path.insert(0, str(Path("~/partner")))
         from partner.research.figures.figure_1 import aggregate_family_arm_table
         from partner.research.figures.figure_4 import (
             aggregate_issues_by_method, render_figure_4,
@@ -181,7 +181,7 @@ def main() -> int:
     # Best-effort PNG render: only if matplotlib is installed.  The
     # JSON payload is the canonical record; the PNG is for human reading.
     try:
-        sys.path.insert(0, str(Path("/mnt/e/work/partner")))
+        sys.path.insert(0, str(Path("~/partner")))
         from partner.research.figures import render_figure_2, render_figure_3
         render_figure_2(figure_2, figures_dir / "figure_2.png",
                         title=f"{args.title} — Figure 2")

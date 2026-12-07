@@ -9,7 +9,7 @@ operator can verify every instance is ready to run under the new rules.
 
 Usage:
     python scripts/migrations/rebound_instances_to_real_action_contract.py \
-        --workspace /mnt/e/work/partner_workspace
+        --workspace ~/partner_workspace
 
 The script is intentionally NOT a Campaign and not a periodic loop; it
 exists solely so the operator can replace the legacy Campaign with the
@@ -34,7 +34,7 @@ from partner.governance.instance_native import (
 
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--workspace", default="/mnt/e/work/partner_workspace")
+    parser.add_argument("--workspace", default="~/partner_workspace")
     parser.add_argument("--reason",
                         default="ADR 0061 contract rebind: every instance "
                                 "re-enters the cycle under the new "

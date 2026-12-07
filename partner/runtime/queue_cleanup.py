@@ -24,7 +24,7 @@ import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-WORKSPACE = Path("/mnt/e/work/partner_workspace")
+WORKSPACE = Path("~/partner_workspace")
 INSTANCES = WORKSPACE / "instances"
 JOBS_DIR = WORKSPACE / "state/application/jobs"
 

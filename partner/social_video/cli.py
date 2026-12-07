@@ -126,8 +126,8 @@ def approval_reader(root):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument('--root', default='/mnt/e/work/partner_workspace/state/social_video')
-    parser.add_argument('--workspace', default='/mnt/e/work/partner_workspace/instances/01')
+    parser.add_argument('--root', default='~/partner_workspace/state/social_video')
+    parser.add_argument('--workspace', default='~/partner_workspace/instances/01')
     sub = parser.add_subparsers(dest='command', required=True)
     run = sub.add_parser('run')
     run.add_argument('event', choices=['xhs_authoring', 'browser_video_learning'])

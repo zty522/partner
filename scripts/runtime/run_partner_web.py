@@ -10,7 +10,7 @@ from pathlib import Path
 def main() -> None:
     parser = argparse.ArgumentParser(description="Partner web observatory")
     parser.add_argument("--workspace", default=os.environ.get(
-        "PARTNER_WORKSPACE", "/mnt/e/work/partner_workspace"))
+        "PARTNER_WORKSPACE", "~/partner_workspace"))
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8765)
     args = parser.parse_args()

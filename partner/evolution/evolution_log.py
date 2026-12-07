@@ -1,6 +1,6 @@
 """自进化机制层日志（workspace 可见 + 实例级 + 全局）
 
-写入 /mnt/e/work/partner_workspace/log/evolution.jsonl（全局聚合） +
+写入 ~/partner_workspace/log/evolution.jsonl（全局聚合） +
     {workspace}/instances/{instance}/state/logs/evolution.jsonl（实例级）
 
 记录事件类型：
@@ -20,7 +20,7 @@
 
 实例级路径解析（2026-08-22 修复）：
   当 workspace 为空时，从传入的 instance + WS_ROOT 拼出
-  /mnt/e/work/partner_workspace/instances/{instance}/state/logs/evolution.jsonl
+  ~/partner_workspace/instances/{instance}/state/logs/evolution.jsonl
   之前 fallback 到 WS_ROOT/state/logs/（=共享 state 目录），导致"实例级"与"全局"
   路径重合，双写退化为单写——所有事件只能从全局读，无法区分实例。
 """
@@ -32,7 +32,7 @@ from threading import Lock
 
 _LOCK = Lock()
 
-WS_ROOT = os.environ.get("PARTNER_WS_ROOT") or "/mnt/e/work/partner_workspace"
+WS_ROOT = os.environ.get("PARTNER_WS_ROOT") or "~/partner_workspace"
 GLOBAL_LOG = os.path.join(WS_ROOT, "log", "evolution.jsonl")
 
 # /instances/(\d{2})/ 或 /instances/(instance_id)/  提取实例 ID

@@ -1,10 +1,65 @@
 """Composable candidate proposal, adversarial review and selection Events."""
 from __future__ import annotations
 
+import re
 from typing import Any, Mapping
 
 from partner.event_fabric.catalog import EventDefinition
 from .project import hypothesis_propose, hypothesis_critic, action_select
+
+
+# ---------------------------------------------------------------------------
+# E1 deterministic evidence gate (LLMs Cannot Self-Correct Reasoning Yet,
+# arXiv 2310.01798; On the Self-Verification Limitations, ICLR 2025)
+# ---------------------------------------------------------------------------
+
+# A success criterion counts as *deterministically checkable* when it names a
+# concrete artifact path, a test/assertion, a render target, or an exit-code
+# style contract — i.e. something a machine can verify after execution, not a
+# purely subjective quality claim.  LLM judgement ranks candidates but never
+# by itself makes a candidate executable.
+_DETERMINISTIC_CRITERION_RE = re.compile(
+    r"(?:\.csv|\.json|\.jsonl|\.py|\.png|\.pdf|\.txt|\.npy|\.nii|\.xlsx|\.html|\.md)\b"
+    r"|test|pytest|assert|exit\s*code|passed|passes|renders?|渲染|产物"
+    r"|artifact|sha256|哈希|生成|输出|写入|created|written|文件|figure|图\b",
+    re.IGNORECASE,
+)
+
+
+def _criterion_has_deterministic_check(candidate: Mapping[str, Any]) -> tuple[bool, list[str]]:
+    criteria = [str(x) for x in (candidate.get("success_criteria")
+                                 or candidate.get("required_evidence") or [])]
+    if not criteria:
+        return False, ["no success_criteria / required_evidence"]
+    checkable: list[str] = []
+    missing: list[str] = []
+    for cr in criteria:
+        if _DETERMINISTIC_CRITERION_RE.search(cr):
+            checkable.append(cr)
+        else:
+            missing.append(cr)
+    return bool(checkable), missing
+
+
+def deterministic_evidence_gate(candidates: list[Mapping[str, Any]]
+                                ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Split candidates into deterministic-accepted vs needs-evidence.
+
+    Accepted-for-execution requires at least one success criterion a machine
+    can verify (artifact path / test / render / exit code).  Candidates whose
+    criteria are purely subjective descriptions are kept out of the executable
+    set (``needs_evidence``) with the missing evidence listed — the model's
+    opinion alone never makes a candidate executable.
+    """
+    accepted_det: list[dict[str, Any]] = []
+    needs_evidence: list[dict[str, Any]] = []
+    for row in candidates:
+        ok, missing = _criterion_has_deterministic_check(row)
+        if ok:
+            accepted_det.append(dict(row))
+        else:
+            needs_evidence.append({**dict(row), "missing_deterministic_evidence": missing})
+    return accepted_det, needs_evidence
 
 
 def _semantic(params: Mapping[str, Any], node: str) -> dict[str, Any]:
@@ -66,8 +121,17 @@ def critic(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
     accepted_ids = {str(v) for v in semantic.get("accepted") or []}
     accepted = [dict(row) for row in proposed if isinstance(row, Mapping)
                 and (not accepted_ids or str(row.get("id")) in accepted_ids)]
-    result["semantic_output"] = {**semantic, "accepted_candidates": accepted}
-    result["summary"] = f"critic accepted {len(accepted)} candidates"
+    # E1: model verdict ranks, deterministic evidence contract gates.
+    accepted_det, needs_evidence = deterministic_evidence_gate(accepted)
+    result["semantic_output"] = {**semantic, "accepted_candidates": accepted_det,
+                                 "accepted_deterministic": accepted_det,
+                                 "needs_evidence": needs_evidence,
+                                 "deterministic_gate": {
+                                     "applied": True,
+                                     "accepted": len(accepted_det),
+                                     "needs_evidence": len(needs_evidence)}}
+    result["summary"] = (f"critic accepted {len(accepted_det)} candidates"
+                         + (f"（{len(needs_evidence)} 需补充确定性证据）" if needs_evidence else ""))
     return result
 
 

@@ -11,6 +11,8 @@ import time
 import fcntl
 import re
 import uuid
+import ast
+import builtins
 from partner.event_fabric.catalog import EventDefinition
 from partner.runtime.action_execution import write_json
 from partner.runtime import evolution_experiment as experiment
@@ -866,10 +868,33 @@ def target_consistency(ctx, params):
                                            'target_file': target})
     verification_covered = bool(verification_links)
     no_change = design_value.get('no_change') is True
+    reasons = []
+    # v8（断点C）：工程/运行时类问题豁免符号一致性硬门。超时、拥堵、路径、契约、
+    # 队列、调度、预算、锁、目录缺失等运行时缺陷往往不绑定具体源码符号（如
+    # "round_design 超时 300s"），强行要求 issue token 命中 target 符号会把真实修复
+    # 拦在门外（r7 job_75bec4c5 的 repeated-project-action-failure-2 即因此被拒）。
+    # 判定：issue 文本含工程类信号 → 只要 target 非空且至少一个可读、可修改即通过，
+    # 但 verification 若已选择却完全不引用 target 仍拒绝（防止改错位置）。
+    issue_text = str(issue.get('symptom') or '') + ' ' + str(issue.get('hypothesis') or '') \
+        + ' ' + str(issue.get('reproducer') or issue.get('reproduction_steps') or '') \
+        + ' ' + str(issue.get('expected_fix') or '')
+    _ENGINEERING_MARKERS = (
+        'timeout', '超时', '拥堵', '路径', 'permission', '权限', 'contract', 'conformant',
+        'queue', '队列', '调度', 'worker', '预算', 'budget', '锁', 'lock', '死锁',
+        '目录', 'directory', '挂起', 'hang', 'crash', '崩溃', '重试', 'retry',
+        '阻塞', '卡住', 'shutdown', '取消', 'cancel', 'exception', '异常',
+        'race', '竞态', 'leak', '泄漏', '资源', 'resource', '并发', 'async', '超限',
+    )
+    engineering_class = any(m in issue_text.lower() for m in _ENGINEERING_MARKERS)
     if no_change:
         accepted = bool(verification and verification_inspected
                         and all(item.get('kind') == 'non_regression'
                                 for item in design_value.get('expectations') or []))
+    elif engineering_class:
+        targets_readable = bool(targets and any(row.get('readable') for row in inspected))
+        accepted = bool(targets_readable and (verification_covered or not verification))
+        if accepted:
+            reasons.append('engineering/runtime-class issue: symbol relevance waived; mutable readable target present')
     else:
         # The design may legitimately carry concrete relevant targets without
         # a pre-selected verification file: the next stage creates the
@@ -878,9 +903,10 @@ def target_consistency(ctx, params):
         # verification file was actually chosen but fails to reference the
         # patch target (a sign the patch is aimed at the wrong place).
         accepted = bool(targets and relevant and (verification_covered or not verification))
-    reasons = []
     if not no_change and not targets: reasons.append('design selected no mutable target')
-    if not no_change and targets and not relevant: reasons.append('no target contains or owns an implicated symbol')
+    if (not no_change and targets and not relevant
+            and not engineering_class):  # v8：工程类豁免符号相关性，不报误导性原因
+        reasons.append('no target contains or owns an implicated symbol')
     if not no_change and verification and not verification_covered:
         reasons.append('verification files do not import or reference any patch target')
     if no_change and not verification_inspected:
@@ -890,10 +916,14 @@ def target_consistency(ctx, params):
              'relevant_targets': relevant, 'verification_links': verification_links,
              'verification_inspected': verification_inspected,
              'inspected': inspected, 'no_change': no_change,
+             'engineering_class': engineering_class,
              'reasons': reasons,
              'rule': ('no-change requires readable verification source and non-regression expectations'
                       if no_change else
-                      'patch target must own an implicated symbol and be referenced by the verified implementation')}
+                      ('engineering/runtime-class issue: mutable readable target suffices; '
+                       'verification must still reference it if chosen'
+                       if engineering_class else
+                       'patch target must own an implicated symbol and be referenced by the verified implementation'))}
     path = directory(ctx) / 'target_consistency.json'; write_json(path, value)
     output = persist(ctx, params, value,
                      '自进化修改目标与缺陷符号一致' if accepted else '自进化目标定位不一致，阻止生成测试')
@@ -1685,7 +1715,7 @@ def candidate(ctx, params):
          'freeze_review': saved(ctx,'test_review'),
          'freeze_failure': {'ready': frozen.get('ready'),
                            'reason': frozen.get('reason', ''),
-                           'review_problem_count': len((saved(ctx,'test_review') or {}).get('problems', []))}},('edits',))
+                           'review_problem_count': len((saved(ctx,'test_review') or {}).get('problems', []))}},('edits',), frozen)
 
 
 def critic(ctx, params):
@@ -2562,7 +2592,7 @@ def engine_continue(ctx, params):
     entry a user message uses, with a fresh request id and the same engine id,
     so the loop is resumable and auditable.  Gates:
       - budget:    rounds_run >= max_rounds  -> stop (budget reached)
-      - convergence: >=2 consecutive rounds without production_effective -> stop
+      - convergence: >=3 consecutive rounds without production_effective -> stop
       - user control: engine_control.json {action: stop, mode: <switch>} overrides
     """
     from scripts.messaging.partner_submit import SubmitPayload, submit
@@ -2615,12 +2645,13 @@ def engine_continue(ctx, params):
     elif rounds_run >= 2 and _engine_llm_stop(ctx, state, decision, engine_dir):
         state['stopped'] = True
         state['stop_reason'] = 'llm judged stop: ' + str(state.get('llm_stop_reason') or '')[:140]
-    # Gap-driven convergence: 2 consecutive rounds WITHOUT substantive progress
-    # stop the engine (a single inconclusive round no longer stalls it).
-    elif rounds_run >= 2 and not state.get('last_substantive') and (
-            rounds_run - int(state.get('last_substantive_round') or 0)) >= 2:
+    # Gap-driven convergence: 3 consecutive rounds WITHOUT substantive progress
+    # stop the engine (2 inconclusive rounds no longer stall it; the engine
+    # keeps turning while gaps remain, per 2026-10-10 design).
+    elif rounds_run >= 3 and not state.get('last_substantive') and (
+            rounds_run - int(state.get('last_substantive_round') or 0)) >= 3:
         state['stopped'] = True
-        state['stop_reason'] = 'no substantive progress for 2 consecutive rounds'
+        state['stop_reason'] = 'no improvement for 3 consecutive rounds'
     # continue: submit the next round in the current mode
     next_job = None
     if not state.get('stopped'):
@@ -2696,7 +2727,9 @@ _LOCAL = {'collect','sources','target_consistency','freeze','isolate','baseline'
 DEFINITIONS = [EventDefinition('autoevolution.'+name,'evolution',
     '自动调查与冻结预期实验：'+name,handler,
     execution_method='local' if name in _LOCAL else 'llm',
-    timeout_seconds=(1200 if name in ('track_regression','collect','audit','counter','read_plan','sources') else
+    timeout_seconds=(1200 if name in ('track_regression','collect','audit','counter','read_plan','sources',
+                                      'design','issue_select','route_dispatch','supervise_expectations_update',
+                                      'supervise_synthesize','candidate','critic','analyze','next_decide') else
                      900 if name in ('runtime_verify','runtime_reload','release_baseline','release_candidate') else
                      600 if name == 'release' else 300),
     max_attempts=2) for name,handler in _HANDLERS.items()]

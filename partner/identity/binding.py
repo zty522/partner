@@ -34,6 +34,7 @@ from __future__ import annotations
 
 import json
 import re
+from datetime import datetime, timezone
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -192,6 +193,59 @@ def parse_recipient_ref(recipient_ref: str) -> tuple[str, str]:
     return ("", recipient_ref)
 
 
+_REGRESSION_IDENTITY_PARTS = ("state", "identity", "regression_identities.json")
+
+
+def _regression_path(workspace_root: str | Path) -> Path:
+    return Path(workspace_root).joinpath(*_REGRESSION_IDENTITY_PARTS)
+
+
+def load_regression_identities(workspace_root: str | Path) -> dict[str, list[dict[str, Any]]]:
+    """Declared audit identities, keyed by instance id."""
+    try:
+        payload = json.loads(_regression_path(workspace_root).read_text(encoding="utf-8"))
+    except (OSError, ValueError, TypeError):
+        return {}
+    instances = payload.get("instances")
+    return instances if isinstance(instances, dict) else {}
+
+
+def register_regression_identity(workspace_root: str | Path, instance_id: str,
+                                 user_ref: str, *, reason: str) -> dict[str, Any]:
+    """Declare a fixed audit identity (e.g. ``smoke_user``) for regression jobs.
+
+    Registration is explicit and reason-bearing: the strict recipient rule
+    stays in force for everything that a human has not vouched for.
+    """
+    ref = str(user_ref or "").strip()
+    if not ref:
+        raise ValueError("user_ref must not be empty")
+    note = str(reason or "").strip()
+    if not note:
+        raise ValueError("reason is required: a synthetic recipient must be justified")
+    path = _regression_path(workspace_root)
+    instances = load_regression_identities(workspace_root)
+    rows = list(instances.get(str(instance_id)) or [])
+    for row in rows:
+        if str(row.get("user_ref")) == ref:
+            return {**row, "path": str(path), "created": False}
+    row = {"user_ref": ref, "instance_id": str(instance_id), "reason": note,
+           "registered_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
+    rows.append(row)
+    instances[str(instance_id)] = rows
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"instances": instances}, ensure_ascii=False, indent=2) + "\n",
+                    encoding="utf-8")
+    return {**row, "path": str(path), "created": True}
+
+
+def is_regression_identity(workspace_root: str | Path, instance_id: str, user_ref: str) -> bool:
+    for row in load_regression_identities(workspace_root).get(str(instance_id), []) or []:
+        if str(row.get("user_ref")) == str(user_ref):
+            return True
+    return False
+
+
 def verify_recipient(
     workspace_root: str | Path,
     instance_id: str,
@@ -223,6 +277,12 @@ def verify_recipient(
         )
     if pref_instance == instance_id:
         if binding.allowed_user_openids and user_ref not in binding.allowed_user_openids:
+            # 2026-11-05: 回归 job 使用固定审计身份（如 smoke_user），它不是真人
+            # OpenID，因此不在 QQ 白名单内。只有显式登记过的回归身份才放行，并
+            # 以 source="regression_audit" 留痕；未登记者仍按严格规则拒绝。
+            if is_regression_identity(workspace_root, instance_id, user_ref):
+                return RecipientRef(instance_id=instance_id, bot_id=binding.bot_id,
+                                    user_ref=user_ref, source="regression_audit")
             raise RecipientMismatchError(
                 f"user_ref {user_ref!r} is not in the allowed_user_openids list for {instance_id!r}"
             )

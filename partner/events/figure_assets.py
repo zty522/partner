@@ -7,8 +7,24 @@ from partner.presentation.figures import render, verify_asset
 def generate(ctx, params):
     outputs=params.get('flow_outputs') or {}
     plans=(outputs.get('visual_plan',{}).get('semantic_output') or {}).get('visuals',[])
-    sources=(outputs.get('sources',{}).get('semantic_output') or {}).get('sources',[])
+    # (2026-10-29 阶段0 呈现重构) 新 pdf flow 的证据源来自 materialize 节点；
+    # 兼容旧 flow 的 sources 节点名。
+    _mat=(outputs.get('materialize',{}).get('semantic_output') or {}).get('sources',[])
+    _old=(outputs.get('sources',{}).get('semantic_output') or {}).get('sources',[])
+    sources=_mat or _old
     allowed=[r['path'] for r in sources if r.get('exists')]
+    # (2026-10-29) 真实存在的绝对路径（execute 直接读本地文件的产物，如
+    # predictions.csv/metrics.json）不在证据清单里也允许作为图数据源——
+    # 与 visual_plan/figure_plan.resolve 的放行规则一致；渲染前再校验 is_file。
+    allowed_real=[]
+    for v in [p for plan in plans for p in (plan.get('source_refs') or [])]:
+        try:
+            p=Path(str(v))
+            if p.is_file() and str(p.resolve()) not in allowed:
+                allowed_real.append(str(p.resolve()))
+        except OSError:
+            pass
+    allowed=list(dict.fromkeys(allowed+allowed_real))
     aliases={r.get('evidence_id'):r['path'] for r in sources}
     basenames={}
     for path in allowed: basenames.setdefault(Path(path).name,[]).append(path)
@@ -30,7 +46,13 @@ def generate(ctx, params):
             if plan.get('residue_source'):plan['residue_source']=resolve(plan['residue_source'])
             if resolutions:plan['source_resolution']=resolutions
             assets.append(render(plan,Path(ctx.working_dir)/'figures',allowed))
-        except Exception as exc: failures.append({'id':plan.get('id'),'required':plan.get('required',True),'error':f'{type(exc).__name__}: {exc}'})
+        except Exception as exc:
+            # (2026-10-25) 无信息量图（全零/无差异）降级为可选，不阻断 PDF：
+            # 报告可以没有图，但不能因一张占位装饰图失败而整个 PDF 不出。
+            info = str(exc)
+            if 'no information' in info or 'all equal or zero' in info:
+                plan = dict(plan); plan['required'] = False
+            failures.append({'id':plan.get('id'),'required':plan.get('required',True),'error':f'{type(exc).__name__}: {exc}'})
     from partner.runtime.action_execution import write_json
     manifest=Path(ctx.working_dir)/'figure_manifest.json'
     value={'schema_version':1,'images':assets,'failures':failures,'planned_count':len(plans)}

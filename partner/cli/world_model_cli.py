@@ -261,7 +261,7 @@ def _find_world_model_outputs(workspace: str) -> str:
         os.path.join(workspace, "world_model_outputs"),
         os.path.join(workspace, "..", "world_model_outputs"),
         os.path.join(os.path.expanduser("~"), "partner_workspace", "world_model_outputs"),
-        "/mnt/e/work/partner_workspace/world_model_outputs",
+        "~/partner_workspace/world_model_outputs",
     ]
     for path in candidates:
         resolved = os.path.normpath(path)
@@ -272,7 +272,7 @@ def _find_world_model_outputs(workspace: str) -> str:
 
 def cmd_world_model_view(args):
     """View world model output records."""
-    workspace = get_workspace() or "/mnt/e/work/partner_workspace"
+    workspace = get_workspace() or "~/partner_workspace"
     output_dir = _find_world_model_outputs(workspace)
 
     if not output_dir or not os.path.isdir(output_dir):
@@ -398,7 +398,7 @@ def cmd_world_model_view(args):
 
 def cmd_world_model_record(args):
     """Show the full generation process record for a session."""
-    workspace = get_workspace() or "/mnt/e/work/partner_workspace"
+    workspace = get_workspace() or "~/partner_workspace"
     output_dir = _find_world_model_outputs(workspace)
 
     if not output_dir:

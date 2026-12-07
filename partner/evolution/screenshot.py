@@ -38,7 +38,7 @@ def _screenshot_path(screenshots_dir: str, prefix: str, label: str = "") -> str:
 def _find_project_root() -> str:
     """Find the partner project root (parent of partner/, shells/, etc.)."""
     candidates = [
-        "/mnt/e/work/partner",
+        "~/partner",
         os.path.expanduser("~/partner"),
         os.getcwd(),
     ]
@@ -84,7 +84,7 @@ def capture_qt_offscreen(
         'app = QApplication(sys.argv)',
         'try:',
         '# cannot be reached; module raises on import',
-        '    win = PartnerWorkspaceWindow(os.environ.get("PARTNER_WORKSPACE", "/mnt/e/work/partner_workspace"))',
+        '    win = PartnerWorkspaceWindow(os.environ.get("PARTNER_WORKSPACE", "~/partner_workspace"))',
         '    win.resize(' + str(width) + ', ' + str(height) + ')',
         '    win.show()',
         '# cannot be reached; module raises on import',

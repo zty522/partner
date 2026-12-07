@@ -27,7 +27,7 @@ logger = logging.getLogger("partner.web.api")
 
 def _workspace_root() -> Path:
     return Path(session.get("workspace") or current_app.config.get("PARTNER_WORKSPACE")
-                or "/mnt/e/work/partner_workspace")
+                or "~/partner_workspace")
 
 
 def _resolve_caller_subject() -> dict:

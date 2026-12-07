@@ -38,7 +38,7 @@ KEY_UI_COMPONENTS = {
     "pages/chat.py": ["ChatPage"],
 }
 # Project root
-PROJECT_ROOT = Path("/mnt/e/work/partner")
+PROJECT_ROOT = Path("~/partner")
 # 2026-09-17: GUI_DIR is now retired; the git diff below is a no-op.
 # 2026-09-17: GUI_DIR removed with the desktop_gui retirement.
 GUI_DIR = None
@@ -203,8 +203,8 @@ def check_screenshots(screenshots_dir: str | None = None) -> CheckResult:
             pass
         if not screenshots_dir or not os.path.isdir(screenshots_dir):
             candidates = [
-                "/mnt/e/work/partner_workspace/partner_data/screenshots",
-                "/mnt/e/work/partner_workspace/instances/03/partner_data/screenshots",
+                "~/partner_workspace/partner_data/screenshots",
+                "~/partner_workspace/instances/03/partner_data/screenshots",
             ]
             for c in candidates:
                 if os.path.isdir(c):
@@ -347,8 +347,8 @@ def write_verification_to_harness_log(
     """
     if harness_log_path is None:
         candidates = [
-            "/mnt/e/work/partner_workspace/instances/03/state/harness_runs.jsonl",
-            "/mnt/e/work/partner_workspace/state/harness_runs.jsonl",
+            "~/partner_workspace/instances/03/state/harness_runs.jsonl",
+            "~/partner_workspace/state/harness_runs.jsonl",
         ]
         for c in candidates:
             if os.path.exists(os.path.dirname(c)):

@@ -120,10 +120,26 @@ for _node in ROUND.nodes:
         continue
     if _node.node_id == 'design':
         _node = replace(_node, depends_on=('round_plan',))
+    # v5 冻结模块剔除（2026-10-18）：世界模型 latent_forecast / JEV jev_evaluate 已冻结
+    # 不开发，模板不再为每轮规划/执行这两个空转节点；core_commit 直连 core_state。
+    if _node.node_id == 'core_forecast' or _node.node_id == 'core_jev':
+        continue
+    if _node.node_id == 'core_commit':
+        _node = replace(_node, depends_on=('core_state',))
+    # v5 检索强制（2026-10-18）：模板统一挂 active_learning.source_retrieve 节点，
+    # 位于 inspect 之后、plan 之前（串行：plan 能看到检索结果再规划执行，避免
+    # 与 recall 并行导致 execute 在检索前启动）；handler 自判断本轮目标是否需要
+    # 检索（"找/检索/调研/论文/文献/arXiv/学习/精读"），需要则真实检索，不需要快速跳过。
+    if _node.node_id == 'plan':
+        _round_38_nodes.append(Node('source_retrieve', 'active_learning.source_retrieve',
+                                    ('inspect',), continue_on_failure=True))
+        _node = replace(_node, depends_on=('source_retrieve',))
     _round_38_nodes.append(_node)
 ROUND = replace(ROUND, version='3.8.0', nodes=tuple(_round_38_nodes),
                 description='v3.8.0: 轮级规划节点 round_plan 替代 notes_recall（读完整 notes + LLM 规划本轮 flow 组合'
                             ' + 落盘本轮预期文档供外层 Supervisor 对照）；后续设计/规划只读结构化上下文。'
+                            'v5(2026-10-18): 剔除冻结模块 latent_forecast/jev_evaluate；挂 source_retrieve 检索节点'
+                            '（检索类目标真实检索，非检索类快速跳过）。'
                             'Soft-orchestrated: the LLM may adjust the remaining graph at runtime against the shared Event pool.',
                 soft_orchestrated=True)
 
@@ -256,12 +272,17 @@ CYCLE = Flow('project_cycle', '3.2.0', (
     Node('message_sanitize', 'message.sanitizer', ('deduplicate',), continue_on_failure=True),
     Node('send', 'delivery.send_text', ('message_sanitize',), continue_on_failure=True),
     Node('text_ack', 'cycle.delivery_settle', ('send',), continue_on_failure=True),
-    Node('report', 'cycle.report_request', ('text_ack',), when_output='initialize.report_required'),
-    Node('pdf_fact_check', 'pdf.fact_adjudicate', ('report',), continue_on_failure=True,
+    Node('report', 'cycle.report_request', ('text_ack',), when_output='initialize.report_required',
+         parameters={'inline_report': True}),
+    # (2026-10-25 问题83f) 报告生成统一交给呈现层（presentation.report_draft →
+    # presentation.pdf_render）：LLM 撰写非模板化正文（自动附文献风格图/逐轮
+    # 迭代/主动学习资料），PDF 文件名跟随正文标题。原 pdf.format_five_section
+    # 固定五段模板会产出一律同名、无图的机械报告。
+    Node('report_draft', 'presentation.report_draft', ('report',), continue_on_failure=True,
          when_output='initialize.report_required'),
-    Node('pdf_format', 'pdf.format_five_section', ('pdf_fact_check',), continue_on_failure=True,
+    Node('report_pdf', 'presentation.pdf_render', ('report_draft',), continue_on_failure=True,
          when_output='initialize.report_required'),
-    Node('report_ack', 'cycle.delivery_settle', ('pdf_format',), continue_on_failure=True,
+    Node('report_ack', 'cycle.delivery_settle', ('report_pdf',), continue_on_failure=True,
          when_output='initialize.report_required'),
     Node('channel_verify', 'cycle.cross_channel_verify', ('report_ack',), continue_on_failure=True),
     Node('experience', 'cycle.memory_update', ('channel_verify',), parameters={'kind': 'lesson'}),
@@ -356,6 +377,21 @@ CYCLE = replace(CYCLE, version='3.6.0', nodes=tuple(_cycle_36_nodes),
                             '约束经规划写进子轮蓝图；Soft-orchestrated: the LLM may adjust the remaining graph at runtime against the shared Event pool.',
                 soft_orchestrated=True)
 
+# 3.8.0：笔记分层读取下沉到子轮 round_plan（读完整账本 → 结构化 notes_snapshot +
+# 约束注入 → design/execute 消费），顶层不再重复 notes_recall 节点；iterate 恢复
+# 3.3.0 的 benchmark_settle 前置边 —— required deterministic benchmark 先结算，
+# deadline 不会把它卡死在研究之后（v3.6.0 替换 iterate 依赖时丢了这条边）。
+_cycle_38_nodes = []
+for _node in CYCLE.nodes:
+    if _node.node_id == 'notes_recall':
+        continue
+    if _node.node_id == 'iterate':
+        _node = replace(_node, depends_on=('benchmark_settle',))
+    _cycle_38_nodes.append(_node)
+CYCLE = replace(CYCLE, version='3.8.0', nodes=tuple(_cycle_38_nodes),
+                description='v3.8.0: 笔记读取下沉到子轮 round_plan；iterate 恢复 benchmark_settle 前置边。')
+CYCLE_V3_8 = CYCLE
+
 CYCLE_V3 = Flow('project_cycle', '3.0.0', (
     Node('initialize', 'cycle.initialize'),
     Node('iterate', 'cycle.iteration_controller', ('initialize',)),
@@ -367,12 +403,17 @@ CYCLE_V3 = Flow('project_cycle', '3.0.0', (
     Node('message_sanitize', 'message.sanitizer', ('deduplicate',), continue_on_failure=True),
     Node('send', 'delivery.send_text', ('message_sanitize',), continue_on_failure=True),
     Node('text_ack', 'cycle.delivery_settle', ('send',), continue_on_failure=True),
-    Node('report', 'cycle.report_request', ('text_ack',), when_output='initialize.report_required'),
-    Node('pdf_fact_check', 'pdf.fact_adjudicate', ('report',), continue_on_failure=True,
+    Node('report', 'cycle.report_request', ('text_ack',), when_output='initialize.report_required',
+         parameters={'inline_report': True}),
+    # (2026-10-25 问题83f) 报告生成统一交给呈现层（presentation.report_draft →
+    # presentation.pdf_render）：LLM 撰写非模板化正文（自动附文献风格图/逐轮
+    # 迭代/主动学习资料），PDF 文件名跟随正文标题。原 pdf.format_five_section
+    # 固定五段模板会产出一律同名、无图的机械报告。
+    Node('report_draft', 'presentation.report_draft', ('report',), continue_on_failure=True,
          when_output='initialize.report_required'),
-    Node('pdf_format', 'pdf.format_five_section', ('pdf_fact_check',), continue_on_failure=True,
+    Node('report_pdf', 'presentation.pdf_render', ('report_draft',), continue_on_failure=True,
          when_output='initialize.report_required'),
-    Node('report_ack', 'cycle.delivery_settle', ('pdf_format',), continue_on_failure=True,
+    Node('report_ack', 'cycle.delivery_settle', ('report_pdf',), continue_on_failure=True,
          when_output='initialize.report_required'),
     Node('experience', 'cycle.memory_update', ('report_ack',), parameters={'kind': 'lesson'}),
     Node('growth', 'cycle.memory_update', ('experience',), parameters={'kind': 'growth'}),
@@ -672,10 +713,12 @@ def _improvement_flow_definitions(local_learning=True):
         ("narrative", "improvement.narrative", ("iterate_more",)),
         ("send_message", "delivery.send_text", ("narrative",)),
         ("improvement_message_ack", "cycle.delivery_settle", ("send_message",)),
-        ("render", "improvement.report", ("improvement_message_ack",)),
-        ("send_report", "delivery.send_pdf", ("render",)),
-        ("improvement_report_ack", "cycle.delivery_settle", ("send_report",)),
-        ("promote", "notes.promote", ("improvement_report_ack",),
+        # (2026-10-25 问题83l) 自进化/主动学习子流程不再独立生成 PDF 并投递——
+        # 学习与改进结论已写入 learning_summary.json / notes，由主流程最终轮
+        # 报告链（presentation.report_draft→pdf_render）统一汇总后一次性发送。
+        # 此前 improvement.report（旧模板）→ send_pdf 会造成"主动学习报告"等
+        # 第二份 PDF 与最终报告并存、且不遵循新呈现要求。
+        ("promote", "notes.promote", ("improvement_message_ack",),
          {"evidence_sources": ["outcome_settle", "memory_consolidate"]}),
         ("finish", "improvement.finish", ("promote",)),
     )
@@ -709,10 +752,9 @@ def _improvement_flow_definitions(local_learning=True):
             ('narrative','improvement.narrative',('iterate_more',)),
             ('send_message','delivery.send_text',('narrative',)),
             ('improvement_message_ack','cycle.delivery_settle',('send_message',)),
-            ('render','improvement.report',('improvement_message_ack',)),
-            ('send_report','delivery.send_pdf',('render',)),
-            ('improvement_report_ack','cycle.delivery_settle',('send_report',)),
-            ('promote','notes.promote',('improvement_report_ack',),
+            # (2026-10-25 问题83l) 同 self flow：学习子流程不再独立生成/投递 PDF，
+            # 结论并入最终报告。
+            ('promote','notes.promote',('improvement_message_ack',),
              {'evidence_sources': ['learning_settlement','learning_evaluate','judge']}),
             ('finish','improvement.finish',('promote',)))
 
@@ -728,9 +770,9 @@ def _improvement_flow_definitions(local_learning=True):
             flow_nodes.append(node)
         return Flow(name, version, tuple(flow_nodes), description, soft)
 
-    self_flow = build(self_nodes, 'self_improvement_cycle', '1.4.0' if local_learning else '1.1.0',
+    self_flow = build(self_nodes, 'self_improvement_cycle', '1.5.0' if local_learning else '1.1.0',
         'Internal-mechanism improvement driven by runtime observation; feeds shared autonomous_evolution child.')
-    learning_flow = build(learning_nodes, 'learning_improvement_cycle', '1.8.0' if local_learning else '1.2.0',
+    learning_flow = build(learning_nodes, 'learning_improvement_cycle', '1.9.0' if local_learning else '1.2.0',
         'External-learning driven improvement; reads user-supplied sources when given; '
         'feeds shared autonomous_evolution child. Soft-orchestrated baseline.',
         soft=True)

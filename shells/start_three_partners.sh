@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-ROOT="/mnt/e/work/partner"
-WORK_ROOT="/mnt/e/work/partner_workspace/instances"
+ROOT="~/partner"
+WORK_ROOT="~/partner_workspace/instances"
 PYTHON_BIN="/home/os/miniconda3/bin/python3"
 # Only instance 03 — instances 01 and 04 were removed
 INSTANCE_IDS=("03")
-LAUNCH_LOG="/mnt/e/work/partner_workspace/start_partner.log"
+LAUNCH_LOG="~/partner_workspace/start_partner.log"
 
 log() {
   local ts
@@ -29,7 +29,7 @@ start_instance() {
   fi
 
   rm -f "$lock_file" "$pid_file"
-  export PARTNER_HOME="/mnt/e/work/partner_workspace"
+  export PARTNER_HOME="~/partner_workspace"
   export PARTNER_PROJECT_INTERVAL_SEC="${PARTNER_PROJECT_INTERVAL_SEC:-1800}"
 
   log "[start] Partner ${instance_id} (project interval ${PARTNER_PROJECT_INTERVAL_SEC}s)"

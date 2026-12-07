@@ -6,7 +6,7 @@ sha256) recorded by the send node, so a line in this file is evidence of deliver
 rather than a claim about it.
 
 Usage:
-  python3 scripts/messaging/read_replies.py --workspace /mnt/e/work/partner_workspace [--limit 5]
+  python3 scripts/messaging/read_replies.py --workspace ~/partner_workspace [--limit 5]
                                   [--job job_xxx] [--grep TOKEN] [--json]
 """
 from __future__ import annotations

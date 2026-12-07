@@ -26,7 +26,7 @@
     "description_for_planner": "【生信】GWAS 关联分析专用Agent（PLINK 1.9）。输入：PLINK 格式数据前缀（--file 的 ped/map 或 --bfile 的 bed/bim/fam，不含扩展名）。输出：gwas_report.md（中文报告：显著位点表）+ gwas.assoc（全量关联表）。参数: prefix=PLINK数据前缀路径, output=输出目录。预计耗时 1-10 分钟（取决于变异数）。",
     "command": "/home/os/miniconda3/bin/python3",
     "preamble_args": [
-      "/mnt/e/work/partner/partner/agents/wrappers/plink_wrapper.py",
+      "~/partner/partner/agents/wrappers/plink_wrapper.py",
       "--output",
       "{output}"
     ],
@@ -38,7 +38,7 @@
     "inject_llm_credentials": false
   },
   "timeout": 900,
-  "health_check_cmd": "/mnt/e/work/partner_workspace/external/tools/plink/plink --version",
+  "health_check_cmd": "~/partner_workspace/external/tools/plink/plink --version",
   "install_info": {
     "method": "binary",
     "package": "plink1.9",

@@ -10,7 +10,7 @@ import json
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("job_id")
-    parser.add_argument("--workspace", default="/mnt/e/work/partner_workspace")
+    parser.add_argument("--workspace", default="~/partner_workspace")
     parser.add_argument("--output", default="")
     args = parser.parse_args()
     from partner.web.run_trace import trace_overview

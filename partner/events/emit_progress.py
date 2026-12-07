@@ -18,6 +18,14 @@ _PHASE_LABELS = {
     "flow_resumed": "恢复运行",
 }
 
+# 语义里程碑节点：只有这些节点完成才向用户播报（与
+# runtime/lifecycle_notifications._STANDARD_MILESTONE_NODES 保持一致）。
+# 其余 routine event 的"完成（10/41）"计数对用户是纯噪声，一律 suppressed。
+_MILESTONE_NODES = {
+    "assess", "benchmark_settle", "evolution_gate", "report_ack", "final_ack",
+    "execute", "settle", "synthesize",
+}
+
 
 def _clean(value: Any, limit: int = 180) -> str:
     text = re.sub(r"\s+", " ", str(value or "")).strip()
@@ -55,7 +63,42 @@ def _userify(text, limit=140):
     text = re.sub(r'项目周期', '项目流程', text)
     text = re.sub(r'子Flow|子流程|子流程', '子流程', text)
     text = re.sub(r'基线结果|baseline', '初始结果', text)
-    text = re.sub(r'\bFlow\b|\bEvent\b|flow_|event_', '', text)
+    # Additional machine-jargon cleanup surfaced by strict e2e audits (10-17):
+    text = re.sub(r'主动学习交接单', '上一步主动学习的落地任务', text)
+    text = re.sub(r'交接单', '待办交接', text)
+    text = re.sub(r'JSONL|jsonl', '经验记录', text)
+    text = re.sub(r'证据边界', '证据范围', text)
+    text = re.sub(r'not_executed|未执行', '未执行', text)
+    text = re.sub(r'no_改进方案|无改进方案', '未发现改进方案', text)
+    text = re.sub(r'阶段阶段总结', '总结', text)
+    # 语义替换必须在通用 snake_case 剥离之前做：round_0001/gate_passed 等
+    # 被通用剥离会变空，先替换成用户可读短语保住上下文（2026-10-18）。
+    text = re.sub(r'round_\d+', lambda m: f'第 {int(m.group()[6:])} 轮', text)
+    text = re.sub(r'input_consumption|consumption', '使用记录', text, flags=re.I)
+    text = re.sub(r'\bverify\b', '核验', text, flags=re.I)
+    text = re.sub(r'inconclusive', '尚未定论', text, flags=re.I)
+    text = re.sub(r'gate_passed', '检查通过', text, flags=re.I)
+    text = re.sub(r'required[=:]false', '非必需', text, flags=re.I)
+    text = re.sub(r'_gate\.json|gate\.json', '检查结果', text)
+    text = re.sub(r'round_evidence', '轮次记录', text)
+    text = re.sub(r'准入路径', '允许范围', text)
+    text = re.sub(r'冻结哈希', '内容指纹', text)
+    text = re.sub(r'程序片段|program fragment', '代码实现', text, flags=re.I)
+    text = re.sub(r'learning_handoff', '学习成果交接', text, flags=re.I)
+    # v5 进化门/审计类机器词（2026-10-18）：evolution_gate 的
+    # "只放行可复现且可独立评价的Partner机制缺陷" 是用户可见的机器表述。
+    text = re.sub(r'只放行|放行', '通过', text)
+    text = re.sub(r'可独立评价', '可独立验证', text)
+    text = re.sub(r'Partner机制缺陷|机制缺陷', '系统机制问题', text)
+    text = re.sub(r'自进化候选', '改进候选', text)
+    # 中文语境下 \b 边界不生效（Python re Unicode 模式把中文算作 \w），
+    # "当前Event业务轮快照" 中的 Event/Flow 需用 ASCII 边界处理。
+    # (2026-10-27 问题84c-6) 修复：此前把独立单词 Event/Flow 直接删成空串，
+    # 导致 "28 个业务 Event、1 个 Flow" 变成 "28 个业务 、1 个 "（84q PDF
+    # 收尾消息实证）。改为替换成中文词，只删除 flow_xxx/event_xxx 编号。
+    text = re.sub(r'(?<![A-Za-z0-9])Flow(?![A-Za-z0-9])', '流程', text)
+    text = re.sub(r'(?<![A-Za-z0-9])Event(?![A-Za-z0-9])', '环节', text)
+    text = re.sub(r'flow_[A-Za-z0-9_]+|event_[A-Za-z0-9_]+', '', text)
     # Strip only filename-like tokens (snake_case with an underscore, or
     # alphanumeric names with a file extension).  Proper nouns such as
     # arXiv / DYNOSAUR / PDF / QQ must survive user-facing messages.
@@ -86,10 +129,21 @@ def _recent_chat_for(ctx: Any, limit: int = 6, max_chars: int = 1500) -> str:
         return "(暂无)"
 
 
+_FLOW_USER_LABELS = {
+    'project_iteration': '项目迭代',
+    'project_research_cycle': '调研循环',
+    'research_explain': '调研讲解',
+    'self_improvement_cycle': '自我改进',
+    'active_learning': '主动学习',
+    'project_cycle_round': '项目轮次',
+}
+
+
 def lifecycle_compose(_ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
     """Turn one verified runtime transition into a concise Chinese update."""
     phase = str(params.get("lifecycle_phase") or "event_completed")
     flow_name = _clean(params.get("flow_name") or params.get("flow_type"), 60)
+    flow_label = _FLOW_USER_LABELS.get(flow_name or '')
     event_name = _userify(params.get("event_description") or params.get("event_type")
                            or params.get("node_id"), 90)
     summary = _userify(params.get("event_summary") or params.get("summary"), 180)
@@ -102,8 +156,10 @@ def lifecycle_compose(_ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
         # that can cut mid-word.
         request = _clean(str(params.get("request") or "").splitlines()[0], 150)
         message = f"已收到你的任务：{request}。" if request else "已收到你的任务。"
-        if flow_name:
-            message += f"将按“{flow_name}”流程执行，后续步骤会持续同步到网页和 QQ。"
+        if flow_label:
+            message += f"将按{flow_label}流程执行，后续步骤会持续同步到网页和 QQ。"
+        elif flow_name:
+            message += "我会按照既定流程逐步推进，后续进展会持续同步给你。"
     elif phase == "flow_planned":
         nodes = [_clean(x, 45) for x in params.get("planned_events") or []]
         nodes = [x for x in nodes if x]
@@ -219,9 +275,34 @@ def lifecycle_compose(_ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
                     if urls: message+=f"；来源：{_clean(urls[0],100)}"
                     message+='。学习成果供下一轮研究参考，实际效果需后续验证。'
         else:
-            message = f"{_PHASE_LABELS[phase]}：{flow_name or '当前 Flow'}。"
-            if summary:
-                message += summary + "。"
+            # Generic flow completion/failure.  State the real artifacts when
+            # they exist; never emit the mechanism line "当前流程；全部 Event
+            # 已完成" — an empty status line invites the LLM publish gate to
+            # invent a failure that the facts do not support.
+            mf = params.get('milestone_facts')
+            mf = mf if isinstance(mf, dict) else {}
+            artifacts = [str(v).rsplit('/', 1)[-1] for v in (mf.get('artifacts') or [])]
+            artifacts = [a for a in artifacts if a][:3]
+            name = flow_name or '当前任务'
+            if phase == 'flow_failed':
+                label = flow_label or _userify(name, 40) or '当前任务'
+                message = f"{label}未完成："
+                clean_summary = _userify(summary, 160)
+                if clean_summary and not re.search(
+                        r'Traceback|RuntimeError|NameError|TypeError|KeyError|ValueError|'
+                        r'Exception|at \w+:\d+', clean_summary, re.I):
+                    message += clean_summary + "。"
+                else:
+                    message += '执行遇到问题，原因已记录；详情见网页端运行追踪，可稍后重试。'
+            elif artifacts:
+                message = (f"流程已完成：{name}，产出{'、'.join(artifacts)}。"
+                           if len(artifacts) == 1
+                           else f"流程已完成：{name}，产出{'、'.join(artifacts)}。")
+                finding = _userify(mf.get('finding'), 120)
+                if finding and not re.search(r'已完成相关数据文件记录|数据文件记录', finding):
+                    message += f"主要结论：{finding}。"
+            else:
+                message = f"流程已完成：{name}。"
     elif phase == 'event_failed':
         # Event-level failures are mechanism noise to the user: never relay a
         # raw Traceback.  Distinguish external-access failures (say honestly
@@ -247,10 +328,20 @@ def lifecycle_compose(_ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
                        if clean_reason
                        else '上一步未完成：执行出现异常，原因已记录，可稍后重试或查看网页端运行追踪。')
     else:
-        subject = event_name or _clean(params.get("node_id"), 60) or "当前 Event"
+        # v5（2026-10-18）：routine event 的"完成（10/41）：<headline原文>"计数消息
+        # 对用户是纯噪声（"只放行可复现且可独立评价的Partner机制缺陷"这类内部表述），
+        # 非里程碑 event_completed 一律不产出消息（suppressed）；只有语义里程碑
+        # （assess/execute/settle/evolution_gate 等）才向用户播报。
+        _node = str(params.get("node_id") or "")
+        if phase == "event_completed" and _node not in _MILESTONE_NODES:
+            return {"ok": True, "suppressed": True, "status": "completed",
+                    "message": "", "summary": "",
+                    "semantic_output": {"suppressed_reason": "routine_event_noise",
+                                        "node_id": _node}}
+        subject = event_name or _clean(params.get("node_id"), 60) or "当前任务"
         label = _PHASE_LABELS.get(phase, '进展')
-        position = f"（{index}/{total}）" if index and total else ""
-        message = f"{label}{position}：{subject}。"
+        # 去掉"（10/41）"式内部计数：用户不需要知道第几个事件，只需要知道发生了什么。
+        message = f"{label}：{subject}。"
         if summary and phase != "event_started":
             message += summary + "。"
         if next_event and phase in {"event_completed", "event_waiting", "event_failed"}:

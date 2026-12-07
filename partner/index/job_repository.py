@@ -134,11 +134,34 @@ def _now() -> float:
 
 
 def init(project_root):
+    from .runtime_storage import _check_native, workspace_dir
     legacy = Path(project_root) / "jobs.db"
     if legacy.exists():
-        from .runtime_storage import _check_native
-        _check_native(legacy.parent)
-        db_path = legacy
+        # (2026-10-27 问题84c-4) 空库残留（单元测试/中断写入留下的 0 表
+        # jobs.db）会让 init 走 legacy 分支，随后 _check_native 在 9p/drvfs
+        # 挂载（/mnt/e）上直接抛错 → 消息派发全部失败（84o/84p 实证）。
+        # 空库无数据价值：删除并回退到 Linux 原生 runtime 目录；只有真正
+        # 含 schema 表的库才走 legacy + 9p 检查。
+        try:
+            conn = sqlite3.connect(str(legacy))
+            try:
+                cur = conn.cursor()
+                cur.execute("SELECT name FROM sqlite_master WHERE type='table' LIMIT 1")
+                has_table = cur.fetchone() is not None
+            finally:
+                conn.close()
+        except Exception:
+            has_table = False
+        if not has_table:
+            try:
+                legacy.unlink()
+            except OSError:
+                pass
+            ws_dir = workspace_dir(project_root)
+            db_path = ws_dir / "jobs.db"
+        else:
+            _check_native(legacy.parent)
+            db_path = legacy
     else:
         ws_dir = workspace_dir(project_root)
         db_path = ws_dir / "jobs.db"
@@ -624,7 +647,7 @@ class JobRepository:
         try:
             conn.execute("BEGIN")
             row = conn.execute(
-                "SELECT status, fencing_token FROM jobs WHERE job_id = ?",
+                "SELECT status, fencing_token, flow_id FROM jobs WHERE job_id = ?",
                 (job_id,),
             ).fetchone()
             if row is None:
@@ -646,6 +669,37 @@ class JobRepository:
                 (job_id, now, actor, row["status"], row["fencing_token"]),
             )
             conn.execute("COMMIT")
+            # (2026-10-25) 双存储一致性 + 级联终态化：worker 从 JSON job 文件
+            # 读状态（不读 SQLite），取消信号必须同步到 JSON，否则已持有锁的
+            # worker 感知不到取消，会把 flow 跑完继续发消息（幽灵刷屏根因）。
+            # 同时级联终态化关联 flow，双重保险。
+            if self.project_root is not None:
+                jobs_json = self.project_root / "state/application/jobs" / f"{job_id}.json"
+                try:
+                    if jobs_json.is_file():
+                        jdata = json.loads(jobs_json.read_text(encoding="utf-8"))
+                        jdata["cancel_requested"] = 1
+                        if jdata.get("status") not in ("completed", "failed", "cancelled"):
+                            jdata["status"] = "cancelled"
+                        jobs_json.write_text(
+                            json.dumps(jdata, ensure_ascii=False, indent=2),
+                            encoding="utf-8")
+                except (OSError, ValueError):
+                    pass
+                flow_id = row["flow_id"] if "flow_id" in row.keys() else None
+                if flow_id:
+                    flow_json = self.project_root / "state/event_flows" / f"{flow_id}.json"
+                    try:
+                        if flow_json.is_file():
+                            fdata = json.loads(flow_json.read_text(encoding="utf-8"))
+                            if fdata.get("status") not in ("completed", "failed", "cancelled"):
+                                fdata["status"] = "cancelled"
+                                fdata["cancel_reason"] = "cascade_from_job_cancel"
+                            flow_json.write_text(
+                                json.dumps(fdata, ensure_ascii=False, indent=2),
+                                encoding="utf-8")
+                    except (OSError, ValueError):
+                        pass
             return True
         except Exception:
             conn.execute("ROLLBACK")

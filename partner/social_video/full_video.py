@@ -11,7 +11,7 @@ from .events import write_json, digest
 
 
 def python_runtime():
-    path = Path('/mnt/e/work/partner_workspace/tools/social_video_env/bin/python')
+    path = Path('~/partner_workspace/tools/social_video_env/bin/python')
     if not path.exists():
         raise RuntimeError('social_video_env is not installed')
     return str(path)

@@ -142,11 +142,42 @@ class QQQfficialBridge:
 
     def _start_message_agent(self) -> None:
         """Start the asynchronous inbound message thread (chat / control /
-        task classification).  Failure must never take the QQ bridge down."""
+        task classification).  Failure must never take the QQ bridge down.
+
+        (2026-10-21) Unified backend: the message classifier follows the
+        same config (partner_config.json agent.backend) as workers instead of
+        the old hard-coded DirectAdapter (cloud).  ollama_lite -> local LLM.
+        """
         try:
-            from partner.adapters.adapter import DirectAdapter
+            from partner.adapters.adapter import create_adapter, DirectAdapter
             from partner.messaging.message_agent import MessageAgent
-            adapter = DirectAdapter(workspace_path=self.workspace)
+            backend = "ollama_lite"
+            try:
+                # (2026-10-25) 实例目录（instances/01/config/）不放置 config，
+                # 全部权威配置在 root（partner_workspace/config/）。此前只查
+                # workspace 内 config，找不到就落默认 ollama_lite——deploy 一旦
+                # 注入 ollama env，OllamaLiteAdapter 构造成功，classify 去调本地
+                # ollama 返回占位符，用户看到假"收到"。现在回退 root config。
+                candidates = [Path(self.workspace) / "config" / "partner_config.json",
+                              Path(self.root) / "config" / "partner_config.json"]
+                cfg = {}
+                for _c in candidates:
+                    if _c.is_file():
+                        cfg = json.loads(_c.read_text(encoding="utf-8"))
+                        break
+                if cfg:
+                    backend = (cfg.get("agent") or {}).get("backend") or backend
+            except Exception:  # noqa: BLE001
+                pass
+            try:
+                if backend == "direct":
+                    adapter = DirectAdapter(workspace_path=str(self.workspace))
+                else:
+                    adapter = create_adapter(backend, workspace_path=str(self.workspace))
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("message-agent adapter %r failed (%s); fallback DirectAdapter",
+                               backend, exc)
+                adapter = DirectAdapter(workspace_path=str(self.workspace))
             agent = MessageAgent(
                 self.root, instance_id=self.instance_id,
                 workspace=self.workspace, adapter=adapter,
@@ -332,10 +363,12 @@ class QQQfficialBridge:
             if not self._reply(msg, "收到，但消息入队失败：" + str(exc)[:120]):
                 self._record_reply_failure(msg.msg_id, "inbox_failed")
             return
-        # No deterministic warm reply here: ALL user-visible replies come
-        # from the LLM (MessageAgent classification).  The QQ event loop is
-        # never blocked on a model call; the MessageAgent thread replies
-        # within a few seconds.
+        # (2026-10-22, 问题54-2) 零 LLM 即刻回执：此前"所有回复都来自 LLM 分类"，
+        # 分类 30s 超时占位符或受理链 critic LLM 失败时，用户消息发出后完全无反馈
+        # （实测 23:23 消息无任何回复）。入队成功即回一条确定性模板，保证秒级反馈；
+        # 正式受理回执（"已收到你的任务…"）由 service.submit accepted 通知零 LLM 必达。
+        if not self._reply(msg, "收到，正在读取你的消息，稍后给你回复。"):
+            self._record_reply_failure(msg.msg_id, "fast_ack")
 
     def _handle_special_command(self, text: str, _msg: QQMessage) -> str | None:
         command = text.strip()
@@ -562,6 +595,11 @@ class QQQfficialBridge:
                             os.replace(path, path.with_suffix(suffix))
                             continue
                         if not application_delivery_due(value, time.time()): continue
+                        # (2026-10-28 问题84c 后续) 无收件人的消息（历史遗留或
+                        # delivery 层未回退成功）没有投递目标，跳过而不是记
+                        # retry_wait 无限退避；避免 poller 空转并污染队列。
+                        if not str(value.get("to_user") or "").strip():
+                            continue
                         from partner.presentation.notifications import stale_progress
                         if stale_progress(path,value):
                             value['delivery_state']='superseded';value['suppression_reason']='newer pending progress for same request'
@@ -629,31 +667,42 @@ class QQQfficialBridge:
             write_json(path,value)
         pdfs = list(value.get('pdf_artifacts') or [])[:1]
         if pdfs and not value.get('pdf_delivered'):
-            pdf = Path(str(pdfs[0]))
-            if not pdf.is_file():
-                return False
-            pdf_bytes = pdf.read_bytes()
-            import hashlib
-            actual_sha = hashlib.sha256(pdf_bytes).hexdigest()
-            expected_sha = str(value.get('pdf_sha256') or '')
-            if expected_sha and actual_sha != expected_sha:
-                value['pdf_version_error'] = {
-                    'reason': 'sha_mismatch', 'expected': expected_sha,
-                    'actual': actual_sha, 'path': str(pdf), 'at': time.time()}
+            pdf_ref = str(pdfs[0])
+            # (2026-10-19) The bridge uploads local files only.  A remote URL
+            # artifact (e.g. https://arxiv.org/pdf/...) can never be delivered
+            # here; skipping it is terminal so the message ships without it
+            # instead of burning retries and ending up delivery_state=blocked.
+            low = pdf_ref.lower()
+            if low.startswith('http://') or low.startswith('https://'):
+                value.setdefault('pdf_skipped', []).append({
+                    'ref': pdf_ref, 'reason': 'url_not_local', 'at': time.time()})
                 write_json(path, value)
-                return False
-            if not self.send_file_proactive(user, pdf_bytes, file_name=pdf.name):
-                return False
-            bot = getattr(self, "_bot", None)
-            receipt = (bot.get_last_api_post_receipt()
-                       if bot and hasattr(bot, "get_last_api_post_receipt") else {})
-            value['pdf_delivered'] = True
-            value.setdefault('component_acks',[]).append({
-                'kind':'pdf', 'filename':pdf.name, 'sha256':actual_sha,
-                'size_bytes':len(pdf_bytes), 'at':time.time(),
-                'http_status':receipt.get('http_status'),
-                'platform_message_id':receipt.get('platform_message_id') or ''})
-            write_json(path, value)
+            else:
+                pdf = Path(pdf_ref)
+                if not pdf.is_file():
+                    return False
+                pdf_bytes = pdf.read_bytes()
+                import hashlib
+                actual_sha = hashlib.sha256(pdf_bytes).hexdigest()
+                expected_sha = str(value.get('pdf_sha256') or '')
+                if expected_sha and actual_sha != expected_sha:
+                    value['pdf_version_error'] = {
+                        'reason': 'sha_mismatch', 'expected': expected_sha,
+                        'actual': actual_sha, 'path': str(pdf), 'at': time.time()}
+                    write_json(path, value)
+                    return False
+                if not self.send_file_proactive(user, pdf_bytes, file_name=pdf.name):
+                    return False
+                bot = getattr(self, "_bot", None)
+                receipt = (bot.get_last_api_post_receipt()
+                           if bot and hasattr(bot, "get_last_api_post_receipt") else {})
+                value['pdf_delivered'] = True
+                value.setdefault('component_acks',[]).append({
+                    'kind':'pdf', 'filename':pdf.name, 'sha256':actual_sha,
+                    'size_bytes':len(pdf_bytes), 'at':time.time(),
+                    'http_status':receipt.get('http_status'),
+                    'platform_message_id':receipt.get('platform_message_id') or ''})
+                write_json(path, value)
         return True
 
     def _record_delivery_ack(self, payload: dict, path: Path) -> None:
@@ -685,8 +734,9 @@ class QQQfficialBridge:
         try:
             from partner.runtime.iteration_receipts import write_request_receipts
             job_path = Path(self.root) / "state/application/jobs" / f"{payload.get('job_id')}.json"
-            job = json.loads(job_path.read_text(encoding="utf-8"))
-            write_request_receipts(self.root, job["root_event_id"])
+            if job_path.is_file():
+                job = json.loads(job_path.read_text(encoding="utf-8"))
+                write_request_receipts(self.root, job["root_event_id"])
         except Exception:
             logger.exception("Delivery ACK saved; iteration projection refresh failed")
 

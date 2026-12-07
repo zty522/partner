@@ -126,7 +126,7 @@ def _latest_external_reference(instance_id: str) -> list[str]:
     pointing at the project's own canonical files plus a sibling project,
     so the cycle is reproducible and verifiable in tests."""
     project_id = PROJECTS[instance_id][0]
-    base = Path("/mnt/e/work/partner_workspace/share/projects") / project_id
+    base = Path("~/partner_workspace/share/projects") / project_id
     refs: list[str] = []
     for rel in ("project_brief.md", "state.md", "project_contract.json"):
         cand = base / rel
@@ -260,7 +260,7 @@ def _run_cycle(workspace: Path, instance_id: str) -> dict:
 
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--workspace", default="/mnt/e/work/partner_workspace")
+    parser.add_argument("--workspace", default="~/partner_workspace")
     args = parser.parse_args()
     workspace = Path(workspace_root(args.workspace))
     enabled = enabled_instances(workspace)

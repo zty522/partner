@@ -7,6 +7,7 @@ from typing import Any
 import asyncio
 import hashlib
 import json
+import os
 
 from .catalog import EventCatalog
 from .flows import EventFlowController, EventFlowDefinition, EventFlowState
@@ -122,11 +123,34 @@ class EventFlowRunner:
                         event_id=event.event_id, event_type=node.event_type,
                         inputs=params, status="running", attempt=attempt)
         event_timeout = max(1, int(event_definition.timeout_seconds))
+        # (2026-10-19) 300s 默认超时对本地 27B 推理频繁误杀（01 实测 Event
+        # exceeded 300s 失败）。原 900s 放大靠 backend/adapter 名含 'ollama'
+        # 判断，但实际 backend 名是 hermes/direct（端点才指向 ollama），
+        # 放大从不触发。改为：LLM 事件无条件放大到 900s，深度场景进一步
+        # 以 PARTNER_OLLAMA_DEEP_TIMEOUT_SEC（默认 1500s）为准——本地 27B
+        # 单次调用 5-10min、plan 等多 LLM 调用事件合计可超 900s，写死 900
+        # 会让 event_worker 看门狗（1500s）形同虚设、事件被 runner 先熔断。
+        if getattr(event_definition, 'execution_method', '') == 'llm':
+            # (2026-10-28 提速) qwen 云 API（direct backend）单次调用 2-3s，
+            # 深度节点（judge/publish_gate/narrative）也在 60-120s 内完成。
+            # 原 DEEP 默认 1500s 让 LLM 事件看门狗最长等 25+ 分钟才判失败
+            # （"停滞等待"根源）。对云 API 把深度超时收到 300s：超时 5 分钟
+            # 即失败并快速重试，不再 26 分钟干等。本地 ollama 场景可经
+            # PARTNER_OLLAMA_DEEP_TIMEOUT_SEC 显式调大（config 一处切换）。
+            try:
+                _deep_env = int(float(os.environ.get("PARTNER_OLLAMA_DEEP_TIMEOUT_SEC", "300")))
+            except Exception:
+                _deep_env = 300
+            event_timeout = max(event_timeout, 300, _deep_env)
         job_deadline = float(getattr(ctx, "job_deadline_epoch", 0) or 0)
         if job_deadline:
             event_timeout = max(1, min(event_timeout, int(max(1, job_deadline - time.time()))))
         if hasattr(ctx, "__dict__"):
             ctx.event_deadline = time.monotonic() + event_timeout
+            # (2026-10-24 问题62) 事件超时可取消标志：超时后 runner 置位，
+            # handler 内的下一次 call_model 读到即抛 TimeoutError 快速退出线程，
+            # 释放 gate / HTTP 连接，消灭"超时后线程仍跑（zombie holder）"。
+            ctx.event_cancelled = False
         try:
             if iscoroutinefunction(event_definition.handler):
                 invocation = event_definition.handler(ctx, params)
@@ -138,17 +162,39 @@ class EventFlowRunner:
                 value = await value
             output = dict(value or {})
         except asyncio.TimeoutError:
+            # (2026-10-24 问题62) 置可取消标志：让 handler 内仍在跑的
+            # call_model 立即失败退出线程（而非挂到 HTTP 超时 2400s），
+            # 尽快释放 gate 与 ollama 连接。
+            if hasattr(ctx, "__dict__"):
+                ctx.event_cancelled = True
             output = {
                 "ok": False, "status": "failed",
                 "error": f"Event exceeded {event_timeout}s effective timeout",
                 "failure_class": "runtime",
                 "mechanism": f"event_timeout/{node.event_type}",
             }
+            # (2026-10-18) asyncio.to_thread 的 handler 线程无法从外部中断：
+            # wait_for 超时只取消外层 task，线程里的调用（尤其长 IO）可能仍在跑，
+            # 阻塞执行器线程。记录悬挂警告供观测；handler 内 call_model 已带
+            # event_deadline 检查、HTTP 调用带 timeout，悬挂窗口受控。
+            import warnings as _w
+            _w.warn(f"event {node.event_type} timed out after {event_timeout}s; "
+                    f"handler thread may still be running (not cancellable)",
+                    RuntimeWarning, stacklevel=2)
+            if event_definition.max_attempts > 1:
+                # Segmented-retry Events (e.g. autoevolution.track_regression:
+                # a bounded 300s polling window that resumes from persisted
+                # track_state.json) must be re-dispatched on a window timeout
+                # instead of dying as a terminal failure.  max_attempts bounds
+                # the total retry budget, and idempotency makes resumption safe.
+                output["retryable"] = True
         except Exception as exc:
+            import traceback as _tb
             output = {"ok": False, "status": "failed",
                       "error": f"{type(exc).__name__}: {exc}",
                       "failure_class": "event_handler",
-                      "mechanism": f"event/{node.event_type}"}
+                      "mechanism": f"event/{node.event_type}",
+                      "traceback": _tb.format_exc(limit=12)[-2000:]}
         # Public, secret-free receipt for every successful or failed LLM Event.
         # token_usage is redacted in user-facing traces, so provider/model
         # identity needs its own audit field. Token COUNTS are not content:
@@ -289,7 +335,11 @@ class EventFlowRunner:
             return state
         if state.orchestration_attempts >= 2:
             return state
-        triggered = (terminal == "failed") or (state.orchestration_attempts == 0)
+        triggered = (terminal == "failed")
+        # (2026-10-28 提速) 原逻辑在第一个节点完成时也强制评估一次（每 flow 至多
+        # 2 次 LLM 调用、每次 1-3 分钟），但软编排从未带来可观察收益（历史无任何
+        # keep/adjust/switch 生效记录）。改为仅节点失败时评估，把每轮省下的一次
+        # LLM 调用留给真正执行，超时风险也随评估次数减半而降低。
         if not triggered:
             return state
         from partner.events.orchestration import orchestration_assess

@@ -85,7 +85,7 @@ def load_ollama_pool_config(workspace: str) -> dict:
             "endpoints": [{
                 "name": "legacy_dynamic",
                 "base_url": legacy_dynamic.get("base_url", ""),
-                "models": legacy_dynamic.get("models") or ["qwen3:1.7b", "qwen3:4b", "qwen2.5:14b", "llama3.3:7b", "qwen2.5:7b"],
+                "models": legacy_dynamic.get("models") or ["qwen3.6:27b", "qwen3.6:27b", "qwen2.5:14b", "llama3.3:7b", "qwen3.6:27b"],
                 "enabled": True,
             }],
         }
@@ -99,7 +99,7 @@ def load_ollama_pool_config(workspace: str) -> dict:
             "endpoints": [{
                 "name": "env",
                 "base_url": env_base,
-                "models": _split_models(os.getenv("PARTNER_OLLAMA_POOL_MODELS") or os.getenv("PARTNER_OLLAMA_MODEL") or "qwen3:1.7b,qwen3:4b,qwen2.5:14b,llama3.3:7b,qwen2.5:7b"),
+                "models": _split_models(os.getenv("PARTNER_OLLAMA_POOL_MODELS") or os.getenv("PARTNER_OLLAMA_MODEL") or "qwen3.6:27b"),
                 "enabled": True,
             }],
         }
@@ -121,7 +121,7 @@ def load_ollama_pool_config(workspace: str) -> dict:
             os.getenv("PARTNER_OLLAMA_AUTO_MODELS")
             or os.getenv("PARTNER_OLLAMA_POOL_MODELS")
             or os.getenv("PARTNER_OLLAMA_MODEL")
-            or "qwen3:1.7b,qwen3:4b,qwen2.5:14b,llama3.3:7b,qwen2.5:7b,qwen2.5:0.5b"
+            or "qwen3.6:27b"
         )
         for name, base_url in DEFAULT_LOCAL_ENDPOINTS:
             if base_url not in seen_urls:
@@ -228,8 +228,12 @@ def _probe_chat(base_url: str, model: str, timeout: float) -> tuple[bool, str]:
         return False, f"{type(exc).__name__}: {str(exc)[:160]}"
 
 
-def select_ollama(workspace: str, purpose: str) -> OllamaSelection | None:
-    """Probe configured Ollama endpoints in order.  Returns None on fallback."""
+def select_ollama(workspace: str, purpose: str, *, chat_probe: bool = True) -> OllamaSelection | None:
+    """Probe configured Ollama endpoints in order.  Returns None on fallback.
+
+    (问题50) chat_probe=False 时只做 tags 探活（秒回、不占推理资源），供外层
+    监督环心跳使用；真实调用路径保留 chat probe 验证模型实际可推理。
+    """
     cfg = load_ollama_pool_config(workspace)
     mode = cfg["mode"]
     if not cfg["enabled"] or not purpose_allowed(mode, purpose):
@@ -248,7 +252,7 @@ def select_ollama(workspace: str, purpose: str) -> OllamaSelection | None:
             continue
         name = str(endpoint.get("name") or endpoint.get("base_url") or "ollama").strip()
         base_url = str(endpoint.get("base_url") or "").strip().rstrip("/")
-        models = _split_models(endpoint.get("models") or endpoint.get("model") or cfg.get("models") or "qwen3:1.7b,qwen3:4b,qwen2.5:14b,llama3.3:7b,qwen2.5:7b")
+        models = _split_models(endpoint.get("models") or endpoint.get("model") or cfg.get("models") or "qwen3.6:27b")
         if not base_url or not models:
             probe_results.append({"endpoint": name, "ok": False, "reason": "missing_base_url_or_models"})
             continue
@@ -261,7 +265,9 @@ def select_ollama(workspace: str, purpose: str) -> OllamaSelection | None:
             if model not in available:
                 probe_results.append({"endpoint": name, "model": model, "ok": False, "reason": "model_not_installed"})
                 continue
-            ok, reason = _probe_chat(base_url, model, cfg["probe_timeout_sec"])
+            ok, reason = True, "tags_ok"
+            if chat_probe:
+                ok, reason = _probe_chat(base_url, model, cfg["probe_timeout_sec"])
             probe_results.append({"endpoint": name, "base_url": base_url, "model": model, "ok": ok, "reason": reason})
             if ok:
                 selection = OllamaSelection(
@@ -338,7 +344,7 @@ def heartbeat_probe(workspace: str, purpose: str = "report") -> dict:
                 "auto_discovered": bool(endpoint.get("auto_discovered")),
             })
             continue
-        models = _split_models(endpoint.get("models") or endpoint.get("model") or "qwen3:1.7b,qwen3:4b,qwen2.5:14b,llama3.3:7b,qwen2.5:7b")
+        models = _split_models(endpoint.get("models") or endpoint.get("model") or "qwen3.6:27b")
         usable = [model for model in models if model in available]
         row = {
             "endpoint": name,

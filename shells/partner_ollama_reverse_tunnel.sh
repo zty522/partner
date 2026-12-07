@@ -5,7 +5,7 @@ set -euo pipefail
 #
 # Usage:
 #   scripts/partner_ollama_reverse_tunnel.sh hermes-tiOA
-#   scripts/partner_ollama_reverse_tunnel.sh ubuntu@203.0.113.10
+#   scripts/partner_ollama_reverse_tunnel.sh ubuntu@<ip>
 #
 # Requirement:
 #   Ollama is running on this computer at 127.0.0.1:11434.

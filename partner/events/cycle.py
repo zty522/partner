@@ -317,14 +317,32 @@ def input_resolve(ctx, params):
             explicit.append(str(path))
     # user_sources: links AND local paths the intake router extracted from the
     # request text.  Files are hash-bound inputs like any attachment; folders
-    # are expanded downstream by source_retrieve (local project browsing).
+    # are expanded HERE as concrete files (v12, 问题81-2) instead of waiting for
+    # source_retrieve: a project_iteration round whose input is the project
+    # directory (e.g. /mnt/e/work/projects/age_prediction with data/) must see
+    # the actual data files in input_resolve, otherwise execute judges
+    # no_input_source and the round cannot run.  Expansion is bounded and only
+    # admits data-like suffixes that a research round can actually consume.
+    _DATA_SUFFIXES = {'.csv', '.tsv', '.txt', '.json', '.jsonl', '.md', '.tsv.gz', '.csv.gz', '.npy', '.npz'}
     for row in params.get('user_sources') or []:
         value = (row.get('url') or row.get('target') or '') if isinstance(row, dict) else str(row)
         value = str(value).strip()
         if value.startswith('/') and '*' not in value:
-            if Path(value).is_file():
+            p = Path(value)
+            if p.is_file():
                 candidates.append(value)
                 explicit.append(value)
+            elif p.is_dir():
+                # bounded recursive scan of the project folder
+                for f in p.rglob('*'):
+                    if f.is_file() and f.suffix.lower() in _DATA_SUFFIXES:
+                        try:
+                            if f.stat().st_size <= 100_000_000:
+                                candidates.append(str(f))
+                        except OSError:
+                            continue
+                    if len(candidates) >= 60:
+                        break
     try:
         from partner.index.resource_catalog import ResourceCatalog
         catalog = ResourceCatalog(ctx.workspace)
@@ -335,13 +353,78 @@ def input_resolve(ctx, params):
     except Exception:
         pass
     job_id = str(getattr(ctx, "job_id", "") or "")
-    def _same_job(text):
+    # v12（问题81-1 跨轮产物证据断链）：上一轮同项目 job 的真实产物必须能
+    # 进入本轮输入（续轮/学习交接的载体），否则 reflect/verify 只看到本轮
+    # 局部状态，把已核实的上轮成果误判为"没有读取核实"。过滤条件从
+    # "必须是当前 job"放宽为"当前 job 或同项目 job"：不同项目的产物仍排除
+    # （防止跨项目污染，保持 修复A 的初衷）。
+    _project = str(params.get('project_id') or contract.get('project_id') or '')
+    _proj_cache = {}
+    def _same_project(text):
         if '/state/event_runtime/work/job_' not in text:
             return True
         m = re.search(r'/work/(job_[a-f0-9]{16})/', text)
-        return bool(m) and m.group(1) == job_id
+        if not m:
+            return True
+        other = m.group(1)
+        if other == job_id:
+            return True
+        if other in _proj_cache:
+            return _proj_cache[other]
+        try:
+            from partner.index.job_repository import init as _init_jobs
+            repo = _init_jobs(ctx.workspace)
+            rec = repo.get_record(other) or {}
+            other_proj = str(rec.get('project_id') or rec.get('dispatch_target') or '')
+            # 历史 job 的 project_id 可能记录不准（如 age_prediction 任务被记成
+            # literature_github_learning）；只要 job 的 request/标题提到当前项目名
+            # 就按同项目放行，避免跨轮产物证据断链。
+            _req = str(rec.get('request') or rec.get('title') or '')
+        except Exception:
+            other_proj = ''
+            _req = ''
+        same = (other_proj == _project) or bool(_project and _project in _req)
+        _proj_cache[other] = same
+        return same
+    # v13（2026-10-26 问题83p）：用户任务常不带路径（测试消息只写"age_prediction
+    # 项目"），input_resolve 的显式/索引候选可能为空，execute 因而只能去空项目
+    # 目录碰运气→failed。补齐"同项目最近已完成 job 的真实产物"候选源：
+    # 扫描 event_runtime/work 下最近 job 的 flow 子目录数据文件（仍经
+    # _same_project 过滤，不同项目排除），让 execute 能复用上一轮真实结果
+    # （如 83o 的 internal_vs_external_metrics.json），否则跨 Job 冻结边界
+    # 会把唯一数据源拦掉、整轮 failed。
+    _work_root = Path(ctx.workspace) / 'state/event_runtime/work'
+    try:
+        if _work_root.is_dir():
+            _seen_work = set()
+            _recent_jobs = sorted(
+                (p for p in _work_root.glob('job_*') if p.is_dir()),
+                key=lambda p: p.stat().st_mtime, reverse=True)[:40]
+            for _jd in _recent_jobs:
+                for _fd in _jd.glob('*/'):
+                    if not _fd.is_dir():
+                        continue
+                    for _f in _fd.rglob('*'):
+                        if _f.is_file() and _f.suffix.lower() in _DATA_SUFFIXES:
+                            _s = str(_f)
+                            if _s in _seen_work:
+                                continue
+                            _seen_work.add(_s)
+                            try:
+                                if _f.stat().st_size <= 100_000_000:
+                                    candidates.append(_s)
+                            except OSError:
+                                continue
+                        if len(candidates) >= 60:
+                            break
+                    if len(candidates) >= 60:
+                        break
+                if len(candidates) >= 60:
+                    break
+    except OSError:
+        pass
     before = len(candidates)
-    candidates = [c for c in candidates if _same_job(c)]
+    candidates = [c for c in candidates if _same_project(c)]
     filtered_cross_job = before - len(candidates)
     resolved = []
     for raw in dict.fromkeys(candidates):
@@ -436,15 +519,35 @@ def input_eligibility(ctx, params):
             'limitations': ['not admitted by the frozen corpus gate'],
         }
         job_id = str(getattr(ctx, "job_id", "") or "")
-        def _same_job(text):
+        _project = str(params.get('project_id') or (params.get('intent_contract') or {}).get('project_id') or '')
+        _proj_cache = {}
+        def _same_project(text):
             if '/state/event_runtime/work/job_' not in text:
                 return True
             m = re.search(r'/work/(job_[a-f0-9]{16})/', text)
-            return bool(m) and m.group(1) == job_id
-        if not _same_job(path):
+            if not m:
+                return True
+            other = m.group(1)
+            if other == job_id:
+                return True
+            if other in _proj_cache:
+                return _proj_cache[other]
+            try:
+                from partner.index.job_repository import init as _init_jobs
+                repo = _init_jobs(ctx.workspace)
+                rec = repo.get_record(other) or {}
+                other_proj = str(rec.get('project_id') or rec.get('dispatch_target') or '')
+                _req = str(rec.get('request') or rec.get('title') or '')
+            except Exception:
+                other_proj = ''
+                _req = ''
+            same = (other_proj == _project) or bool(_project and _project in _req)
+            _proj_cache[other] = same
+            return _proj_cache[other]
+        if not _same_project(path):
             decision['eligible'] = False
-            decision['reason'] = 'cross-job artifact excluded from admission'
-            decision['limitations'] = (decision.get('limitations') or []) + ['cross-job artifact']
+            decision['reason'] = 'cross-project artifact excluded from admission (same-project prior-round artifacts are allowed)'
+            decision['limitations'] = (decision.get('limitations') or []) + ['cross-project artifact']
         decision['eligible'] = bool(decision.get('eligible')) and Path(path).is_file()
         decisions.append(decision)
     eligible = [row for row in decisions if row.get('eligible')]
@@ -548,21 +651,34 @@ def round_design(ctx, params):
         '你在设计当前项目下一轮的Event Flow蓝图。改进对象只能是用户项目；科学指标、模型、数据和实验属于项目迭代。'
         '不得把项目RMSE等指标问题写成Partner自进化。依据上一轮Settlement和主动学习handoff选择一个可证伪动作。'
         '只使用允许的Event序列：memory.context_recall -> project.state_inspect -> project.plan_propose -> '
-        'core.state_build -> core.latent_forecast/core.jev_evaluate -> core.commitment_freeze -> '
+        'core.state_build -> core.commitment_freeze -> '
+        '(active_learning.source_retrieve / active_learning.source_read 仅当本轮需要检索或读取外部文献/论文/代码时) -> '
         'project.action_execute -> project.input_consumption_verify -> project.outcome_verify -> '
         'project.outcome_reflect -> core.settlement。'
+        '【v5 检索规则】如果本轮目标包含"找/检索/调研论文/文献/arXiv/外部学习"，event_sequence 必须包含 '
+        'active_learning.source_retrieve（真实检索 arXiv/网络/本地文献），必要时跟 active_learning.source_read；'
+        '禁止在没有任何合格语料输入时规划 project.action_execute（那必然空转）。'
+        '冻结模块 core.jev_evaluate、core.latent_forecast 不可规划（已冻结不开发）。'
         '先提出2到4个语义不同的候选，逐个检查可执行性、与历史动作签名是否重复、预期信息增益和失败后的分流，'
         '再冻结一个。输出JSON：candidates,critic,selected,round_goal,hypothesis,expected_effect,failure_conditions,'
         'required_evidence,event_sequence,learning_handoff_refs,stop_condition,why_new,input_hashes,target_artifact,'
-        'executor,intervention,measurement。event_sequence必须是上述Event的有序子序列，'
+        'executor,intervention,measurement。'
+        '【v6 外部需求声明】必须输出 external_needed（bool）与 external_object（str|空）两个字段：'
+        '本轮需要检索/读取外部文献、论文、代码或网页资料时 external_needed=true 并写明 external_object；'
+        '仅本地数据即可完成计算、探索或交付时 external_needed=false。'
+        '该声明是 execute 输入闸门的唯一依据（声明 true 却无检索结果会被拦截），'
+        '不得仅因目标文字含"检索/文献"字样就声明 true；本地计算轮一律 false。'
+        'event_sequence必须是上述Event的有序子序列，'
         '但执行、核验、反思和结算不可省略。下一轮不得重复已否证动作。'
         '本轮蓝图只包含科研/项目动作；消息、Event/Flow图、记忆和Partner自进化由父Flow后续专门Event完成，'
         '不得写进round_goal、required_evidence或本轮成功条件。PDF是否生成由收尾report_decision事件'
         '（LLM依据用户请求、结果质量与用户偏好判断）决定，规划者无需在蓝图中规划PDF；'
         '若用户明确要求正式报告，可在本轮目标说明中标注"需要PDF报告交付"，report_decision会读取该意图。\n'
-        '【Mind Notes 消费】本轮开始前已仔细读取笔记库（flow_outputs.notes_recall.semantic_output 的 notes 与 '
-        'pending，以及提示词顶部注入的笔记全文）。必须逐条审视其中的用户偏好（如外部学习来源仅限学术文献、'
-        '禁止社交平台）、长期约束、待定改进（pending）、历史问题（issue_note）和习惯/经验。'
+        '【Mind Notes 消费】本轮开始前，轮级规划节点 round_plan 已精读完整笔记账本，'
+        '并把结构化约束写进 flow_outputs.round_plan.semantic_output（goal/flows/'
+        'notes_consumed/deferred_questions/notes_snapshot，以及提示词顶部注入的【本轮规划】）。'
+        '必须逐条审视其中的用户偏好（如外部学习来源仅限学术文献、禁止社交平台）、长期约束、'
+        '待定改进（pending）、历史问题（issue_note）和习惯/经验。'
         '凡与本轮目标或动作选择相关的偏好与约束，必须落实进 round_goal、hypothesis 或 required_evidence；'
         '禁止只把笔记当背景信息。若本轮包含主动学习/外部读取，必须把来源约束写进规划供后续执行遵守。'
         '原始目标=' + str((params.get('intent_contract') or {}).get('original_request') or params.get('request') or '')[:12000]
@@ -604,17 +720,33 @@ def round_design(ctx, params):
     required = {'project.action_execute', 'project.input_consumption_verify', 'project.outcome_verify',
                 'project.outcome_reflect', 'core.settlement'}
     sequence = [str(v) for v in value.get('event_sequence') or []]
+    # v5 允许池：剔除冻结模块（jev/world-model 已冻结不开发），
+    # 加入真实检索/读取节点（active_learning.source_retrieve/source_read），
+    # 否则 LLM 面对"找论文"目标时池里没有检索事件，只能规划空转的 execute。
     allowed = {'memory.context_recall', 'project.state_inspect', 'project.plan_propose',
-               'core.state_build', 'core.latent_forecast', 'core.jev_evaluate',
-               'core.commitment_freeze', *required}
+               'core.state_build', 'core.commitment_freeze',
+               'active_learning.source_retrieve', 'active_learning.source_read',
+               *required}
     if not value.get('round_goal') or not required <= set(sequence) or not set(sequence) <= allowed:
-        value['event_sequence'] = [
+        sequence = [
             'memory.context_recall', 'project.state_inspect', 'project.plan_propose',
-            'core.state_build', 'core.latent_forecast', 'core.jev_evaluate',
-            'core.commitment_freeze', 'project.action_execute', 'project.input_consumption_verify',
-            'project.outcome_verify',
-            'project.outcome_reflect', 'core.settlement']
+            'core.state_build', 'core.commitment_freeze',
+            'active_learning.source_retrieve', 'active_learning.source_read',
+            'project.action_execute', 'project.input_consumption_verify',
+            'project.outcome_verify', 'project.outcome_reflect', 'core.settlement']
+        value['event_sequence'] = sequence
         value['blueprint_repaired'] = True
+    # v5 强制检索规则：目标含"找/检索/调研论文/文献/arXiv/学习"或本轮无可合格语料时，
+    # event_sequence 必须包含 source_retrieve，否则 execute 无输入必然空转。
+    _need_source = (any(k in original for k in
+                        ('找', '检索', '调研', '论文', '文献', 'arXiv', 'arxiv', '学习', '读', '精读'))
+                    or not (resolved_inputs.get('eligible_inputs') or []))
+    if _need_source and not any('source_retrieve' in s for s in value.get('event_sequence') or []):
+        _seq = [str(v) for v in value.get('event_sequence') or []]
+        _ins = max((i for i, s in enumerate(_seq) if 'commitment_freeze' in s), default=0) + 1
+        _seq.insert(_ins, 'active_learning.source_retrieve')
+        value['event_sequence'] = _seq
+        value['blueprint_retrieval_forced'] = True
     # v4: require a concrete gap-resolution plan whenever the previous round
     # left unmet evidence requirements.  If the model did not emit one, ask it
     # to answer the missing item instead of silently continuing.
@@ -920,76 +1052,134 @@ def iteration_next_decide(ctx, params):
         return {**result(value, f'第{number}轮强制主动学习检查点', [str(path)]),
                 'primary_route': 'active_learning', 'token_usage': {}}
     
-    # v3 fix: LLM 失败兜底
+    # v5 (2026-10-30) 机制级 route 闭包——LLM 裁决之前先做确定性判定：
+    # 闭包命中则跳过 LLM（更快、更稳、裁决可审计）；只有闭包无法收敛才调 LLM。
+    # 权威输入：execute 产物、verify 判定、reflect 缺口、source_retrieve 语料、design 声明。
     jev_judgment = ((outputs.get('core_jev') or {}).get('semantic_output') or {}).get('judgment') or {}
     jev_route = (jev_judgment.get('answers') or {}).get('route') or {}
     jev_choice = (jev_route.get('choice') if isinstance(jev_route, dict) else None)
     jev_readiness = ((jev_judgment.get('answers') or {}).get('readiness') or {}).get('score')
-    try:
-        raw, usage = call_model(ctx, purpose='cycle_iteration_next_decide', prompt=(
-        '你是项目迭代的下一步裁决器。只基于本轮冻结假设、真实执行、核验与Settlement，选择一个route：'
-        'complete、continue_project、active_learning、stop。项目指标未改善属于项目迭代；Partner机制问题不在此处修。'
-        '必须区分action_completed、hypothesis_settled、research_question_settled、run_completed；'
-        'objective_complete只表示当前研究问题，不表示持续运行整体结束。'
-        '只有明确知识缺口且外部资料能够改变下一实验设计时才选active_learning。继续时必须给出与本轮不同、'
-        '可证伪的next_hypothesis和next_round_goal。必须显式比较累计动作签名、失败签名、有效证据、未解决节点、'
-        '剩余时间与当前可用执行能力；相同干预换措辞仍是重复。输出JSON：route,objective_complete,reason,unresolved,'
-        'information_gain,next_hypothesis,next_round_goal,epistemic_gap,external_evidence_can_resolve,why_not_repeat,'
-        'required_evidence,stop_reason,success_criteria_assessment,completion_level,settled_problem_id。'
-        'settled_problem_id只能是问题池中的id；本轮未结算某个问题时必须为null，不得填Settlement决策id。'
-        'success_criteria_assessment必须逐条返回'
-        '{criterion,status,evidence_refs}，status只能是met或unmet；没有当前轮核验证据不得写met。'
-        + chr(10) + chr(10)
-        + '[世界模型JEV参考] 下面给出本轮JEV判断：readiness分数（0-3，<2表示主要证据缺失）与路由概率。'
-        + '如果readiness<2且外部资料（文献/代码/文档）可能补齐缺失证据从而改变下一实验设计，'
-        + '必须优先选择active_learning去真实读取外部资料，而不是continue_project用模拟数据继续推进。'
-        + '你必须在reason中显式写出采纳或驳回JEV路由建议的理由。\n'
-        + json.dumps({'round_number': number, 'design': design, 'verify': verify,
-                      'reflect': reflect, 'settlement': settlement,
-                      'core_jev': jev_judgment,
-                      'original_success_criteria': (params.get('intent_contract') or {}).get('success_criteria') or [],
-                      'longitudinal_evidence': longitudinal, 'problem_portfolio': portfolio,
-                      'remaining_budget': (params.get('intent_contract') or {}).get('cycle_deadline') or {}},
-                     ensure_ascii=False)[:48000]))
-        value = json_object(raw)
-    except Exception as exc:
-        # v3 fix: LLM 失败兜底 - 检查是否仍需强制学习
-        if policy.get('explicit_learning_checkpoint') and not dynamic_learning:
-            value = {
-                'route': 'active_learning',
-                'objective_complete': False,
-                'reason': f'LLM 调用失败但用户强制要求主动学习: {str(exc)[:200]}',
-                'epistemic_gap': 'user-declared knowledge checkpoint before the next project phase',
-                'external_evidence_can_resolve': True,
-                'next_round_goal': 'resolve the user-declared knowledge question and freeze a source-bound handoff',
-                'explicit_learning_checkpoint': True,
-                'information_gain': 'LLM 失败，回退到强制主动学习',
-                'llm_failure': str(exc)[:500],
-                'round_number': number,
-            }
-            usage = {}
-        else:
-            # 非强制学习场景，按失败处理
-            raise
+    _exe_out = outputs.get('execute') or {}
+    _exe_ok = bool(_exe_out.get('ok')) or _exe_out.get('status') == 'completed'
+    _exe_files = [f for f in (_exe_out.get('files') or []) if isinstance(f, str)]
+    _exe_biz = bool(_exe_out.get('business_delta'))
+    _src_out = ((outputs.get('source_retrieve') or {}).get('semantic_output') or {})
+    _has_corpus = bool((_src_out.get('sources') or _src_out.get('results')
+                        or _src_out.get('retrieved') or []))
+    _v_exec = verify.get('execution') if isinstance(verify.get('execution'), dict) else {}
+    _v_failed = (verify.get('verified') is False and _v_exec.get('execution_status') == 'failed'
+                 and not (verify.get('evidence') or []))
+    _und_goal = ' '.join(str(x) for x in (((outputs.get('understand') or {}).get('semantic_output') or {}).get('goal') or []))
+    _des_txt = str(design.get('round_goal') or '') + ' ' + _und_goal
+    _delivery_only = any(k in _des_txt for k in ('PDF', '报告', '图')) and not any(
+        k in _des_txt for k in ('检索', '调研', '文献', '论文'))
+    _declared_ext = bool(design.get('external_needed'))
+    _gap_type = str(reflect.get('gap_type') or '')
+    _closed = None
+    if _v_failed:
+        _closed = ('continue_project', {
+            'objective_complete': False,
+            'reason': '本轮是无业务证据的运行时失败；保持冻结科学协议并有界重试，不据此编造数据或知识缺口',
+            'unresolved': ['冻结动作尚未成功执行'],
+            'information_gain': '仅定位到运行时失败，没有新的科学信息',
+            'next_hypothesis': design.get('hypothesis') or '相同冻结动作在干净执行上下文中能够完成',
+            'next_round_goal': design.get('round_goal') or '恢复并重试同一冻结动作',
+            'epistemic_gap': False, 'external_evidence_can_resolve': False,
+            'why_not_repeat': '这是对无命令、无产物运行时失败的有界恢复，不是重复已否证的科学实验',
+            'required_evidence': design.get('required_evidence') or [],
+            'stop_reason': None, 'runtime_retry': True,
+        })
+    elif _exe_ok and _exe_files and (verify.get('verified') is not False):
+        # (2026-10-30 v5.1) 证据驱动收敛：execute 已产出真实业务文件且 verify 未否定
+        # 本轮科学目标 → 剩余工作只有交付物（图/PDF/报告），收敛到报告路径。
+        # 不再用目标文本词表（"禁止用检索"含"检索"二字曾误触发 active_learning，
+        # 把本地计算轮拖进外部检索）。执行证据优先于任何措辞判定。
+        _closed = ('continue_project', {
+            'objective_complete': False,
+            'reason': 'execute 已产出真实业务文件且核验未否定本轮目标，剩余工作仅为生成图/PDF/报告交付物；外部检索对交付物生成无增益，收敛到报告路径而非 active_learning（证据驱动确定性闭包）',
+            'epistemic_gap': False, 'external_evidence_can_resolve': False,
+            'next_hypothesis': design.get('hypothesis') or '已完成本地计算，交付物可在此结果上生成',
+            'next_round_goal': _und_goal or design.get('round_goal') or '生成对比图与最终 PDF 报告',
+        })
+    elif _declared_ext and not _has_corpus:
+        _closed = ('active_learning', {
+            'objective_complete': False,
+            'reason': '本轮规划声明 external_needed=true 但尚未检索到语料；先执行主动学习补齐外部资料（确定性闭包）',
+            'epistemic_gap': True, 'external_evidence_can_resolve': True,
+            'next_hypothesis': design.get('hypothesis') or '检索到的外部资料将改变下一轮实验设计',
+            'next_round_goal': '检索并精读外部资料，产出可迁移的学习结论后继续项目轮',
+            'information_gain': '等待执行规划已声明且尚未完成的主动学习',
+        })
+    elif _has_corpus and 'knowledge' in _gap_type and not _exe_biz:
+        _closed = ('active_learning', {
+            'objective_complete': False,
+            'reason': '有真实检索语料且本轮缺口为知识型、execute 未产出业务增量；先学习补齐再迭代（确定性闭包）',
+            'epistemic_gap': True, 'external_evidence_can_resolve': True,
+            'next_round_goal': '基于已检索语料精读并迁移学习结论，再进入下一项目轮',
+            'information_gain': '知识缺口在主动学习轮中被外部资料覆盖',
+        })
+    if _closed is not None:
+        _r, _v0 = _closed
+        value = {**_v0, 'route': _r, 'round_number': number}
+        usage = {}
+    else:
+        try:
+            raw, usage = call_model(ctx, purpose='cycle_iteration_next_decide', prompt=(
+            '你是项目迭代的下一步裁决器。只基于本轮冻结假设、真实执行、核验与Settlement，选择一个route：'
+            'complete、continue_project、active_learning、stop。项目指标未改善属于项目迭代；Partner机制问题不在此处修。'
+            '必须区分action_completed、hypothesis_settled、research_question_settled、run_completed；'
+            'objective_complete只表示当前研究问题，不表示持续运行整体结束。'
+            '只有明确知识缺口且外部资料能够改变下一实验设计时才选active_learning。继续时必须给出与本轮不同、'
+            '可证伪的next_hypothesis和next_round_goal。相同干预换措辞仍是重复。输出JSON：route,objective_complete,reason,unresolved,'
+            'information_gain,next_hypothesis,next_round_goal,epistemic_gap,external_evidence_can_resolve,why_not_repeat,'
+            'required_evidence,stop_reason,success_criteria_assessment,completion_level,settled_problem_id。'
+            'success_criteria_assessment必须逐条返回'
+            '{criterion,status,evidence_refs}，status只能是met或unmet；没有当前轮核验证据不得写met。'
+            + chr(10) + chr(10)
+            + '[世界模型JEV参考] readiness分数（0-3，<2表示主要证据缺失）。'
+            + '如果readiness<2且外部资料可能补齐缺失证据从而改变下一实验设计，优先active_learning。'
+            + '你必须在reason中显式写出采纳或驳回JEV路由建议的理由。\n'
+            + json.dumps({'round_number': number,
+                          'design_summary': {k: design.get(k) for k in
+                                             ('round_goal', 'hypothesis', 'failure_conditions',
+                                              'required_evidence', 'event_sequence', 'external_needed')},
+                          'verify_summary': {k: verify.get(k) for k in
+                                             ('verified', 'verdict_report', 'execution', 'evidence')},
+                          'reflect_summary': {k: reflect.get(k) for k in
+                                              ('prediction_vs_actual', 'lessons', 'objective_complete',
+                                               'epistemic_gap', 'gap_type')},
+                          'settlement_summary': {k: settlement.get(k) for k in
+                                                 ('settled', 'decision', 'notes')},
+                          'execute_summary': {'ok': _exe_ok, 'files': _exe_files[-5:],
+                                              'business_delta': _exe_biz,
+                                              'requested_child_flow': _exe_out.get('requested_child_flow')},
+                          'corpus_ready': _has_corpus, 'jev': jev_judgment,
+                          'original_success_criteria': (params.get('intent_contract') or {}).get('success_criteria') or [],
+                          'remaining_budget': (params.get('intent_contract') or {}).get('cycle_deadline') or {}},
+                         ensure_ascii=False)[:12000]))
+            value = json_object(raw)
+        except Exception as exc:
+            # v3 fix: LLM 失败兜底 - 检查是否仍需强制学习
+            if policy.get('explicit_learning_checkpoint') and not dynamic_learning:
+                value = {
+                    'route': 'active_learning',
+                    'objective_complete': False,
+                    'reason': f'LLM 调用失败但用户强制要求主动学习: {str(exc)[:200]}',
+                    'epistemic_gap': 'user-declared knowledge checkpoint before the next project phase',
+                    'external_evidence_can_resolve': True,
+                    'next_round_goal': 'resolve the user-declared knowledge question and freeze a source-bound handoff',
+                    'explicit_learning_checkpoint': True,
+                    'information_gain': 'LLM 失败，回退到强制主动学习',
+                    'llm_failure': str(exc)[:500],
+                    'round_number': number,
+                }
+                usage = {}
+            else:
+                # 非强制学习场景，按失败处理
+                raise
     route = str(value.get('route') or 'stop')
     if route not in {'complete', 'continue_project', 'active_learning', 'stop'}:
         route = 'stop'
-    execution = verify.get('execution') if isinstance(verify.get('execution'), dict) else {}
-    if (verify.get('verified') is False and execution.get('execution_status') == 'failed'
-            and not (verify.get('evidence') or [])):
-        route = 'continue_project'
-        value.update(
-            objective_complete=False,
-            reason='本轮是无业务证据的运行时失败；保持冻结科学协议并有界重试，不据此编造数据或知识缺口',
-            unresolved=['冻结动作尚未成功执行'],
-            information_gain='仅定位到运行时失败，没有新的科学信息',
-            next_hypothesis=design.get('hypothesis') or '相同冻结动作在干净执行上下文中能够完成',
-            next_round_goal=design.get('round_goal') or '恢复并重试同一冻结动作',
-            epistemic_gap=False, external_evidence_can_resolve=False,
-            why_not_repeat='这是对无命令、无产物运行时失败的有界恢复，不是重复已否证的科学实验',
-            required_evidence=design.get('required_evidence') or [],
-            stop_reason=None, runtime_retry=True,
-        )
     value.update(route=route, round_number=number)
     path = folder(ctx) / 'iterations' / f'decision_{number:04d}.json'
     # v2: 生成 round_handoff（内容级交接单）
@@ -2152,21 +2342,42 @@ def report_decision(ctx, params):
         'core_settlement': _row('core_settlement'),
     }
     notes_hint = ''
-    notes_row = outputs.get('notes_recall')
-    if isinstance(notes_row, dict):
-        sem = notes_row.get('semantic_output')
+    # 3.8.0+：偏好来自 round_plan 输出的结构化笔记快照；兼容旧 flow 的 notes_recall。
+    rp = outputs.get('round_plan')
+    if isinstance(rp, dict):
+        sem = rp.get('semantic_output')
         if isinstance(sem, dict):
-            notes_hint = str(sem.get('notes') or sem.get('summary') or '')[:2000]
+            snap = sem.get('notes_snapshot') or []
+            pref_lines = [f"[{s.get('type')}] {str(s.get('content'))[:200]}"
+                          for s in snap if s.get('type') in ('preference', 'constraint', 'habit')]
+            notes_hint = ('；'.join(pref_lines)[:2000]
+                          or str(sem.get('notes_consumed') or '')[:500])
+    if not notes_hint:
+        notes_row = outputs.get('notes_recall')
+        if isinstance(notes_row, dict):
+            sem = notes_row.get('semantic_output')
+            if isinstance(sem, dict):
+                notes_hint = str(sem.get('notes') or sem.get('summary') or '')[:2000]
     prompt = (
         '你是 Partner 的交付决策者。本轮任务已经执行到收尾阶段，请判断是否需要为这次任务'
         '生成一份 PDF 报告（PDF 是独立 flow，由你的判断决定是否启动；不生成时用户只收消息）。\n'
-        '判断依据（综合判断，禁止只看单一条件）：\n'
-        '1) 用户原始请求是否明确要求正式报告/PDF/文档交付，或任务性质本身需要正式书面交付物'
-        '（如调研综述、复杂分析、多轮迭代的最终结论）；\n'
-        '2) 本轮真实结果是否有实质内容值得留存（多轮迭代结论、数据/代码产物、有来源的调研结果）；\n'
-        '3) 用户笔记偏好中若有"要 PDF/报告"或"不要 PDF"的明确习惯，偏好优先；\n'
-        '4) 简单问答、一段话总结已满足用户需求的，不要生成 PDF；\n'
-        '5) 若 execute 失败且没有任何实质结果，也不要生成。\n'
+        '【硬性规则，优先于其他一切判断】\n'
+        'A) 只要本轮有真实执行结果——execute 成功产出过文件/脚本/数据/笔记写入（有哈希变化、'
+        '产物路径、执行回执），或 verify/reflect 有实质结论——就必须 report_requested=true。\n'
+        '   这类任务（调研综述、落地改动、实验、学习总结、多轮迭代结论）默认都要有 PDF 留存，'
+        '   这是本系统的交付标准：完整链路=受理→进度→总结→PDF。\n'
+        'B) 只有一种情况 report_requested=false：本轮 execute 完全失败/没有任何实质产物'
+        '（没有文件、没有结论、没有可留存的执行证据），且用户没有明确要 PDF。\n'
+        'C) 用户笔记偏好中若有"不要 PDF"的明确习惯才可跳过（仅限明确负面偏好）。\n'
+        'D)（2026-10-27 问题84c-9 收紧）检索空转不是实质执行结果：execute 的产物若仅是'
+        'arxiv_results.json / research_findings.json 这类"检索了文件名/项目 ID/无意义词条"'
+        '且检索结果 0 条或无引用，或执行结果.md 只是复述"检索无结果"，都不得触发 A 的'
+        '"真实执行结果"。只有当 execute 产出可核验的业务数值/数据产物（指标 JSON、'
+        '对照表、逐样本预测、分析正文含具体数字与结论）或确实落地了有效调研综述时，'
+        '才满足 A。'
+        '【补充依据（仅在 A/B 判定后细化报告范围）】\n'
+        '1) 用户原始请求是否要求正式报告/文档交付；\n'
+        '2) 报告应覆盖用户关心的内容：做了什么、真实结果与证据、结论、下一步。\n'
         '用户原始请求=' + original[:8000]
         + '\n本轮真实结果摘要（execute/verify/reflect/core_settlement）=' + json.dumps(evidence_basis, ensure_ascii=False)[:12000]
         + '\n用户笔记偏好（与交付/报告相关）=' + notes_hint
@@ -2193,6 +2404,14 @@ def report_decision(ctx, params):
 
 
 def report_request(ctx, params):
+    # (2026-10-25 问题83f) CYCLE 新报告链使用内联 presentation.report_draft →
+    # pdf_render（不再启动 pdf_report 子 flow）。inline_report=true 时本节点
+    # 只做"报告已请求"的门，不再触发 cycle_child，避免子 flow 与内联链冲突
+    # 导致 report 节点 failed（st83j 实证：无碍产物但污染 flow 状态）。
+    if (params.get('parameters') or {}).get('inline_report'):
+        return {**result({'requested': True, 'inline': True},
+                         '内联呈现层报告链已启用（report_draft→pdf_render）'),
+                'cycle_child': None}
     if str(params.get('report_policy') or 'milestone') == 'none':
         return result({'requested': False, 'reason': 'report_policy_none'},
                       '报告策略为 none，不启动 PDF 子 Flow')
@@ -2369,6 +2588,25 @@ def semantic_claim_repair(ctx, params):
 
 def delivery_settle(ctx, params):
     if params['node_id'] == 'report_ack':
+        # (2026-10-25 问题83k) CYCLE 新报告链中，report_ack 的职责是确认 PDF
+        # 已由呈现层 report_pdf 节点生成；PDF 的渠道投递回执由 final_send/
+        # final_ack 负责。此前 report_ack 去等第一个 send（纯文本）的 PDF 回执，
+        # 必然超时失败并诱发 final_compose 的"报告生成/投递失败"误报
+        # （st83j 实证：PDF 已生成、消息却说失败）。
+        _report = read(folder(ctx) / 'report.json')
+        _rp = ((_report.get('node_outputs') or {}).get('report_pdf') or {})
+        _rp_sem = _rp.get('semantic_output') if isinstance(_rp.get('semantic_output'), dict) else {}
+        _pdf_candidate = (_rp.get('pdf_path') or _rp.get('path')
+                          or _rp_sem.get('pdf_path') or _rp_sem.get('path')
+                          or (_rp.get('files') or [''])[0])
+        if _pdf_candidate and Path(str(_pdf_candidate)).is_file():
+            receipt = {'delivered': False, 'web_visible': False, 'suppressed': False,
+                       'delivery_state': 'generated',
+                       'channel': '',
+                       'pdf_generated': str(_pdf_candidate)}
+            target = folder(ctx) / (params['node_id'] + '.json')
+            write_json(target, receipt)
+            return result(receipt, 'PDF 已由呈现层生成（渠道投递由 final_ack 确认）', [str(target)])
         sent = (read(folder(ctx) / 'report.json').get('node_outputs') or {}).get('send', {})
     elif params['node_id'] == 'improvement_report_ack':
         sent = (params.get('flow_outputs') or {}).get('send_report') or {}

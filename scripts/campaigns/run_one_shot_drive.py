@@ -22,13 +22,13 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
-sys.path.insert(0, "/mnt/e/work/partner")
+sys.path.insert(0, "~/partner")
 
 logging.basicConfig(level=logging.INFO,
                     format="%(asctime)s one_shot_drive %(levelname)s %(message)s")
 logger = logging.getLogger("one_shot_drive")
 
-WORKSPACE = Path(os.environ.get("PARTNER_WORKSPACE", "/mnt/e/work/partner_workspace"))
+WORKSPACE = Path(os.environ.get("PARTNER_WORKSPACE", "~/partner_workspace"))
 
 # role-specific instructions that include the exact artifact name governance expects.
 ROLE_TASKS = {

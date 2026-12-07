@@ -24,7 +24,7 @@
     "description_for_planner": "【生信】系统发育树构建专用Agent（IQ-TREE 2 最大似然法）。输入：多序列比对 FASTA 路径。输出：phylogeny_report.md（中文报告）+ tree.treefile（Newick 树）。参数: fasta=多序列比对文件路径, output=输出目录, bootstrap=重抽样次数(默认1000)。预计耗时 1-30 分钟（取决于序列长度与 bootstrap）。",
     "command": "/home/os/miniconda3/bin/python3",
     "preamble_args": [
-      "/mnt/e/work/partner/partner/agents/wrappers/iqtree_wrapper.py",
+      "~/partner/partner/agents/wrappers/iqtree_wrapper.py",
       "--output",
       "{output}"
     ],
@@ -38,7 +38,7 @@
     "inject_llm_credentials": false
   },
   "timeout": 3600,
-  "health_check_cmd": "/mnt/e/work/partner_workspace/external/tools/iqtree/iqtree-2.4.0-Linux-intel/bin/iqtree2 --version",
+  "health_check_cmd": "~/partner_workspace/external/tools/iqtree/iqtree-2.4.0-Linux-intel/bin/iqtree2 --version",
   "install_info": {
     "method": "binary",
     "package": "iqtree2",

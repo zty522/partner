@@ -137,6 +137,7 @@ def aspect_observe(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
         "current_round_weight": (current.get("semantic_output") or {}).get("weight"),
         "current_round_business_delta": (current.get("semantic_output") or {}).get("business_delta"),
         "current_round_lessons": (current.get("semantic_output") or {}).get("lesson"),
+        "current_round_mismatches": (current.get("semantic_output") or {}).get("prediction_vs_actual") or [],
         "round_summaries_count": len(history["round_summaries"]),
         "recent_rounds": history["round_summaries"][:5],
         "self_evolution_history_count": len(history["evolution_events"]),
@@ -148,12 +149,15 @@ def aspect_observe(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
         "下面 current_round 是本轮的真实事实（observe 不评估好坏，只列事实）。"
         "recent_rounds 是同一 instance 的最近 N 轮 summary。"
         "self_evolution_history 是这个 instance 已记录的自进化修改。"
+        "prediction_vs_actual（前瞻失配）是执行前预期与真实结果的对照——失配（matched=false）"
+        "是自进化的核心信号，必须在 facts 里逐条列出：预期什么、实际得到什么、偏差是什么。"
         "请输出 JSON 字段：facts (本轮发生的具体事件，每条 1 句)；"
         "missing_evidence (本应该记录但没有的证据)；"
-        "recurring_patterns (recent_rounds 里反复出现的模式)；"
+        "recurring_patterns (recent_rounds 里反复出现的模式，含反复出现的失配)；"
         "modification_outcomes (self_evolution_history 里最近修改的成功/失败)。"
         "不评估，不建议，只列事实。如果某一项为空，明确写 none，不要替观察做判断。\n"
         "current_round=" + json.dumps(payload["current_round_summary"], ensure_ascii=False)[:14000]
+        + "\nprediction_vs_actual=" + json.dumps(payload["current_round_mismatches"], ensure_ascii=False)[:6000]
         + "\nrecent_rounds=" + json.dumps(payload["recent_rounds"], ensure_ascii=False)[:18000]
         + "\nself_evolution_history=" + json.dumps(payload["self_evolution_history"], ensure_ascii=False)[:14000]
         + "\nopen_issues=" + str(payload["open_issues"])

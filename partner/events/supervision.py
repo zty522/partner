@@ -42,6 +42,60 @@ def _folder(ctx: Any, *parts: str) -> Path:
     return root.joinpath(*parts) if parts else root
 
 
+# 内容型字段白名单：从事件 input/output 投影里提取"用户可读内容"（非路径/哈希/机制词）
+_CONTENT_KEYS = (
+    "summary", "outcome", "headline", "verdict", "conclusion", "result",
+    "message", "messages", "findings", "insight", "report_summary",
+    "learning_summary", "what_done", "actions", "note", "reason",
+    "goal", "request", "original_request", "artifact", "output_path",
+)
+_SKIP_SUBSTR = ("/", "\\", "digest=", "ref:", "job_", "evt_", "flow_", "sha256", "hash",
+                "duplicate_large_payload")
+
+
+def _event_content_text(ev: dict[str, Any], *, limit: int = 160) -> str:
+    """从一条运行事件的 input/output 投影中提取用户可读的内容摘要。
+
+    事件投影（event_run_log.EventRunLog.event）已含每个节点的输入输出脱敏
+    投影；monitor 之前只看 node/event/status，白白浪费了这些内容。这里递归
+    抓取常见内容型字段，拼成一句话供 judge/compose 使用。
+    """
+    parts: list[str] = []
+
+    def _walk(node: Any, depth: int = 0) -> None:
+        if depth > 3 or not isinstance(node, dict):
+            return
+        for k, v in node.items():
+            if isinstance(v, dict):
+                _walk(v, depth + 1)
+                continue
+            if isinstance(v, list):
+                for item in v[:4]:
+                    if isinstance(item, dict):
+                        _walk(item, depth + 1)
+                continue
+            if k in _CONTENT_KEYS and isinstance(v, (str, int, float)) and str(v).strip():
+                text = str(v).strip()
+                if len(text) > 2 and not any(s in text for s in _SKIP_SUBSTR):
+                    parts.append(text[:limit])
+
+    for key in ("output", "input", "final_outputs"):
+        _walk(ev.get(key))
+    # 事件本身的 summary 字段（若有）兜底
+    own = str(ev.get("summary") or "").strip()
+    if own and not any(s in own for s in _SKIP_SUBSTR):
+        parts.append(own[:limit])
+    if not parts:
+        return ""
+    seen: list[str] = []
+    for p in parts:
+        if p not in seen:
+            seen.append(p)
+        if len(" | ".join(seen)) > limit * 2:
+            break
+    return " | ".join(seen)[:limit * 2]
+
+
 def _expectations_path(ctx: Any, params: dict[str, Any]) -> Path:
     rel = str(params.get("expectations_path") or DEFAULT_EXPECTATIONS)
     p = Path(rel)
@@ -356,7 +410,27 @@ def route_plan(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
     syn = synthesize(ctx, params)
     gaps = syn["semantic_output"].get("gaps_by_dimension") or {}
     uncovered = syn["semantic_output"].get("uncovered_aspects") or []
-    if not gaps and not uncovered:
+    # A parent-provided hard-gated issue (experiment_context.issue from the
+    # improvement opportunity) or an already confirmed counter selected_issue
+    # overrides an empty supervision-gap verdict: the opportunity is evidence
+    # that a fix is wanted even when supervision synthesis found nothing new.
+    inherited = (params.get('experiment_context') or {}).get('issue') or {}
+    confirmed = {}
+    if not inherited:
+        try:
+            import glob as _glob
+            import os as _os
+            ws = str(getattr(ctx, "workspace", "") or "")
+            latest = sorted(_glob.glob(ws + "/state/cycles/*/evolution/counter.json"),
+                            key=_os.path.getmtime, reverse=True)[:1]
+            for cp in latest:
+                row = json.loads(Path(cp).read_text(encoding="utf-8"))
+                sel = row.get("selected_issue") or {}
+                if sel:
+                    confirmed = sel
+        except Exception:
+            confirmed = {}
+    if not gaps and not uncovered and not inherited and not confirmed:
         value = {"goal": "监督未发现差距，停止修复",
                  "route": {"hop": "stop", "flow": None, "reason": "no gaps"},
                  "plan": [], "route_note": "监督-修复-验证范式的 stop 分支"}
@@ -515,31 +589,69 @@ def round_plan(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
         "self_evolution", "active_learning", "project_iteration", "learning_improvement_cycle"]
     if isinstance(flow_pool, str):
         flow_pool = [f.strip() for f in flow_pool.split(",") if f.strip()] or ["project_iteration"]
-    # 完整笔记的紧凑渲染：id/type/status/confidence/content(截断到合理长度)/source
-    rendered = []
-    for n in active:
-        rendered.append({
+    # 笔记账本分层渲染（2026-10-14 修复）：observation 曾占账本 99%，按时间倒序
+    # 渲染时把判断类笔记（preference/constraint/habit/lesson/pending/insight 等）
+    # 全部挤出 20000 字符预算，规划 LLM 实际看不到关键记忆。
+    # 现在：判断类全量优先渲染（带 gap/trigger/evidence 供 pending 触发判断）；
+    # observation 只取最近 N 条作为"近期运行观察"，其余仅统计数量。
+    # (2026-10-24 问题61 提速) 判断类 60000→16000、observation 9000→4000、
+    # 单条正文 500→300：14b CPU prefill 时间 ∝ 输入长度，实测 20KB+ prompt
+    # 单次规划 >25min 超事件熔断；裁剪后规划输入 ~8-10KB，目标 <10min。
+    JUDGMENT_TYPES = {"preference", "constraint", "habit", "experience", "lesson", "growth",
+                      "belief", "pending", "insight", "issue_note", "user_insight"}
+    judgment = [n for n in active if (n.get("type") or "observation") in JUDGMENT_TYPES]
+    observations = [n for n in active if (n.get("type") or "observation") == "observation"]
+    obs_sorted = sorted(observations,
+                        key=lambda n: n.get("updated_at") or n.get("created_at") or "",
+                        reverse=True)
+
+    def _render_note(n: dict[str, Any]) -> dict[str, Any]:
+        from partner.mind_lab.notes import _note_text
+        return {
             "id": n.get("id"), "type": n.get("type"), "status": n.get("status"),
-            "confidence": n.get("confidence"), "created_at": n.get("created_at"),
-            "content": str(n.get("content") or "")[:500],
-            "source": str(n.get("source") or "")[:200],
-        })
+            "confidence": n.get("confidence"),
+            "content": _note_text(n.get("content"), 300),
+            "gap": str(n.get("gap") or "")[:240],
+            "trigger_signal": str(n.get("trigger_signal") or "")[:240],
+            "evidence_refs": [str(r)[:100] for r in (n.get("evidence_refs") or [])][:4],
+            "source": str(n.get("source") or "")[:160],
+            "updated_at": n.get("updated_at") or "",
+        }
+
+    rendered_judgment = [_render_note(n) for n in judgment]
+    rendered_obs = [_render_note(n) for n in obs_sorted[:30]]
     prompt = (
-        "你是 Partner 的轮级规划者（Round Planner）。在每一轮运行开始前，读取下方**完整笔记账本**"
-        "（习惯/经验/成长/待定项等全部非忽略笔记），结合上一轮交接与当前模式，规划**这一轮**"
-        "要运行的 flow 组合与验收标准。\n"
+        "你是 Partner 的轮级规划者（Round Planner）。在每一轮运行开始前，读取下方**判断类笔记账本**"
+        "（偏好/约束/习惯/经验/成长/待定项/洞察/问题等全部非忽略、非 observation 笔记），结合上一轮交接"
+        "与当前模式，规划**这一轮**要运行的 flow 组合与验收标准。\n"
         "规划要求：\n"
         "1) 目标必须围绕用户核心目标（消息/PDF 用户可读、真实执行、LLM 实质参与、问题闭环修复）；\n"
         "2) flows 从可用 flow 池中选择并给出顺序与每个 flow 的目标/验收；LLM 可判断是否需要组合多个 flow，"
         "以及是否需要在后续运行中调整（软编排思想）；\n"
         "3) 必须给出本轮整体验收标准与**理想停止条件**（LLM 判断什么情况下本轮可以结束）；\n"
-        "4) 笔记中未想清楚、需更多资料才能定的问题，列出到 deferred_questions，不强行下结论；\n"
-        "5) 输出必须是用户与后续事件都可读的：目标一段话讲清本轮要做什么、为什么。\n"
+        "4) 对每一条 pending 笔记逐一判断：现在是否已具备条件或出现新思路？具备→把对应改进列入本轮 "
+        "flows 的 goal/acceptance；不具备→列进 deferred_questions 并保留其 trigger_signal 供以后触发；\n"
+        "5) 笔记中未想清楚、需更多资料才能定的问题，列出到 deferred_questions，不强行下结论；\n"
+        "6) 输出必须是用户与后续事件都可读的：目标一段话讲清本轮要做什么、为什么。\n"
+        "7) 【四性规划（问题79 软编码）】本轮规划必须体现四性，并在 JSON 中输出对应字段：\n"
+        "   批判性（critique）：结合笔记账本中上轮/历史 reflect 与监督纠正，明确指出**上轮做得不够或可被质疑的点**"
+        "（结论缺对照/样本面窄/方法单一/未独立验证等），本轮规划必须包含对其中至少一个缺陷的直接回应（攻缺陷的具体手段）；\n"
+        "   探索性（exploration）：本轮是否安排对外部文献/资料/新方法的检索（检索方向、关键词、要找哪类方法），"
+        "有就写入 exploration_plan 并在 flows 中体现 active_learning 或 source 检索；\n"
+        "   创新性（innovation）：本轮是否尝试一个**历史未做过**的新方法/新思路（写明与历史做法的差异与预期可观测结果），"
+        "有就写入 novel_approach；\n"
+        "   坚持性（persistence）：若上轮存在未解缺陷或未探索方向且预算允许，本轮不得重复粗浅动作，"
+        "必须规划指向更深的下一轮（攻击缺陷/验证新方法/补齐证据），并在 acceptance_criteria 中写入本轮要达到的"
+        "\"不再浅\"的判定标准（例：本轮产物必须包含对照实验/统计检验/跨数据集验证中的至少一项）；"
+        "只有批判无新缺口、探索无新方向、且验收全部通过时，stop_conditions 才可写\"收敛完成\"。\n"
         f"当前模式：{mode}\n"
         f"可用 flow 池：{json.dumps(flow_pool, ensure_ascii=False)}\n"
         f"上一轮交接：{json.dumps(run_context.get('round_handoff') or run_context.get('goal') or {}, ensure_ascii=False)[:1200]}\n"
-        "完整笔记账本（共 " + str(len(active)) + " 条）：\n"
-        + json.dumps(rendered, ensure_ascii=False)[:20000] +
+        "判断类笔记账本（共 " + str(len(judgment)) + " 条，决定本轮判断；问题64:截断 16k→8k 提速 14b prefill）：\n"
+        + json.dumps(rendered_judgment, ensure_ascii=False)[:8000] +
+        "\n\n近期运行观察（最近 30 条；其余 " + str(len(observations))
+        + " 条 observation 仅作统计，不作为判断依据；问题64:截断 4k→2k）：\n"
+        + json.dumps(rendered_obs, ensure_ascii=False)[:2000] +
         "\n\n只输出一个 JSON 对象：\n"
         "{\"round\": " + str(round_no) + ", \"mode\": \"" + mode + "\", "
         "\"goal\": \"一段话：本轮核心目标（用户可读）\", "
@@ -547,7 +659,10 @@ def round_plan(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
         "\"acceptance\": [\"验收标准\"], \"order\": 1}], "
         "\"acceptance_criteria\": [\"本轮整体验收标准\"], "
         "\"stop_conditions\": [\"理想停止条件（LLM判断）\"], "
-        "\"deferred_questions\": [\"笔记中未想清楚、待更多资料的问题\"], "
+        "\"critique\": \"上轮/历史最需要修正的缺陷（批判性）\", "
+        "\"exploration_plan\": \"本轮要检索的外部方向/关键词，无则空串（探索性）\", "
+        "\"novel_approach\": \"本轮要尝试的未做过新方法，无则空串（创新性）\", "
+        "\"deferred_questions\": [\"笔记中未想清楚、待更多资料的问题（含对应 pending 的 trigger_signal）\"], "
         "\"notes_consumed\": [\"消费的关键笔记id\"], "
         "\"expected_outputs\": [\"本轮应产出的用户可读成果\"]}"
     )
@@ -563,14 +678,44 @@ def round_plan(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
     plan.setdefault("notes_total", len(active))
     plan.setdefault("planning_ts", time.strftime("%Y-%m-%dT%H:%M:%S"))
     plan["model_usage"] = usage or {}
+    # 结构化笔记快照（2026-10-14 D2 分层读取）：规划已精读全量判断类笔记，
+    # 后续事件不再重读账本，只读本快照（must 类型全量 + 其余判断类补足到 40 条）。
+    must_types = {"preference", "constraint", "habit", "pending"}
+    snapshot: list[dict[str, Any]] = []
+    for n in judgment:
+        if n.get("type") in must_types and (n.get("status") or "open") in (
+                "active", "candidate", "open", "progressing"):
+            snapshot.append(_render_note(n))
+    for n in judgment:
+        if len(snapshot) >= 40:
+            break
+        if not any(s.get("id") == n.get("id") for s in snapshot):
+            snapshot.append(_render_note(n))
+    plan["notes_snapshot"] = snapshot
     # 落盘本轮预期文档（全局目录，供外层 Supervisor 读取对照）
     plan_dir = ws / SUPERVISION_DIR / "round_plans" / engine_id
     plan_dir.mkdir(parents=True, exist_ok=True)
     path = plan_dir / f"round_{round_no:03d}.json"
     write_json(path, plan)
-    # 注入本轮计划到运行上下文，后续事件只读结构化上下文（不再重读全量笔记）
+    # 注入本轮结构化约束到运行上下文：后续事件只读这份约束（分层读取落地），
+    # 不再重读全量笔记账本。
+    constraint_text = (
+        "【本轮规划（round_plan 已精读完整笔记账本后产出）】\n"
+        f"本轮目标：{str(plan.get('goal') or '')}\n"
+        f"本轮验收标准：{json.dumps(plan.get('acceptance_criteria') or [], ensure_ascii=False)[:800]}\n"
+        f"已消费关键笔记：{json.dumps(plan.get('notes_consumed') or [], ensure_ascii=False)[:500]}\n"
+        f"本轮待定问题（暂不强行下结论）：{json.dumps(plan.get('deferred_questions') or [], ensure_ascii=False)[:800]}\n"
+        "执行要求：当前步骤必须围绕本轮目标与验收推进；涉及用户偏好/长期约束时必须遵守；"
+        "open pending 若本轮可落地则落地并更新状态。"
+    )
+    must_lines = [f"[{s.get('type')}·{s.get('status')}] {str(s.get('content'))[:150]}"
+                  for s in snapshot if s.get("type") in ("preference", "constraint", "habit")]
+    if must_lines:
+        constraint_text += ("\n【必须遵守的偏好/约束/习惯（来自笔记账本）】\n"
+                            + "\n".join(must_lines[:12]))
     try:
         ctx.round_plan = plan
+        ctx.note_injection = constraint_text
     except Exception:
         pass
     return {"ok": True, "status": "completed", "path": str(path), "files": [str(path)],
@@ -637,30 +782,336 @@ def live_scan(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
             "semantic_output": value}
 
 
+# ---------------------------------------------------------------------------
+# supervise.monitor_judge / supervise.monitor_compose — 外层监控·汇报·自进化
+# 一体化环（docs/architecture/outer_monitor_report_loop.md，2026-10-18）。
+# monitor_judge 把「增量事件痕迹 + 运行快照 + 最近已发消息 + 聊天记录 +
+# 本轮预期」喂给 LLM，输出：该汇报的进展(updates)、该修的问题(problems)、
+# 是否/如何发消息(message_plan) 与用户可读总结(summary)。
+# monitor_compose 把 updates/problems/message_plan 组织成伙伴口吻的
+# 1~3 条用户可读消息（真实优先：只陈述事件与快照中的事实）。
+# ---------------------------------------------------------------------------
+
+def _recent_messages_text(ws: Path) -> str:
+    """最近已发消息（去重与节拍判断依据），确定性收集。"""
+    out_root = ws / "state/application/outbound"
+    rows: list[str] = []
+    if out_root.is_dir():
+        for inst_dir in sorted(out_root.iterdir()):
+            if not inst_dir.is_dir():
+                continue
+            files = sorted(inst_dir.glob("*.json"), key=lambda p: p.stat().st_mtime, reverse=True)[:3]
+            for fp in files:
+                try:
+                    d = json.loads(fp.read_text(encoding="utf-8"))
+                except Exception:
+                    continue
+                rows.append(f"[{inst_dir.name}] {str(d.get('created_at') or '')[:16]} "
+                            f"{str(d.get('content') or '')[:200]}")
+    return "\n".join(rows[-8:]) or "(暂无已发消息)"
+
+
+def _chat_context_text(ws: Path, instance: str = "01", limit: int = 6) -> str:
+    try:
+        from partner.messaging.chat_context import recent_chat
+        return recent_chat(str(ws), persona_hint=instance, sender_id="",
+                           limit=limit, max_chars=1500) or "(暂无聊天记录)"
+    except Exception:
+        return "(暂无聊天记录)"
+
+
+def monitor_judge(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
+    """Outer monitor judge: incremental events + snapshot + recent messages +
+    chat context + round expectations → updates / problems / message_plan /
+    summary.  LLM decides WHAT to report and WHAT to fix; deterministic code
+    only collects state and enforces gates.
+    """
+    incremental = params.get("incremental_events") if isinstance(params.get("incremental_events"), list) else []
+    snapshot = params.get("snapshot") if isinstance(params.get("snapshot"), dict) else {}
+    quality_gate = params.get("quality_gate") or {}
+    ws = Path(str(getattr(ctx, "workspace", "") or getattr(ctx, "workspace_root", "")))
+    # (2026-10-22, 问题54-1) 消息优先让路：inbox 有待处理消息（无 .done.json）时
+    # 跳过本轮监控推理，把 ollama 锁让给消息分类（P0）。否则 monitor 常驻持锁
+    # 会饿死消息分类（实测 message_classify 180s gate_skipped → 占位符）。
+    _inbox_dir = ws / "state" / "application" / "inbox"
+    try:
+        _pending = 0
+        if _inbox_dir.is_dir():
+            for _p in _inbox_dir.glob("msg_*.json"):
+                if not Path(str(_p) + ".done.json").exists():
+                    _pending += 1
+        # (2026-10-22, 问题54-4) 有活跃 job（running/dispatched/queued）时监控也让路：
+        # round_plan/understand 等内层执行 LLM 调用与 monitor judge 抢同一把 ollama 锁，
+        # 27b CPU 推理 3-5 分钟/次，monitor 每 3 分钟一 judge 会持续饿死执行节点
+        # （实测 round_plan 17 分钟不推进，DirectAPI 460-480s network hung 循环）。
+        # job 执行期监控只做确定性收集与消息发送（不启动新推理），job 完成后恢复 judge。
+        _active_jobs = 0
+        _jobs_dir = ws / "state" / "application" / "jobs"
+        if _jobs_dir.is_dir():
+            for _jf in _jobs_dir.glob("job_*.json"):
+                try:
+                    _js = json.loads(_jf.read_text(encoding="utf-8")).get("status", "")
+                except Exception:  # noqa: BLE001
+                    continue
+                if _js in ("running", "dispatched", "queued", "pending"):
+                    _active_jobs += 1
+        if _pending or _active_jobs:
+            _why = f"inbox 有 {_pending} 条待处理消息" if _pending else ""
+            if _active_jobs:
+                _why = (_why + "；" if _why else "") + f"有 {_active_jobs} 个活跃 job 在执行"
+            return {"ok": True, "status": "skipped",
+                    "summary": f"本轮监控让路：{_why}（消息分类/执行推理优先）",
+                    "semantic_output": {"updates": [], "problems": [],
+                                        "message_plan": {"should_send": False,
+                                                         "reason": _why + "，监控让路不抢模型"}}}
+    except Exception:
+        pass
+    recent_msgs = str(params.get("recent_messages") or _recent_messages_text(ws))
+    chat = str(params.get("chat_context") or _chat_context_text(ws, str(params.get("instance") or "01")))
+    plans = params.get("round_plans") or []
+    if not incremental and not snapshot:
+        return {"ok": True, "status": "completed", "summary": "无运行痕迹，跳过监控",
+                "semantic_output": {"updates": [], "problems": [], "message_plan": {"should_send": False,
+                "reason": "no activity"}, "summary": "当前无运行活动"}}
+    inc_view = []
+    _tail = incremental[-25:]
+    _key, _rest = [], []
+    for ev in _tail:
+        etype = str(ev.get("event_type") or "")
+        status = str(ev.get("status") or "")
+        if etype in ("cycle.finish", "project.finish", "active_learning.finish",
+                     "improvement.finish", "metrics.token_aggregate",
+                     "delivery.send_text", "delivery.send_pdf") or status in ("completed", "failed"):
+            _key.append(ev)
+        else:
+            _rest.append(ev)
+    for ev in (_key + _rest)[:10]:
+        inc_view.append({"node": ev.get("node_id"), "event": ev.get("event_type"),
+                         "status": ev.get("status"), "job": ev.get("job_id"),
+                         "at": str(ev.get("at") or ev.get("ts") or "")[:19],
+                         "content": _event_content_text(ev)})
+    snap_view = {"instances": snapshot.get("instances"), "jobs": [
+        {k: j.get(k) for k in ("job_id", "status", "flow_type", "title", "current_event",
+                               "node_idle_s", "node_stalled")} for j in (snapshot.get("jobs") or [])],
+        "outputs": snapshot.get("outputs")}
+    plan_view = [{"engine": p.get("engine"), "round": p.get("round"), "goal": p.get("goal"),
+                  "acceptance": p.get("acceptance_criteria") or []} for p in plans[-2:]]
+    # Input trimming: a large prompt on a slow local backend (qwen2.5:7b @ ~10
+    # tok/s) reliably exceeds the supervisor deadline and degrades monitor_judge
+    # to an empty verdict (summary="", problems=[]) which then forces the canned
+    # template message.  Keep the LLM's input small and focused; the judge only
+    # needs the latest traces, not full chat history.
+    chat_trimmed = chat[-400:]
+    recent_trimmed = recent_msgs[-300:]
+    qgate = quality_gate if isinstance(quality_gate, dict) else {}
+    qg_problems = qgate.get("problems") or []
+    qg_text = "（无）" if not qg_problems else json.dumps(
+        [{k: p.get(k) for k in ("severity", "target", "diagnosis", "fix")}
+         for p in qg_problems], ensure_ascii=False)[:600]
+    prompt = (
+        "你是 Partner 系统最外层的**监控与汇报者**（Monitor），同时负责发现需要修复的问题。"
+        "你的职责：\n"
+        "1) 从**增量事件痕迹**中判断：哪些进展值得向用户汇报（节点完成/产物产出/流程里程碑/"
+        "失败异常），为每条给出\"用给用户看的话怎么说\"；\n"
+        "2) 从**运行快照**中判断：实例是否存活、job 是否推进、节点是否卡死/超时、是否零产出，"
+        "对照**本轮预期**（goal/acceptance）找不符合预期的问题；\n"
+        "3) 决定**本次要不要发消息**：有新的值得汇报的进展/异常→发；与最近已发消息重复、"
+        "或距上次汇报太近且无新情况→不发。判断依据：最近已发消息 + 聊天记录 + 增量。"
+        "**持续状态去重**：像\"bot 未就绪/进程存活但未就绪\"这类没有变化的持续状态，若最近已发消息"
+        "已提过，problems 中不要重复列出；只有状态发生实质变化（恢复/恶化/新增问题）才列。"
+        "**无新进展不发**：增量事件里没有新的实质内容（节点完成/产物/里程碑/失败），problems 也没有"
+        "新签名时，message_plan.should_send 必须为 false；宁可沉默，不要发\"没有新进展但持续关注\"式噪音。\n"
+        "4) 问题分级并判断是否可自动修复（auto_fix=true 仅当方向明确、改动低风险、不需用户拍板；"
+        "方向类/大改/需用户判断→auto_fix=false）。快照中 supervisor_scan=True 的 job 是监督派发的"
+        "修复任务本身，不得再对它们派发修复。\n"
+        "8) **投递质量审计**：下面\"确定性质量审计\"段落是代码已确认的硬事实（受理回执重复投递/"
+        "PDF 附件未投递/消息与执行产物矛盾）。对每条：确认分级，细化 fix（指向具体代码位置与做法），"
+        "并保持 auto_fix 判定与质量门一致（Q1/Q3 明确低风险可自动修；Q4 需要更多判断则 auto_fix=false）；"
+        "不要因为质量问题已由质量门报出就从 problems 里删除——它们必须保留并进入派发。\n"
+        "9) **深度与优化审计（LLM 实时增量价值）**：除\"问题\"外，识别增量事件中的**改进机会**写入 improvements：\n"
+        "   - 浅迭代信号：job 完成但 execute 无真实命令回执/无产物；多轮迭代中轮与轮之间无实质新证据"
+        "（同样的说法/同样的指标/没有新实验）；reflect/continuation 输出模板化、缺少批判性缺陷或新方法；\n"
+        "   - 可优化点：某节点重复空转、某 flow 路径可以更短、消息缺少过程/状态/总结之一、检索未真正使用；\n"
+        "   每条 improvement 给 {target, what, why, suggestion}。improvements 不派发修复 job，"
+        "只记录（pending note + issues.md），供下一轮 round_plan 消费——是\"软改进\"不是硬派发。\n"
+        "5) 当增量事件中出现 job 完成（cycle.finish / 某 job 状态变为 completed）时，本次**必须发最终总结消息**："
+        "message_plan.should_send=true，points 至少包含：该任务做了什么、最终结果/产物、PDF 报告是否已生成；"
+        "summary 用一段用户可读的话总结这次任务的完整结果（做了什么、产出了什么、有什么遗留问题），"
+        "并明确提示 PDF 报告已生成。\n"
+        "7) **消息三段式（对齐豆包 agent）**：每条消息按\"**过程 → 状态 → 总结**\"组织——"
+        "先讲**过程内容**（这个任务/节点实际做了什么动作、读了哪些来源、得到什么结论/产出，来自增量事件的 content 字段），"
+        "再讲**状态**（推进到哪一步、还剩什么、有无异常），最后**总结**（这一段的结论或下一步）。"
+        "禁止只写\"系统运行正常/流程节点正常流转\"这类空话——content 字段里有真实内容就用它讲。\n"
+        "6) 有实质推进但未完成（新 job 启动、任务进入新阶段、修复任务运行中、回归测试推进）时，"
+        "应该发简短进展消息（should_send=true），不要因为\"还没最终成果\"就不发；"
+        "summary 只描述实际发生的事实（哪个任务推进/完成/失败、产出了什么），"
+        "**禁止写入\"本次不发送消息\"\"无需汇报\"\"没有新进展\"这类元判断词**——那是你的内部结论，不是汇报内容。\n"
+        "真实性原则：只陈述增量事件/快照中的事实，禁止编造\"正在做/已完成\"；消息面向用户，"
+        "禁止路径/哈希/机制词。\n"
+        "**summary 硬约束**：summary 里的每一个论断都必须能在上面\"增量事件痕迹\"或\"运行快照\"字段中"
+        "找到原文依据。以下表述一律禁止：\"通道确认正常\"\"正在整理\"\"正在归因\"\"尚未重试\"\"将\"\"待\""
+        "\"如果…就\"——除非增量/快照原文里明确写了对应动作。没有依据的内容不要写进 summary。\n"
+        "**updates 强制**：凡增量事件中有值得汇报的实质推进（节点完成/新产物/阶段变化/修复任务进展），"
+        "必须写进 updates（含 evidence 原文），不能只塞进 summary——compose 依赖 updates 来组织消息。\n"
+        "聊天记录：\n" + chat_trimmed +
+        "\n\n最近已发消息（去重与节拍依据）：\n" + recent_trimmed +
+        "\n\n本轮预期：\n" + json.dumps(plan_view, ensure_ascii=False)[:400] +
+        "\n\n确定性质量审计（代码硬事实，problems 必须保留并细化）：\n" + qg_text +
+        "\n\n增量事件痕迹（本次新增，content=该节点真实产出/结论/动作的用户可读摘要）：\n" + json.dumps(inc_view, ensure_ascii=False)[:1400] +
+        "\n\n运行快照：\n" + json.dumps(snap_view, ensure_ascii=False)[:600] +
+        "\n\n只输出一个 JSON 对象：\n"
+        "{\"updates\": [{\"what\": \"哪个任务/流程/节点完成了什么\", \"kind\": \"progress|artifact|milestone|failure\", "
+        "\"evidence\": \"事件原文\", \"user_text_hint\": \"用给用户看的话怎么说\"}], \n"
+        "  \"problems\": [{\"severity\": \"critical|major|minor\", \"target\": \"实例02|job_xxx|节点yyy|消息|PDF\", "
+        "\"evidence\": \"快照原文\", \"diagnosis\": \"问题判断\", \"fix\": \"建议修复动作\", \"auto_fix\": true|false}], \n"
+        "  \"improvements\": [{\"target\": \"job_xxx|节点yyy|消息|flow\", \"what\": \"改进点\", "
+        "\"why\": \"为什么值得改\", \"suggestion\": \"具体建议（软改进，不派发修复）\"}], \n"
+        "  \"message_plan\": {\"should_send\": true|false, \"reason\": \"发/不发的原因\", "
+        "\"urgency\": \"low|medium|high\", \"points\": [\"这条消息的要点\"]}, \n"
+        "  \"summary\": \"一段用户可读总结：这次扫描的运行状态\"}"
+    )
+    raw, usage = call_model(ctx, purpose="supervise_monitor_judge", prompt=prompt)
+    try:
+        value = json_object(raw)
+    except Exception:
+        # (2026-10-19) 监控模型响应不可解析时保持沉默：宁可本轮不发消息，也
+        # 绝不降级成“仍在推进”僵尸模板（用户已多次判其为噪音）。下一次扫描
+        # 会重试，真正的新进展不会被永久吞掉。
+        value = {"updates": [], "problems": [], "summary": "",
+                "message_plan": {"should_send": False, "reason": "监控模型响应不可解析，保持沉默待下轮重试",
+                                 "urgency": "low"}}
+    value.setdefault("updates", [])
+    value.setdefault("problems", [])
+    value.setdefault("improvements", [])
+    value.setdefault("message_plan", {"should_send": False, "reason": "no plan", "urgency": "low"})
+    value.setdefault("summary", "")
+    # (2026-10-19) LLM may emit null for these keys; normalize so callers
+    # never treat "no plan" as "send because there are events".
+    if not isinstance(value.get("updates"), list):
+        value["updates"] = []
+    if not isinstance(value.get("problems"), list):
+        value["problems"] = []
+    if not isinstance(value.get("improvements"), list):
+        value["improvements"] = []
+    if not isinstance(value.get("message_plan"), dict):
+        value["message_plan"] = {"should_send": False, "reason": "no plan", "urgency": "low"}
+    value["scan_ts"] = time.strftime("%Y-%m-%dT%H:%M:%S")
+    value["model_usage"] = usage or {}
+    return {"ok": True, "status": "completed",
+            "summary": f"监控判定完成：{len(value['updates'])} 条进展、{len(value['problems'])} 个问题",
+            "semantic_output": value}
+
+
+def monitor_compose(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
+    """Turn monitor_judge output into 1-3 partner-toned, user-readable messages.
+
+    Truth-first: only facts from updates/problems/summary; never invent.  The
+    caller (supervisor process) handles delivery gating; this Event only
+    composes text.
+    """
+    value = params.get("judge") if isinstance(params.get("judge"), dict) else {}
+    updates = value.get("updates") or []
+    problems = value.get("problems") or []
+    plan = value.get("message_plan") or {}
+    summary = str(value.get("summary") or "")
+    should_send = bool(plan.get("should_send")) if plan.get("should_send") is not None else bool(updates or problems)
+    if not should_send:
+        return {"ok": True, "status": "completed", "summary": "按监控判定本轮不发消息",
+                "semantic_output": {"messages": [], "sent": False,
+                                    "reason": str(plan.get("reason") or "no need")}}
+    recent = str(params.get("recent_messages") or "")
+    facts_view = {
+        "summary": summary[:600],
+        "updates": [{k: u.get(k) for k in ("what", "kind", "user_text_hint", "evidence")} for u in updates[-10:]],
+        "problems": [{k: p.get(k) for k in ("severity", "target", "diagnosis", "fix")} for p in problems[-6:]],
+        "message_points": plan.get("points") or [],
+    }
+    prompt = (
+        "你是 Partner 的伙伴，负责把运行情况以**人的口吻**汇报给负责人（中文，QQ 消息）。\n"
+        "要求：\n"
+        "1) 先讲用户关心的：任务在做什么/做到哪一步/有什么新产出或异常/下一步；\n"
+        "2) 若查阅了外部资料，说明看了哪些来源、它们讲什么；\n"
+        "3) 只允许使用给定事实，禁止编造；禁止路径/哈希/函数名/机制词；\n"
+        "4) 1~3 条消息，每条 ≤300 字，口语自然、像人在汇报，不要编号列表与结构化字段；\n"
+        "5) 若最近已发消息里已经说过同样的结论，不要原样重复，只补充新进展或明确指出\"没有新进展\"；\n"
+        "6) 有需要用户确认的问题（auto_fix=false 或 direction 类），明确问出来。\n"
+        "7) 若 judge 标记这是某 job 完成后的**最终总结**（增量含 cycle.finish / completed，或 message_plan.points 提及结果与 PDF）："
+        "消息要像人做完一件事后向负责人汇报——先讲做了什么、得到什么结果/产物，再讲 PDF 报告已生成（附件），"
+        "最后讲遗留问题或下一步；不要罗列过程步骤，不要含路径/哈希/机制词；"
+        "若 judge 的 summary 已给完整总结，可直接润色为口语化汇报。\n"
+        "7b) **消息三段式（对齐豆包 agent）**：每条消息按\"**过程 → 状态 → 总结**\"组织——"
+        "先讲**过程内容**（这次实际做了什么动作、读了哪些来源、得到什么结论/产出，来自\"本次运行事实\"的 "
+        "updates[].what / user_text_hint / evidence），再讲**状态**（推进到哪一步、有无异常），"
+        "最后**总结**（结论或下一步）。有具体内容就讲具体内容，禁止退化成\"系统运行正常\"式空话。\n"
+        "8) **证据硬约束**：只能描述\"本次运行事实\"字段中真实出现的动作、状态和结论。"
+        "禁止声称任何未在事实中出现的事（如\"已确认消息通道畅通\"\"将触发就绪探测\"\"正在检查\"\"已修复\""
+        "——除非事实字段里确实有对应证据）。没有把握就只讲事实字段里有的；宁可少说，不要编造。\n"
+        "9) **禁止元描述**：消息里不得出现\"本次不发送消息\"\"无需汇报\"\"没有新进展\"\"本次扫描\""
+        "\"待观察\"这类内部判断词——它们是监控内部结论，不是给用户的汇报内容。"
+        "如果确实没有新事实，这条消息本来就不该由你产出。\n"
+        "10) **禁止承诺与预测**：不得写\"我会/我将/接下来会/如果…就/确保/确认正常\"这类未来承诺或"
+        "无证据结论——只汇报已经真实发生的事；没有发生的事不要承诺会发生。\n"
+        "最近已发消息：\n" + recent[-1500:] +
+        "\n\n本次运行事实：\n" + json.dumps(facts_view, ensure_ascii=False)[:5000] +
+        "\n\n只输出一个 JSON 对象：{\"messages\": [\"第1条\", \"第2条\"], \"note\": \"组织说明\"}"
+    )
+    raw, usage = call_model(ctx, purpose="supervise_monitor_compose", prompt=prompt)
+    try:
+        out = json_object(raw)
+    except Exception:
+        out = {"messages": [summary[:300]] if summary else [], "note": "解析失败"}
+    messages = []
+    _degenerate = ("没有新进展", "无新进展", "暂无新", "本次不发送", "无需汇报", "无需立即",
+                   "整体运行平稳", "暂无需要立即", "正在整理", "正在归因", "正在检查",
+                   "待观察", "待验证", "通道确认正常", "已确认通道", "尚未重试",
+                   "我会", "我将", "接下来会", "如果一切", "已确认", "确认正常")
+    for m in (out.get("messages") or []):
+        m = str(m).strip()[:300]
+        if not m or len(m) < 8:
+            continue
+        if any(w in m for w in _degenerate):
+            continue
+        messages.append(m)
+    return {"ok": True, "status": "completed", "summary": f"汇报消息已组织：{len(messages)} 条",
+            "semantic_output": {"messages": messages, "sent": bool(messages),
+                                "note": str(out.get("note") or "")[:200],
+                                "model_usage": usage or {}}}
+
+
 DEFINITIONS = [
     EventDefinition("supervise.expectations_load", "evolution",
                     "加载可动态更新的期望基线（看哪些方面、具体预期）", expectations_load),
     EventDefinition("supervise.snapshot", "evolution",
                     "对一类回归产物全文逐项监督，LLM 对照期望给出 verdict 与 gap", snapshot,
-                    timeout_seconds=600),
+                    execution_method="llm", timeout_seconds=900),
     EventDefinition("supervise.synthesize", "evolution",
-                    "汇总全部监督快照为维度级差距报告", synthesize, timeout_seconds=600),
+                    "汇总全部监督快照为维度级差距报告", synthesize,
+                    execution_method="llm", timeout_seconds=900),
     EventDefinition("supervise.expectations_update", "evolution",
                     "监督发现新方面时 LLM 起草并写回期望文档（version+1）", expectations_update,
-                    timeout_seconds=600),
+                    execution_method="llm", timeout_seconds=900),
     EventDefinition("supervise.objective_plan", "evolution",
-                    "LLM 依差距清单制定改进计划供设计/修复使用", objective_plan, timeout_seconds=600),
+                    "LLM 依差距清单制定改进计划供设计/修复使用", objective_plan,
+                    execution_method="llm", timeout_seconds=900),
     EventDefinition("supervise.route_plan", "evolution",
                     "LLM 从共享事件/flow 池组装下一步路线（监督子流/内联修复/停止）", route_plan,
-                    timeout_seconds=600),
+                    execution_method="llm", timeout_seconds=900),
     EventDefinition("supervise.route_dispatch", "evolution",
-                    "按 LLM 组装路线投递监督子流程或决定内联修复/停止", route_dispatch, timeout_seconds=600),
+                    "按 LLM 组装路线投递监督子流程或决定内联修复/停止", route_dispatch,
+                    execution_method="llm", timeout_seconds=900),
     EventDefinition("supervise.issue_select", "evolution",
-                    "把监督差距转为设计阶段 selected_issue（供修复）", issue_select, timeout_seconds=600),
+                    "把监督差距转为设计阶段 selected_issue（供修复）", issue_select,
+                    execution_method="llm", timeout_seconds=900),
     EventDefinition("supervise.round_plan", "evolution",
                     "轮级规划：读完整笔记，LLM 规划本轮 flow 组合并落盘本轮预期文档",
-                    round_plan, timeout_seconds=600),
+                    round_plan, execution_method="llm", timeout_seconds=2400),
     EventDefinition("supervise.live_scan", "evolution",
                     "外层实时监督：输入运行快照，LLM 判问题/分级/建议修复/是否自动派发",
-                    live_scan, timeout_seconds=600),
+                    live_scan, execution_method="llm", timeout_seconds=900),
+    EventDefinition("supervise.monitor_judge", "evolution",
+                    "外层监控判定：增量事件+快照+聊天记录+最近消息+预期 → updates/problems/message_plan",
+                    monitor_judge, execution_method="llm", timeout_seconds=900),
+    EventDefinition("supervise.monitor_compose", "evolution",
+                    "把监控判定组织成伙伴口吻的用户可读汇报消息",
+                    monitor_compose, execution_method="llm", timeout_seconds=900),
 ]

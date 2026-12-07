@@ -61,7 +61,7 @@ def main() -> int:
                     help="Repeatable; restrict to specific source IDs.")
     args = ap.parse_args()
 
-    repo = Path("/mnt/e/work/partner")
+    repo = Path("~/partner")
     manifest = _load_manifest(repo)
     sources = manifest.get("sources") or []
     targets = {s.get("id"): s for s in sources if s.get("id")}

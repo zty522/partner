@@ -254,6 +254,11 @@ def trigger_evidence(domain: str, output: Mapping[str, Any], *, supported: bool,
     defect = domain == "self_evolution" or failure_class in {"mechanism", "system", "runtime"}
     epistemic = bool(combined.get("epistemic_gap") or combined.get("missing_external_evidence"))
     objective_complete = bool(combined.get("objective_complete"))
+    # (2026-10-25, 问题79 四性软编码) 批判/探索/创新字段由 reflect/continuation
+    # 的 LLM 软输出，映射为 TriggerEvidence 优先级输入：
+    critical_gap = bool(combined.get("critical_gap_remaining"))
+    exploration = bool(combined.get("exploration_needed"))
+    novel = bool(combined.get("novel_approach_available"))
     # An execution that produced no verified delta is not "done": if the
     # reflection gives a concrete bounded next step, the route may retry a
     # further iteration instead of falling into WAITING and ending the job.
@@ -272,7 +277,10 @@ def trigger_evidence(domain: str, output: Mapping[str, Any], *, supported: bool,
         reproducible_defect=bool(combined.get("reproducer_passed") or domain == "self_evolution"),
         independent_evaluator=True,
         scientific_negative_result=bool(combined.get("scientific_negative_result")),
-        data_scarcity=bool(combined.get("data_scarcity")))
+        data_scarcity=bool(combined.get("data_scarcity")),
+        critical_gap_remaining=critical_gap,
+        exploration_needed=exploration,
+        novel_approach_available=novel)
 
 
 def settle_and_learn(*, record: Mapping[str, Any], state: DecisionState,

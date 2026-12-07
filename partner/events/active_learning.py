@@ -24,10 +24,74 @@ def _semantic(params: dict[str, Any], *node_ids: str) -> dict[str, Any]:
     return dict(previous) if isinstance(previous, dict) else {}
 
 
+def _existing_landing_job_id(ctx: Any, action_text: str) -> str:
+    """全局落地去重（问题 31 断点B 过度投递）：扫描 jobs 目录，若已存在
+    "执行主动学习交接单的落地动作"且动作文本前缀相同的 job（无论是否在途），
+    返回其 job_id，调用方直接复用、不再重复投递。
+
+    实机：05 主 job 的学习环节被软编排多次执行 transfer_mapping，每次内建投递
+    1 个几乎相同的落地 job（job_8ca349924a74/b94911900011/bc94717050d4/
+    b1b278bda19f 等 4 个），浪费 token 并排队阻塞。route_next 的单次
+    landing_submitted 去重拦不住跨次投递，必须在投递前全局查重。
+    """
+    try:
+        jobs_dir = Path(str(getattr(ctx, 'workspace', '') or '')) / 'state' / 'application' / 'jobs'
+        if not jobs_dir.is_dir():
+            return ''
+        key = re.sub(r'\s+', '', str(action_text or ''))[:80]
+        if not key:
+            return ''
+        for f in jobs_dir.glob('*.json'):
+            try:
+                d = json.loads(f.read_text(encoding='utf-8'))
+            except Exception:
+                continue
+            req = str(d.get('request') or '')
+            if not req.startswith('执行主动学习交接单的落地动作'):
+                continue
+            norm = re.sub(r'\s+', '', req)[:80]
+            if norm and norm[:60] == key[:60]:
+                return str(d.get('job_id') or '')
+    except Exception:
+        return ''
+    return ''
+
+
 def _llm(ctx: Any, params: dict[str, Any], purpose: str, instruction: str) -> dict[str, Any]:
+    # (2026-10-28 提速 15) 此前把整个 params（含 flow_outputs 全部前序节点输出，
+    # read 节点常带论文/文档全文）dump 48000 字符喂给 LLM——learning_claim_crosscheck
+    # 实测 31k token / 412s。改为定向瘦身：非 flow_outputs 字段原样保留（
+    # question/queries 等本节点输入），flow_outputs 每个节点只保留
+    # ok/status/summary/evidence_refs/urls 等结构字段 + semantic_output 截断
+    # 到 3000 字符/节点，总上限 24000。绑定来源片段仍保留（3000/源足够定位）。
+    slim_params = dict(params)
+    flow_outputs = params.get('flow_outputs')
+    if isinstance(flow_outputs, dict):
+        slim = {}
+        for key, node in flow_outputs.items():
+            if not isinstance(node, dict):
+                slim[key] = node
+                continue
+            compact = {'ok': node.get('ok'), 'status': node.get('status')}
+            for short in ('summary', 'reason', 'question', 'error'):
+                if node.get(short):
+                    compact[short] = str(node[short])[:600]
+            semantic = node.get('semantic_output')
+            if isinstance(semantic, dict):
+                kept = dict(semantic)
+                for sk, sv in list(kept.items()):
+                    if isinstance(sv, str) and len(sv) > 3000:
+                        kept[sk] = sv[:3000]
+                    elif isinstance(sv, list) and len(sv) > 12:
+                        kept[sk] = sv[:12]
+                compact['semantic_output'] = kept
+            elif isinstance(semantic, str) and semantic:
+                compact['semantic_output'] = semantic[:3000]
+            slim[key] = compact
+        slim_params['flow_outputs'] = slim
     raw, usage = call_model(ctx, purpose=purpose, prompt=(instruction
         + "\n只输出 JSON。知识来源必须可追溯；模型记忆不是外部证据。\n输入="
-        + json.dumps(params, ensure_ascii=False)[:48000]))
+        + json.dumps(slim_params, ensure_ascii=False)[:24000]))
     value = json_object(raw)
     return {"ok": True, "status": "completed", "semantic_output": value,
             "summary": str(value.get("reason") or value.get("question") or purpose),
@@ -127,7 +191,10 @@ def _arxiv_search(query: str, max_results: int = 5) -> list[dict]:
     import re
     import html as _html
     q = urllib.parse.quote(str(query))
+    # (2026-11-03) 学科限定：默认只搜医学影像相关分类，避免 "world model"
+    # 召回天体物理/高能物理。用户显式给出 arXiv URL 的路径不走这里。
     url = (f"http://export.arxiv.org/api/query?search_query=all:{q}"
+           f"+AND+(cat:cs.CV+OR+cat:eess.IV+OR+cat:physics.med-ph)"
            f"&start=0&max_results={max_results}&sortBy=relevance")
     try:
         req = urllib.request.Request(url, headers={"User-Agent": "Partner/0.1"})
@@ -141,13 +208,21 @@ def _arxiv_search(query: str, max_results: int = 5) -> list[dict]:
         t = re.search(r"<title>(.*?)</title>", entry, flags=re.DOTALL)
         ident = re.search(r"<id>(.*?)</id>", entry, flags=re.DOTALL)
         s = re.search(r"<summary>(.*?)</summary>", entry, flags=re.DOTALL)
+        published = re.search(r"<published>(.*?)</published>", entry, flags=re.DOTALL)
         if not t or not ident:
             continue
         title = _html.unescape(re.sub(r"\s+", " ", t.group(1))).strip()
         link = str(ident.group(1)).strip().replace("http://", "https://")
         snippet = (_html.unescape(re.sub(r"\s+", " ", s.group(1))).strip()[:400]
                    if s else "")
-        rows.append({"title": title, "url": link, "snippet": snippet})
+        pub_year = None
+        if published:
+            _m = re.search(r"(\d{4})", published.group(1))
+            if _m:
+                pub_year = int(_m.group(1))
+        rows.append({"title": title, "url": link, "snippet": snippet,
+                     "published": str(published.group(1))[:10] if published else "",
+                     "published_year": pub_year})
     return rows
 
 
@@ -344,8 +419,8 @@ def _win_browser_fetch(url: str) -> dict:
     object on stdout: {status,title,text,media_urls,screenshot_path,reason,url}.
     """
     import subprocess
-    win_py = os.environ.get('PARTNER_WIN_PY') or '/mnt/c/Users/zty12/partner_browser_env/Scripts/python.exe'
-    win_script = os.environ.get('PARTNER_WIN_FETCH') or 'E:/work/partner/scripts/browser/win_fetch.py'
+    win_py = os.environ.get('PARTNER_WIN_PY') or '/mnt/c/Users/<local-user>/partner_browser_env/Scripts/python.exe'
+    win_script = os.environ.get('PARTNER_WIN_FETCH') or '~/partner/scripts/browser/win_fetch.py'
     try:
         proc = subprocess.run([win_py, win_script, url],
                               capture_output=True, text=True, timeout=180)
@@ -821,6 +896,21 @@ def source_retrieve(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
     adapter = getattr(ctx, "adapter", None)
     if adapter is None:
         return {"ok": False, "status": "failed", "error": "search port unavailable"}
+    # (2026-10-20) v3.4.0 flow 已把 source_retrieve 串行挂在 execute 之前。
+    # 非调研任务（无检索意图、无用户点名来源、无预置 queries）应快速短路，
+    # 返回空结果而不是空跑一轮 LLM 查询提炼——否则每个 project_iteration
+    # 任务都会多一次无意义检索。
+    _short_req = str(params.get('request') or getattr(ctx, 'request', '') or '').strip()
+    _short_queries = params.get('queries') or []
+    if isinstance(_short_queries, str):
+        _short_queries = [_short_queries]
+    _short_user_sources = params.get('user_sources') or []
+    _need_ext_short = any(k in _short_req for k in
+                          ('找', '检索', '调研', '论文', '文献', 'arXiv', 'arxiv', '学习', '读', '精读'))
+    if not _need_ext_short and not _short_queries and not _short_user_sources:
+        return {"ok": True, "status": "completed", "sources": [], "skipped": True,
+                "summary": "本轮目标无需外部检索且无用户指定来源，source_retrieve 快速跳过",
+                "semantic_output": {"sources": [], "skipped": True}}
     previous = _semantic(params, "source_plan")
     constraints = ((params.get('intent_contract') or {}).get('execution_constraints') or {})
     local_value = str(constraints.get('local_learning_root') or '').strip()
@@ -831,6 +921,13 @@ def source_retrieve(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
     query_texts = [str(row.get('text') or row.get('query') or '') if isinstance(row, dict)
                    else str(row) for row in queries]
     query_texts = [row for row in query_texts if row.strip()]
+    # (2026-10-25) 年份词剥离：source_plan 的 LLM 查询也常把年份拼进查询词
+    # （"agent long-term memory externalization 2025"），arXiv all: 全文检索
+    # 命中年份词极少 → 整组零命中。年份一律从查询中剥离，只保留主题词；
+    # 年份约束由结果侧软过滤承担（见下方 year_filter）。
+    query_texts = [re.sub(r'(20\d{2})', ' ', q) for q in query_texts]
+    query_texts = [re.sub(r'\s+', ' ', q).strip() for q in query_texts]
+    query_texts = [q for q in query_texts if q]
     # Fallback: research/explain flows carry no source_plan node, but the user
     # request itself is a legitimate retrieval intent ("调研/查/看看…文献").
     # Deriving queries from the request turns an empty research pass into real
@@ -838,8 +935,21 @@ def source_retrieve(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
     if not query_texts and not params.get('user_sources'):
         request = str(params.get('request') or getattr(ctx, 'request', '') or '').strip()
         if request:
-            refined = _refine_search_queries(ctx, request)
-            query_texts = refined or [request[:1200]]
+            # (2026-10-20) 不再用 LLM 提炼查询（_refine_search_queries 走云端 qwen，
+            # 本月配额已耗尽 → HTTP 429 → 检索节点 900s 超时 failed → execute
+            # 无输入源被守卫拦 → 整轮无实质执行）。arXiv 检索按相关性排序，
+            # 原始请求本身就是合法关键词来源：直接截取 1200 字符做查询。
+            # (2026-10-25 st76 实证) 整段中文请求（"调研 XX 2025 年的 3 篇代表
+            # 性论文，逐篇总结…"）直接做 arXiv 全文查询命中率极低，返回低相关
+            # 旧来源（磁性/能耗/综述，与 st74/st75 相同的旧 4 篇）。改为提取
+            # 英文主题短语（arXiv 索引对英文查询最有效）；无英文时退回收录
+            # 裁剪请求。
+            en_phrases = re.findall(r'[A-Za-z][A-Za-z0-9\-\.]{2,}(?:\s+[A-Za-z][A-Za-z0-9\-\.]{2,}){0,4}', request)
+            en_phrases = [p for p in en_phrases if re.search(r'[a-zA-Z]{4}', p)]
+            if en_phrases:
+                query_texts = [max(en_phrases, key=len)]
+            else:
+                query_texts = [request[:1200]]
     sources: list[dict[str, str]] = []
     # user_sources: URLs the user explicitly asked us to read, injected into
     # run_context by the intake router.  They are mandatory work, so they are
@@ -862,6 +972,27 @@ def source_retrieve(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
                     user_local_files.append(candidate)
                 elif candidate.is_dir():
                     user_local_dirs.append(candidate)
+    # (2026-10-17) 用户点名的 arXiv 论文必须作为必读来源。消息里常写
+    # "arXiv 2303.11366" 这类文本（intake 的 user_sources 只提取完整 URL，
+    # 提取不到文本式 arXiv id），导致模型自由选择其它弱相关文献。这里
+    # 从请求原文里正则解析 arXiv id / arxiv.org 链接，追加为 user_requested
+    # 必读来源，只允许追加、不允许被模型替换。
+    _request_text = str(params.get('request') or '') or ''
+    _contract = params.get('intent_contract') or {}
+    if isinstance(_contract, dict):
+        _request_text = _request_text or str(_contract.get('original_request') or '')
+    _request_text = str(_request_text or getattr(ctx, 'request', '') or '')
+    _existing_urls = {row.get('url') for row in sources}
+    for _m in re.finditer(r'arxiv\s*[:#]?\s*(\d{4}\.\d{4,5})', _request_text, re.IGNORECASE):
+        _url = f'https://arxiv.org/abs/{_m.group(1)}'
+        if _url not in _existing_urls:
+            sources.append({'url': _url, 'source_kind': 'paper', 'user_requested': True})
+            _existing_urls.add(_url)
+    for _m in re.finditer(r'arxiv\.org/(?:abs|pdf)/(\d{4}\.\d{4,5})', _request_text):
+        _url = f'https://arxiv.org/abs/{_m.group(1)}'
+        if _url not in _existing_urls:
+            sources.append({'url': _url, 'source_kind': 'paper', 'user_requested': True})
+            _existing_urls.add(_url)
     proposed = list(previous.get('primary_sources') or params.get('sources') or [])
     download_plan = previous.get('download_plan') or []
     if isinstance(download_plan, dict):
@@ -889,19 +1020,58 @@ def source_retrieve(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
     # almost nothing for technical queries, which made research_explain fetch
     # zero sources.  arXiv fills that gap deterministically.
     if not local_value and not sources and query_texts:
+        # (2026-10-25) 检索质量修复：
+        # ① 年份是结果侧过滤条件，不是查询词——"…2025 年论文" 拼进 all: 全文
+        #    查询会因全文命中 "2025" 太少而整组零命中；先从请求原文提取年份
+        #    约束，查询只保留主题词，结果按年份过滤。
+        # ② 零命中自动重试：去掉年份/引号/长词的简化词再查一次。
+        # ③ 每查询取前 3（原为 top-1，任务要 2-3 篇）；总量封顶 6 篇。
+        _req_all = str(params.get('request') or '') + ' ' + str(_contract.get('original_request') or '')
+        _years = sorted({int(y) for y in re.findall(r'(20\d{2})', _req_all) if 2018 <= int(y) <= 2030}, reverse=True)
+        year_filter = _years[:2] if _years else []
+        seen_urls = {row.get('url') for row in sources}
+        collected = []
         for query in query_texts[:3]:
-            for row in _arxiv_search(query):
-                if str(row.get('url') or '').startswith(('https://', 'http://')):
-                    sources.append({'url': str(row['url']), 'title': str(row.get('title') or ''),
-                                    'query': str(query), 'snippet': str(row.get('snippet') or ''),
-                                    'source_kind': 'paper'})
+            rows = _arxiv_search(query, max_results=10)
+            if not rows and re.search(r'20\d{2}|[\u4e00-\u9fff]{6,}|[A-Za-z]{2,}[A-Za-z0-9_.-]{15,}', query):
+                simplified = re.sub(r'(20\d{2}|["\u201c\u201d\'()]|[A-Za-z]{2,}[A-Za-z0-9_.-]{15,})', ' ', query)
+                simplified = re.sub(r'\s+', ' ', simplified).strip()
+                if simplified and simplified != query:
+                    rows = _arxiv_search(simplified, max_results=10)
+            collected.extend(row for row in rows[:5] if str(row.get('url') or '').startswith(('https://', 'http://')))
+        # 年份是"优先匹配"而非硬过滤：该主题最新成果常晚于请求年份（如 2025
+        # 要求、2026 才有综述）。先选匹配年份的，不足 3 篇再用最近的补足。
+        matched, fallback = [], []
+        for row in collected:
+            py = row.get('published_year')
+            if year_filter and py is not None and py in year_filter:
+                matched.append(row)
+            else:
+                fallback.append(row)
+        if len(matched) < 3:
+            matched.extend(fallback)
+        for row in matched:
+            url = str(row.get('url') or '')
+            if url in seen_urls:
+                continue
+            seen_urls.add(url)
+            sources.append({'url': url, 'title': str(row.get('title') or ''),
+                            'query': str(query_texts[0] if query_texts else ''), 'snippet': str(row.get('snippet') or ''),
+                            'published': str(row.get('published') or ''),
+                            'published_year': row.get('published_year'), 'source_kind': 'paper'})
+            if len([s for s in sources if s.get('source_kind') == 'paper']) >= 6:
+                break
     if not local_value and not sources and hasattr(adapter, "search_web"):
         for query in query_texts[:4]:
             for row in adapter.search_web(str(query))[:5]:
                 if str(getattr(row,'url','')).startswith(('https://','http://')):
                     sources.append({'url':str(row.url),'title':str(row.title),'query':str(query),
                                     'source_kind': _classify_source_kind(str(row.url))})
-    if not local_value and not sources and hasattr(adapter, "execute_task") and query_texts:
+    # execute_task 兜底仅适用于具备真实联网检索能力的 agent 适配器
+    # （如 Hermes/云端）；本地 ollama 无联网，走此路径只会幻觉编造 URL，
+    # 混入 sources 会污染调研。OllamaLiteAdapter 声明 can_live_search=False。
+    if (not local_value and not sources and hasattr(adapter, "execute_task")
+            and query_texts and getattr(adapter, "can_live_search", True)):
         prompt = (
             "使用真实联网检索能力执行以下查询，优先论文原文、官方文档和源码仓库。"
             "不要凭模型记忆补 URL。只输出 JSON：{\"sources\":[{\"query\":\"\","
@@ -1014,7 +1184,10 @@ def source_retrieve(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
     declared_local_mode = bool(local_value and local_root.is_dir() and downloaded)
     # Fetch external URLs with real HTTP; expand arXiv/GitHub as needed.
     # Never fall back to local cache when an external URL was planned but failed.
-    for row in ([] if declared_local_mode else list(unique.values())[:10]):
+    # (2026-10-15) Cap total downloads: 10 serial URL fetches (each arXiv PDF
+    # expand + pdftotext can take 1-3 min) blew the 900s event timeout on
+    # research/explain passes.  4 URLs keeps 2-3 real sources while bounded.
+    for row in ([] if declared_local_mode else list(unique.values())[:4]):
         url = row['url']
         kind = row.get('source_kind') or _classify_source_kind(url)
         # arXiv: expand abs→pdf
@@ -1163,27 +1336,77 @@ def source_retrieve(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
                 failures.append({'url': url, 'error': f'browser channel failed: {str(exc)[:240]}',
                                  'source_kind': kind})
                 continue
-        # Generic HTTP fetch
-        try:
-            receipt = fetch(url, directory)
+        # Generic HTTP fetch (with retry for transient timeouts, e.g. arXiv)
+        receipt, last_err = None, ''
+        for attempt in range(3):
+            try:
+                receipt = fetch(url, directory)
+                break
+            except Exception as exc:
+                last_err = str(exc)[:240]
+                import time as _t
+                _t.sleep(2 * (attempt + 1))
+        if receipt is not None:
             receipt['source_kind'] = kind
             downloaded.append(receipt)
-        except Exception as exc:
-            failures.append({'url': row['url'], 'error': str(exc)[:240], 'source_kind': kind})
-    # v2 rule: if external URLs were planned but all failed, do NOT succeed with local-only
+        else:
+            failures.append({'url': row['url'], 'error': last_err, 'source_kind': kind})
+    # v2 rule: if external URLs were planned but all failed, do NOT succeed with local-only.
+    # (2026-10-26 问题84c) 检索是增强性节点：外部全部失败时降级为 completed +
+    # 如实记录，不使 flow failed——execute 已成功的轮次不能被检索失败连坐，
+    # 否则最终 PDF 收尾不触发。仍保留"不以本地缓存冒充外部来源"的语义。
     external_planned = any(r.get('source_kind') in ('paper', 'code', 'doc') for r in unique.values())
     external_fetched = any(r.get('source_kind') in ('paper', 'code', 'doc') for r in downloaded)
     if not declared_local_mode and external_planned and not external_fetched and failures:
-        return {"ok": False, "status": "failed",
-                "error": f"all {len(failures)} external URLs failed; refusing to substitute local cache",
+        return {"ok": True, "status": "completed",
+                "summary": f"外部来源全部失败（{len(failures)} 条），本轮检索增强跳过；未以本地缓存冒充",
                 "semantic_output": {"sources": downloaded, "retrieval_failures": failures,
-                                    "external_planned": len(unique), "external_fetched": 0},
-                "evidence_refs": [],
-                "summary": f"外部来源全部失败（{len(failures)} 条），不以本地缓存冒充"}
-    return {"ok": bool(downloaded), "status": "completed" if downloaded else "failed",
+                                    "external_planned": len(unique), "external_fetched": 0,
+                                    "retrieval_skipped": True},
+                "evidence_refs": []}
+    # (2026-11-05) 全文精读：下载源通常只被 read_verified 截取前 16000 字符，
+    # execute 单次硬读全文又易触发模型终端超时。这里对长来源做分段精读（map-reduce），
+    # 笔记写入 deep_read.json 并附着到每份 source，供后续读取/执行引用。
+    deep_read = {}
+    if downloaded:
+        try:
+            from .local_learning import _deep_read_full_text
+            _stub = [{'path': str(r.get('text_path') or ''),
+                      'text': 'x' * max(12000, int(r.get('text_chars') or 0))}
+                     for r in downloaded
+                     if str(r.get('text_path') or '') and
+                     (int(r.get('text_chars') or 0) >= 12000 or
+                      str(r.get('text_path') or '').lower().endswith('.pdf'))]
+            deep_read = _deep_read_full_text(ctx, _stub, question=_short_req,
+                                             max_sources=2, max_segments=5)
+        except Exception as exc:
+            deep_read = {}
+            failures.append({'url': 'deep_read', 'error': 'deep_read skipped: ' + str(exc)[:160]})
+        if deep_read:
+            try:
+                from partner.runtime.action_execution import write_json as _write_json
+                _deep_path = Path(str(getattr(ctx, 'working_dir', '') or '.')) / 'deep_read.json'
+                _write_json(_deep_path, {'question': _short_req, 'sources': deep_read})
+                for _r in downloaded:
+                    _note = deep_read.get(str(_r.get('text_path') or ''))
+                    if _note:
+                        _r['deep_read'] = {'full_chars': _note.get('full_chars'),
+                                           'segments_read': _note.get('segments_read'),
+                                           'coverage_ratio': _note.get('coverage_ratio'),
+                                           'notes': _note.get('notes'),
+                                           'path': str(_deep_path)}
+            except Exception as exc:
+                failures.append({'url': 'deep_read_write', 'error': str(exc)[:160]})
+
+
+    return {"ok": True, "status": "completed",
             "semantic_output": {"sources": downloaded, 'retrieval_failures':failures,
                                 'external_planned': len(unique), 'external_fetched': sum(1 for r in downloaded if r.get('source_kind') in ('paper','code','doc','search_fallback')),
-                                'search_mirrors': sum(1 for r in downloaded if r.get('source_kind') == 'search_fallback')},
+                                'search_mirrors': sum(1 for r in downloaded if r.get('source_kind') == 'search_fallback'),
+                                'retrieval_skipped': not bool(downloaded),
+                                'deep_read': {k: {'segments_read': v.get('segments_read'),
+                                                  'coverage_ratio': v.get('coverage_ratio')}
+                                               for k, v in deep_read.items()}},
             "evidence_refs": [x['text_path'] for x in downloaded],
             "summary": f"实际下载并提取 {len(downloaded)} 份来源（{sum(1 for r in downloaded if r.get('source_kind') in ('paper','code','doc','search_fallback'))} 份外部，其中 {sum(1 for r in downloaded if r.get('source_kind') == 'search_fallback')} 份为正文镜像）；{len(failures)} 份失败"}
 
@@ -1364,13 +1587,52 @@ def source_read(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
 
 
 def claim_crosscheck(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
-    return _llm(ctx, params, "learning_claim_crosscheck",
-        "逐条把主张绑定到来源片段并找相反证据，禁止跨来源混淆。字段 claims，每项含 claim,source_refs,support,contradictions,confidence；另含 unresolved。")
+    # D1 (FLARE, EMNLP2023): forward-looking active retrieval preflight —
+    # low-confidence factual claims without bound sources trigger extra
+    # retrieval queries injected as evidence into the rewrite instruction.
+    from partner.evolution.flare_retrieval import preflight as flare_preflight
+    flare = flare_preflight(params)
+    instruction = ("逐条把主张绑定到来源片段并找相反证据，禁止跨来源混淆。字段 claims，每项含 claim,source_refs,support,contradictions,confidence；另含 unresolved。"
+                   + str(flare.get("suffix") or ""))
+    result = _llm(ctx, params, "learning_claim_crosscheck", instruction)
+    if isinstance(result, dict):
+        result["flare_retrieval"] = flare
+    return result
 
 
 def synthesize(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
-    return _llm(ctx, params, "learning_synthesize",
-        "综合已交叉核验的外部证据，形成对项目决策有影响的新认识。字段 findings,novelty,decision_change,limitations,evidence_refs。")
+    # D2 (CRITIC, ICLR2024): tool-interactive validation — numeric findings are
+    # cross-checked against real artifact values; mismatches inject a revision
+    # instruction into the LLM call.
+    from partner.evolution.critic_tools import collect_artifact_values, tool_validate, revise_prompt
+    artifact_values = collect_artifact_values(params)
+    instruction = ("综合已交叉核验的外部证据，形成对项目决策有影响的新认识。字段 findings,novelty,decision_change,limitations,evidence_refs。")
+    pre_claims = _pre_findings_text(params)
+    mismatches = tool_validate(pre_claims, artifact_values) if pre_claims else []
+    if mismatches:
+        instruction += revise_prompt(pre_claims, mismatches)
+    result = _llm(ctx, params, "learning_synthesize", instruction)
+    if isinstance(result, dict):
+        result["critic_validation"] = {"mismatches": mismatches,
+                                       "checked": bool(pre_claims)}
+    return result
+
+
+def _pre_findings_text(params: dict[str, Any]) -> str:
+    flow = params.get("flow_outputs") if isinstance(params.get("flow_outputs"), dict) else {}
+    parts: list[str] = []
+    for node in flow.values():
+        if not isinstance(node, dict):
+            continue
+        sem = node.get("semantic_output")
+        if isinstance(sem, dict):
+            for key in ("findings", "claims", "summary", "conclusion", "content"):
+                value = sem.get(key)
+                if isinstance(value, str):
+                    parts.append(value)
+                elif isinstance(value, list):
+                    parts.extend(str(x) for x in value)
+    return "；".join(parts)
 
 
 def adoption_candidate(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
@@ -1569,10 +1831,114 @@ def transfer_mapping(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
     path = workspace / 'state' / 'event_runtime' / 'work' / str(getattr(ctx, 'job_id', 'learning')) / 'transfer_mapping.json'
     path.parent.mkdir(parents=True, exist_ok=True)
     write_json(path, value)
-    
+
+    # v8（断点B）：学习落地投递内建于 transfer_mapping——adoptable=True 时必须把
+    # 可执行映射冻结为 learning_handoff 并投递下游 project_iteration job，杜绝
+    # "transfer_mapping 后因软编排删掉 handoff/resume 节点而冻结候选无人消费"
+    # （r7 job_da24b9c1d5184b5a / job_ffe9065fb08a4fb9 即止步于此）。
+    landing_job_id = ''
+    landing_submitted = False
+    landing_note = ''
+    adoptable = bool(value.get('adoptable')) and bool(transfer_map)
+    if adoptable:
+        first = transfer_map[0] if isinstance(transfer_map, list) else {}
+        adoption = {
+            'event_type': 'project.action_execute',
+            'hypothesis': str(first.get('action') or '')[:300],
+            'action_plan': transfer_map,
+            'from_source': str(first.get('from_source') or ''),
+            'target_component': str(first.get('target_component') or ''),
+            'expected_effect': str(first.get('expected_effect') or ''),
+            'evidence_requirement': str(first.get('evidence_requirement') or ''),
+        }
+        handoff_value = {
+            'ready': True, 'status': 'candidate_frozen',
+            'source_urls': [], 'reading_urls': [], 'source_ideas': [],
+            'candidate': adoption,
+            'synthesis': readings,
+            'improvement_verified': False,
+            'required_next_evidence': 'downstream project round must execute the transfer_map action plan and verify',
+            'landing_submitted_by': 'transfer_mapping',
+        }
+        handoff_path = workspace / 'state' / 'event_runtime' / 'work' \
+            / str(getattr(ctx, 'job_id', 'learning')) / 'learning_handoff.json'
+        handoff_path.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            handoff_path.write_text(json.dumps(handoff_value, ensure_ascii=False, indent=2),
+                                    encoding='utf-8')
+        except OSError as _we:
+            landing_note = f'handoff write failed: {_we}'
+        try:
+            from scripts.messaging.partner_submit import SubmitPayload, submit
+            import uuid as _uuid
+            # v9（问题31 断点B）：全局去重——同动作落地 job 已存在则复用，
+            # 不重复投递（软编排多次执行 transfer_mapping 会产生重复落地 job）。
+            existing = _existing_landing_job_id(ctx, str(first.get('action') or ''))
+            if existing:
+                landing_job_id = existing
+                landing_submitted = True
+                landing_note = f'已存在同动作落地 job {existing}，复用不重复投递'
+            else:
+                project_id = str(getattr(ctx, 'project_id', '') or params.get('project_id', '') or 'default')
+                instance = str(getattr(ctx, 'instance_id', '') or '01')
+                sender_openid = str(getattr(ctx, 'sender_id', '') or '').strip()
+                recipient_ref = f"inst{instance}_{sender_openid}" if sender_openid else f"inst{instance}"
+                # v12（问题81-3 交接 job 路由/项目漂移）：落地 job 必须显式
+                # mode='project_iteration'（不再让 LLM intent 把"主动学习交接单"
+                # 重判成 learning_improvement_cycle，也不得从 persona 绑定回退到
+                # 其他项目）；source_urls 来自 borrowable_cards，供下游
+                # local_idea_record 校验"至少一个外部来源"。
+                _source_urls = []
+                for _card in (cards if isinstance(cards, list) else []):
+                    _su = str(_card.get('source_url') or _card.get('url') or '') if isinstance(_card, dict) else ''
+                    if _su and _su not in _source_urls:
+                        _source_urls.append(_su)
+                request = (f'执行主动学习交接单的落地动作（project.action_execute：'
+                           f'{str(first.get("action"))[:200]}）。必须真实执行并用结果验证，'
+                           f'禁止只构造文档或契约回执。')
+                payload = SubmitPayload(
+                    instance=instance,
+                    sender_id='system_learning',
+                    sender_name='system_learning',
+                    message=request,
+                    project_id=project_id,
+                    mode='project_iteration',
+                    reply_to=str(getattr(ctx, 'channel', 'qq')),
+                    conversation_id=None,
+                    scope=None,
+                    request_id='al' + _uuid.uuid4().hex[:12],
+                    recipient_ref=recipient_ref,
+                    constraints_file=None,
+                    execution_constraints={
+                        'learning_handoff_refs': [str(handoff_path)],
+                        'learning_handoff_path': str(handoff_path),
+                        'workstream_type': 'project_iteration',
+                        'notification_mode': 'standard',
+                        'source_urls': _source_urls,
+                    },
+                    subject_allowed_instances=[instance],
+                    direct_answer=False,
+                )
+                res = submit(payload, str(getattr(ctx, 'workspace', '') or ''))
+                landing_job_id = str(res.get('job_id') or '') if isinstance(res, dict) else ''
+                landing_submitted = bool(landing_job_id)
+                if not landing_submitted:
+                    landing_note = str(res)[:300]
+        except Exception as exc:
+            landing_note = f'{type(exc).__name__}: {exc}'
+        value['landing_job_id'] = landing_job_id
+        value['landing_submitted'] = landing_submitted
+        value['landing_note'] = landing_note or ('已投递下游 job ' + landing_job_id)
+
+    _handoff_path = ''
+    if adoptable and 'handoff_path' in locals() and handoff_path.is_file():
+        _handoff_path = str(handoff_path)
     return {"ok": True, "status": "completed", "semantic_output": value,
-            "files": [str(path)], "evidence_refs": [str(path)],
-            "summary": f"已生成 {len(transfer_map)} 条项目动作映射",
+            "files": [str(path)] + ([_handoff_path] if _handoff_path else []),
+            "evidence_refs": [str(path)] + ([_handoff_path] if _handoff_path else []),
+            "summary": (f"已生成 {len(transfer_map)} 条项目动作映射"
+                        + (f"，并已投递落地 job {landing_job_id}" if landing_submitted
+                           else f"；落地投递未成功：{landing_note[:120]}" if adoptable else "")),
             "learning_delta": False, "token_usage": usage}
 
 
@@ -1591,6 +1957,21 @@ def route_next(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
         honest summary (never silent).
     """
     handoff = _semantic(params, 'handoff')
+    # v8（断点B 去重）：transfer_mapping 已内建落地投递（adoptable=True 时直接
+    # submit 下游 project_iteration job），route_next 发现已投递则直接确认，不重复 submit。
+    transfer = _semantic(params, 'transfer_mapping')
+    if transfer.get('landing_submitted') and transfer.get('landing_job_id'):
+        record = {
+            'primary_route': 'continue_project_with_handoff',
+            'learning_handoff_ready': True,
+            'landed_by': 'transfer_mapping',
+            'downstream_job_submitted': True,
+            'downstream_job_id': str(transfer.get('landing_job_id') or ''),
+            'note': 'transfer_mapping 已投递落地 job，route_next 复用不再重复投递',
+        }
+        return {'ok': True, 'status': 'completed',
+                'summary': f"学习交接单已由 transfer_mapping 投递（job {transfer.get('landing_job_id')}），无需重复提交",
+                'semantic_output': record}
     ready = bool(handoff.get('ready')) or handoff.get('status') == 'candidate_frozen'
     adoption = handoff.get('candidate') if isinstance(handoff.get('candidate'), dict) else {}
     plan_ready = bool(adoption.get('event_type') and adoption.get('hypothesis'))
@@ -1610,34 +1991,40 @@ def route_next(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
         try:
             from scripts.messaging.partner_submit import SubmitPayload, submit
             import uuid as _uuid
-            sender_openid = str(getattr(ctx, 'sender_id', '') or '').strip()
-            instance = str(getattr(ctx, 'instance_id', '') or '01')
-            recipient_ref = f"inst{instance}_{sender_openid}" if sender_openid else f"inst{instance}"
-            payload = SubmitPayload(
-                instance=instance,
-                sender_id='system_learning',
-                sender_name='system_learning',
-                message=request,
-                project_id=project_id or 'default',
-                mode='',
-                reply_to=str(getattr(ctx, 'channel', 'qq')),
-                conversation_id=None,
-                scope=None,
-                request_id='al' + _uuid.uuid4().hex[:12],
-                recipient_ref=recipient_ref,
-                constraints_file=None,
-                execution_constraints={
-                    'learning_handoff_refs': refs,
-                    'learning_handoff_path': refs[0] if refs else '',
-                    'workstream_type': 'project_iteration',
-                    'notification_mode': 'standard',
-                },
-                subject_allowed_instances=[instance],
-                direct_answer=False,
-            )
-            res = submit(payload, str(getattr(ctx, 'workspace', '') or ''))
-            landed = bool(res.get('job_id'))
-            landed_note = str(res.get('job_id') or '') if landed else str(res)[:300]
+            # v9（问题31 断点B）：全局去重——同动作落地 job 已存在则复用不重复投递
+            existing = _existing_landing_job_id(ctx, str(adoption.get('hypothesis') or ''))
+            if existing:
+                landed = True
+                landed_note = f'已存在同动作落地 job {existing}，复用不重复投递'
+            else:
+                sender_openid = str(getattr(ctx, 'sender_id', '') or '').strip()
+                instance = str(getattr(ctx, 'instance_id', '') or '01')
+                recipient_ref = f"inst{instance}_{sender_openid}" if sender_openid else f"inst{instance}"
+                payload = SubmitPayload(
+                    instance=instance,
+                    sender_id='system_learning',
+                    sender_name='system_learning',
+                    message=request,
+                    project_id=project_id or 'default',
+                    mode='',
+                    reply_to=str(getattr(ctx, 'channel', 'qq')),
+                    conversation_id=None,
+                    scope=None,
+                    request_id='al' + _uuid.uuid4().hex[:12],
+                    recipient_ref=recipient_ref,
+                    constraints_file=None,
+                    execution_constraints={
+                        'learning_handoff_refs': refs,
+                        'learning_handoff_path': refs[0] if refs else '',
+                        'workstream_type': 'project_iteration',
+                        'notification_mode': 'standard',
+                    },
+                    subject_allowed_instances=[instance],
+                    direct_answer=False,
+                )
+                res = submit(payload, str(getattr(ctx, 'workspace', '') or ''))
+                landed = bool(res.get('job_id'))
+                landed_note = str(res.get('job_id') or '') if landed else str(res)[:300]
         except Exception as exc:
             landed_note = f'{type(exc).__name__}: {exc}'
         record = {
@@ -1699,8 +2086,8 @@ def learning_report(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
 DEFINITIONS = [
     EventDefinition("active_learning.question_formulate", "active_learning", "形成会改变项目决策的学习问题", question_formulate, execution_method="llm"),
     EventDefinition("active_learning.source_plan", "active_learning", "规划论文、官方文档和代码多源检索", source_plan, execution_method="llm"),
-    EventDefinition("active_learning.source_retrieve", "active_learning", "下载并登记外部真实来源", source_retrieve, external_call=True, produces_artifact=True),
-    EventDefinition("active_learning.source_read", "active_learning", "深入阅读已登记来源", source_read, external_call=True, reads_existing_artifact=True),
+    EventDefinition("active_learning.source_retrieve", "active_learning", "下载并登记外部真实来源", source_retrieve, external_call=True, produces_artifact=True, timeout_seconds=900),
+    EventDefinition("active_learning.source_read", "active_learning", "深入阅读已登记来源", source_read, external_call=True, reads_existing_artifact=True, timeout_seconds=900),
     EventDefinition("active_learning.claim_crosscheck", "active_learning", "主张级证据绑定和跨源反驳", claim_crosscheck, execution_method="llm"),
     EventDefinition("active_learning.synthesize", "active_learning", "形成影响项目决策的新知识", synthesize, execution_method="llm"),
     EventDefinition("active_learning.adoption_candidate", "active_learning", "形成外部知识采用 Candidate", adoption_candidate, execution_method="llm"),

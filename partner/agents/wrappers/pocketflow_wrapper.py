@@ -17,7 +17,7 @@ Usage:
 
 import argparse, json, os, subprocess, sys, time
 
-POCKETFLOW_DIR = "/mnt/e/work/partner_workspace/external/PocketFlow"
+POCKETFLOW_DIR = "~/partner_workspace/external/PocketFlow"
 DEFAULT_CKPT = os.path.join(POCKETFLOW_DIR, "ckpt", "ZINC-pretrained-255000.pt")
 
 def _find_python():

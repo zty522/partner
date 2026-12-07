@@ -21,7 +21,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from partner.application import PartnerApplicationService
 
-WORKSPACE = Path(os.environ.get("PARTNER_WORKSPACE", "/mnt/e/work/partner_workspace"))
+WORKSPACE = Path(os.environ.get("PARTNER_WORKSPACE", "~/partner_workspace"))
 ROLES = {
     "01": ("xiaohongshu_operations", "继续小红书运营项目。承接最近真实进展，完成一项不需要发布授权的高价值工作，并说明新发现、证据和下一步。"),
     "02": ("molecular_generation", "继续分子生成方法创新项目。选择一个能减少关键不确定性的新实验，真实运行并比较数值结果。"),

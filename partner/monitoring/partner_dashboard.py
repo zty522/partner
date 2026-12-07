@@ -26,8 +26,8 @@ from typing import Any
 JsonDict = dict[str, Any]
 
 INSTANCE_IDS = ("01", "02", "03", "04", "05")
-DEFAULT_WORKSPACE = "/mnt/e/work/partner_workspace"
-DEFAULT_CODE_ROOT = "/mnt/e/work/partner"
+DEFAULT_WORKSPACE = "~/partner_workspace"
+DEFAULT_CODE_ROOT = "~/partner"
 DEFAULT_PYTEST_RESULTS = os.path.join(
     DEFAULT_CODE_ROOT, "tests", ".pytest_cache", "last_failed"
 )

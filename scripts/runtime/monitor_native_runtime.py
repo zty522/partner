@@ -27,7 +27,7 @@ def _alive(pattern: str) -> int:
 
 def main() -> int:
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
-    ws = Path(args[0] if args else "/mnt/e/work/partner_workspace")
+    ws = Path(args[0] if args else "~/partner_workspace")
     max_jobs = 400
     for i, a in enumerate(sys.argv):
         if a == "--max-native-jobs" and i + 1 < len(sys.argv):

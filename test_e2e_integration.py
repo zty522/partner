@@ -1,6 +1,6 @@
 """端到端测试：验证所有新 Event 的完整流程"""
 import sys
-sys.path.insert(0, "/mnt/e/work/partner")
+sys.path.insert(0, "~/partner")
 
 from pathlib import Path
 from partner.event_fabric.catalog import build_catalog
@@ -46,7 +46,7 @@ print(f"\n  已注册 {len(registered)}/{len(new_event_names)} 个新 Event")
 
 # 3. 验证消息清洗功能
 print("\n[3/5] 验证消息清洗功能...")
-test_msg = "任务完成：读取了 /mnt/e/work/partner/data.txt (42,855 bytes)，Job ID: job_abc123def456"
+test_msg = "任务完成：读取了 ~/partner/data.txt (42,855 bytes)，Job ID: job_abc123def456"
 cleaned = sanitize_message(test_msg)
 assert "[路径已隐藏]" in cleaned
 assert "[数据量已隐藏]" in cleaned

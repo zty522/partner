@@ -582,7 +582,7 @@ class AgentDispatcher:
             env["OPENAI_BASE_URL"] = "https://api.deepseek.com"
 
         # ── Unset system proxy for agent subprocesses ──
-        # In WSL, http_proxy often points to the Windows host (172.26.176.1:10090)
+        # In WSL, http_proxy often points to the Windows host (<ip>:10090)
         # which is unreachable from background/nohup processes. Agent subprocesses
         # connect directly to LLM APIs (api.deepseek.com, api.openai.com) and
         # don't need the system proxy. Clear them to avoid SYN-SENT hangs.

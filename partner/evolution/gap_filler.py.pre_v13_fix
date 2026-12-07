@@ -18,7 +18,7 @@ from .evolution_log import log_evolution
 
 logger = logging.getLogger(__name__)
 
-TOOLS_DIR = "/mnt/e/work/partner_workspace/external/tools"
+TOOLS_DIR = "~/partner_workspace/external/tools"
 
 # 工具 → 探测路径（相对 TOOLS_DIR 或 PATH）
 _TOOL_PROBES: dict[str, list[str]] = {

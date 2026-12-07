@@ -56,7 +56,7 @@ logger = logging.getLogger(__name__)
 # ── Constants ──────────────────────────────────────────────────────────────────
 
 PARTNER_GUI_ROOT = Path(
-    "/mnt/e/work/partner/partner/web/frontend_src/src"
+    "~/partner/partner/web/frontend_src/src"
 )
 
 KNOWN_SOURCES: dict[str, str] = {

@@ -12,6 +12,7 @@ from __future__ import annotations
 
 from typing import Any
 import json
+import os
 import re
 
 from partner.event_fabric.catalog import EventDefinition
@@ -23,6 +24,10 @@ def _whitelist(ctx: Any) -> list[dict[str, str]]:
     catalog = getattr(ctx, "catalog", None)
     if catalog is None:
         return []
+    # v5 冻结模块（2026-10-18）：世界模型 latent_forecast / JEV jev_evaluate 已冻结
+    # 不开发，从软编排共享 Event 池剔除，LLM 编排时不允许选回冻结模块。
+    FROZEN_EVENTS = {"core.latent_forecast", "core.jev_evaluate",
+                     "benchmark.jev_evaluate", "benchmark.latent_forecast"}
     rows = []
     try:
         names = catalog.names() if hasattr(catalog, "names") else []
@@ -30,7 +35,10 @@ def _whitelist(ctx: Any) -> list[dict[str, str]]:
             item = catalog.get(name)
             if item is None:
                 continue
-            rows.append({"event_type": str(getattr(item, "name", "") or ""),
+            event_type = str(getattr(item, "name", "") or "")
+            if event_type in FROZEN_EVENTS:
+                continue
+            rows.append({"event_type": event_type,
                          "description": str(getattr(item, "description", "") or "")[:120]})
     except Exception:
         return []
@@ -122,6 +130,17 @@ def orchestration_assess(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
         '"proposed_sequence": ["event.type", ...], "target_flow": "flow_name_or_empty", '
         '"route_note": "对剩余执行的说明"}\n'
     )
+    if os.getenv("PARTNER_SOFT_ORCHESTRATION", "0") != "1":
+        # (2026-10-23, 问题52) 软编排评估在 ollama(27b CPU) 上实测多次拿锁后挂起
+        # （请求发出但 ollama 无响应、持锁 5-25 分钟不复位，饿死主链路；gate 看门狗
+        # 击杀属于兜底而非常态）。在 ollama 调用通道修好前默认禁用软编排：
+        # 零 LLM 调用、零持锁，flow 按静态基线运行，主链路（round_plan→execute）畅通。
+        return {"ok": True, "status": "completed",
+                "summary": "soft orchestration disabled, keep baseline",
+                "semantic_output": {"action": "keep",
+                                    "reason": "soft orchestration disabled (ollama assess hangs)",
+                                    "proposed_sequence": [], "target_flow": "",
+                                    "route_note": "keep baseline, proceed statically"}}
     try:
         raw, _usage = call_model(ctx, purpose="orchestration_assess", prompt=prompt)
     except Exception as exc:

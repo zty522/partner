@@ -12,10 +12,12 @@ def validate_constraints(value):
                'benchmark_protocol_version', 'benchmark_inputs',
                'benchmark_guardrail_results', 'benchmark_allow_external_judges',
                'benchmark_embedded', 'checkpoint_policy', 'delivery_channels',
-               'active_learning_policy'}
+               'active_learning_policy',
+               'learning_handoff_refs', 'learning_handoff_path', 'workstream_type'}
     allowed.update({'max_evolution_attempts', 'notification_mode',
                     'observation_job_ids', 'max_observation_steps',
-                    'max_opportunities', 'learning_record_root'})
+                    'max_opportunities', 'learning_record_root',
+                    'suppress_user_delivery', 'supervisor_scan'})
     # Engine-loop keys (2026-10-09): carried across the autonomous-evolution
     # engine continuation, validated for type where it matters.
     allowed.update({'engine_loop', 'engine_id', 'engine_mode', 'engine_round'})

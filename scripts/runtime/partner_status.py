@@ -27,12 +27,12 @@ from partner.monitoring.partner_dashboard import render_text, snapshot
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--workspace", default="/mnt/e/work/partner_workspace",
-                        help="Workspace root (default: /mnt/e/work/partner_workspace)")
-    parser.add_argument("--code-root", default="/mnt/e/work/partner",
-                        help="Code root (default: /mnt/e/work/partner)")
+    parser.add_argument("--workspace", default="~/partner_workspace",
+                        help="Workspace root (default: ~/partner_workspace)")
+    parser.add_argument("--code-root", default="~/partner",
+                        help="Code root (default: ~/partner)")
     parser.add_argument("--pytest-summary",
-                        default="/mnt/e/work/partner/docs/testing/last_pytest.txt",
+                        default="~/partner/docs/testing/last_pytest.txt",
                         help="Optional pytest summary log (default: docs/testing/last_pytest.txt)")
     parser.add_argument("--json", action="store_true",
                         help="Output JSON instead of plain text")

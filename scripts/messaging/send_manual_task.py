@@ -29,7 +29,7 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
-DEFAULT_WORKSPACE = "/mnt/e/work/partner_workspace"
+DEFAULT_WORKSPACE = "~/partner_workspace"
 DEFAULT_INSTANCES = ["01", "02", "03", "04", "05"]
 
 

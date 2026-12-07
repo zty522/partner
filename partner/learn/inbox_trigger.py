@@ -47,7 +47,7 @@ from pathlib import Path
 from typing import Any
 
 # Default paths can be overridden via env vars / CLI args.
-_DEFAULT_WORKSPACE = "/mnt/e/work/partner_workspace"
+_DEFAULT_WORKSPACE = "~/partner_workspace"
 _DEFAULT_SOURCE_ROOT = str(Path(__file__).resolve().parents[2] /
                            "docs/knowledge/incubated_external_learning")
 _TRIGGER_SOURCE = "learn_trigger"
@@ -154,7 +154,7 @@ def start_learn_trigger_poller(
     alive (e.g. by joining, or by relying on the daemon flag + process exit).
 
     Args:
-        workspace: Partner workspace root (default: /mnt/e/work/partner_workspace).
+        workspace: Partner workspace root (default: ~/partner_workspace).
         inbox_path: optional explicit inbox path.  If None, derived from
                    `<workspace>/instances/04/state/desktop_inbox.jsonl`.
                    We default to 04 because 04 is the literature instance.

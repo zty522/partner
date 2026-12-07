@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Daily workspace maintenance - organize, journal, notify."""
 import sys, json, os
-sys.path.insert(0, '/mnt/e/work/partner')
+sys.path.insert(0, '~/partner')
 from partner.workspace.workspace_manager import run_daily_maintenance
 
-ws = '/mnt/e/work/partner_workspace'
+ws = '~/partner_workspace'
 result = run_daily_maintenance(ws)
 
 print(f"Workspace: {len(result['actions'])} actions")

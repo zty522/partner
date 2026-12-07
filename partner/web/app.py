@@ -24,7 +24,7 @@ def create_app(*, workspace_root: str | None = None) -> Any:
         static_folder=str(Path(__file__).parent / "static"),
         static_url_path="/static",
     )
-    workspace = workspace_root or os.environ.get("PARTNER_WORKSPACE", "/mnt/e/work/partner_workspace")
+    workspace = workspace_root or os.environ.get("PARTNER_WORKSPACE", "~/partner_workspace")
     if workspace:
         app.config["PARTNER_WORKSPACE"] = workspace
 

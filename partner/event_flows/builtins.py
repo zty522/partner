@@ -91,6 +91,24 @@ DIRECT_ANSWER = Flow("direct_answer", "1.2.0", (
     Node("verify", "delivery.verify", ("send",)),
 ), "Answer plus a recorded and machine-settled commitment bet for the message.")
 
+# 1.3.0 意图审议合并（2026-10-19）：understand_1/2/3 三遍 → 单节点（同 project_iteration v3.3.0）。
+_da33_nodes: list[Any] = []
+for _node in DIRECT_ANSWER.nodes:
+    if _node.node_id == 'understand_1':
+        _da33_nodes.append(Node('understand', 'interaction.intent_synthesize'))
+    elif _node.node_id in ('understand_2', 'understand_3'):
+        continue
+    else:
+        _deps = tuple(
+            ('understand' if d in ('understand_1', 'understand_2', 'understand_3') else d)
+            for d in _node.depends_on)
+        _da33_nodes.append(replace(_node, depends_on=_deps)
+                          if _deps != _node.depends_on else _node)
+DIRECT_ANSWER = replace(
+    DIRECT_ANSWER, version="1.3.0", nodes=tuple(_da33_nodes),
+    description="Answer plus a recorded and machine-settled commitment bet for the message. "
+                "v1.3.0: understand_1/2/3 三遍 LLM 审议合并为单节点（intent_contract 直接采用，0 LLM）。")
+
 
 PROJECT_ITERATION_V2_5 = Flow("project_iteration", "2.5.0", (
     Node("understand_1", "interaction.intent_observe"),
@@ -137,15 +155,17 @@ PROJECT_ITERATION = Flow("project_iteration", "3.0.0", (
     Node("commitment_execute", "commitment.bet_execute", ("commitment",)),
     Node("recall", "memory.context_recall", ("understand_3",)),
     Node("notes_recall", "notes.recall", ("understand_3",)),
-    Node("pre_iteration_reflect", "evolution.pre_iteration_reflect", ("recall", "notes_recall"), optional=True),
-    Node("inspect", "project.state_inspect", ("pre_iteration_reflect", "recall", "notes_recall")),
+    # (2026-10-24 问题64) pre_iteration_reflect 临时移除：它是可选的进化
+    # 反思节点（一次 LLM 调用 ~8min），在 14b 纯 CPU + 1h 窗口约束下必须
+    # 让位给核心链路。inspect 直接消费 recall/notes_recall；等 1h e2e 达标
+    # 后再以"更低预算/可选恢复"方式接回。
+    Node("inspect", "project.state_inspect", ("recall", "notes_recall")),
     # The domain LLM proposes and attacks a finite candidate set.  Core v1 then
     # predicts and judges in shadow before freezing the domain's final choice.
     Node("plan", "project.plan_propose", ("inspect",)),
     Node("core_state", "core.state_build", ("plan",), parameters={"domain": "project"}),
-    Node("core_forecast", "core.latent_forecast", ("core_state",)),
-    Node("core_jev", "core.jev_evaluate", ("core_state",)),
-    Node("core_commit", "core.commitment_freeze", ("core_forecast", "core_jev")),
+    # v5 冻结模块剔除（2026-10-18）：世界模型 latent_forecast / JEV jev_evaluate 已冻结不开发
+    Node("core_commit", "core.commitment_freeze", ("core_state",)),
     Node("execute", "project.action_execute", ("core_commit",), continue_on_failure=True),
     Node("verify", "project.outcome_verify", ("execute",)),
     Node("reflect", "project.outcome_reflect", ("verify",)),
@@ -211,6 +231,64 @@ PROJECT_ITERATION = replace(
                 "Soft-orchestrated: the LLM may adjust the remaining graph at runtime against the shared Event pool.",
     soft_orchestrated=True)
 
+# v3.3.0 意图审议合并（2026-10-19）：understand_1/2/3 三遍 LLM 审议合并为
+# 单 understand 节点（interaction.intent_synthesize）。message_agent 已在消息
+# 线程产出 intent_contract，synthesize 直接采用（0 LLM）；无 contract 时也
+# 只跑一次 synthesize 而不是三遍。前置耗时从 ~4.5-10.5min 降到 ~1-2min。
+_v33_nodes: list[Any] = []
+for _node in PROJECT_ITERATION.nodes:
+    if _node.node_id == 'understand_1':
+        _v33_nodes.append(Node('understand', 'interaction.intent_synthesize'))
+    elif _node.node_id in ('understand_2', 'understand_3'):
+        continue
+    else:
+        _deps = tuple(
+            ('understand' if d in ('understand_1', 'understand_2', 'understand_3') else d)
+            for d in _node.depends_on)
+        _v33_nodes.append(replace(_node, depends_on=_deps)
+                          if _deps != _node.depends_on else _node)
+PROJECT_ITERATION = replace(
+    PROJECT_ITERATION, version="3.3.0", nodes=tuple(_v33_nodes),
+    description="Core v1 project spine: propose, forecast, typed judgment, freeze, execute, settle and route. "
+                "v3.1.0: round_plan。v3.2.0: report_decision。"
+                "v3.3.0: understand_1/2/3 三遍 LLM 审议合并为单节点（intent_contract 直接采用，0 LLM）。"
+                "Soft-orchestrated: the LLM may adjust the remaining graph at runtime against the shared Event pool.",
+    soft_orchestrated=True)
+PROJECT_ITERATION_V3_3 = PROJECT_ITERATION
+
+# v3.4.0 调研必带检索（2026-10-20）：execute 守卫要求"需要外部文献的目标必须
+# 有 source_retrieve 产出语料"，但 flow 节点图里没有检索节点 → 调研类任务
+# execute 必被拦（job_7fb3aaf76200402b execute 100ms 拒绝、无产出、整轮失败）。
+# 在 core_commit 之后、execute 之前串行插入 source_retrieve 节点：
+#   - execute 的 depends_on 改为 ('source_retrieve',)，保证检索先行、execute
+#     能读到语料（否则两者并行，execute 读不到 source_retrieve 输出又被拦）；
+#   - optional + continue_on_failure：检索失败不阻断主链，execute 照常推进；
+#   - source_retrieve 内部已做快速短路：目标无检索意图且无 user_sources 时
+#     立即返回空结果，非调研任务不空跑 LLM。
+_v34_nodes: list[Any] = []
+for _node in PROJECT_ITERATION.nodes:
+    if _node.node_id == 'core_commit':
+        _v34_nodes.append(_node)
+        _v34_nodes.append(Node('source_retrieve', 'active_learning.source_retrieve',
+                               ('core_commit',), optional=True, continue_on_failure=True))
+    elif _node.node_id == 'execute':
+        _v34_nodes.append(replace(_node, depends_on=('source_retrieve',)))
+    elif _node.node_id == 'message_critic':
+        # message_critic 是质量门不是门禁：审查不过时降级直投原始消息
+        # （presentation.py v13 fix），节点 failed 不应拖垮整个 job。
+        _v34_nodes.append(replace(_node, continue_on_failure=True))
+    else:
+        _v34_nodes.append(_node)
+PROJECT_ITERATION = replace(
+    PROJECT_ITERATION, version="3.4.0", nodes=tuple(_v34_nodes),
+    description="Core v1 project spine: propose, forecast, typed judgment, freeze, execute, settle and route. "
+                "v3.1.0: round_plan。v3.2.0: report_decision。v3.3.0: understand 单节点。"
+                "v3.4.0: execute 前强制串行 source_retrieve（调研类任务必带真实检索，"
+                "否则 execute 无输入源被守卫拦截；非调研任务快速短路不空跑）。"
+                "Soft-orchestrated: the LLM may adjust the remaining graph at runtime against the shared Event pool.",
+    soft_orchestrated=True)
+PROJECT_ITERATION_V3_4 = PROJECT_ITERATION
+
 
 ACTIVE_LEARNING_V1 = Flow("active_learning", "1.0.0", (
     Node("recall", "memory.context_recall"),
@@ -238,9 +316,8 @@ ACTIVE_LEARNING_V2 = Flow("active_learning", "2.0.0", (
     Node("synthesize", "active_learning.synthesize", ("crosscheck",)),
     Node("adoption", "active_learning.adoption_candidate", ("synthesize",)),
     Node("core_state", "core.state_build", ("adoption",), parameters={"domain": "active_learning"}),
-    Node("core_forecast", "core.latent_forecast", ("core_state",)),
-    Node("core_jev", "core.jev_evaluate", ("core_state",)),
-    Node("core_commit", "core.commitment_freeze", ("core_forecast", "core_jev")),
+    # v5 冻结模块剔除（2026-10-18）：世界模型 latent_forecast / JEV jev_evaluate 已冻结不开发
+    Node("core_commit", "core.commitment_freeze", ("core_state",)),
     Node("matched", "active_learning.matched_verify", ("core_commit",)),
     Node("core_settlement", "core.settlement", ("matched",),
          parameters={"evaluated_node": "matched"}),
@@ -296,9 +373,8 @@ SELF_EVOLUTION = Flow("self_evolution", "2.0.0", (
     Node("candidate", "self_evolution.candidate_propose", ("diagnose",)),
     Node("critic", "self_evolution.candidate_critic", ("candidate",)),
     Node("core_state", "core.state_build", ("critic",), parameters={"domain": "self_evolution"}),
-    Node("core_forecast", "core.latent_forecast", ("core_state",)),
-    Node("core_jev", "core.jev_evaluate", ("core_state",)),
-    Node("core_commit", "core.commitment_freeze", ("core_forecast", "core_jev")),
+    # v5 冻结模块剔除（2026-10-18）：世界模型 latent_forecast / JEV jev_evaluate 已冻结不开发
+    Node("core_commit", "core.commitment_freeze", ("core_state",)),
     Node("isolate", "self_evolution.candidate_isolate", ("core_commit",)),
     Node("baseline", "self_evolution.baseline_execute", ("isolate",)),
     Node("candidate_run", "self_evolution.candidate_execute", ("baseline",)),
@@ -416,6 +492,23 @@ NEW_PROJECT = Flow("new_project", "1.1.0", (
     Node("send", "delivery.send_text", ("channel",)),
     Node("verify", "delivery.verify", ("send",)),
 ), "Create project from understood intent, then assess remaining user work before notifying and continuing.")
+# 1.2.0 意图审议合并（2026-10-19）：understand_1/2/3 → 单节点。
+_np12_nodes: list[Any] = []
+for _node in NEW_PROJECT.nodes:
+    if _node.node_id == 'understand_1':
+        _np12_nodes.append(Node('understand', 'interaction.intent_synthesize'))
+    elif _node.node_id in ('understand_2', 'understand_3'):
+        continue
+    else:
+        _deps = tuple(
+            ('understand' if d in ('understand_1', 'understand_2', 'understand_3') else d)
+            for d in _node.depends_on)
+        _np12_nodes.append(replace(_node, depends_on=_deps)
+                          if _deps != _node.depends_on else _node)
+NEW_PROJECT = replace(
+    NEW_PROJECT, version="1.2.0", nodes=tuple(_np12_nodes),
+    description="Create project from understood intent, then assess remaining user work before notifying and continuing. "
+                "v1.2.0: understand_1/2/3 三遍 LLM 审议合并为单节点（intent_contract 直接采用，0 LLM）。")
 
 XHS_AUTHORING = Flow("xhs_authoring", "1.1.0", (
     Node("account", "social.xhs_account_observe", continue_on_failure=True),
@@ -500,24 +593,25 @@ LEGACY_PRESENTATION_FLOWS = tuple(DEFINITIONS) + (
 _updated=[]
 for _flow in DEFINITIONS:
     if _flow.name.startswith('pdf_report'):
+        # (2026-10-29 阶段0 呈现重构) pdf flow 9 节点 / 4 次 LLM：
+        #   decide(档位,1) → materialize(0,证据源+运行总结) →
+        #   visual_plan(图规格,1) → visuals(0,绘图) → draft(正文+结构,1) →
+        #   finalize(核验+消息文案+挑消息图,1) → render(0,嵌图渲染) →
+        #   send(0,投递带图) → verify(0)
+        # 原 15 节点 6 次 LLM（outline/claims/quality/compose/critic 并入）。
+        # 档位机制：decide 输出 depth=simple|standard|deep，draft 按档位定
+        # 详略、finalize 按档位定消息深度——不是强制模板，是让 LLM 按任务
+        # 场合自选呈现深度。
         _nodes=[Node('decide','presentation.report_decide'),
-            Node('summaries','presentation.run_summary_collect',('decide',)),
-            Node('sources','presentation.report_sources_collect',('summaries',)),
-            Node('outline','presentation.report_outline',('sources',)),
-            Node('visual_plan','presentation.visual_plan',('outline',), continue_on_failure=True),
+            Node('materialize','presentation.report_materialize',('decide',)),
+            Node('visual_plan','presentation.visual_plan',('materialize',), continue_on_failure=True),
             Node('visuals','visualization.render',('visual_plan',), continue_on_failure=True),
-            Node('visual_verify','visualization.verify',('visuals',), continue_on_failure=True),
-            Node('draft','presentation.report_draft',('visual_verify',), continue_on_failure=True),
-            Node('claims','presentation.claim_verify',('draft',)),
-            Node('render','presentation.pdf_render',('claims','draft')),
-            Node('quality','presentation.pdf_quality_review',('render',)),
-            Node('compose','presentation.summary_message_compose',('quality','summaries')),
-            Node('message_critic','presentation.message_critic',('compose',)),
-            Node('send','delivery.send_pdf',('quality','render','message_critic')),
+            Node('draft','presentation.report_draft',('visuals',), continue_on_failure=True),
+            Node('finalize','presentation.report_finalize',('draft',)),
+            Node('render','presentation.pdf_render',('finalize','draft')),
+            Node('send','delivery.send_pdf',('render','finalize')),
             Node('verify','delivery.verify',('send',))]
-        if _flow.name=='pdf_report_reissue':
-            _nodes=[replace(n,depends_on=('sources',)) if n.node_id=='visual_plan' else replace(n,depends_on=('visual_verify',)) if n.node_id=='claims' else replace(n,depends_on=('claims',)) if n.node_id=='render' else n for n in _nodes if n.node_id not in {'draft','outline'}]
-        _flow=replace(_flow,version='2.1.0',nodes=tuple(_nodes))
+        _flow=replace(_flow,version='2.2.0',nodes=tuple(_nodes))
     else:
         _gate=next((n.node_id for n in _flow.nodes if n.event_type=='presentation.notification_decide'),'')
         if _gate:

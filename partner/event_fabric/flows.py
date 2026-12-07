@@ -5,7 +5,7 @@ resolves graph edges, persists ready nodes, and supports suspend/child/resume.
 """
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, fields
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -164,6 +164,15 @@ class EventFlowState:
     orchestration_attempts: int = 0
     orchestration_history: list[dict[str, Any]] = field(default_factory=list)
     run_context: dict[str, Any] = field(default_factory=dict)
+    # (2026-10-18) clean_all/force_cancel 会在取消时写入 cancelled_at，
+    # EventFlowState 模型必须容忍该字段，否则 worker 加载被清理的 flow
+    # 会 TypeError 崩溃并停止处理后续任务。
+    cancelled_at: str = ""
+    # (2026-10-24 问题64) cleanup_restart.sh 增强：取消 job 时还会给活跃
+    # flow 写 cancel_requested=true（问题63）。模型必须容忍该字段，否则
+    # worker 加载被清理的 flow 时 EventFlowState(**value) TypeError 崩溃，
+    # heal 反复重启形成"plan 卡死/空转"假象（实证：slot0 worker 崩溃循环）。
+    cancel_requested: bool = False
     created_at: str = field(default_factory=_now)
     updated_at: str = field(default_factory=_now)
 
@@ -194,9 +203,15 @@ class EventFlowStore:
         return target
 
     def load(self, flow_id: str) -> EventFlowState:
-        value = json.loads(self.path(flow_id).read_text(encoding="utf-8"))
+        # (2026-10-24 问题65) utf-8-sig 兼容：个别历史 flow 文件带 UTF-8 BOM，
+        # utf-8 严格解码会抛 UnicodeDecodeError 使 worker 放弃该 job。
+        value = json.loads(self.path(flow_id).read_text(encoding="utf-8-sig"))
         value["suspended"] = [SuspendedFlow(**row) for row in value.get("suspended") or []]
-        return EventFlowState(**value)
+        # (2026-10-24 问题64) 容错加载：仅传入模型声明的字段。外部脚本
+        # （cleanup/force_cancel）可能写入模型未声明的标记字段，直接
+        # EventFlowState(**value) 会让 worker 崩溃循环（实证见 cancel_requested）。
+        allowed = {f.name for f in fields(EventFlowState)}
+        return EventFlowState(**{k: v for k, v in value.items() if k in allowed})
 
     def persist_orchestrated(self, definition: EventFlowDefinition) -> Path:
         """Durable materialisation of a runtime-orchestrated flow definition.

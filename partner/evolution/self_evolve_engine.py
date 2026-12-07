@@ -349,7 +349,7 @@ async def ingest_external_knowledge(
     Gd, Ka, Pf, Im, Vf = _GAP_DISCOVERY, _KNOWLEDGE_ACQUISITION, _PLAN_FORMATION, _IMPLEMENTATION, _VERIFICATION
 
     if not workspace:
-        workspace = _os.environ.get("PARTNER_DATA_DIR", "/mnt/e/work/partner_workspace/partner_data")
+        workspace = _os.environ.get("PARTNER_DATA_DIR", "~/partner_workspace/partner_data")
 
     report = {"success": False, "steps": {}, "sources": len(sources)}
 
@@ -885,7 +885,7 @@ class SelfEvolveEngine:
                     
                     # Search external/ directory for any target
                     if not target_path:
-                        external_base = "/mnt/e/work/partner_workspace/external"
+                        external_base = "~/partner_workspace/external"
                         # Direct match
                         candidate = _os.path.join(external_base, target)
                         if _os.path.isdir(candidate):
@@ -900,7 +900,7 @@ class SelfEvolveEngine:
                                         break
                         # Also check external_repos
                         if not target_path:
-                            ext_repos = "/mnt/e/work/partner_workspace/external_repos"
+                            ext_repos = "~/partner_workspace/external_repos"
                             if _os.path.isdir(ext_repos):
                                 for _entry in _os.listdir(ext_repos):
                                     if target_lower in _entry.lower():
@@ -1215,10 +1215,10 @@ class SelfEvolveEngine:
                     try:
                         gap_target = gap.get("detail", {}).get("target", "")
                         if gap_target:
-                            local_path = _os.path.join("/mnt/e/work/partner_workspace/external", gap_target)
+                            local_path = _os.path.join("~/partner_workspace/external", gap_target)
                             if not _os.path.isdir(local_path):
                                 # Try case-insensitive
-                                ext_dir = "/mnt/e/work/partner_workspace/external"
+                                ext_dir = "~/partner_workspace/external"
                                 for entry in _os.listdir(ext_dir):
                                     if gap_target.lower() in entry.lower():
                                         local_path = _os.path.join(ext_dir, entry)

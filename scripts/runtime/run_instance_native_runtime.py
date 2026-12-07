@@ -24,6 +24,19 @@ from pathlib import Path
 
 from partner.governance.scheduler import ALL_INSTANCES
 
+# --- Model backend env (Windows-native ollama since 2026-10-18) ---
+# WSL reaches the Windows ollama (0.40.6) via the host gateway <ip>.
+# Every instance host / worker spawned by this watchdog inherits these envs so
+# LLM calls (message compose, supervision, execution) go to the Windows backend.
+os.environ.setdefault("PARTNER_OLLAMA_BASE_URL", "http://<ip>:11434/v1")
+os.environ.setdefault("PARTNER_OLLAMA_MODEL", "qwen3.6:27b")
+os.environ.setdefault("PARTNER_OLLAMA_TEXT_MODEL", "qwen3.6:27b")
+os.environ.setdefault("PARTNER_OLLAMA_EXECUTE_MODEL", "qwen2.5:14b")
+os.environ.setdefault("PARTNER_OLLAMA_NUM_CTX", "16384")
+os.environ.setdefault("PARTNER_OLLAMA_KEEP_ALIVE", "30m")
+os.environ.setdefault("PARTNER_OLLAMA_LITE_TIMEOUT_SEC", "600")
+os.environ.setdefault("PARTNER_OLLAMA_DEEP_TIMEOUT_SEC", "1500")
+
 
 def _enabled(root: Path) -> list[str]:
     try:
@@ -114,7 +127,7 @@ def _spawn_readmission(root: Path) -> subprocess.Popen:
 
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--workspace", default="/mnt/e/work/partner_workspace")
+    parser.add_argument("--workspace", default="~/partner_workspace")
     parser.add_argument("--watchdog-seconds", type=float, default=5)
     parser.add_argument("--instances", nargs="+", choices=ALL_INSTANCES, help="Explicit channel hosts for bounded acceptance")
     parser.add_argument("--bounded-acceptance", action="store_true",

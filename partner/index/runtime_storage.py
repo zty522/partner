@@ -25,7 +25,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-NATIVE_DEFAULT_ROOT = Path("/home/os/.local/share/partner/runtime")
+NATIVE_DEFAULT_ROOT = Path("~/partner_workspace/state/runtime")
 FORMAT_VERSION = 1
 
 DRVFS_HINTS = ("9p", "drvfs", "v9fs")

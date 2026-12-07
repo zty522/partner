@@ -67,9 +67,9 @@ logger = logging.getLogger(__name__)
 # ── Constants ──────────────────────────────────────────────────────────────────
 
 # Code root — where the partner Python package lives
-CODE_ROOT = Path(__file__).resolve().parent.parent  # /mnt/e/work/partner/partner (partner package)
+CODE_ROOT = Path(__file__).resolve().parent.parent  # ~/partner/partner (partner package)
 # Project root — where the partner project root is (contains shells/, partner/, configs/)
-PROJECT_ROOT = CODE_ROOT.parent  # /mnt/e/work/partner
+PROJECT_ROOT = CODE_ROOT.parent  # ~/partner
 
 # Risk levels (mirrored from plan_formation for independence)
 RISK_LOW = "low"

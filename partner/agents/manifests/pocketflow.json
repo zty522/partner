@@ -24,7 +24,7 @@
     "description_for_planner": "【分子生成】PocketFlow分子生成模型(Nature MI 2024)。输入蛋白质口袋PDB文件，生成全新配体分子。输出SDF/SMILES格式分子。参数: input=口袋PDB路径 output=输出目录 num_gen=生成数量(默认100) device=cpu/cuda",
     "command": "python",
     "preamble_args": [
-      "/mnt/e/work/partner/partner/agents/wrappers/pocketflow_wrapper.py"
+      "~/partner/partner/agents/wrappers/pocketflow_wrapper.py"
     ],
     "args": [
       "--pocket",
@@ -44,7 +44,7 @@
     "inject_llm_credentials": false
   },
   "timeout": 3600,
-  "health_check_cmd": "test -f /mnt/e/work/partner_workspace/external/PocketFlow/main_generate.py",
+  "health_check_cmd": "test -f ~/partner_workspace/external/PocketFlow/main_generate.py",
   "install_info": {
     "method": "conda",
     "package": "pocketflow",

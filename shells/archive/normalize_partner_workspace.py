@@ -8,7 +8,7 @@ import shutil
 from pathlib import Path
 
 
-WORKSPACE_ROOT = Path("/mnt/e/work/partner_workspace")
+WORKSPACE_ROOT = Path("~/partner_workspace")
 INSTANCES_DIR = WORKSPACE_ROOT / "instances"
 LEGACY_ARCHIVE = WORKSPACE_ROOT / "_legacy_root_archive"
 INSTANCE_ALLOWED = {"01", "03", "04"}

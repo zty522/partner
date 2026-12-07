@@ -447,7 +447,18 @@ def commitment_prior_recall(ctx, params):
     )
     bundle, failure = _resolve_declared(ctx, params)
     if failure is not None:
-        return failure
+        # (2026-10-26 问题84c) fail-open：experience_prior 是增强性注入，缺
+        # trace token（如续轮触发消息未带 token）时跳过经验注入，不得把 flow
+        # 标 failed——否则 execute 已成功的轮次被连坐 failed，最终 PDF 收尾
+        # 不触发。如实记录跳过原因供监督查证。
+        return {"ok": True, "status": "completed",
+                "summary": "experience prior skipped: " +
+                           str(failure.get("summary") or "no trace token"),
+                "semantic_output": {"prior_empty": True, "prior_skipped": True,
+                                    "skip_reason": str(failure.get("summary") or ""),
+                                    "job_id": str(getattr(ctx, "job_id", "")),
+                                    "next_event": "commitment.bet_record"},
+                "files": [], "evidence_refs": [], "token_usage": {}}
     job_id, spec, store = bundle["job_id"], bundle["spec"], bundle["store"]
     class_key = bundle["class_key"]
     if bundle["prior_disabled"]:
@@ -907,7 +918,18 @@ def commitment_bet_record(ctx, params):
     """
     prepared, failure = _prepare_bounded(ctx, params)
     if failure is not None:
-        return failure
+        # (2026-10-27 问题84c-5) fail-open：bet_record 是承诺簿记，缺 trace
+        # token（续轮触发消息未带 token）时跳过记录，不得把 flow 标 failed——
+        # 否则已执行成功的轮次被连坐 failed，续轮与最终 PDF 收尾被 gate 拦截
+        # （84q 第二轮 commitment failed 实证）。如实记录跳过原因供监督查证。
+        return {"ok": True, "status": "completed",
+                "summary": "commitment record skipped: " +
+                           str(failure.get("summary") or "no trace token"),
+                "semantic_output": {"recorded": False, "record_skipped": True,
+                                    "skip_reason": str(failure.get("summary") or ""),
+                                    "job_id": str(getattr(ctx, "job_id", "")),
+                                    "next_event": "commitment.bet_execute"},
+                "files": [], "evidence_refs": [], "token_usage": {}}
     token, job_id = prepared["token"], prepared["job_id"]
     spec, store = prepared["spec"], prepared["store"]
     result = prepared["runner"].freeze_only()
@@ -963,7 +985,17 @@ def commitment_bet_execute(ctx, params):
     """
     prepared, failure = _prepare_bounded(ctx, params)
     if failure is not None:
-        return failure
+        # (2026-10-27 问题84c-5) fail-open（与 bet_record 一致）：续轮缺 trace
+        # token 时跳过执行，如实记录，不把 flow 标 failed（连坐会杀续轮与 PDF
+        # 收尾）。
+        return {"ok": True, "status": "completed",
+                "summary": "commitment execute skipped: " +
+                           str(failure.get("summary") or "no trace token"),
+                "semantic_output": {"executed": False, "execution_skipped": True,
+                                    "skip_reason": str(failure.get("summary") or ""),
+                                    "job_id": str(getattr(ctx, "job_id", "")),
+                                    "next_event": "commitment.bet_settlement"},
+                "files": [], "evidence_refs": [], "token_usage": {}}
     token, job_id = prepared["token"], prepared["job_id"]
     spec, store, runner = prepared["spec"], prepared["store"], prepared["runner"]
     abstention = dict(spec.get("abstention") or {})

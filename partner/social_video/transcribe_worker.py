@@ -8,7 +8,7 @@ def main():
     from faster_whisper import WhisperModel
     audio, output = map(Path, sys.argv[1:3])
     model = WhisperModel('small', device='cpu', compute_type='int8', cpu_threads=4,
-                         download_root='/mnt/e/work/partner_workspace/tools/whisper_models')
+                         download_root='~/partner_workspace/tools/whisper_models')
     segments, info = model.transcribe(str(audio), beam_size=5, vad_filter=True,
                                       condition_on_previous_text=False)
     rows = []

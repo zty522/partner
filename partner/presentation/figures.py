@@ -25,10 +25,14 @@ KINDS = {
     'molecular_diversity': 'source_refs:[candidate JSON or JSONL], rows_key:candidates (JSONL root array uses empty string), smiles_key:canonical_smiles; compute actual Morgan r=2 2048-bit similarities and Murcko scaffold counts',
     'molecule_grid': 'source_refs:[JSON or JSONL], rows_key:candidates (JSONL root array uses empty string), smiles_key:canonical_smiles, id_key:candidate_id, indices:[0,...] (max 6)',
     'distribution': 'source_refs:[JSON or JSONL], rows_key: dot-separated array key (JSONL root uses empty string), value_key: numeric field, x_label with evidenced units',
+    'grouped_comparison': 'source_refs:[CSV or root-array JSON], group_key: group column (e.g. age_group), series_key: series column (e.g. source_type), value_key: numeric column, labels:{series: 中文名}, x_label, y_label; grouped bar chart answering 内外部/分组对比',
     'scalar_bar': 'source_refs:[JSON], values:{中文标签: dot-separated numeric field}, y_label; compare 2–6 scalar measurements from one real record',
+    'prediction_scatter': 'source_refs:[CSV with per-sample rows], true_key: ground-truth column, pred_key: predicted column, id_key optional sample-id column; scatter y_true vs y_pred with y=x identity line, R²/MAE annotated from the actual values',
+    'metric_progress': 'source_refs:[JSON or CSV per round, 2–6 records], metric_path: dot-separated numeric metric (JSON) or metric column (CSV), labels:[中文 per round], y_label; line/bar across iteration rounds showing trend of one measured metric',
     'experiment_timeline': 'source_refs:[JSON] containing groups.*.future_state_timeline and func_ticks; separate clocks explicitly shown',
     'test_matrix': 'source_refs:[baseline_receipt.json,candidate_receipt.json], labels:[baseline,candidate]; exact same testcase identity required',
     'code_excerpt': 'source_refs:[text/code], start_line, end_line (max 24); actual source only',
+    'mechanism_diagram': 'source_refs:[报告大纲/材料/代码文本], nodes:[{id,label,group}](6–12个,label≤20字), edges:[{from,to,label}](2–24条,label≤16字,endpoints必须是节点id), groups:[阶段名,最多5个]; 用于讲清多阶段流程/模块数据流/因果链/状态迁移，一组一列从左到右，渲染器自动布局并标注示意',
     'existing_image': 'source_refs:[PNG/JPEG/WebP/SVG], caption based on evidence; SVG converted to PNG',
 }
 
@@ -114,7 +118,7 @@ def render(plan, directory, allowed_paths):
         matplotlib.use('Agg')
         import matplotlib.pyplot as plt
         from matplotlib import font_manager
-        for font in ('/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc', '/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc'):
+        for font in ('/usr/share/fonts/wqy-zenhei/wqy-zenhei.ttc', '/usr/share/fonts/truetype/wqy/wqy-microhei.ttc'):
             if Path(font).exists():
                 font_manager.fontManager.addfont(font)
                 plt.rcParams['font.family'] = font_manager.FontProperties(fname=font).get_name()
@@ -177,6 +181,11 @@ def render(plan, directory, allowed_paths):
                 numbers = [float(select(data, values[label])) for label in labels]
                 if not all(math.isfinite(value) for value in numbers):
                     raise ValueError('scalar_bar values must be finite')
+                # (2026-10-25) 无信息量图拒绝：全零 / 全相等（无差异）的柱状图
+                # 不渲染——"命中 0 篇、已总结 0 篇" 这类图对读者无意义，PDF 里
+                # 不应出现占位装饰图。返回 None 由调用方降级为文字说明。
+                if all(v == 0 for v in numbers) or (max(numbers) - min(numbers) == 0):
+                    raise ValueError('scalar_bar values carry no information (all equal or zero)')
                 bars = ax.bar(labels, numbers, color=['#547AA5', '#D97745', '#6B9F78', '#8B6FA8', '#B99A45', '#5B8C85'][:len(labels)])
                 ax.bar_label(bars, fmt='%.4g', padding=3)
                 ax.set(ylabel=plan.get('y_label', '原数据单位'))
@@ -235,12 +244,144 @@ def render(plan, directory, allowed_paths):
                 Draw.MolsToGridImage(mols,molsPerRow=2,subImgSize=(650,400),legends=[str(r.get(plan.get('id_key','candidate_id'),'')) for r in chosen]).save(target)
                 measured={'indices':indices,'smiles':smiles}
             elif kind == 'distribution':
-                rows=select(json_data(paths[0]),plan.get('rows_key',''))
+                # (2026-10-30 第16轮实证) LLM/auto 的 distribution 计划源是
+                # 分组误差 CSV（error_comparison_plot_data.csv），render 仍走
+                # json_data → CSV 文本 JSONDecodeError → required 图失败 → PDF 中断。
+                # CSV 源用 DictReader 行列表（每行 dict 可直接 select 列）。
+                if Path(paths[0]).suffix.lower() == '.csv':
+                    data = csv_data(paths[0])
+                else:
+                    data = json_data(paths[0])
+                rows=select(data,plan.get('rows_key',''))
                 values=[float(select(r,plan['value_key'])) for r in rows]
                 if not values or not all(math.isfinite(v) for v in values): raise ValueError('no finite measured values')
                 ax.hist(values,bins=min(12,max(3,int(math.sqrt(len(values))))),color='#416d91',edgecolor='white')
                 ax.set(xlabel=plan.get('x_label',plan['value_key']),ylabel='候选数量')
                 measured={'count':len(values),'min':min(values),'max':max(values),'mean':sum(values)/len(values)}
+            elif kind == 'grouped_comparison':
+                # (2026-10-30 P1b) 分组对比图：x=组（年龄段），每组建数=系列数
+                # （internal/external），直接回答"年龄段×内外部误差对比"诉求，
+                # 取代把分组误差 CSV 降级成单张分布直方图的做法。
+                # 数据源：CSV（age_group,source_type,mae_corrected,...）或根数组
+                # JSON（[{age_group,source_type,mae_corrected}, ...]）。
+                _src = paths[0]
+                if _src.suffix.lower() == '.csv':
+                    _rows = csv_data(_src)
+                else:
+                    _payload = json_data(_src)
+                    _rows = _payload if isinstance(_payload, list) else [_payload]
+                _gkey = str(plan.get('group_key') or 'age_group')
+                _skey = str(plan.get('series_key') or 'source_type')
+                _vkey = str(plan.get('value_key') or '')
+                if not _rows or _gkey not in _rows[0] or _skey not in _rows[0] or not _vkey:
+                    raise ValueError('grouped_comparison needs group/series/value columns present in data')
+                if _vkey not in _rows[0]:
+                    raise ValueError(f'grouped_comparison value column {_vkey!r} missing; columns={list(_rows[0])}')
+                import collections as _co
+                _data = _co.OrderedDict()
+                for _row in _rows:
+                    _g = str(_row[_gkey]); _s = str(_row[_skey])
+                    _v = float(_row[_vkey])
+                    if not math.isfinite(_v):
+                        raise ValueError('grouped_comparison values must be finite')
+                    _data.setdefault(_g, {})[_s] = _v
+                if len(_data) < 2:
+                    raise ValueError('grouped_comparison requires at least two groups')
+                _groups = list(_data)
+                _series = list(dict.fromkeys(str(r[_skey]) for r in _rows))
+                if len(_series) < 2:
+                    raise ValueError('grouped_comparison requires at least two series (e.g. internal/external)')
+                _labels = plan.get('labels') or {s: s for s in _series}
+                import numpy as _np
+                _x = _np.arange(len(_groups))
+                _width = 0.8 / len(_series)
+                _palette = ['#547AA5', '#D97745', '#6B9F78', '#8B6FA8', '#B99A45', '#5B8C85']
+                for _i, _s in enumerate(_series):
+                    _vals = [_data[_g].get(_s, float('nan')) for _g in _groups]
+                    _bars = ax.bar(_x + (_i - (len(_series) - 1) / 2) * _width, _vals,
+                                   _width, label=str(_labels.get(_s, _s)),
+                                   color=_palette[_i % len(_palette)], edgecolor='white', linewidth=.4)
+                    for _bx, _bv in zip(_bars, _vals):
+                        if math.isfinite(_bv):
+                            ax.annotate(f'{_bv:.3g}', (_bx.get_x() + _bx.get_width() / 2, _bv),
+                                        textcoords='offset points', xytext=(0, 4),
+                                        ha='center', fontsize=9, color='#263238')
+                ax.set_xticks(_x, _groups)
+                ax.set(xlabel=plan.get('x_label', _gkey), ylabel=plan.get('y_label', _vkey + '（原数据单位）'))
+                ax.legend(); ax.grid(axis='y', alpha=.18)
+                measured = {'groups': _groups, 'series': _series,
+                            'values': {g: {s: (None if not math.isfinite(_data[g].get(s, float('nan')))
+                                              else round(_data[g].get(s, float('nan')), 5))
+                                           for s in _series}
+                                       for g in _groups},
+                            'source': str(_src)}
+            elif kind == 'prediction_scatter':
+                # 文献风格：真实 vs 预测散点 + y=x 理想线，标注 R²/MAE（从
+                # 实际逐样本数值现算）。适合预测类任务的"模型到底准不准"结论图。
+                rows = csv_data(paths[0])
+                true_key = str(plan.get('true_key') or 'y_true')
+                pred_key = str(plan.get('pred_key') or 'y_pred')
+                if true_key not in rows[0] or pred_key not in rows[0]:
+                    raise ValueError('prediction_scatter needs true_key/pred_key columns in CSV')
+                y_true = [float(r[true_key]) for r in rows]
+                y_pred = [float(r[pred_key]) for r in rows]
+                if len(y_true) < 3 or not all(math.isfinite(v) for v in y_true + y_pred):
+                    raise ValueError('prediction_scatter needs >=3 finite per-sample rows')
+                import numpy as np
+                yt = np.asarray(y_true); yp = np.asarray(y_pred)
+                ss_res = float(((yt - yp) ** 2).sum())
+                ss_tot = float(((yt - yt.mean()) ** 2).sum())
+                r2 = 1 - ss_res / ss_tot if ss_tot > 0 else float('nan')
+                mae = float(np.abs(yt - yp).mean())
+                ax.scatter(yt, yp, s=22, alpha=.55, edgecolors='white', linewidths=.4, color='#416d91', label='样本')
+                lo, hi = min(yt.min(), yp.min()), max(yt.max(), yp.max())
+                pad = (hi - lo) * .06 or 1.0
+                ax.plot([lo - pad, hi + pad], [lo - pad, hi + pad], '--', color='#b63364', linewidth=1.4, label='理想（预测=真实）')
+                ax.set(xlabel=plan.get('x_label', '真实值'), ylabel=plan.get('y_label', '预测值'))
+                ax.set_xlim(lo - pad, hi + pad); ax.set_ylim(lo - pad, hi + pad)
+                ax.legend(loc='lower right'); ax.grid(alpha=.15)
+                ax.text(.97, .04, f'R² = {r2:.3f}   MAE = {mae:.3g}', transform=ax.transAxes,
+                        ha='right', va='bottom', fontsize=11, color='#263238',
+                        bbox=dict(boxstyle='round,pad=.35', facecolor='#F1F5F9', edgecolor='#CBD5E1'))
+                measured = {'samples': len(y_true), 'r2': (None if not math.isfinite(r2) else round(r2, 4)),
+                            'mae': round(mae, 4),
+                            'true_min': float(yt.min()), 'true_max': float(yt.max()),
+                            'pred_min': float(yp.min()), 'pred_max': float(yp.max()), 'source': str(paths[0])}
+            elif kind == 'metric_progress':
+                # 文献风格：跨迭代轮次追踪一个实测指标（R²/MAE/损失等），
+                # 直接回答"迭代有没有在变好"；每个点标注实际数值。
+                if not 2 <= len(paths) <= 6:
+                    raise ValueError('metric_progress needs 2–6 round records')
+                import numpy as np
+                metric_path = str(plan.get('metric_path') or '')
+                metric_col = str(plan.get('metric_column') or '')
+                labels = plan.get('labels') or [p.stem for p in paths]
+                if len(labels) != len(paths):
+                    raise ValueError('metric_progress labels must match records count')
+                values = []
+                for path in paths:
+                    if path.suffix.lower() == '.csv':
+                        rows = csv_data(path)
+                        if not metric_col or metric_col not in rows[0]:
+                            raise ValueError('metric_progress CSV needs metric_column')
+                        values.append(float(rows[-1][metric_col]))
+                    else:
+                        data = json_data(path)
+                        if not metric_path:
+                            raise ValueError('metric_progress JSON needs metric_path')
+                        values.append(float(select(data, metric_path)))
+                    if not math.isfinite(values[-1]):
+                        raise ValueError('metric_progress values must be finite')
+                xs = list(range(1, len(values) + 1))
+                ax.plot(xs, values, 'o-', color='#416d91', linewidth=1.8, markersize=6, label='实测指标')
+                for x, v in zip(xs, values):
+                    ax.annotate(f'{v:.3g}', (x, v), textcoords='offset points', xytext=(0, 7),
+                                ha='center', fontsize=9.5, color='#263238')
+                ax.set_xticks(xs, [str(l) for l in labels])
+                ax.set(xlabel=plan.get('x_label', '迭代轮次'), ylabel=plan.get('y_label', '指标值'))
+                ax.grid(alpha=.18)
+                measured = {'rounds': len(values), 'values': {str(labels[i]): round(values[i], 5) for i in range(len(values))},
+                            'metric_path': metric_path or metric_col, 'source': [str(p) for p in paths]}
             elif kind == 'experiment_timeline':
                 data=json.loads(paths[0].read_text()); measured['groups']={}
                 ticklabels=[]
@@ -264,6 +405,103 @@ def render(plan, directory, allowed_paths):
                     for x,v in enumerate(row): ax.text(x,y,{0:'失败',.5:'跳过',1:'通过'}[v],ha='center',va='center',fontsize=18)
                 ax.set_xticks(range(len(names)),[f'用例 {i+1}' for i in range(len(names))]); ax.set_yticks(range(len(data)),plan.get('labels',[p.stem for p in paths]))
                 measured={'test_cases':names,'outcomes':values,'performance_not_measured':True}
+            elif kind == 'mechanism_diagram':
+                # (2026-11-05) 机制图：LLM 只给"环节+关系"，坐标/配色/换行由
+                # 渲染器确定性决定——不让模型直接吐 SVG（非法标记、越界、字体
+                # 缺失都会坏图），同一计划重渲染必须得到同一张图。
+                # 跨 2 列以上的边统一走顶部通道（节点框之上），避免直线穿过
+                # 中间列的节点框；相邻列/同列才走直连。
+                from matplotlib.patches import FancyBboxPatch
+                nodes = [dict(n) for n in (plan.get('nodes') or []) if isinstance(n, dict)]
+                edges = [dict(e) for e in (plan.get('edges') or []) if isinstance(e, dict)]
+                ids = [str(n.get('id') or '').strip() for n in nodes]
+                if not 3 <= len(nodes) <= 12:
+                    raise ValueError('mechanism diagram needs 3-12 nodes')
+                if len(set(ids)) != len(ids) or any(not i for i in ids):
+                    raise ValueError('node ids must be unique and non-empty')
+                groups = [str(g).strip() for g in (plan.get('groups') or []) if str(g).strip()]
+                for n in nodes:
+                    g = str(n.get('group') or '').strip()
+                    if g and g not in groups:
+                        groups.append(g)
+                if not groups:
+                    groups = ['流程']
+                by_group = {}
+                for n in nodes:
+                    g = str(n.get('group') or '').strip() or groups[0]
+                    by_group.setdefault(g, []).append(n)
+                columns = [g for g in groups if by_group.get(g)]
+                ncol = len(columns)
+                max_rows = max(len(by_group[g]) for g in columns)
+                y_top, y_bottom = 0.74, 0.26
+                box_w = min(0.18, 0.66 / ncol)
+                box_h = min(0.15, ((y_top - y_bottom) / max_rows) * 0.78)
+                lanes = [0.86, 0.90, 0.94]
+                palette = ['#3b6b8f', '#2f6f5e', '#8a5a2f', '#5d5470', '#7a3f45']
+                fig.set_size_inches(10.4, 2.7 + 0.95 * max_rows)
+                ax.axis('off')
+                ax.set_xlim(0, 1)
+                ax.set_ylim(0, 1)
+                positions, col_of = {}, {}
+                for ci, gname in enumerate(columns):
+                    x = (ci + 0.5) / ncol
+                    ax.text(x, 0.975, gname, ha='center', va='center', fontsize=10.5,
+                            color='#37474f', fontweight='bold')
+                    rows = by_group[gname]
+                    step = (y_top - y_bottom) / max(1, len(rows))
+                    for ri, node in enumerate(rows):
+                        y = y_top - (ri + 0.5) * step
+                        positions[str(node['id'])] = (x, y)
+                        col_of[str(node['id'])] = ci
+                for node in nodes:
+                    nid = str(node['id'])
+                    x, y = positions[nid]
+                    gname = str(node.get('group') or '').strip() or columns[0]
+                    color = palette[columns.index(gname) % len(palette)]
+                    ax.add_patch(FancyBboxPatch((x - box_w / 2, y - box_h / 2), box_w, box_h,
+                                                boxstyle='round,pad=0.006,rounding_size=0.018',
+                                                linewidth=1.1, edgecolor=color, facecolor='#ffffff', zorder=2))
+                    ax.text(x, y, chr(10).join(_wrap_cjk(str(node.get('label') or '').strip(), 9)),
+                            ha='center', va='center', fontsize=9.5, color='#1f2933', zorder=3,
+                            linespacing=1.25)
+                arrow = {'arrowstyle': '-|>', 'color': '#546e7a', 'lw': 1.15, 'shrinkA': 0, 'shrinkB': 0}
+                cross_n = 0
+                for edge in edges:
+                    a, b = str(edge.get('from')), str(edge.get('to'))
+                    if a not in positions or b not in positions:
+                        raise ValueError('edge endpoint is not a listed node: ' + a + '->' + b)
+                    x1, y1 = positions[a]
+                    x2, y2 = positions[b]
+                    c1, c2 = col_of[a], col_of[b]
+                    if c1 == c2 and abs(y2 - y1) > 0.02:
+                        top = a if y1 < y2 else b
+                        bot = b if top == a else a
+                        xa, ya = positions[top]
+                        xb, yb = positions[bot]
+                        ax.annotate('', xy=(xb, yb + box_h / 2), xytext=(xa, ya - box_h / 2),
+                                    arrowprops=dict(arrow), zorder=1)
+                        lx, ly, ha, va = xa + 0.012, (ya - box_h / 2 + yb + box_h / 2) / 2, 'left', 'center'
+                    elif abs(c2 - c1) == 1:
+                        s = 1 if x2 > x1 else -1
+                        x1e, x2e = x1 + s * box_w / 2, x2 - s * box_w / 2
+                        ax.annotate('', xy=(x2e, y2), xytext=(x1e, y1), arrowprops=dict(arrow), zorder=1)
+                        lx, ly, ha, va = (x1e + x2e) / 2, (y1 + y2) / 2 + 0.028, 'center', 'bottom'
+                    else:
+                        lane = lanes[cross_n % len(lanes)]
+                        cross_n += 1
+                        ax.plot([x1, x1, x2, x2], [y1 + box_h / 2, lane, lane, y2 + box_h / 2],
+                                color='#546e7a', lw=1.05, zorder=1, solid_capstyle='butt')
+                        ax.annotate('', xy=(x2, y2 + box_h / 2), xytext=(x2, lane),
+                                    arrowprops=dict(arrow), zorder=1)
+                        lx, ly, ha, va = (x1 + x2) / 2, lane + 0.006, 'center', 'bottom'
+                    elabel = str(edge.get('label') or '').strip()
+                    if elabel:
+                        ax.text(lx, ly, elabel, ha=ha, va=va, fontsize=8, color='#455a64', zorder=4,
+                                bbox={'facecolor': 'white', 'edgecolor': 'none', 'alpha': 0.92, 'pad': 1.6})
+                fig.text(0.5, 0.012, '示意：仅呈现来源中已陈述的环节与关系；位置与箭头方向不代表精确时序或比例',
+                         ha='center', va='bottom', fontsize=9, color='#607d8b')
+                measured = {'nodes': len(nodes), 'edges': len(edges), 'groups': columns,
+                            'schematic': True, 'layout': 'one column per stage, overhead lanes'}
             elif kind == 'code_excerpt':
                 lines=paths[0].read_text().splitlines(); start=int(plan.get('start_line',1)); end=int(plan.get('end_line',min(start+15,len(lines))))
                 if not 1<=start<=end<=len(lines) or end-start>=24: raise ValueError('invalid readable source range')
@@ -271,7 +509,7 @@ def render(plan, directory, allowed_paths):
                 ax.axis('off'); ax.text(0,1,'\n'.join(f'{n:>4}  {lines[n-1]}' for n in range(start,end+1)),va='top',transform=ax.transAxes,fontsize=10)
                 measured={'start_line':start,'end_line':end,'verbatim':True}
             if not target.exists():
-                ax.set_title({'csv_line':f"{plan.get('y','')} / {plan.get('x','')}",'convergence':'实测步长与能量误差','pdb_structure':'PDB 结构与所选重原子','distribution':'原始记录分布','experiment_timeline':'外层状态与后台函数记录','test_matrix':'同组测试前后状态','code_excerpt':'实际代码节选'}.get(kind,''),loc='left',pad=18,fontweight='bold')
+                ax.set_title({'csv_line':f"{plan.get('y','')} / {plan.get('x','')}",'convergence':'实测步长与能量误差','pdb_structure':'PDB 结构与所选重原子','distribution':'原始记录分布','grouped_comparison':'分组对比','prediction_scatter':'预测 vs 真实','metric_progress':'跨轮指标趋势','experiment_timeline':'外层状态与后台函数记录','test_matrix':'同组测试前后状态','code_excerpt':'实际代码节选','mechanism_diagram':''}.get(kind,''),loc='left',pad=18,fontweight='bold')
                 fig.savefig(target,dpi=180,facecolor='white')
         finally: plt.close(fig)
     asset={'id':str(plan['id']),'path':str(target),'sha256':digest(target),'sources':sources,'parameters':plan,
@@ -282,6 +520,19 @@ def render(plan, directory, allowed_paths):
     return asset
 
 
+def _wrap_cjk(text, width):
+    """CJK 文本按显示宽度折行：全角计 2、半角计 1，避免框内溢出。"""
+    rows, line, cur = [], '', 0
+    for ch in str(text or ''):
+        w = 2 if ord(ch) > 0x2E80 else 1
+        if cur + w > width * 2 and line:
+            rows.append(line)
+            line, cur = '', 0
+        line += ch
+        cur += w
+    if line:
+        rows.append(line)
+    return rows[:3] or ['']
 def _atoms(path):
     atoms=[]
     for line in Path(path).read_text().splitlines():
@@ -297,6 +548,9 @@ def _atoms(path):
 def observed_caption(kind,plan,measured,paths):
     """Describe only pixels actually rendered; proposed interpretation is separate."""
     source='来源：'+ '、'.join(p.name for p in paths[:3])+'。'
+    if kind=='mechanism_diagram':
+        return (f"按来源陈述整理 {measured.get('nodes', 0)} 个环节、{measured.get('edges', 0)} 条关系；"
+                "布局为示意，位置与箭头方向不代表精确时序或比例，也不代表已证明因果。"+source)
     if kind=='video_frame':
         t=measured['requested_timestamp_seconds'];return f'原视频 {int(t//60):02d}:{t%60:04.1f} 附近的实际画面。画面与字幕内容仍以原视频为准。'+source
     if kind=='pdb_structure':
@@ -314,6 +568,15 @@ def observed_caption(kind,plan,measured,paths):
         values=measured.get('values') or {}
         shown='，'.join(f'{label}={value:.6g}' for label,value in values.items())
         return f"同一证据记录中的预先指定指标对比：{shown}；柱高按原始数值绘制。"+source
+    if kind=='prediction_scatter':
+        m=measured
+        return (f"逐样本预测与真实值对比，共 {m['samples']} 个样本；R²={m['r2']:.3f}、MAE={m['mae']:.3g} "
+                f"按这些实际数值现算（理想线 y=x）。真实值范围 {m['true_min']:.3g}–{m['true_max']:.3g}，"
+                f"预测值范围 {m['pred_min']:.3g}–{m['pred_max']:.3g}。"+source)
+    if kind=='metric_progress':
+        vals=measured.get('values') or {}
+        shown=' → '.join(f"{k}={v:.5g}" for k,v in vals.items())
+        return f"跨 {measured['rounds']} 轮实测指标变化：{shown}；每点来自对应轮的真实记录。"+source
     if kind=='experiment_timeline':return '蓝色为 Future 状态采样，橙色为后台函数记录。两条轨道使用各自记录的时钟；位置不能直接解释为同步绝对时间。'+source
     if kind=='test_matrix':return '同一组测试的实际状态对照，绿为通过、红为失败；横轴编号对应报告中的用例说明。没有性能测量。'+source
     if kind=='code_excerpt':return f"原始代码第 {measured['start_line']}–{measured['end_line']} 行的原文节选。"+source

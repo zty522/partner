@@ -1,6 +1,6 @@
 """测试所有新 Event 的功能"""
 import sys
-sys.path.insert(0, "/mnt/e/work/partner")
+sys.path.insert(0, "~/partner")
 
 from pathlib import Path
 from partner.events.message_sanitizer import (
@@ -17,7 +17,7 @@ print("=" * 60)
 
 test_msg = """
 任务完成：
-- 读取了 /mnt/e/work/partner/data/file.txt (42,855 bytes)
+- 读取了 ~/partner/data/file.txt (42,855 bytes)
 - 执行 local_read 步骤
 - Job ID: job_abc123def456
 - 第 3/10 步

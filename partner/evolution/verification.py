@@ -32,7 +32,7 @@ Usage::
                 "Parse the PDB file and extract residue contacts",
                 "Convert the FASTA file to CSV format",
             ],
-            workspace="/mnt/e/work/partner_workspace/instances/03",
+            workspace="~/partner_workspace/instances/03",
         )
         print(generate_report(result))
         print("Verdict:", result.verdict)
@@ -358,7 +358,7 @@ async def benchmark_single(
     Args:
         task_description: Natural-language description of the task to run.
         workspace: Absolute path to the Partner workspace (e.g.
-            ``/mnt/e/work/partner_workspace/instances/03``).
+            ``~/partner_workspace/instances/03``).
         timeout: Maximum seconds to wait for a reply (default 120).
 
     Returns:

@@ -179,6 +179,7 @@ def improvement_observe_execute(ctx, params):
                         if not indexed_ready:
                             anomalies.append('running_job_ready_events_missing_from_queue')
                     flow_counts = {}; benchmark_confirmed = False
+                    event_failures = []
                     try:
                         with path.open(encoding='utf-8') as handle:
                             for index, line in enumerate(handle):
@@ -197,8 +198,26 @@ def improvement_observe_execute(ctx, params):
                                     out = event_row.get('output') or {}
                                     sem = out.get('semantic_output') or {}
                                     benchmark_confirmed = sem.get('decision') == 'confirmed'
+                                # A finished event whose output carries status=failed
+                                # (e.g. "Event exceeded Ns effective timeout") is a
+                                # reproduced defect signal.  Record it as a typed
+                                # anomaly so opportunity_assess can draft a fix
+                                # instead of reporting "no reproducible defect".
+                                if (event_row.get('kind') == 'event' and event_row.get('phase') == 'finished'
+                                        and ((event_row.get('output') or {}).get('status') == 'failed'
+                                             or (event_row.get('output') or {}).get('ok') is False)):
+                                    err = str((event_row.get('output') or {}).get('error') or '')[:160]
+                                    event_failures.append({
+                                        'node': event_row.get('node_id') or '',
+                                        'event_type': event_row.get('event_type') or '',
+                                        'error': err,
+                                    })
                     except OSError:
                         pass
+                    for fail in event_failures[:8]:
+                        anomalies.append(
+                            f'failed_event/{fail.get("event_type") or fail.get("node")}: '
+                            f'{fail.get("error") or "no error text"}')
                     if flow_counts.get('autonomous_evolution', 0) > 2:
                         anomalies.append('repeated_autonomous_evolution_without_distinct_verified_defect')
                     cycle_dir = Path(ctx.workspace) / 'state/cycles' / job_id
@@ -220,6 +239,52 @@ def improvement_observe_execute(ctx, params):
                     evidence_paths.append(str(job_path))
                 except (OSError, ValueError, TypeError) as exc:
                     log_lines.append(f"probe {job_path.name}: structured_read_failed={exc}")
+    # Tail-scan EVERY observed job's event log for finished-failed events.
+    # The bounded probe above only reads the first bytes of a log (24KB cap)
+    # and only the first max_observation_steps evidence paths, so a real
+    # failure signal at the end of a large log or in a later job was missed
+    # and self-improvement reported "no reproducible defect" while a Job had
+    # clearly failed.  Reading the tail is bounded (last ~200KB) and cheap.
+    already_scanned = {row.get('job_id') for row in job_facts}
+    for job_id in plan.get('observed_job_ids') or []:
+        if not job_id or job_id in already_scanned:
+            continue
+        elog = Path(ctx.workspace) / 'state/run_logs' / job_id / 'events.jsonl'
+        if not elog.is_file():
+            continue
+        failures = []
+        try:
+            with elog.open('rb') as handle:
+                handle.seek(0, 2)
+                size = handle.tell()
+                handle.seek(max(0, size - 200_000))
+                tail = handle.read().decode('utf-8', errors='replace')
+        except OSError:
+            continue
+        for line in tail.splitlines()[-300:]:
+            try:
+                row = json.loads(line)
+            except (TypeError, ValueError):
+                continue
+            out = row.get('output') or {}
+            if (row.get('kind') == 'event' and row.get('phase') == 'finished'
+                    and (out.get('status') == 'failed' or out.get('ok') is False)):
+                failures.append({
+                    'node': row.get('node_id') or '',
+                    'event_type': row.get('event_type') or '',
+                    'error': str(out.get('error') or '')[:160]})
+        if failures:
+            job_facts.append({
+                'job_id': job_id, 'status': 'failed',
+                'flow_type': '', 'created_at': '', 'started_at': '',
+                'finished_at': '', 'updated_at': '',
+                'anomalies': [f'failed_event/{f.get("event_type") or f.get("node")}: '
+                              f'{f.get("error") or "no error text"}' for f in failures[:8]],
+                'job_projection_path': str(elog),
+            })
+            evidence_paths.append(str(elog))
+            log_lines.append(
+                f"tail-scan {job_id}: {len(failures)} finished-failed event(s) detected")
     observation_path = Path(ctx.working_dir) / 'runtime_observation.json'
     write_json(observation_path, {
         'requested_job_ids': plan.get('requested_job_ids') or [],
@@ -250,7 +315,7 @@ def improvement_evidence_seal(ctx, params):
         for relative in ("partner/events/autonomous_evolution.py",
                          "partner/runtime/evolution_experiment.py",
                          "partner/event_flows/cycle.py"):
-            full = Path("/mnt/e/work/partner") / relative
+            full = Path("~/partner") / relative
             if full.exists():
                 candidate_paths.append(str(full))
         candidate_paths=[p for p in candidate_paths if p and Path(p).is_file()]
@@ -292,11 +357,16 @@ def improvement_opportunity_assess(ctx, params):
         for row in probes.get('job_facts') or []
         for anomaly in row.get('anomalies') or []
     ]
-    request_text = str((params.get('intent_contract') or {}).get('original_request')
-                       or params.get('request') or '')
+    request_text = _requester_request_text(ctx, params)
     system_supervision_requested = ('系统自进化' in request_text
                                     or '系统回归' in request_text
-                                    or '系统监督' in request_text)
+                                    or '系统监督' in request_text
+                                    or '自查' in request_text
+                                    or '检查' in request_text
+                                    or '修复' in request_text
+                                    or '找问题' in request_text
+                                    or '不符合预期' in request_text
+                                    or '深度检查' in request_text)
     if not learning and not observed_anomalies and system_supervision_requested:
         # The user asked for system-level self-evolution: even when no typed
         # mechanism anomaly was reproduced, a bounded regression run with live
@@ -346,6 +416,10 @@ def improvement_opportunity_assess(ctx, params):
             "unknowns": ["current probe could not reproduce any issue"],
             "counterevidence": "no probe evidence available"},
             "no reproducible opportunity; defer to evidence review")
+    first_anomaly = observed_anomalies[0].get('anomaly', '') if observed_anomalies else ''
+    failed_event_desc = ''
+    if first_anomaly.startswith('failed_event/'):
+        failed_event_desc = first_anomaly[len('failed_event/'):]
     opp = OpportunityRecord(
         opportunity_id=f"opp-{int(time.time())}-{hash(tuple(s['path'] for s in summary))&0xffff:04x}",
         origin="external_learning_opportunity" if learning else "runtime_observation",
@@ -357,16 +431,20 @@ def improvement_opportunity_assess(ctx, params):
             json.dumps(observed_anomalies, ensure_ascii=False) if observed_anomalies
             else "observed via probe; requires diagnosis"),
         desired_behavior=learning.get("desired_behavior",
-            "terminal Job finished_at reflects the real terminal checkpoint and optional timestamps remain absent before runtime"
-            if observed_anomalies else "real measurable improvement verifiable by paired experiment"),
+            f"事件 {failed_event_desc.split(': ')[0]} 不再超时/失败，所在事件链完整走完并产出真实结果"
+            if failed_event_desc else
+            ("terminal Job finished_at reflects the real terminal checkpoint and optional timestamps remain absent before runtime"
+             if observed_anomalies else "real measurable improvement verifiable by paired experiment")),
         evidence_refs=[s["path"] for s in summary],
         bundle_id=bundle_id,
         source_version=bundle_info.get("source_version", ""),
         unknowns=["need real paired experiment to confirm improvement"],
         expected_value="bounded observable improvement",
         cost_and_risk="isolated experiment + rollback; max attempt budget",
-        minimum_probe=("reproduce optional timestamp insertion and terminal timestamp ordering in an isolated JobRepository"
-                       if observed_anomalies else "isolated experiment per shared protocol"),
+        minimum_probe=("定位失败事件触发点（{0}），在隔离实验中复现并以修复后不再失败为验收".format(failed_event_desc)
+                       if failed_event_desc else
+                       ("reproduce optional timestamp insertion and terminal timestamp ordering in an isolated JobRepository"
+                        if observed_anomalies else "isolated experiment per shared protocol")),
     )
     opp.write(ctx.workspace)
     return _semantic({"opportunities": [opp.to_dict()],
@@ -375,15 +453,209 @@ def improvement_opportunity_assess(ctx, params):
         f"draft opportunity {opp.opportunity_id} written")
 
 
+def _supervision_gap_opportunity(ctx, params) -> OpportunityRecord | None:
+    """(2026-10-15) When probes reproduce no mechanism anomaly, consult live
+    supervision snapshots and the latest run records for a real expectation
+    gap.  Returns a grounded OpportunityRecord, or None when there is genuinely
+    nothing to fix (caller then fails the round instead of idling).
+    """
+    job_id = str(ctx.job_id)
+    candidates_gap: dict[str, str] = {}
+    # 1) supervision synthesis gaps (dynamic expectation baseline)
+    synth_path = Path(ctx.workspace) / 'state/supervision' / job_id / 'snapshots' / 'synthesis.json'
+    try:
+        synth = json.loads(synth_path.read_text())
+        for dim, rows in (synth.get('gaps_by_dimension') or {}).items():
+            for row in (rows or [])[:2]:
+                note = str(row.get('note') or row.get('evidence') or row.get('check_id') or '').strip()
+                if note:
+                    candidates_gap[note] = str(dim)
+    except (OSError, ValueError, TypeError):
+        pass
+    # 2) latest failed/abnormal job events (recent run log scan)
+    jobs_dir = Path(ctx.workspace) / 'state/application/jobs'
+    try:
+        recent = sorted(jobs_dir.glob('job_*.json'),
+                        key=lambda p: p.stat().st_mtime, reverse=True)[:5]
+        for p in recent:
+            try:
+                rec = json.loads(p.read_text())
+            except (OSError, ValueError, TypeError):
+                continue
+            for row in (rec.get('node_outputs') or {}).values():
+                sem = (row.get('semantic_output') or {})
+                err = str(row.get('error') or sem.get('error') or '').strip()
+                if err and len(err) > 10:
+                    candidates_gap.setdefault(f"最近运行出现失败事件：{err[:160]}", 'recent_run_log')
+    except (OSError, ValueError, TypeError):
+        pass
+    if not candidates_gap:
+        return None
+    note = next(iter(candidates_gap))
+    dim = candidates_gap[note]
+    import time as _time
+    from partner.events.improvement import OpportunityRecord as _Opp
+    return _Opp(
+        opportunity_id=f"opp-sgap-{int(_time.time())}-{hash(note)&0xffff:04x}",
+        origin="supervision_gap",
+        type="optimize",
+        instance_id=getattr(ctx, "instance_id", ""),
+        scope="partner",
+        capability="internal-mechanism",
+        current_behavior=note[:400],
+        desired_behavior=("对照动态预期文档修复该差距，并用隔离实验+回归验证修复有效；"
+                          "修复后该差距不再出现"),
+        evidence_refs=[str(synth_path)] if synth_path.is_file() else [],
+        unknowns=["need isolated experiment plus regression to confirm the fix"],
+        expected_value=f"消除监督差距（维度：{dim}）并保持预期文档要求的机制行为",
+        cost_and_risk="isolated experiment + rollback; bounded attempt budget",
+        minimum_probe="submit a bounded regression, supervise live, fix the gap",
+    )
+
+
+def _requester_request_text(ctx, params) -> str:
+    """Best-effort original user request for the current job.
+
+    Event params often carry intent_contract (original_request) or request,
+    but callers (opportunity assess/select) may see empty params.  Fall back
+    to the job record on disk so explicit user asks (self-check, fix, review
+    notes and improve) are never invisible to the opportunity logic.
+    """
+    contract = params.get("intent_contract")
+    contract = contract if isinstance(contract, dict) else {}
+    req = str(contract.get("original_request")
+              or contract.get("user_request")
+              or contract.get("message")
+              or params.get("request") or "")
+    if not req.strip():
+        try:
+            job_id = str(ctx.job_id)
+            job_path = Path(ctx.workspace) / 'state/application/jobs' / f'{job_id}.json'
+            if job_path.is_file():
+                rec = json.loads(job_path.read_text(encoding='utf-8', errors='ignore'))
+                req = str(rec.get('request') or rec.get('message') or '')
+        except (OSError, ValueError, TypeError, AttributeError):
+            pass
+    return req
+
+
+def _requester_selfcheck_opportunity(ctx, params):
+    """A user message that explicitly asks the system to self-check / fix /
+    find problems is itself a supervision signal.  Scan real issue sources
+    (recent failed jobs, event errors, docs/temp.md backlog) and freeze the
+    most concrete one as an opportunity, so the round does work instead of
+    failing with "no candidate opportunity" on an explicit self-check request.
+    """
+    req = _requester_request_text(ctx, params)
+    keywords = ("自查", "检查", "排查", "修复", "找问题", "找 bug", "找bug",
+                "不符合预期", "深度检查", "看看有没有",
+                "改进点", "实施", "优化", "落地一个")
+    if not any(k in req for k in keywords):
+        return None
+    issues = []
+    jobs_dir = Path(ctx.workspace) / 'state/application/jobs'
+    try:
+        recent = sorted(jobs_dir.glob('job_*.json'),
+                        key=lambda p: p.stat().st_mtime, reverse=True)[:8]
+        for p in recent:
+            try:
+                rec = json.loads(p.read_text())
+            except (OSError, ValueError, TypeError):
+                continue
+            if rec.get('status') == 'failed' and str(rec.get('error') or '').strip():
+                issues.append((f"最近任务 {str(rec.get('job_id'))[:16]} 失败："
+                               f"{str(rec.get('error'))[:140]}", "recent_failed_job"))
+    except (OSError, ValueError, TypeError):
+        pass
+    # docs/temp.md backlog (known to-fix list the owner maintains)
+    for md in (Path(ctx.workspace) / 'docs' / 'temp.md',
+               Path(ctx.workspace) / 'temp.md'):
+        if md.is_file():
+            try:
+                for line in md.read_text(encoding='utf-8', errors='ignore').splitlines():
+                    s = line.strip()
+                    if (s.startswith(('-', '*')) and any(
+                            k in s for k in ('未修', '待修', '待办', 'todo', 'TODO'))):
+                        issues.append((s[:160], 'docs_temp_md'))
+            except (OSError, ValueError):
+                pass
+    if not issues:
+        return None
+    note, source = issues[0]
+    import time as _time
+    from partner.events.improvement import OpportunityRecord as _Opp
+    return _Opp(
+        opportunity_id=f"opp-selfcheck-{int(_time.time())}-{hash(note)&0xffff:04x}",
+        origin="requester_selfcheck",
+        type="optimize",
+        instance_id=getattr(ctx, "instance_id", ""),
+        scope="partner",
+        capability="internal-mechanism",
+        current_behavior=note[:400],
+        desired_behavior=("用户要求系统自查并修复：针对该问题给出根因分析，修复后跑隔离实验"
+                          "+回归验证，确认问题消失；修复结果如实向用户汇报"),
+        evidence_refs=[str(jobs_dir)],
+        unknowns=["root cause and fix must be confirmed by isolated experiment plus regression"],
+        expected_value=f"消除自查发现的真实问题（来源：{source}）",
+        cost_and_risk="isolated experiment + rollback; bounded attempt budget",
+        minimum_probe="submit a bounded regression, supervise live, fix the issue",
+    )
+
+
 def improvement_opportunity_select(ctx, params):
     """Pick at most one OpportunityRecord and promote to SELECTED.
 
-    Honest exit when no evidence-backed opportunity exists.
+    Honest exit when no evidence-backed opportunity exists.  When there is no
+    candidate, first consult live supervision snapshots / recent run logs for
+    a real expectation gap (2026-10-15, no-signal-consult-logs layer); if one
+    exists it becomes a grounded opportunity.  A user message that explicitly
+    asks for a self-check / fix is then treated as its own supervision signal
+    (scans recent failed jobs + temp.md backlog).  Only when neither candidates
+    nor any grounded signal exists does the round FAIL instead of spinning an
+    empty completed chain (output gate, anti-idle).
     """
     candidates = (saved_hop(ctx,params,'opportunity_assess') or {}).get('opportunities') or []
     if not candidates:
-        return _semantic({"selected": [], "reason": "no candidate opportunities",
-            "action": "no_change"}, "no opportunities to select")
+        gap = _supervision_gap_opportunity(ctx, params)
+        if gap is not None:
+            gap.status = OpportunityStatus.SELECTED
+            gap.write(ctx.workspace)
+            return _semantic({"selected": [gap.to_dict()], "selection_count": 1,
+                              "origin": "supervision_gap"}, "监督差距已冻结为机会（无机制异常时查日志找差距）")
+        selfcheck = _requester_selfcheck_opportunity(ctx, params)
+        if selfcheck is not None:
+            selfcheck.status = OpportunityStatus.SELECTED
+            selfcheck.write(ctx.workspace)
+            return _semantic({"selected": [selfcheck.to_dict()], "selection_count": 1,
+                              "origin": "requester_selfcheck"},
+                             "用户要求自查：已把最近失败任务/待修清单中的真实问题冻结为修复机会")
+        # (2026-10-15) Output-gate boundary: a learning/read-only task
+        # (evolution_cycle=false) whose real output is knowledge/ideas/advice
+        # must COMPLETE honestly when learning itself succeeded; only an
+        # evolution task that produced neither a fix nor a supervision gap
+        # is failed as idle (anti-spin).
+        constraints = ((params.get("intent_contract") or {})
+                       .get("execution_constraints") or {})
+        evolution_requested = constraints.get("evolution_cycle") is True
+        flow_type = ''
+        try:
+            flow_path = Path(ctx.workspace) / 'state/event_flows' / f"{params.get('flow_id')}.json"
+            flow_type = str(json.loads(flow_path.read_text()).get('flow_type') or '')
+        except (OSError, ValueError, TypeError):
+            pass
+        is_learning_task = (flow_type in {'learning_improvement_cycle', 'learning_improvement_round'}
+                            or (not evolution_requested and not flow_type))
+        if is_learning_task:
+            return _semantic({"selected": [], "reason": "learning task completed without a code-fix opportunity",
+                              "action": "learning_done_no_fix",
+                              "learning_output_kept": True},
+                             "主动学习已完成：产出了真实读到的资料与可证伪想法；本轮无需要修复的代码机会（学习任务正常结束）")
+        return {"ok": False, "status": "failed",
+                "error": "no candidate opportunity and no supervision gap found; "
+                         "this round produced no real output and is not marked completed",
+                "semantic_output": {"selected": [], "reason": "no candidates and no supervision gap",
+                                    "action": "need_replan"},
+                "summary": "本轮无候选机会也无监督差距，无实质产出，判定失败等待重规划"}
     selected = []
     for cand in candidates[: int(params.get("max_opportunities", 1))]:
         opp_id = cand.get("opportunity_id")
@@ -550,7 +822,13 @@ def learning_commitment(ctx, params):
     ideas = saved_hop(ctx, params, 'local_ideas') or {}
     rows = list(ideas.get('ideas') or [])
     if not rows:
-        return {"ok": False, "status": "failed", "error": "no source-bound idea available for downstream commitment"}
+        # (2026-10-15) Robustness: a learning task with no extracted idea
+        # (weakly related literature) ends honestly instead of failing the job.
+        return {"ok": True, "status": "completed", "skipped": True,
+                "semantic_output": {"committed": [], "skipped_reason":
+                    ideas.get('skipped_reason') or 'no source-bound idea available for downstream commitment'},
+                "summary": "本轮学习未形成可承诺想法（资料与问题弱相关），学习产出仅保留已读文献",
+                "evidence_refs": []}
     idea = rows[0]
     canonical = json.dumps(idea, ensure_ascii=False, sort_keys=True)
     mechanism_text = ' '.join(str(idea.get(key) or '') for key in (
@@ -618,7 +896,15 @@ def learning_downstream_evaluate(ctx, params):
     """Run a content-specific matched comparison; abstain without an adapter."""
     commitment = saved_hop(ctx, params, 'learning_commitment') or {}
     payload = saved_hop(ctx, params, 'local_ideas') or {}
-    idea = json.loads(json.dumps((payload.get('ideas') or [])[0], ensure_ascii=False))
+    ideas = payload.get('ideas') or []
+    if not ideas:
+        # No learned idea survived Commitment: nothing to evaluate downstream.
+        # Abstain explicitly instead of crashing on ideas[0].
+        return {"ok": True, "status": "completed", "abstained": True,
+                "error": "", "summary": "没有可评估的学习想法（local_ideas 为空），跳过下游评估",
+                "semantic_output": {"abstained": True, "effect": None,
+                                    "outcome": "no_idea_abstain"}}
+    idea = json.loads(json.dumps(ideas[0], ensure_ascii=False))
     if hashlib.sha256(json.dumps(idea, ensure_ascii=False, sort_keys=True).encode()).hexdigest() != commitment.get('frozen_idea_sha256'):
         return {"ok": False, "status": "failed", "error": "idea changed after Commitment freeze"}
 
@@ -954,6 +1240,13 @@ def improvement_narrative(ctx, params):
         source_refs = list(dict.fromkeys(
             str(ref) for idea in all_ideas
             for ref in idea.get('source_basis') or []))
+        # (2026-10-17) 来源统计必须如实反映实际已读来源：即使本轮未形成可
+        # 证伪想法（弱相关文献、knowledge 沉淀），已读来源也要计入，避免
+        # narrative 把"读了 1 篇但没想法"报成"读取 0 个来源"的失真。
+        _read_source_refs = list(dict.fromkeys(
+            str(p) for row in attempted_rounds
+            for p in (row['local_read'].get('source_paths') or [])))
+        source_refs = list(dict.fromkeys(source_refs + _read_source_refs))
         effects = [row['settlement'].get('effect') for row in learning_rounds
                    if row['settlement'].get('effect') is not None]
         confirmed = [row for row in learning_rounds
@@ -1103,6 +1396,9 @@ def improvement_narrative(ctx, params):
             anomaly = '⚠ 本轮监督发现以下与预期不符的地方：\n'
         engine_ic = (params.get('intent_contract') or {}).get('execution_constraints') or {}
         round_no = engine_ic.get('engine_round') or '1'
+        next_step = ("发动机自动发起下一轮，验证本修复在真实回归中的效果"
+                     if engine_ic.get("engine_loop") and not gaps and prod
+                     else "本轮已停止，等待你的下一步指令")
         milestone = (f'【自进化结算 · 第{round_no}轮】\n'
                      f'本轮做了什么：回归运行 {len(rows) and "3 轮"}，逐轮对照预期检查消息、报告与机制行为；'
                      f'定位问题“{issue_text}”，目标文件：{target_text}；{execution_text}。\n'
@@ -1110,11 +1406,33 @@ def improvement_narrative(ctx, params):
                      f'修复与验证：{target_text} 已修改；隔离实验与全量基准验证通过，运行验证'
                      f'{"通过" if prod else "未通过"}。\n'
                      f'结果：{outcome_label}。\n'
-                     f'下一步：{("发动机自动发起下一轮，验证本修复在真实回归中的效果"
-                                if engine_ic.get("engine_loop") and not gaps and prod
-                                else "本轮已停止，等待你的下一步指令")}。')
+                     f'下一步：{next_step}。')
     value['headline'] = headline
     value['milestone_message'] = milestone
+    # (2026-10-15) LLM humanization: the deterministic milestone is machine-
+    # templated.  Let the model rewrite it as a natural user-facing update
+    # (like a partner reporting on QQ).  Structural value stays intact for
+    # the report; only the delivered message text becomes human.
+    try:
+        from partner.events._llm import call_model
+        raw_msg, _ = call_model(ctx, purpose='improvement_narrative_humanize', prompt=(
+            "你是 Partner 的对外汇报者。把下面的事实材料改写成一两条用户可读的中文消息，"
+            "像同伴用 QQ 汇报那样自然（先讲做了什么/读了什么，再讲发现了什么，结果如何，下一步）。\n"
+            "硬规则：只使用材料中出现的事实，不夸大、不编造；禁止机器词"
+            "（event/flow/job/结算/边界/证据/哈希/轮次编号/decision/effect/settlement/"
+            "隔离实验/基准验证/监督/check_id/运行追踪等内部术语）；用自然语言说清结果；"
+            "200-400 字；直接输出消息正文，不要 JSON。\n"
+            "事实材料：\n"
+            + json.dumps({'workstream': value.get('workstream_type'),
+                          'headline': headline, 'milestone': milestone},
+                         ensure_ascii=False)[:6000]
+        ))
+        message_text = str(raw_msg or '').strip()
+        if len(message_text) < 20:
+            message_text = milestone
+    except Exception:
+        message_text = milestone
+    value['message_text'] = message_text
     cycle_root = Path(ctx.workspace) / 'state/cycles' / str(ctx.job_id)
     if is_learning:
         final_state = {
@@ -1153,7 +1471,7 @@ def improvement_narrative(ctx, params):
     target = cycle_root / 'run_narrative.json'
     write_json(target, value)
     return {'ok': True, 'status': 'completed', 'semantic_output': value,
-            'message': value['milestone_message'], 'summary': headline,
+            'message': message_text, 'summary': headline,
             'notification_kind': 'milestone', 'force': True,
             'files': [str(target)], 'evidence_refs': [str(target)]}
 
@@ -1192,6 +1510,12 @@ def improvement_report(ctx, params):
         aggregate_ideas = [idea for row in learning_runs for idea in row['ideas'].get('ideas') or []]
         learning = learning_runs[-1]['settlement'] if learning_runs else learning
         ideas = {'ideas': aggregate_ideas}
+        # (2026-10-15) PDF summary used `"source_refs" in dir()` which only
+        # inspects the local scope and always printed 0.  Compute the real
+        # source list from the idea evidence like the projection does.
+        source_refs = list(dict.fromkeys(
+            str(ref) for idea in aggregate_ideas
+            for ref in idea.get('source_basis') or []))
     observation = ((outputs.get('observe_execute') or {}).get('semantic_output') or {})
     mode = '主动学习' if is_learning else 'Partner 自进化'
     # (2026-10-09) User-facing conclusion: no mechanism terms, plain language.
@@ -1366,6 +1690,28 @@ def improvement_report(ctx, params):
               '- 顺序：' + ' → '.join(node_ids), '', '## 结论边界', '',
               '- 报告只陈述本 Job 的机器回执；未晋升不得写成 Partner 已改善。',
               '- 主动学习的合同分类改善不等于真实科研项目指标已经提高。', '']
+    # (2026-10-15) LLM humanization: replace the machine-templated body with a
+    # natural user-facing report written from the same facts.  The title and
+    # conclusion lines are kept; HTML/PDF render the LLM body.
+    try:
+        from partner.events._llm import call_model
+        raw_body, _ = call_model(ctx, purpose='improvement_report_humanize', prompt=(
+            "你是 Partner 的总结报告写作者。把下方事实整理成一份简洁、面向用户的中文 Markdown 报告正文"
+            "（500-900 字），读者只看这份报告就能明白：本轮做了什么、发现了什么、结果如何、下一步。\n"
+            "硬规则：只使用给定事实，不夸大、不编造；禁止机器词"
+            "（event/flow/job/结算/边界/证据/哈希/轮次编号/decision/effect/settlement/check_id/"
+            "隔离实验/基准验证/Attempt/回归通过/监督 等内部术语）；用自然语言叙述；"
+            "建议结构：`## 本轮做了什么`→`## 发现了什么`→`## 结果`→`## 下一步`；"
+            "禁止代码块、禁止表格以外符号、不生成图表占位、不生成附录与证据索引；直接输出正文。\n"
+            "事实材料：\n"
+            + json.dumps({'workstream': mode, 'conclusion': conclusion,
+                          'body': '\n'.join(lines)}, ensure_ascii=False)[:8000]
+        ))
+        llm_body = str(raw_body or '').strip()
+        if len(llm_body) >= 50:
+            lines = [lines[0], lines[1]] + ['', llm_body, '']
+    except Exception:
+        pass
     md.write_text('\n'.join(lines), encoding='utf-8')
 
     html_path = work / f'{mode}_结果报告.html'
@@ -1414,7 +1760,7 @@ pre{white-space:pre-wrap;font:15px/1.7 system-ui,sans-serif}img{width:100%;heigh
     if is_learning:
         summary_lines = [
             '目标：检验外部资料能否改善 Partner 对证据的判断。',
-            f'做了什么：读取 {len(source_refs) if "source_refs" in dir() else 0} 个来源（实际按 learning_runs 统计），'
+            f'做了什么：读取 {len(source_refs)} 个来源，'
             f'形成 {len(ideas.get("ideas") or [])} 个可证伪想法，并运行冻结比较实验。',
             f'结果：{conclusion}',
             f'下一步：{learning.get("next_action") or "把想法接入后续真实项目实验"}。']
@@ -1455,15 +1801,35 @@ pre{white-space:pre-wrap;font:15px/1.7 system-ui,sans-serif}img{width:100%;heigh
             fix_line = '无需修改。'
         else:
             fix_line = '未形成可落地的修复。'
+        next_step = ("发动机自动发起下一轮，验证本修复在真实回归中的效果"
+                     if (params.get("intent_contract") or {}).get("execution_constraints", {}).get("engine_loop")
+                     else "等待你的下一步指令（继续自进化 / 主动学习 / 项目）。")
         summary_lines = [
             f'目标：对照预期检查 Partner 的消息、报告与机制行为，发现问题即修复。',
             f'做了什么：投递有界回归（3 轮），逐轮实时监督；定位问题并实施修复，'
             f'目标文件：{"；".join(target_files2[:3]) or "未冻结"}。',
             f'监督发现：\n{gap_summary}',
             f'修复与验证：{fix_line}',
-            f'下一步：{"发动机自动发起下一轮，验证本修复在真实回归中的效果"
-                      if (params.get("intent_contract") or {}).get("execution_constraints", {}).get("engine_loop")
-                      else "等待你的下一步指令（继续自进化 / 主动学习 / 项目）。"}']
+            f'下一步：{next_step}']
+    # (2026-10-15) PDF one-page summary is also LLM-humanized from the same
+    # facts; the deterministic list remains as fallback.
+    try:
+        from partner.events._llm import call_model
+        raw_sum, _ = call_model(ctx, purpose='improvement_report_pdf_summary', prompt=(
+            "你是 Partner 的总结报告写作者。把下方事实写成一份**一页可读摘要**，"
+            "像人写的项目汇报：先讲本轮做了什么，再讲发现了什么、结果如何、下一步。"
+            "300-500 字，直接输出正文；禁止机器词"
+            "（event/flow/job/结算/边界/证据/哈希/轮次编号/decision/effect/settlement/check_id/"
+            "隔离实验/基准验证/监督/Attempt/回归通过）；不生成图表占位。\n"
+            "事实材料：\n"
+            + json.dumps({'workstream': mode, 'conclusion': conclusion,
+                          'facts': '\n'.join(summary_lines)}, ensure_ascii=False)[:5000]
+        ))
+        llm_sum = str(raw_sum or '').strip()
+        if len(llm_sum) >= 50:
+            summary_lines = [llm_sum]
+    except Exception:
+        pass
     story = [Paragraph(f'{mode}结果报告', title), Spacer(1, 10),
              Paragraph('一页摘要', h2), Spacer(1, 4)]
     for sl in summary_lines:
@@ -1649,9 +2015,9 @@ DEFINITIONS = [
     EventDefinition("improvement.iteration_controller", "improvement", "continue only evidence-novel improvement rounds until deadline",
                     improvement_iteration_controller, execution_method="local", timeout_seconds=60, produces_artifact=True),
     EventDefinition("improvement.narrative", "improvement", "build one factual user narrative",
-                    improvement_narrative, execution_method="local", timeout_seconds=60, produces_artifact=True),
+                    improvement_narrative, execution_method="llm", timeout_seconds=600, produces_artifact=True),
     EventDefinition("improvement.report", "improvement", "render improvement report and manifest",
-                    improvement_report, execution_method="local", timeout_seconds=120, produces_artifact=True),
+                    improvement_report, execution_method="llm", timeout_seconds=600, produces_artifact=True),
     EventDefinition("improvement.finish", "improvement", "mark improvement cycle finished",
                     improvement_finish, execution_method="local", timeout_seconds=30),
 ]

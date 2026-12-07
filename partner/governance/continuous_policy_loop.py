@@ -22,10 +22,10 @@ CANDIDATE_ID = "candidate_research_downstream_a420574f08ad"
 CANDIDATE_STRATEGY = "candidate_evidence_trajectory_context_v1"
 BASELINE_STRATEGY = "baseline_governed_context_v1"
 RESEARCH_PROJECT_ID = "partner04_harness_learning_20260831_v3"
-HERMES_SOURCE = "/mnt/e/work/partner_workspace/external/code/hermes-agent/agent/context_compressor.py"
-JITRL_SOURCE = ("/mnt/e/work/partner_workspace/external/literature/"
+HERMES_SOURCE = "~/partner_workspace/external/code/hermes-agent/agent/context_compressor.py"
+JITRL_SOURCE = ("~/partner_workspace/external/literature/"
                 "Just-In-Time Reinforcement Learning Continual Learning in LLM Agents Without Gradient Updates.pdf")
-CODEX_SOURCE = ("/mnt/e/work/partner_workspace/external/code/openai-codex/"
+CODEX_SOURCE = ("~/partner_workspace/external/code/openai-codex/"
                 "codex-rs/core/src/compact.rs")
 
 

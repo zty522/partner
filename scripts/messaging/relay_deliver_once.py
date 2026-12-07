@@ -20,7 +20,7 @@ Bounded by construction: one pass over the queue, at most --limit payloads, and 
 hard --deadline-seconds wall clock.
 
 Usage:
-  python3 scripts/messaging/relay_deliver_once.py --workspace /mnt/e/work/partner_workspace \
+  python3 scripts/messaging/relay_deliver_once.py --workspace ~/partner_workspace \
       --relay-instance 03 --limit 5 --deadline-seconds 120 [--dry-run]
 """
 from __future__ import annotations

@@ -21,7 +21,7 @@
     "description_for_planner": "【生信】差异表达分析专用Agent（scanpy Wilcoxon）。输入：h5ad 单细胞数据 + obs 分组列（cell_type/condition 等）。输出：differential_expression_report.md（中文报告：每组 Top 差异基因表）+ deg_results.csv（全量）。参数: h5ad=h5ad文件路径, groupby=obs分组列名, output=输出目录, reference=参考组(可选)。预计耗时 5-30 分钟（取决于细胞数）。",
     "command": "/home/os/miniconda3/envs/cytobridge/bin/python",
     "preamble_args": [
-      "/mnt/e/work/partner/partner/agents/wrappers/diffexp_wrapper.py",
+      "~/partner/partner/agents/wrappers/diffexp_wrapper.py",
       "--output",
       "{output}"
     ],

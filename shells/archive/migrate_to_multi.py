@@ -4,7 +4,7 @@
 This script:
 1. Checks if ~/.partner/global_config.json exists
 2. If not, creates it from the template
-3. Checks if the current workspace (/mnt/e/work/partner_workspace) needs migration
+3. Checks if the current workspace (~/partner_workspace) needs migration
 4. Creates ~/.partner/instances/default/ with 00_config, 10_logs, 20_records, 99_temp
 5. Copies current config and state files into the default instance
 6. Creates global_config.json with the default instance entry
@@ -22,7 +22,7 @@ from pathlib import Path
 TEMPLATE_PATH = Path(__file__).resolve().parent.parent / "configs" / "global_config.template.json"
 CONTROL_DIR = Path.home() / ".partner"
 GLOBAL_CONFIG = CONTROL_DIR / "global_config.json"
-CURRENT_WORKSPACE = Path("/mnt/e/work/partner_workspace")
+CURRENT_WORKSPACE = Path("~/partner_workspace")
 DEFAULT_INSTANCE_DIR = CONTROL_DIR / "instances" / "default"
 
 INSTANCE_SUBDIRS = ["state/record", "projects", "99_temp"]

@@ -14,7 +14,7 @@ import os
 import subprocess
 import sys
 
-PLINK_BIN = "/mnt/e/work/partner_workspace/external/tools/plink/plink"
+PLINK_BIN = "~/partner_workspace/external/tools/plink/plink"
 
 
 def main() -> int:

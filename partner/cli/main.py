@@ -552,7 +552,14 @@ def cmd_ollama(args):
             print("  远程服务器: http://server-ip:11434")
             name = args.name or input("名称 (如 local/lab160/server1): ").strip() or f"ollama{len(endpoints)+1}"
             base_url = args.base_url or input("Ollama 地址: ").strip()
-            models = args.models or input("模型优先级，逗号分隔 (如 qwen3:1.7b,qwen3:4b,qwen2.5:7b): ").strip() or "qwen3:1.7b,qwen3:4b,qwen2.5:7b"
+            models = args.models or input("模型优先级，逗号分隔 (如 qwen3:14b): ").strip()
+            if not models:
+                # (问题53) 零硬编码：默认从 config/api.json ollama 块取，避免写死模型名
+                try:
+                    from partner.runtime import llm_config as _llmcfg
+                    models = _llmcfg.get("MODEL", "")
+                except Exception:
+                    models = ""
             if not base_url:
                 print("❌ base_url 不能为空")
                 return
@@ -577,9 +584,9 @@ def cmd_ollama(args):
         endpoints = pool.get("endpoints") if isinstance(pool.get("endpoints"), list) else []
         name = args.name or f"ollama{len(endpoints)+1}"
         if not args.base_url:
-            print("❌ 需要 --base-url，例如 partner ollama add --name lab --base-url http://127.0.0.1:11435 --models qwen3:1.7b,qwen3:4b,qwen2.5:7b")
+            print("❌ 需要 --base-url，例如 partner ollama add --name lab --base-url http://<ip>:11434")
             return
-        models = [x.strip() for x in (args.models or "qwen3:1.7b,qwen3:4b,qwen2.5:7b").split(",") if x.strip()]
+        models = [x.strip() for x in (args.models or "qwen3.6:27b").split(",") if x.strip()]
         endpoints = [e for e in endpoints if not (isinstance(e, dict) and e.get("name") == name)]
         endpoint = {"name": name, "base_url": args.base_url.rstrip("/"), "models": models, "enabled": True}
         if getattr(args, "location", None):
@@ -753,7 +760,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_server_hint.add_argument('name', help='服务器名称')
     p_server_hint.add_argument('--remote-port', type=int, default=11434, help='服务器侧监听端口')
     p_server_hint.add_argument('--local-port', type=int, default=11434, help='本机 Ollama 端口')
-    p_server_hint.add_argument('--models', default='qwen3:1.7b,qwen3:4b,qwen2.5:7b', help='建议配置的模型列表')
+    p_server_hint.add_argument('--models', default='qwen3.6:27b', help='建议配置的模型列表')
     p_server_hint.add_argument('--mode', choices=['lite', 'project', 'all'], default='lite', help='建议配置的 Ollama 使用范围')
     p_server.set_defaults(func=cmd_server)
 
@@ -767,13 +774,13 @@ def build_parser() -> argparse.ArgumentParser:
     p_ollama_setup.add_argument('--mode', choices=['off', 'lite', 'project', 'all'], help='Ollama 使用范围')
     p_ollama_setup.add_argument('--name', help='endpoint 名称，如 local/lab160/server1')
     p_ollama_setup.add_argument('--base-url', help='Ollama 地址，如 http://127.0.0.1:11434')
-    p_ollama_setup.add_argument('--models', help='模型优先级，逗号分隔，如 qwen3:1.7b,qwen3:4b,qwen2.5:7b')
+    p_ollama_setup.add_argument('--models', help='模型优先级，逗号分隔，如 qwen3.6:27b')
 
     p_ollama_add = o_sub.add_parser('add', help='添加一个 Ollama endpoint')
     p_ollama_add.add_argument('--workspace', '-w', default=argparse.SUPPRESS, help='工作区路径')
     p_ollama_add.add_argument('--name', help='endpoint 名称')
     p_ollama_add.add_argument('--base-url', required=True, help='Ollama 地址')
-    p_ollama_add.add_argument('--models', default='qwen3:1.7b,qwen3:4b,qwen2.5:7b', help='模型优先级，逗号分隔')
+    p_ollama_add.add_argument('--models', default='qwen3.6:27b', help='模型优先级，逗号分隔')
     p_ollama_add.add_argument('--mode', choices=['lite', 'project', 'all'], help='添加后设置使用范围')
     p_ollama_add.add_argument('--location', choices=['local', 'server', 'tunnel', 'custom'], help='endpoint 位置元数据')
     p_ollama_add.add_argument('--server', help='关联的 server 名称')

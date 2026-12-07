@@ -11,7 +11,7 @@ import sys
 from datetime import datetime
 
 INSTANCES = ["01", "02", "03", "05"]
-BASE = "/mnt/e/work/partner_workspace/instances"
+BASE = "~/partner_workspace/instances"
 DIGEST_STATE = os.path.join(BASE, "..", "digest_state.json")
 
 

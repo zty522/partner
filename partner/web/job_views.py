@@ -26,7 +26,7 @@ def register_job_views(app: Any) -> None:
         if not sub:
             abort(401)
         ws = Path(session.get("workspace") or current_app.config.get("PARTNER_WORKSPACE")
-                  or "/mnt/e/work/partner_workspace")
+                  or "~/partner_workspace")
         limit = min(int(request.args.get("limit", 100)), 500)
         status = request.args.get("status")
         try:

@@ -42,7 +42,7 @@ from ..workspace.workspace_layout import ensure_instance_layout
 
 # ── Constants ──────────────────────────────────────────────────────────
 
-PARTNER_DIR = Path(__file__).resolve().parent.parent  # /mnt/e/work/partner
+PARTNER_DIR = Path(__file__).resolve().parent.parent  # ~/partner
 HOME = Path.home()
 PARTNER_ROOT = resolve_partner_root()
 INSTANCES_DIR = resolve_instances_dir()
@@ -1212,7 +1212,7 @@ def migrate_existing(workspace: Optional[str] = None) -> bool:
     if workspace is None:
         # Try common locations
         candidates = [
-            Path("/mnt/e/work/partner_workspace"),
+            Path("~/partner_workspace"),
             PARTNER_DIR / "workspace",
             Path.home() / "partner_workspace",
         ]

@@ -13,10 +13,10 @@
 
 set -euo pipefail
 
-WORKSPACE_ROOT="${PARTNER_WORKSPACE:-/mnt/e/work/partner_workspace}"
+WORKSPACE_ROOT="${PARTNER_WORKSPACE:-~/partner_workspace}"
 TEXT=""
 TIMEOUT=900
-INJECT_BIN="/mnt/e/work/partner/scripts/messaging/partner_local_message.py"
+INJECT_BIN="~/partner/scripts/messaging/partner_local_message.py"
 
 usage() {
   cat <<'EOF'
