@@ -66,13 +66,6 @@ def _save_workspace_config(workspace: str, config: dict):
             json.dump(qq_data, f, indent=2, ensure_ascii=False)
         print(f"  {C_GREEN}✅ QQ config saved to: {qq_config_path}{C_RESET}")
 
-    # Save auxiliary world-model config in the shared model-service registry.
-    wm = config.get("world_model", {})
-    if wm:
-        from partner.model_services import update_model_service
-        wm_path = update_model_service(workspace, "world_model", wm)
-        print(f"  {C_GREEN}✅ World model config saved to: {wm_path}{C_RESET}")
-
 
 def detect_environment():
     """Detect and print environment information."""
@@ -426,80 +419,6 @@ def step_configure_qq(config: dict, skip: bool = False, quick: bool = False):
         print(f"  {C_YELLOW}⚠ QQ Bot skipped (no App ID){C_RESET}")
 
 
-def _test_wm_connection(endpoint: str, timeout: int = 10) -> tuple[bool, str]:
-    """Test world model connection with a simple HTTP GET."""
-    import urllib.request
-    try:
-        health_url = endpoint.rstrip("/") + "/health"
-        req = urllib.request.Request(health_url, method="GET")
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
-            body = resp.read().decode("utf-8")
-            return (True, body[:200])
-    except Exception as e:
-        # Try root endpoint
-        try:
-            req = urllib.request.Request(endpoint.rstrip("/") + "/", method="GET")
-            with urllib.request.urlopen(req, timeout=timeout) as resp:
-                body = resp.read().decode("utf-8")
-                return (True, body[:200])
-        except Exception as e2:
-            return (False, str(e2))
-
-
-def step_configure_world_model(config: dict, skip: bool = False, quick: bool = False):
-    """Step 5: Configure World Model."""
-    if skip:
-        return
-
-    _print_step(5, _cli_txt("配置世界模型", "Configure World Model"))
-
-    wm = config.setdefault("world_model", {})
-
-    enabled_default = "yes" if wm.get("enabled", False) else "no"
-    enabled_str = _input(
-        _cli_txt("启用世界模型? (yes/no)", "Enable world model? (yes/no)"),
-        default=enabled_default,
-    )
-    wm["enabled"] = enabled_str.strip().lower() in ("yes", "y", "true")
-
-    if wm["enabled"]:
-        wm["provider"] = _input(
-            _cli_txt("World Model 提供商", "World Model provider"),
-            default=wm.get("provider", "aether"),
-        )
-        wm["endpoint"] = _input(
-            _cli_txt("World Model 端点", "World Model endpoint"),
-            default=wm.get("endpoint", "http://localhost:8100"),
-        )
-        wm["timeout"] = int(_input(
-            _cli_txt("超时时间 (秒)", "Timeout (seconds)"),
-            default=str(wm.get("timeout", 60)),
-        ) or 60)
-        fallback_default = "yes" if wm.get("fallback_to_llm", True) else "no"
-        fallback_str = _input(
-            _cli_txt("回退到 LLM?", "Fallback to LLM?"),
-            default=fallback_default,
-        )
-        wm["fallback_to_llm"] = fallback_str.strip().lower() in ("yes", "y", "true")
-        print(f"  {C_GREEN}✅ World model configured{C_RESET}")
-
-        # Test connection
-        test = _input(
-            _cli_txt("测试连接? (yes/no)", "Test connection? (yes/no)"),
-            default="yes",
-        )
-        if test.strip().lower() in ("yes", "y", ""):
-            print(f"  {C_DIM}Testing connection to {wm['endpoint']}...{C_RESET}")
-            ok, msg = _test_wm_connection(wm["endpoint"], timeout=10)
-            if ok:
-                print(f"  {C_GREEN}✅ Connection successful: {msg[:100]}{C_RESET}")
-            else:
-                print(f"  {C_YELLOW}⚠ Connection failed: {msg}{C_RESET}")
-                print(f"     You can proceed anyway and configure later.")
-    else:
-        print(f"  {C_YELLOW}⚠ World model disabled{C_RESET}")
-
-
 def step_summary(config: dict):
     """Print configuration summary."""
     print()
@@ -525,10 +444,6 @@ def step_summary(config: dict):
     qq = config.get("qq_bot", {})
     if qq.get("app_id"):
         print(f"    {C_BOLD}QQ Bot:{C_RESET} App ID: {qq['app_id'][:8]}...")
-
-    wm = config.get("world_model", {})
-    if wm:
-        print(f"    {C_BOLD}World Model:{C_RESET} {'Enabled' if wm.get('enabled') else 'Disabled'}")
 
     print()
 
@@ -564,7 +479,6 @@ def cmd_onboard(args):
         ("agent", step_configure_agent, _cli_txt("配置 Agent", "Configure Agent")),
         ("llm", step_configure_llm, _cli_txt("配置 LLM API", "Configure LLM API")),
         ("qq", step_configure_qq, _cli_txt("配置 QQ 机器人", "Configure QQ Bot")),
-        ("world_model", step_configure_world_model, _cli_txt("配置世界模型", "Configure World Model")),
     ]
 
     print()
@@ -645,6 +559,6 @@ def register_subparser(sub):
     """Register the 'onboard' subcommand on the given subparsers group."""
     p = sub.add_parser("onboard", help=_cli_txt("引导式设置向导", "Guided setup wizard"))
     p.add_argument("--quick", action="store_true", help=_cli_txt("快速模式，使用默认值", "Quick mode, use defaults"))
-    p.add_argument("--skip", default="", help=_cli_txt("跳过步骤 (逗号分隔): workspace,agent,llm,qq,world_model", "Skip steps (comma-sep): workspace,agent,llm,qq,world_model"))
-    p.add_argument("--step", type=int, default=0, help=_cli_txt("从指定步骤开始 (1-5)", "Start from specific step (1-5)"))
+    p.add_argument("--skip", default="", help=_cli_txt("跳过步骤 (逗号分隔): workspace,agent,llm,qq", "Skip steps (comma-sep): workspace,agent,llm,qq"))
+    p.add_argument("--step", type=int, default=0, help=_cli_txt("从指定步骤开始 (1-4)", "Start from specific step (1-4)"))
     p.set_defaults(func=cmd_onboard)

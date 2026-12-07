@@ -1,5 +1,5 @@
 from __future__ import annotations
-import logging, os, shutil
+import logging, os
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -24,10 +24,6 @@ class DirectionPlanner:
         """Scan all directions and evaluate their current state."""
         self.directions = []
 
-        # World Model - check AETHER availability
-        wm = self._check_world_model()
-        self.directions.append(wm)
-
         # BioNeMo - check NGC_API_KEY
         bn = self._check_bionemo()
         self.directions.append(bn)
@@ -39,22 +35,6 @@ class DirectionPlanner:
         # Sort by priority
         self.directions.sort(key=lambda d: d.priority)
         return self.directions
-
-    def _check_world_model(self) -> Direction:
-        aether = shutil.which("aether")
-        has_config = (
-            os.path.exists(os.path.expanduser("~/.aether/config.yaml"))
-            if aether
-            else False
-        )
-        priority = 1 if not aether else 3
-        return Direction(
-            name="世界模型 (World Model)",
-            current_state="rough" if not aether else "partial",
-            priority=priority,
-            impact="high",
-            status_evidence={"aether_binary": bool(aether), "has_config": has_config},
-        )
 
     def _check_bionemo(self) -> Direction:
         nkey = os.environ.get("NGC_API_KEY", "")

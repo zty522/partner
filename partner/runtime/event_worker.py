@@ -1077,12 +1077,6 @@ class EventWorker:
                     request=str(job.request or (job.intent_contract or {}).get('original_request') or ''))
             except Exception:
                 pass
-            # (2026-11-04 世界模型自训) flow 收尾后增量重训先验，旁路不阻塞
-            try:
-                from partner.evolution.world_model_self_train import self_train
-                self_train(self.root)
-            except Exception:
-                pass
         if node_id=='execute' and result.output.get('requested_child_flow') and not job.suspended_flows:
             from partner.runtime.domain_handoff import insert_video
             insert_video(self,job,result.flow_state,result.output['requested_child_flow'])

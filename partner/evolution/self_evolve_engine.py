@@ -1102,50 +1102,6 @@ class SelfEvolveEngine:
                     progress_callback=progress_callback,
                 )
 
-                # ── [世界模型] 预测界面修改效果 ──
-                # 用 before 截图 + 修改描述生成预测视频
-                _wm_ts = _t.time()
-                if ss_before and any(ss_before.get(k, "") for k in ss_before):
-                    _first_shot = next((v for k, v in ss_before.items() if v and _os.path.isfile(v)), "")
-                    if _first_shot:
-                        _gap_descs = []
-                        for _g in gaps:
-                            _gd = str(_g.get("description", _g)[:200]) if isinstance(_g, dict) else str(_g)[:200]
-                            if _gd:
-                                _gap_descs.append(_gd)
-                        if _gap_descs:
-                            try:
-                                from .world_model_predict import world_model_predict_in_evolution
-                                _wm_result = await world_model_predict_in_evolution(
-                                    workspace=workspace,
-                                    before_screenshot=_first_shot,
-                                    gaps=gaps,
-                                    plans=[],
-                                    progress_callback=progress_callback,
-                                )
-                                if _wm_result.get("status") == "success":
-                                    _pred = _wm_result.get("prediction", {})
-                                    report.setdefault("world_model_prediction", {})
-                                    report["world_model_prediction"] = {
-                                        "status": "success",
-                                        "video_path": _pred.get("video_path", ""),
-                                        "frames_generated": _pred.get("frames_generated", 0),
-                                        "elapsed_seconds": _pred.get("elapsed_seconds", 0),
-                                        "session_dir": _pred.get("session_dir", ""),
-                                    }
-                                    logger.info(
-                                        "[5STEP][WM] Prediction complete: %d frames in %.1fs, video=%s",
-                                        _pred.get("frames_generated", 0),
-                                        _pred.get("elapsed_seconds", 0),
-                                        _pred.get("video_path", ""),
-                                    )
-                            except Exception as _wme:
-                                logger.warning("[5STEP][WM] World model prediction failed: %s", _wme)
-                _wm_elapsed = _t.time() - _wm_ts
-                if _wm_elapsed > 1:
-                    logger.info("[5STEP] World model prediction took %.1fs", _wm_elapsed)
-                # ── [世界模型] 结束 ──
-
             except Exception as _sse:
                 logger.warning("[5STEP] Before-screenshot failed: %s", _sse)
 

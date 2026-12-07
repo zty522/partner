@@ -658,7 +658,6 @@ def round_design(ctx, params):
         '【v5 检索规则】如果本轮目标包含"找/检索/调研论文/文献/arXiv/外部学习"，event_sequence 必须包含 '
         'active_learning.source_retrieve（真实检索 arXiv/网络/本地文献），必要时跟 active_learning.source_read；'
         '禁止在没有任何合格语料输入时规划 project.action_execute（那必然空转）。'
-        '冻结模块 core.jev_evaluate、core.latent_forecast 不可规划（已冻结不开发）。'
         '先提出2到4个语义不同的候选，逐个检查可执行性、与历史动作签名是否重复、预期信息增益和失败后的分流，'
         '再冻结一个。输出JSON：candidates,critic,selected,round_goal,hypothesis,expected_effect,failure_conditions,'
         'required_evidence,event_sequence,learning_handoff_refs,stop_condition,why_new,input_hashes,target_artifact,'
@@ -720,7 +719,7 @@ def round_design(ctx, params):
     required = {'project.action_execute', 'project.input_consumption_verify', 'project.outcome_verify',
                 'project.outcome_reflect', 'core.settlement'}
     sequence = [str(v) for v in value.get('event_sequence') or []]
-    # v5 允许池：剔除冻结模块（jev/world-model 已冻结不开发），
+    # v5 允许池：世界模型/JEV 影子节点已于 2026-12-07 移除，
     # 加入真实检索/读取节点（active_learning.source_retrieve/source_read），
     # 否则 LLM 面对"找论文"目标时池里没有检索事件，只能规划空转的 execute。
     allowed = {'memory.context_recall', 'project.state_inspect', 'project.plan_propose',
@@ -807,13 +806,12 @@ def round_blueprint_critic(ctx, params):
                 .get('semantic_output') or {})
     required = {'project.action_execute', 'project.input_consumption_verify', 'project.outcome_verify',
                 'project.outcome_reflect', 'core.settlement',
-                'core.latent_forecast', 'core.jev_evaluate',
                 'cycle.iteration_learning_effect', 'cycle.iteration_next_decide',
                 'cycle.problem_portfolio_update', 'cycle.iteration_budget_guard'}
     allowed_order = [
         'memory.context_recall', 'project.state_inspect', 'project.plan_propose',
-        'core.state_build', 'core.latent_forecast', 'core.jev_evaluate',
-        'core.commitment_freeze', 'project.action_execute', 'project.input_consumption_verify',
+        'core.state_build', 'core.commitment_freeze', 'project.action_execute',
+        'project.input_consumption_verify',
         'project.outcome_verify',
         'project.outcome_reflect', 'core.settlement',
         'cycle.iteration_learning_effect', 'cycle.iteration_next_decide',
@@ -822,7 +820,7 @@ def round_blueprint_critic(ctx, params):
         '你是独立Event Flow critic，不复述提案。检查：输入是否已解析、候选是否与历史重复、'
         '执行与评价是否闭合、失败后是否仍会产生下一步裁决、所选Event是否必要。'
         '只能从allowlist选择Event，顺序必须遵守allowlist；execute、verify、reflect、settlement、'
-        'latent_forecast、jev_evaluate、input_consumption_verify、learning_effect、next_decide、'
+        'input_consumption_verify、learning_effect、next_decide、'
         'problem_portfolio_update、budget_guard均不可删除。输出JSON：accepted,problems,event_sequence,'
         'critic_reason,required_input_resolution,repair_applied。\nallowlist='
         + json.dumps(allowed_order, ensure_ascii=False)
@@ -1055,10 +1053,6 @@ def iteration_next_decide(ctx, params):
     # v5 (2026-10-30) 机制级 route 闭包——LLM 裁决之前先做确定性判定：
     # 闭包命中则跳过 LLM（更快、更稳、裁决可审计）；只有闭包无法收敛才调 LLM。
     # 权威输入：execute 产物、verify 判定、reflect 缺口、source_retrieve 语料、design 声明。
-    jev_judgment = ((outputs.get('core_jev') or {}).get('semantic_output') or {}).get('judgment') or {}
-    jev_route = (jev_judgment.get('answers') or {}).get('route') or {}
-    jev_choice = (jev_route.get('choice') if isinstance(jev_route, dict) else None)
-    jev_readiness = ((jev_judgment.get('answers') or {}).get('readiness') or {}).get('score')
     _exe_out = outputs.get('execute') or {}
     _exe_ok = bool(_exe_out.get('ok')) or _exe_out.get('status') == 'completed'
     _exe_files = [f for f in (_exe_out.get('files') or []) if isinstance(f, str)]
@@ -1136,9 +1130,6 @@ def iteration_next_decide(ctx, params):
             'success_criteria_assessment必须逐条返回'
             '{criterion,status,evidence_refs}，status只能是met或unmet；没有当前轮核验证据不得写met。'
             + chr(10) + chr(10)
-            + '[世界模型JEV参考] readiness分数（0-3，<2表示主要证据缺失）。'
-            + '如果readiness<2且外部资料可能补齐缺失证据从而改变下一实验设计，优先active_learning。'
-            + '你必须在reason中显式写出采纳或驳回JEV路由建议的理由。\n'
             + json.dumps({'round_number': number,
                           'design_summary': {k: design.get(k) for k in
                                              ('round_goal', 'hypothesis', 'failure_conditions',
@@ -1153,7 +1144,7 @@ def iteration_next_decide(ctx, params):
                           'execute_summary': {'ok': _exe_ok, 'files': _exe_files[-5:],
                                               'business_delta': _exe_biz,
                                               'requested_child_flow': _exe_out.get('requested_child_flow')},
-                          'corpus_ready': _has_corpus, 'jev': jev_judgment,
+                          'corpus_ready': _has_corpus,
                           'original_success_criteria': (params.get('intent_contract') or {}).get('success_criteria') or [],
                           'remaining_budget': (params.get('intent_contract') or {}).get('cycle_deadline') or {}},
                          ensure_ascii=False)[:12000]))

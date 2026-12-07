@@ -7,15 +7,11 @@ from pathlib import Path
 from typing import Any, Mapping, Sequence
 import json
 
-from .jev import JevClient, JevConfig
-from .latent import LatentDynamicsModel, TransitionSample
 from .models import (
-    CandidateAction, CoreDecisionRecord, CoreMode, CoreSettlement, DecisionState,
-    Forecast, TypedJudgment, digest,
+    CandidateAction, CoreDecisionRecord, CoreSettlement, DecisionState, digest,
 )
 from .policy import TriggerEvidence, route_next
 from .store import CoreStore
-from partner.model_services import load_model_service, resolve_api_key
 
 
 def now_iso() -> str:
@@ -161,41 +157,8 @@ def candidate_from_dict(value: Mapping[str, Any]) -> CandidateAction:
         rollback=str(value.get("rollback") or ""), proposed_by=str(value.get("proposed_by") or "domain_llm"))
 
 
-def judgment_from_dict(value: Mapping[str, Any]) -> TypedJudgment:
-    return TypedJudgment(
-        status=str(value.get("status") or "unavailable"), model=str(value.get("model") or ""),
-        answers=dict(value.get("answers") or {}), confidence=float(value.get("confidence") or 0),
-        usage=dict(value.get("usage") or {}), latency_ms=float(value.get("latency_ms") or 0),
-        reason=str(value.get("reason") or ""), authoritative=bool(value.get("authoritative")))
-
-
-def forecast_from_dict(value: Mapping[str, Any]) -> Forecast:
-    return Forecast(
-        candidate_id=str(value["candidate_id"]), status=str(value.get("status") or "abstained"),
-        expected_gain=value.get("expected_gain"), success_probability=value.get("success_probability"),
-        uncertainty=float(value.get("uncertainty") or 0), ood_distance=value.get("ood_distance"),
-        predicted_next_features=dict(value.get("predicted_next_features") or {}),
-        model_version=str(value.get("model_version") or ""), reason=str(value.get("reason") or ""),
-        authoritative=bool(value.get("authoritative")))
-
-
-def jev_client(workspace: str | Path, *, transport=None, environ=None) -> JevClient:
-    cfg = load_model_service(workspace, "jev")
-    try:
-        mode = CoreMode(str(cfg.get("mode") or "shadow"))
-    except ValueError:
-        mode = CoreMode.SHADOW
-    return JevClient(JevConfig(
-        mode=mode, endpoint=str(cfg.get("endpoint") or "https://api.typesafe.ai/v1/systemone"),
-        model=str(cfg.get("model") or "jev-latest"),
-        api_key_env=str(cfg.get("api_key_env") or "TYPESAFE_API_KEY"),
-        api_key=resolve_api_key(cfg, environ),
-        timeout_seconds=float(cfg.get("timeout_seconds") or 10)), transport=transport, environ=environ)
-
-
 def freeze_decision(*, state: DecisionState, candidates: tuple[CandidateAction, ...],
-                    selected_id: str, forecasts: tuple[Forecast, ...], judgment: TypedJudgment,
-                    workspace: str | Path) -> CoreDecisionRecord:
+                    selected_id: str, workspace: str | Path) -> CoreDecisionRecord:
     selected = next((c for c in candidates if c.candidate_id == selected_id), candidates[0])
     cfg = load_config(workspace)
     budgets = cfg.get("budget") if isinstance(cfg.get("budget"), dict) else {}
@@ -204,8 +167,7 @@ def freeze_decision(*, state: DecisionState, candidates: tuple[CandidateAction, 
     failures = tuple(v for v in (selected.disproof, "missing_or_invalid_evidence",
                                  "budget_exhausted", "guardrail_violation") if v)
     return CoreDecisionRecord.freeze(
-        state=state, selected=selected, candidates=candidates, forecasts=forecasts,
-        judgment=judgment,
+        state=state, selected=selected, candidates=candidates,
         expected_effect={"observation": selected.expected_observation,
                          "success_criteria": list(selected.success_criteria)},
         evaluator={"event_type": evaluator, "independent_from_proposer": True},
@@ -307,19 +269,4 @@ def settle_and_learn(*, record: Mapping[str, Any], state: DecisionState,
                   "action": selected, "next_state": next_features, "gain": gain,
                   "outcome": outcome, "settlement_id": settlement.settlement_id}
     store.append_transition(transition)
-    rows = store.recent_transitions()
-    samples = []
-    for row in rows:
-        try:
-            samples.append(TransitionSample(dict(row["state"]), candidate_from_dict(row["action"]),
-                                            dict(row["next_state"]), float(row["gain"])))
-        except (KeyError, TypeError, ValueError):
-            continue
-    model = LatentDynamicsModel.fit(samples)
-    model_path = store.root / "latent_model.json"
-    model.save(model_path)
-    return settlement, trigger, {"route": route.route.value, "reason": route.reason,
-                                 "jev_agrees": route.jev_agrees,
-                                 "model_status": model.artifact.get("status"),
-                                 "training_count": model.artifact.get("training_count", 0),
-                                 "model_path": str(model_path)}
+    return settlement, trigger, {"route": route.route.value, "reason": route.reason}

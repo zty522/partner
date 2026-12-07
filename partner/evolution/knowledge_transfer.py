@@ -9,10 +9,7 @@ class KnowledgeTransfer:
         """Transfer knowledge from source direction to target."""
         result = {"source": source, "target": target, "transfers": []}
 
-        if source == "bioinformatics" and target in (
-            "agent_dispatch",
-            "world_model",
-        ):
+        if source == "bioinformatics" and target == "agent_dispatch":
             # Transfer tool discovery pattern
             result["transfers"].append(
                 {
@@ -28,7 +25,6 @@ class KnowledgeTransfer:
         suggestions = []
         pairs = [
             ("bioinformatics", "agent_dispatch"),
-            ("bioinformatics", "world_model"),
             ("bioinformatics", "self_evolution"),
             ("NatureBench", "all"),
         ]

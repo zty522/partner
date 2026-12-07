@@ -87,38 +87,6 @@ class CandidateAction:
 
 
 @dataclass(frozen=True)
-class Forecast:
-    candidate_id: str
-    status: str
-    expected_gain: float | None = None
-    success_probability: float | None = None
-    uncertainty: float = 1.0
-    ood_distance: float | None = None
-    predicted_next_features: Mapping[str, float] = field(default_factory=dict)
-    model_version: str = ""
-    reason: str = ""
-    authoritative: bool = False
-
-    def to_dict(self) -> dict[str, Any]:
-        return asdict(self)
-
-
-@dataclass(frozen=True)
-class TypedJudgment:
-    status: str
-    model: str
-    answers: Mapping[str, Any]
-    confidence: float = 0.0
-    usage: Mapping[str, int | float] = field(default_factory=dict)
-    latency_ms: float = 0.0
-    reason: str = ""
-    authoritative: bool = False
-
-    def to_dict(self) -> dict[str, Any]:
-        return asdict(self)
-
-
-@dataclass(frozen=True)
 class CoreDecisionRecord:
     decision_id: str
     state_id: str
@@ -130,8 +98,6 @@ class CoreDecisionRecord:
     evaluator: Mapping[str, Any]
     failure_conditions: tuple[str, ...]
     budget: Mapping[str, Any]
-    forecasts: tuple[Forecast, ...]
-    judgment: TypedJudgment
     selection_rule: str
     created_at: str
     content_hash: str
@@ -139,8 +105,7 @@ class CoreDecisionRecord:
 
     @classmethod
     def freeze(cls, *, state: DecisionState, selected: CandidateAction,
-               candidates: tuple[CandidateAction, ...], forecasts: tuple[Forecast, ...],
-               judgment: TypedJudgment, expected_effect: Mapping[str, Any],
+               candidates: tuple[CandidateAction, ...], expected_effect: Mapping[str, Any],
                evaluator: Mapping[str, Any], failure_conditions: tuple[str, ...],
                budget: Mapping[str, Any], selection_rule: str, created_at: str) -> "CoreDecisionRecord":
         rejected = tuple({"candidate_id": c.candidate_id,
@@ -151,8 +116,7 @@ class CoreDecisionRecord:
             "selected": selected.to_dict(), "rejected": rejected,
             "expected_effect": dict(expected_effect), "evaluator": dict(evaluator),
             "failure_conditions": tuple(failure_conditions), "budget": dict(budget),
-            "forecasts": tuple(f.to_dict() for f in forecasts),
-            "judgment": judgment.to_dict(), "selection_rule": selection_rule,
+            "selection_rule": selection_rule,
             "created_at": created_at, "schema_version": SCHEMA_VERSION,
         }
         content_hash = digest(body)
@@ -161,7 +125,6 @@ class CoreDecisionRecord:
                    selected=selected, rejected=rejected,
                    expected_effect=dict(expected_effect), evaluator=dict(evaluator),
                    failure_conditions=tuple(failure_conditions), budget=dict(budget),
-                   forecasts=tuple(forecasts), judgment=judgment,
                    selection_rule=selection_rule, created_at=created_at)
 
     def to_dict(self) -> dict[str, Any]:

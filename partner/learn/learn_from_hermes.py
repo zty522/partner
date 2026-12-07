@@ -69,7 +69,6 @@ TOPIC_TO_CATEGORY = [
     (re.compile(r"\bbayesian\b|\bprior[\s-]?fitted\b|\bin[\s-]?context\b"), "bayesian_function_learning"),
     (re.compile(r"\bcontinual\b|\blifelong[\s-]?learning\b|\btest[\s-]?time\b"), "continual_learning"),
     (re.compile(r"\brl\b|\breward\b|\bdebugging\b|\bresample\b|\bself[\s-]?evolving\b"), "rl_alignment"),
-    (re.compile(r"\bworld[\s-]?model\b|\bworld[\s-]?action\b|\brobot\b"), "world_model"),
     (re.compile(r"\bsecurity\b|\bguard\b|\bprompt[\s-]?injection\b|\btool\b|\bsafety\b"), "agent_security"),
     (re.compile(r"\bknowledge[\s-]?graph\b|\bspatial\b|\btrace\b"), "knowledge_graph"),
     (re.compile(r"\bbrowser\b|\bdom\b|\bvision\b|\bweb\b"), "browser_automation"),
@@ -172,7 +171,6 @@ def _kernel_logits_for(category: str) -> list[float]:
         "bayesian_function_learning": [0.6, 0.4, -1.0, -1.0],    # 2 activated
         "continual_learning":         [0.7, -0.5, -1.0, -1.0],    # 1 activated
         "rl_alignment":               [0.6, 0.5, -0.5, -1.0],    # 2 activated
-        "world_model":                [-1.0, 0.3, 0.6, -1.0],    # 2 activated
         "agent_security":             [0.8, -0.5, -1.0, -1.0],    # 1 activated
         "knowledge_graph":            [0.5, 0.6, -0.5, -1.0],    # 2 activated
         "browser_automation":         [0.6, -0.5, -0.5, -1.0],    # 1 activated

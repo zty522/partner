@@ -6,7 +6,7 @@ Modules:
   - protein_design: Protein engineering tools (AF3 contact probability,
                     ProteinMPNN stabilization)
   - geo_cohort: GEO/SRA dataset search and cohort integration
-  - cell_world_model: Virtual cell model integration (CellOS API, if available)
+  - cell_model: Virtual cell model integration (CellOS API, if available)
 """
 
 from __future__ import annotations

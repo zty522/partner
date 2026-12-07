@@ -714,33 +714,6 @@ def guardrail_evaluate(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
             "evidence_refs": [str(output)], "semantic_output": record}
 
 
-def jev_evaluate(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
-    protocol, _ = _protocol(ctx, params)
-    mode = str(protocol.evaluators.get("jev") or "disabled")
-    record = {"mode": mode, "status": "abstained", "authoritative": False,
-              "reason": "typed judge is advisory; deterministic settlement remains authoritative"}
-    if mode != "disabled":
-        try:
-            from partner.core_v1.models import DecisionState
-            from partner.core_v1.service import jev_client
-            state = DecisionState.create(
-                flow_id=str(params.get("flow_id") or ""), project_id=str(params.get("project_id") or ""),
-                instance_id=str(params.get("instance_id") or ""), domain="benchmark",
-                objective="Review paired benchmark result and guardrails",
-                facts={"comparison": _semantic(params, "paired_compare"),
-                       "expectation": _semantic(params, "expectation_compare"),
-                       "guardrails": _semantic(params, "guardrail_evaluate")},
-                numeric_features={"effect": float(_semantic(params, "paired_compare").get("effect") or 0.0)},
-                evidence_refs=[])
-            judgment = jev_client(ctx.workspace).evaluate(state)
-            record = {"mode": mode, **judgment.to_dict(), "authoritative": False}
-        except Exception as exc:
-            record["reason"] = f"{type(exc).__name__}: {exc}"
-    output = _write(ctx, params, "judges/jev.json", record)
-    return {"ok": True, "status": "completed", "summary": f"benchmark Jev {record['status']}",
-            "evidence_refs": [str(output)], "semantic_output": record}
-
-
 def llm_judge(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
     protocol, _ = _protocol(ctx, params)
     mode = str(protocol.evaluators.get("llm_judge") or "disabled")
@@ -798,7 +771,6 @@ def aggregate(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
               "expectation": _semantic(params, "expectation_compare"),
               "guardrails": _semantic(params, "guardrail_evaluate"),
               "execution_parity": _semantic(params, "execution_parity"),
-              "jev": _semantic(params, "jev_evaluate"),
               "llm_judge": _semantic(params, "llm_judge")}
     record["validity"] = bool(record["validity"] and record["guardrails"].get("hard_pass"))
     record["validity"] = bool(record["validity"] and
@@ -896,8 +868,7 @@ def report_compose(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
         "expectation": aggregate_row.get("expectation"),
         "guardrails": aggregate_row.get("guardrails"),
         "integrity": aggregate_row.get("integrity"),
-        "advisory_judges": {"jev": aggregate_row.get("jev"),
-                             "llm": aggregate_row.get("llm_judge")},
+        "advisory_judges": {"llm": aggregate_row.get("llm_judge")},
         "route": _semantic(params, "benchmark_route"),
     }
     json_path = _write(ctx, params, "report.json", report)
@@ -986,7 +957,6 @@ DEFINITIONS = [
     EventDefinition("benchmark.paired_compare", "benchmark", "配对比较 baseline 与 candidate", paired_compare, produces_artifact=True),
     EventDefinition("benchmark.expectation_compare", "benchmark", "比较实际效果与冻结预期", expectation_compare, produces_artifact=True),
     EventDefinition("benchmark.guardrail_evaluate", "benchmark", "独立检查硬性与软性 guardrail", guardrail_evaluate, produces_artifact=True),
-    EventDefinition("benchmark.jev_evaluate", "benchmark", "JEV 类型化影子评价", jev_evaluate, execution_method="external", external_call=True, produces_artifact=True),
     EventDefinition("benchmark.llm_judge", "benchmark", "盲化 LLM 语义评价", llm_judge, execution_method="llm", external_call=True, produces_artifact=True),
     EventDefinition("benchmark.aggregate", "benchmark", "聚合硬门槛、数值和顾问评价", aggregate, produces_artifact=True),
     EventDefinition("benchmark.settlement", "benchmark", "依据冻结协议作出 Benchmark 结算", benchmark_settlement, produces_artifact=True),

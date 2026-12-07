@@ -1,11 +1,9 @@
 """v5 ablation-arm baseline — real arm differences, or an honest "not wired".
 
-The eight frozen arms are a *contract*, not an achievement.  Two of them
-(``full_partner_jev``, ``full_partner_world_model_shadow``) have no wiring in
-this repo, so this runner refuses to emit a number for them instead of
-substituting a plausible-looking one.
+The six frozen arms are a *contract*, not an achievement.  The removed
+world-model/JEV advisory arms are no longer part of the contract.
 
-The remaining six differ in exactly one respect that the frozen learning card
+The six arms differ in exactly one respect that the frozen learning card
 can detect: whether the arm *consumes* the card.  That makes the runner a
 deterministic proxy, not an LLM execution — and the output says so in every
 row (``evidence_kind``), because a proxy reported as a measurement is the exact
@@ -60,16 +58,6 @@ ARM_SPECS: dict[str, dict[str, Any]] = {
         "reads_card": True, "consumes_card": True, "uses_ledger": True,
         "evidence_kind": "deterministic_proxy",
         "note": "consumes the card only when the evidence ledger has a matching entry",
-    },
-    "full_partner_jev": {
-        "reads_card": True, "consumes_card": True, "uses_ledger": True,
-        "evidence_kind": "not_implemented",
-        "note": "JEV chain is not wired into this repo; no number is emitted",
-    },
-    "full_partner_world_model_shadow": {
-        "reads_card": True, "consumes_card": True, "uses_ledger": True,
-        "evidence_kind": "not_implemented",
-        "note": "world-model shadow has no executed path; no number is emitted",
     },
 }
 
