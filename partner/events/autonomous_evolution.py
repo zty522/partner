@@ -2595,7 +2595,7 @@ def engine_continue(ctx, params):
       - convergence: >=3 consecutive rounds without production_effective -> stop
       - user control: engine_control.json {action: stop, mode: <switch>} overrides
     """
-    from scripts.messaging.partner_submit import SubmitPayload, submit
+    from partner.application.submit_client import SubmitPayload, submit
     ic = params.get('intent_contract') or {}
     ec = ic.get('execution_constraints') or {}
     engine_id = str(params.get('engine_id') or ec.get('engine_id') or ic.get('engine_id') or 'engine_default')

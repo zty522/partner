@@ -902,7 +902,7 @@ def _dispatch(ws: Path, value: dict[str, Any], args) -> dict[str, Any]:
                 continue
         if auto:
             try:
-                from scripts.messaging.partner_submit import SubmitPayload, submit
+                from partner.application.submit_client import SubmitPayload, submit
                 instance = str(args.instance or "01")
                 rid = "sup" + str(int(time.time() * 1000))
                 payload = SubmitPayload(

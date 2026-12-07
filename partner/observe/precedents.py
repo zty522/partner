@@ -29,50 +29,6 @@ class Precedent(TypedDict):
 
 PRECEDENTS = [
     {
-        "case_id": "case_01_intake_regex_blocking_dispatch",
-        "symptom_query": "service.submit returns accepted=True status=dispatched but actual flow never starts; sync reply is generic template",
-        "symptom_signals": [
-            "service.submit accepted=True status=dispatched",
-            "actual flow (browser_video_learning / xhs_authoring) status stays queued",
-            "sync reply contains generic 'already enqueued' template phrase",
-            "intent dispatcher matches regex keyword (e.g. 'video' 'look at' 'xiaohongshu') but routes to wrong project",
-        ],
-        "root_cause_files": [
-            "partner/social_video/integration.py",
-            "partner/application/service.py",
-        ],
-        "root_cause_summary": (
-            "service.submit internal _route() / _project() use regex keyword dispatch; "
-            "social_video.intake() uses regex to grab URL and write intake/*.json; "
-            "submit direct_answer branch only returns Submission.message, calls no QQ delivery. "
-            "Three problems stack: regex misroutes + missing delivery + template reply."
-        ),
-        "fix_shape": (
-            "delete _route / _project regex dicts; delete social_video.intake() whole module; "
-            "replace with INTENT_FLOW three-pass (observe / counter_read / synthesize); "
-            "synthesize outputs {route, dispatch_target, warm_reply, payload, reason}; "
-            "service.submit direct_answer branch tail calls _enqueue_outbound_text() to write outbound/, "
-            "reusing instance qq_bridge notification_poller delivery chain."
-        ),
-        "fix_examples": [],
-        "candidate_template": {
-            "target_files_hint": [
-                "partner/application/service.py",
-                "partner/social_video/integration.py",
-            ],
-            "change_kind": "delete_regex_dispatch_and_add_intent_flow + outbound_enqueue",
-            "causal_hypothesis": (
-                "INSTANCE sync reply uses template / dispatch_target hits but flow never starts = "
-                "service.submit internal regex / social_video intake is doing dispatch, "
-                "needs LLM-driven INTENT_FLOW + outbound enqueue."
-            ),
-            "expected_improvement": (
-                "next direct_answer / project_iteration sync reply should be LLM-generated real content, "
-                "and video / xhs_authoring tasks will actually spawn child flow."
-            ),
-        },
-    },
-    {
         "case_id": "case_02_message_critic_reject_realtime",
         "symptom_query": "message_compose writes reasonable text but message_critic rejects 3x in a row",
         "symptom_signals": [

@@ -38,29 +38,16 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-# Messaging platforms
-wechat = ["wcferry>=39.0", "pilk>=0.2"]
-qq = ["websockets>=11.0"]
-qq-official = ["aiohttp>=3.8"]
-wechat-official = []  # 纯标准库，零依赖
-# Voice processing
-voice = ["edge-tts>=6.1"]
-stt-whisper = ["openai-whisper>=20230918"]
-stt-funasr = ["funasr>=1.0"]
-tts-cosyvoice = ["torchaudio>=2.0"]
 # Development
 dev = ["pytest>=7.0", "pytest-asyncio>=0.21", "beautifulsoup4>=4.12", "playwright>=1.40"]
-content = ["beautifulsoup4>=4.12", "playwright>=1.40", "yt-dlp>=2024.12.0", "pillow>=10.0", "pytesseract>=0.3"]
 reports = ["matplotlib>=3.8", "pillow>=10.0", "cairosvg>=2.7", "rdkit>=2023.9", "PyMuPDF>=1.23"]
 cytobridge = ["cytobridge-agent>=1.0.0"]
-# All optional dependencies
+# All remaining optional dependencies.  The messaging (wechat/qq) and voice
+# extras were removed with the non-web user entries: the web console is the
+# only product entry.
 all = [
-    "partner-research[wechat,qq,voice,content,cytobridge]",
+    "partner-research[cytobridge]",
 ]
-
-[project.scripts]
-partner = "partner.cli:main"
-partner-manager = "partner.manager:main"
 
 [project.urls]
 Homepage = "https://github.com/zty522/partner"
@@ -69,15 +56,10 @@ Repository = "https://github.com/zty522/partner"
 Issues = "https://github.com/zty522/partner/issues"
 
 [tool.setuptools.packages.find]
-include = ["partner*", "shells*"]
+include = ["partner*"]
 
 [tool.setuptools.package-data]
 partner = ["assets/*", "assets/icons/*", "agents/manifests/*.json", "protocols/*.json"]
-shells = [
-    "*.bat",
-    "*.ps1",
-    "*.sh",
-]
 
 [tool.pytest.ini_options]
 testpaths = ["benchmark"]

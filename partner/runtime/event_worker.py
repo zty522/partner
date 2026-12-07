@@ -506,7 +506,7 @@ class EventWorker:
         if state.status == 'paused':
             return False
         from partner.runtime.request_budget import expired
-        if (job.flow_type in {'project_iteration','new_project','browser_video_learning','xhs_authoring'}
+        if (job.flow_type in {'project_iteration','new_project'}
                 and expired(job.intent_contract) and not state.waiting_task_id):
             state.status = 'paused'
             self.store.save(state)
@@ -1660,11 +1660,6 @@ class EventWorker:
         if job.status=='failed' and job.flow_type.startswith('pdf_report'):
             from partner.runtime.wait_notifications import enqueue_report_failure
             enqueue_report_failure(self,job)
-            return
-        if job.status == 'completed' and self.shared_mode and job.flow_type == 'browser_video_learning':
-            flow = self.store.load(job.flow_id)
-            if not flow.failed_node_ids:
-                self._maybe_start_report(job)
             return
         if job.status != "completed" or not self.shared_mode or job.flow_type not in {"project_iteration", "new_project", "active_learning"}:
             # (2026-10-26 问题84c-2) failed 的 project_iteration job 必须放行到

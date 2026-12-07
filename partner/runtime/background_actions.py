@@ -170,8 +170,7 @@ def run(folder):
     try:
         operation = data['params'].get('_background_operation', 'project_action')
         if operation == 'social_stage':
-            from partner.social_video.stages import execute_stage
-            result = execute_stage(ctx, data['params'])
+            raise RuntimeError('social_stage capability was removed with the web-only entry collapse')
         elif operation == 'matched_execution':
             from partner.runtime.matched_execution import execute
             result = {'ok': True, 'status': 'completed', 'semantic_output': execute(
