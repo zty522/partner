@@ -21,7 +21,6 @@ def builtin_definitions() -> list[EventDefinition]:
     from .active_learning import DEFINITIONS as active_learning
     from .self_evolution import DEFINITIONS as self_evolution
     from .delivery import DEFINITIONS as delivery
-    from .social_video import DEFINITIONS as social_video
     from .figure_assets import DEFINITIONS as figure_assets
     from .cross_cutting import DEFINITIONS as cross_cutting
     from .evolution_pipeline import DEFINITIONS as evolution_pipeline
@@ -55,7 +54,7 @@ def builtin_definitions() -> list[EventDefinition]:
     from .notes import DEFINITIONS as notes
     from .research_explain import DEFINITIONS as research_explain
     return [*orchestration, *interaction, *memory, *decision, *presentation, *project,
-            *active_learning, *self_evolution, *delivery, *social_video,
+            *active_learning, *self_evolution, *delivery,
             *figure_assets, *cross_cutting, *evolution_pipeline,
             *pre_iteration_reflect, *cycle, *autonomous_evolution,
             *emit_progress,

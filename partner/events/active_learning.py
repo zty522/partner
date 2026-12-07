@@ -1869,7 +1869,7 @@ def transfer_mapping(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
         except OSError as _we:
             landing_note = f'handoff write failed: {_we}'
         try:
-            from scripts.messaging.partner_submit import SubmitPayload, submit
+            from partner.application.submit_client import SubmitPayload, submit
             import uuid as _uuid
             # v9（问题31 断点B）：全局去重——同动作落地 job 已存在则复用，
             # 不重复投递（软编排多次执行 transfer_mapping 会产生重复落地 job）。
@@ -1989,7 +1989,7 @@ def route_next(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
         landed = False
         landed_note = ''
         try:
-            from scripts.messaging.partner_submit import SubmitPayload, submit
+            from partner.application.submit_client import SubmitPayload, submit
             import uuid as _uuid
             # v9（问题31 断点B）：全局去重——同动作落地 job 已存在则复用不重复投递
             existing = _existing_landing_job_id(ctx, str(adoption.get('hypothesis') or ''))

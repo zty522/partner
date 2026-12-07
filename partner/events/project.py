@@ -1118,15 +1118,9 @@ def action_execute_inline(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
                'ANTHROPIC_API_KEY 或猜测模型供应商，也禁止绕过 config/api.json 新建第二套模型配置。'
                '确需后续独立模型裁决时，生成类型化 model_request.json 交给后续 LLM Event，不能把“未发现其他厂商环境变量”'
                '报告成 Partner 没有可用模型。')
-    prompt += ('\n浏览器只读能力可在本Event内调用底层工具：from partner.social_video.integration import ensure_edge; '
-        f"browser=ensure_edge({str(_workspace(ctx))!r},'video'); result=browser('read_page',{{'url':实际发现的HTTPS地址}})。"
-        '返回正文、链接、真实截图和阻塞状态，保存原始JSON，不把搜索页当完整文章。'
-        "read_page的status是'read'或'blocked'，不是HTTP数字状态码；它不保证duration字段，时长与实际播放由视频子Flow核验。不要用自己假定的status==200或duration阈值否定接口返回。"
-        "读取小红书时将ensure_edge的purpose改为'xhs'，复用其独立已有登录态；视频继续用'video'，不混用浏览器会话。"
-        '若要学习一个已发现的视频，保存next_flow_request.json：'
-        '{"flow":"browser_video_learning","url":"实际发现URL","source_evidence":"本工作目录内包含该URL的真实抓取JSON绝对路径"}。'
-        '随后结束本动作并说明已提出视频子流程请求；运行时会验证并执行正式视频Event链，禁止自己调用其他Event或伪造request_id。'
-        '没有URL时先真实获取页面链接或搜索结果，一轮只完成一项内容发现与读取，不反复阅读工具源码。')
+    prompt += ('\n浏览器只读/视频学习能力已移除：不得导入 partner.social_video，'
+               '不得写 next_flow_request.json，也不得声称完成了视频学习。'
+               '若任务需要外部资料，请用现有工具直接读取可访问的文本来源。')
     attachment_refs = [str(row.get('path') if isinstance(row, dict) else row)
                        for row in params.get('attachments') or []]
     attached_context_refs = [str(row.get('input') or '') for row in

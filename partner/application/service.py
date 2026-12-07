@@ -565,15 +565,10 @@ class PartnerApplicationService:
                             self._append_event("event_flow_status_projected", job, flow_id=flow_id)
                             changed.append(job_id)
                         continue
-                from partner.social_video.integration import job_outcome as social_job_outcome
-                social_outcome = social_job_outcome(self.root, str(raw.get('request') or ''))
-                if social_outcome:
-                    job = JobRecord(**{k: v for k, v in raw.items() if k in JobRecord.__dataclass_fields__})
-                    job.status, job.error = social_outcome['status'], social_outcome['error']
-                    self._save(job)
-                    self._append_event('social_workflow_terminal', job)
-                    changed.append(job_id)
-                    continue
+                # social_video capability was removed with the web-only entry
+                # collapse: no legacy social workflow outcome can be projected
+                # anymore.  Leave the job visible instead of faking a terminal
+                # state for a flow that can no longer run.
                 instance = str(raw.get("assigned_instance") or "")
                 tasks = self.root / "instances" / instance / "state" / "tasks"
                 matched: dict[str, Any] | None = None
@@ -1192,36 +1187,12 @@ class PartnerApplicationService:
         if not dispatch_target:
             dispatch_target = project_id or persona_hint or "project_iteration"
 
-        # When dispatch points at social/video, materialise runs/<id>/owner.json
-        # so downstream stages can verify ownership via trusted_request.
+        # video / xiaohongshu dispatch targets were removed together with the
+        # social_video package (the web console is the only product entry).
+        # Fail explicitly instead of silently falling back to a project flow.
         if dispatch_target in {"browser_video_learning", "xhs_authoring"}:
-            from partner.social_video.integration import ensure_edge
-            import uuid as _uuid
-            run_id = (('xhs-' if dispatch_target == 'xhs_authoring' else 'video-')
-                      + _uuid.uuid4().hex[:12])
-            from partner.social_video.integration import data_root, digest as _digest, write_json as _write_json
-            base = data_root(self.root)
-            run_dir = base / 'runs' / run_id
-            run_dir.mkdir(parents=True, exist_ok=True)
-            owner = _digest({'channel': channel, 'sender': sender_id, 'instance': persona_hint})
-            params = {'run_id': run_id}
-            url = str(payload.get('url') or '').strip()
-            topic = str(payload.get('topic') or '').strip()
-            media = payload.get('media') or []
-            if dispatch_target == 'browser_video_learning':
-                if not url:
-                    return Submission(False, "", "", persona_hint, "rejected", "enqueue_work",
-                                      "video 派发目标需要 url 字段")
-                params['url'] = url
-            else:
-                params['topic'] = topic or clean
-                params['media'] = [str(m) for m in media] if isinstance(media, list) else []
-            _write_json(run_dir / 'owner.json',
-                        {'owner': owner, 'event': dispatch_target, 'params': params})
-            # Attach dispatch info so the flow worker threads run_id into stage params.
-            intent_params_base['run_id'] = run_id
-            intent_params_base['dispatch_event'] = dispatch_target
-
+            return Submission(False, "", "", persona_hint, "rejected", "enqueue_work",
+                              "该能力已移除：网页工作台不再提供视频学习/小红书发布入口")
         job_id = preallocated_job_id if preallocated_job_id else f"job_{uuid.uuid4().hex[:16]}"
         assigned = persona_hint or ""
         intent_contract = dict(synth_sem) if synth_sem else {}
@@ -1262,7 +1233,7 @@ class PartnerApplicationService:
         # it is a bounded, single-pass knowledge-explanation task.
         _explain_only = str(synth_sem.get('workstream_type') or '') == 'research_explain'
         if (persona_hint in cycle_policy.get('instances', [])
-                and dispatch_target not in {'browser_video_learning', 'xhs_authoring', 'direct_answer'}
+                and dispatch_target != 'direct_answer'
                 and not _explain_only
                 and str(synth_sem.get('workstream_type') or '') == 'self_improvement'):
             defaults = {'evolution_cycle': True,
@@ -1457,7 +1428,9 @@ class PartnerApplicationService:
         elif intent_contract.get('workstream_type') == 'mixed':
             flow_name = 'meta_cycle'
         elif dispatch_target in {"browser_video_learning", "xhs_authoring"}:
-            flow_name = dispatch_target
+            # Defensive: capability removed above; never map to a project flow.
+            return Submission(False, "", "", persona_hint, "rejected", "enqueue_work",
+                              "该能力已移除：网页工作台不再提供视频学习/小红书发布入口")
         elif dispatch_target == "direct_answer":
             flow_name = "direct_answer"
         else:

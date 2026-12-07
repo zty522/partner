@@ -510,41 +510,8 @@ NEW_PROJECT = replace(
     description="Create project from understood intent, then assess remaining user work before notifying and continuing. "
                 "v1.2.0: understand_1/2/3 三遍 LLM 审议合并为单节点（intent_contract 直接采用，0 LLM）。")
 
-XHS_AUTHORING = Flow("xhs_authoring", "1.1.0", (
-    Node("account", "social.xhs_account_observe", continue_on_failure=True),
-    Node("history", "social.xhs_history_read", ("account",), continue_on_failure=True),
-    Node("style", "social.xhs_style_infer", ("history",), continue_on_failure=True),
-    Node("draft", "social.xhs_draft_compose", ("style",), continue_on_failure=True),
-    Node("media", "social.xhs_media_prepare", ("draft",), continue_on_failure=True),
-    Node("verify", "social.xhs_draft_verify", ("media",), continue_on_failure=True),
-    Node("publish", "social.xhs_publish", ("verify",), continue_on_failure=True),
-    Node("receipt", "social.xhs_publish_verify", ("publish",), continue_on_failure=True),
-    Node("notify", "presentation.notification_decide", ("receipt",)),
-    Node("compose", "presentation.message_compose", ("notify",)),
-    Node("message_critic", "presentation.message_critic", ("compose",)),
-    Node("deduplicate", "presentation.message_deduplicate", ("message_critic",)),
-    Node("channel", "delivery.channel_route", ("deduplicate",)),
-    Node("send", "delivery.send_text", ("channel",)),
-    Node("delivery_verify", "delivery.verify", ("send",)),
-), "Decomposed replacement for the old xhs_authoring workflow.")
 
 
-VIDEO_LEARNING = Flow("browser_video_learning", "1.1.0", (
-    Node("open", "social.video_open", continue_on_failure=True),
-    Node("capture", "social.video_capture" , ("open",), continue_on_failure=True),
-    Node("transcribe", "social.video_transcribe", ("capture",), continue_on_failure=True),
-    Node("vision", "social.video_frames_describe", ("capture",), continue_on_failure=True),
-    Node("align", "social.video_timeline_align", ("transcribe", "vision"), continue_on_failure=True),
-    Node("synthesize", "social.video_knowledge_synthesize", ("align",), continue_on_failure=True),
-    Node("verify", "social.video_learning_verify", ("synthesize",), continue_on_failure=True),
-    Node("notify", "presentation.notification_decide", ("verify",)),
-    Node("compose", "presentation.message_compose", ("notify",)),
-    Node("message_critic", "presentation.message_critic", ("compose",)),
-    Node("deduplicate", "presentation.message_deduplicate", ("message_critic",)),
-    Node("channel", "delivery.channel_route", ("deduplicate",)),
-    Node("send", "delivery.send_text", ("channel",)),
-    Node("delivery_verify", "delivery.verify", ("send",)),
-), "Backend Edge video learning with aligned audio, frames and source evidence.")
 
 ACCEPTANCE_MINIMAL = Flow("acceptance_minimal_chain", "1.0.0", (
     Node("accept_echo", "acceptance.echo"),
@@ -553,7 +520,7 @@ ACCEPTANCE_MINIMAL = Flow("acceptance_minimal_chain", "1.0.0", (
 
 DEFINITIONS = [CONTENT_READ_REPLY, DIRECT_ANSWER, PROJECT_ITERATION, ACTIVE_LEARNING, SELF_EVOLUTION,
                MESSAGE_DELIVERY, PDF_REPORT, PDF_REPORT_REVISION, PDF_REPORT_REISSUE,
-               NEW_PROJECT, XHS_AUTHORING, VIDEO_LEARNING]
+               NEW_PROJECT]
 
 # Snapshot existing graph definitions before installing the illustrated delivery
 # graph. Pinned historical requests continue to resolve their original topology.

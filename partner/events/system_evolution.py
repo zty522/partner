@@ -63,7 +63,7 @@ def trigger_regression(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
         return {"ok": True, "status": "skipped", "skipped": True,
                 "summary": "非系统回归模式，不投递回归任务",
                 "semantic_output": {"status": "skipped", "reason": "regression_mode off"}}
-    from scripts.messaging.partner_submit import SubmitPayload, submit
+    from partner.application.submit_client import SubmitPayload, submit
     folder = _regression_folder(ctx)
     folder.mkdir(parents=True, exist_ok=True)
     origin_instance = str(getattr(ctx, "instance_id", "") or "")

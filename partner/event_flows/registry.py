@@ -132,12 +132,6 @@ def build_flow_registry(workspace: str | None = None) -> EventFlowRegistry:
         for node in current.nodes if node.node_id not in {'route', 'continuation'})
     old = replace(current, version='1.0.0', nodes=old_nodes)
     registry._versions[(old.name, old.version)] = old
-    for name in ('xhs_authoring', 'browser_video_learning'):
-        current = registry.get(name)
-        old = replace(current, version='1.0.0', nodes=tuple(
-            replace(node, continue_on_failure=False) for node in current.nodes
-            if node.event_type.startswith('social.')))
-        registry._versions[(old.name, old.version)] = old
     for historical in LEGACY_PRESENTATION_FLOWS:
         registry._versions[(historical.name,historical.version)] = historical
     # Durable soft-orchestration output: definitions written by a running
