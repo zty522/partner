@@ -11,6 +11,12 @@ downloads/
 eggs/
 .eggs/
 lib/
+# ...except the web frontend's client module (src/lib is product source).
+!partner/web/frontend_src/src/lib/
+!partner/web/frontend_src/src/lib/**
+
+# Node dev tooling (web frontend build) is not product source.
+node_modules/
 lib64/
 parts/
 sdist/

@@ -62,7 +62,11 @@ def register_api_routes(app: Any) -> None:
     def submit() -> Any:
         body = request.get_json(silent=True) or {}
         sub = _resolve_caller_subject()
-        instance = str(body.get("instance") or "")
+        # Single-instance product: the caller no longer has to pick an
+        # instance.  ``instance`` is still accepted for compatibility with old
+        # clients/scripts, but it is optional and defaults to the fixed primary
+        # id "01".  The job schema keeps ``assigned_instance`` for now.
+        instance = str(body.get("instance") or "01")
         if instance not in {"01", "02", "03", "04", "05"}:
             abort(400, description="instance must be one of 01..05")
         if not (body.get("project_id") or body.get("mode") or body.get("direct_answer")):

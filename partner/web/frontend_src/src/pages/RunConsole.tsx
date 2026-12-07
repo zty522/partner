@@ -29,7 +29,6 @@ export function RunConsole({ csrf, subject, initialJobId = "" }: { csrf?: string
   const [updateView, setUpdateView] = useState<"milestones" | "events">("milestones");
   const [draftMessage, setDraftMessage] = useState("");
   const [draftProject, setDraftProject] = useState("");
-  const [instance, setInstance] = useState(subject?.allowed_instances[0] || "");
   const [maxRounds, setMaxRounds] = useState(5);
   const [reportPolicy, setReportPolicy] = useState("milestone");
   const [notificationMode, setNotificationMode] = useState("standard");
@@ -79,10 +78,10 @@ export function RunConsole({ csrf, subject, initialJobId = "" }: { csrf?: string
   }
   async function doSubmit() {
     if (!csrf || !subject) { setSubmitResult("请先登录"); return; }
-    if (!draftMessage.trim() || !draftProject.trim() || !instance) { setSubmitResult("请填写消息、项目和实例"); return; }
+    if (!draftMessage.trim() || !draftProject.trim()) { setSubmitResult("请填写消息和项目"); return; }
     setSubmitting(true); setSubmitResult(null);
     try {
-      const r = await api.submit({ instance, request_id: "web-" + crypto.randomUUID(), message: draftMessage.trim(), project_id: draftProject.trim(), report_policy: reportPolicy, sync_qq: syncQq, execution_constraints: { evolution_cycle: true, max_rounds: maxRounds, notification_mode: notificationMode } }, csrf);
+      const r = await api.submit({ request_id: "web-" + crypto.randomUUID(), message: draftMessage.trim(), project_id: draftProject.trim(), report_policy: reportPolicy, sync_qq: syncQq, execution_constraints: { evolution_cycle: true, max_rounds: maxRounds, notification_mode: notificationMode } }, csrf);
       setSubmitResult(`已接收，Job ${r.job_id}`); await refreshJobs(); if (r.job_id) await openJob(r.job_id);
     } catch (e: any) { setSubmitResult(`提交失败：${e.message}`); } finally { setSubmitting(false); }
   }
@@ -101,14 +100,13 @@ export function RunConsole({ csrf, subject, initialJobId = "" }: { csrf?: string
 
   return <div className="observatory">
     {!subject && <div className="login-callout">登录后可以发起任务并查看真实运行。</div>}
-    <details className="composer panel"><summary><span><b>发起新任务</b><small>发送原始消息，选择实例、轮数和报告策略</small></span><span>＋</span></summary>
+    <details className="composer panel"><summary><span><b>发起新任务</b><small>发送原始消息，选择轮数和报告策略</small></span><span>＋</span></summary>
       <div className="composer-body"><textarea placeholder="告诉 Partner 要推进什么" value={draftMessage} onChange={(e) => setDraftMessage(e.target.value)} />
-        <div className="form-grid"><label>实例<select value={instance} onChange={(e) => setInstance(e.target.value)}>{(subject?.allowed_instances || []).map((id) => <option key={id}>{id}</option>)}</select></label>
-          <label>项目<input placeholder="例如 molecular_generation" value={draftProject} onChange={(e) => setDraftProject(e.target.value)} /></label>
+        <div className="form-grid"><label>项目<input placeholder="例如 molecular_generation" value={draftProject} onChange={(e) => setDraftProject(e.target.value)} /></label>
           <label>安全上限（非计划轮数）<input type="number" min={1} max={20} value={maxRounds} onChange={(e) => setMaxRounds(Number(e.target.value))} /></label>
           <label>报告<select value={reportPolicy} onChange={(e) => setReportPolicy(e.target.value)}><option value="none">不生成 PDF</option><option value="milestone">里程碑报告</option><option value="final">最终报告</option></select></label>
           <label>消息密度<select value={notificationMode} onChange={(e) => setNotificationMode(e.target.value)}><option value="standard">普通（约 8–15 条）</option><option value="audit">审计（业务 Event）</option><option value="debug">调试（全部细节）</option></select></label></div>
-        <label className="qq-sync"><input type="checkbox" checked={syncQq} onChange={(e) => setSyncQq(e.target.checked)} /> 同步发送到该实例已验证的 QQ 会话</label>
+        <label className="qq-sync"><input type="checkbox" checked={syncQq} onChange={(e) => setSyncQq(e.target.checked)} /> 同步发送到已验证的 QQ 会话</label>
         <button className="primary" disabled={submitting || !csrf} onClick={doSubmit}>{submitting ? "正在提交…" : "提交并打开运行页"}</button>
         {submitResult && <div className="inline-result">{submitResult}</div>}</div>
     </details>
@@ -118,13 +116,13 @@ export function RunConsole({ csrf, subject, initialJobId = "" }: { csrf?: string
         <input className="job-search" placeholder="搜索项目、消息或 Job" value={jobSearch} onChange={(e) => setJobSearch(e.target.value)} />
         {err && <ErrorState message={err} />}{jobs === null && <EmptyState message={subject ? "加载中…" : "登录后显示任务"} />}
         <div className="job-cards">{filteredJobs.map((job) => <button key={job.job_id} className={`job-card ${selected?.job_id === job.job_id ? "selected" : ""}`} onClick={() => openJob(job)}>
-          <span className="job-title">{job.request?.split("\n")[0]?.slice(0, 58) || job.job_id}</span><span className="job-meta"><StatusBadge value={job.status} /> 实例 {job.assigned_instance || "-"}</span><span className="job-project">{job.project_id}</span></button>)}</div>
+          <span className="job-title">{job.request?.split("\n")[0]?.slice(0, 58) || job.job_id}</span><span className="job-meta"><StatusBadge value={job.status} /></span><span className="job-project">{job.project_id}</span></button>)}</div>
       </aside>
 
       <main className="run-detail panel">
         {!selected && <EmptyState message="选择一次运行，查看结论、过程、消息、报告和证据。" />}
         {selected && <>
-          <header className="run-header"><div><span className="eyebrow">RUN OVERVIEW</span><h1>{selected.project_id}</h1><div className="run-id">{selected.job_id} · 实例 {selected.assigned_instance}</div></div><StatusBadge value={trace?.completion.status || selected.status} /></header>
+          <header className="run-header"><div><span className="eyebrow">RUN OVERVIEW</span><h1>{selected.project_id}</h1><div className="run-id">{selected.job_id}</div></div><StatusBadge value={trace?.completion.status || selected.status} /></header>
 
           <nav className="report-tabs" aria-label="运行详情分区">
             {([['research','研究报告'],['iterations','实验与迭代'],['eventflow','Event / Flow'],['artifacts','产物与证据'],['evolution','Partner 自进化'],['messages','消息与回执']] as const).map(([id,label]) =>
