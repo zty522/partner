@@ -3,7 +3,7 @@
 source ~/partner_workspace/state/deploy/llm_env.sh 2>/dev/null || true
 export PARTNER_RUNTIME_ROOT=~/partner_workspace/state/runtime
 
-# partner instance 01 self-heal (QQ bridge) — crontab 每分钟检查拉起
+# partner instance 01 self-heal (web console) — crontab 每分钟检查拉起
 # (2026-10-21) 改幂等直启：不再 pkill+exec（会误杀/竞态），已在跑直接跳过；
 # 拉起用 setsid nohup 直连 python，日志统一到 /tmp/partner01_boot.log
 if pgrep -f 'partner --instance-id 01' > /dev/null 2>&1; then

@@ -378,7 +378,7 @@ def run_once(workspace: Path) -> dict[str, Any]:
             # the same project in a tight loop, do NOT emit a fresh
             # self-drive row. The runtime cannot recover from a quota /
             # adapter / network problem by being injected with the same
-            # task more times — it just produces more QQ noise.
+            # task more times — it just produces more user-visible noise.
             failure_count, last_reason, recent_success = _recent_task_failure_count(
                 workspace, instance_id, project_id,
                 window_minutes=window_minutes,

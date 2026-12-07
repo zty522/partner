@@ -36,8 +36,8 @@ def _runtime_evidence(root: Path, job_id: str) -> dict[str, Any]:
     they use a different Flow shape.
     """
     path = root / "state" / "run_logs" / job_id / "events.jsonl"
-    result: dict[str, Any] = {"messages": [], "web": False, "qq_text": False,
-                              "qq_pdf": False, "pdf_sha256": "", "outputs": {}}
+    result: dict[str, Any] = {"messages": [], "web": False, "text": False,
+                              "pdf": False, "pdf_sha256": "", "outputs": {}}
     if not path.is_file():
         return result
     with path.open(encoding="utf-8") as handle:
@@ -53,20 +53,26 @@ def _runtime_evidence(root: Path, job_id: str) -> dict[str, Any]:
             if node_id:
                 result["outputs"][node_id] = output
             semantic = output.get("semantic_output") if isinstance(output.get("semantic_output"), dict) else {}
+            if semantic.get("web_visible") is True:
+                result["web"] = True
             if semantic.get("delivery_state") == "sent":
                 components = semantic.get("component_acks") or []
                 if any(isinstance(item, dict) and item.get("kind") == "text" for item in components):
-                    result["qq_text"] = True
+                    result["text"] = True
                 pdf_ack = next((item for item in components
                                 if isinstance(item, dict) and item.get("kind") == "pdf"), {})
                 if pdf_ack:
-                    result["qq_pdf"] = True
+                    result["pdf"] = True
                     result["pdf_sha256"] = str(pdf_ack.get("sha256") or semantic.get("pdf_sha256") or "")
             event_type = str(row.get("event_type") or "")
             if event_type not in {"delivery.send_text", "delivery.send_pdf"}:
                 continue
             if event_type == "delivery.send_pdf" and output.get("pdf_sha256"):
                 result["pdf_sha256"] = str(output.get("pdf_sha256"))
+            if output.get("web_visible") is True:
+                result["web"] = True
+            if event_type == "delivery.send_pdf" and output.get("pdf_sha256"):
+                result["pdf"] = True
             message = str(output.get("message") or
                           (output.get("semantic_output") or {}).get("message") or "").strip()
             if message and message not in result["messages"]:
@@ -79,12 +85,12 @@ def _runtime_evidence(root: Path, job_id: str) -> dict[str, Any]:
                 delivered = receipt.get("delivered") is True or receipt.get("visible") is True
                 if channel == "web" and delivered:
                     result["web"] = True
-                if channel == "qq" and delivered:
+                if channel in {"web", "local", "log", "file"} and delivered:
                     if event_type == "delivery.send_pdf":
-                        result["qq_pdf"] = True
+                        result["pdf"] = True
                         result["pdf_sha256"] = str(receipt.get("sha256") or output.get("sha256") or "")
                     else:
-                        result["qq_text"] = True
+                        result["text"] = True
     return result
 
 
@@ -172,22 +178,23 @@ def evaluate_run(workspace: str | Path, job_id: str, *,
 
     delivery = dict(outcome.get("delivery") or {})
     delivery["web"] = delivery.get("web") is True or runtime["web"]
-    delivery["text"] = delivery.get("text") is True or runtime["qq_text"]
-    delivery["report"] = delivery.get("report") is True or runtime["qq_pdf"]
+    delivery["text"] = delivery.get("text") is True or runtime["text"]
+    delivery["report"] = delivery.get("report") is True or runtime["pdf"]
     # Improvement workstreams have one evidence-bound settlement message and
     # its report attachment; that pair is their terminal notification.
     if str(completion.get("flow_type") or "").endswith("improvement_cycle"):
-        delivery["final"] = delivery.get("final") is True or runtime["qq_text"]
+        delivery["final"] = delivery.get("final") is True or runtime["text"]
     requested_channels=set(constraints.get('delivery_channels') or ['web'])
-    delivery_ok = (('web' not in requested_channels or delivery.get("web") is True) and
-                   ('qq' not in requested_channels or (delivery.get("text") is True and delivery.get("final") is True)) and
+    supported_channels = {"web"}
+    delivery_ok = (requested_channels <= supported_channels and
+                   ('web' not in requested_channels or delivery.get("web") is True) and
                    (not report_required or delivery.get("report") is True))
-    add("channel_delivery", "Web 与 QQ 交付闭环", delivery_ok,
+    add("channel_delivery", "Web 交付闭环", delivery_ok,
         actual={**delivery,'requested_channels':sorted(requested_channels)},
-        expected="所有请求渠道取得真实回执；要求报告时 PDF 也有回执")
+        expected="只请求 web 渠道（本地/日志/文件可替代）；要求报告时 PDF 也有回执")
 
     update_count = max(int(projection.get("user_update_count") or 0),
-                       len(runtime["messages"]) + (1 if runtime["qq_pdf"] else 0))
+                       len(runtime["messages"]) + (1 if runtime["pdf"] else 0))
     if mode == "standard":
         density_pass = ((3 <= update_count <= 12) if improvement_workstream
                         else (5 <= update_count <= 20))
@@ -248,11 +255,11 @@ def evaluate_run(workspace: str | Path, job_id: str, *,
     current_sha = _sha(pdf) if pdf.is_file() else ""
     sent_sha = str(pdf_ack.get("sha256") or runtime.get("pdf_sha256") or "")
     requested_channels=set(constraints.get('delivery_channels') or ['web'])
-    same_version = (bool(current_sha) if 'qq' not in requested_channels
-                    else bool(current_sha and sent_sha and current_sha == sent_sha))
-    add("report_version_identity", "Web 与 QQ 报告版本一致", same_version if report_required else None,
-        actual={"current_sha256": current_sha, "qq_ack_sha256": sent_sha},
-        expected="QQ 请求时 ACK 哈希与当前 PDF 一致；Web-only 时当前索引 PDF 存在且可哈希",
+    same_version = bool(current_sha and (not sent_sha or current_sha == sent_sha)
+                        and requested_channels <= {"web"})
+    add("report_version_identity", "Web 与 PDF 报告版本一致", same_version if report_required else None,
+        actual={"current_sha256": current_sha, "delivery_sha256": sent_sha},
+        expected="当前索引 PDF 存在且与投递回执哈希一致（Web-only 允许无外部 ACK）",
         evidence=str(cycle / "report_ack.json"), required=report_required)
 
     summaries = ((report.get("node_outputs") or {}).get("summaries") or {}).get("files") or []

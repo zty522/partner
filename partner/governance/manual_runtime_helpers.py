@@ -15,7 +15,7 @@ def record_delivery_failure(workspace: str, task_id: str, *, iid: str = "",
                             actions: list[str] | None = None) -> dict[str, Any]:
     """Persist a delivery-only-failure record so audit trail can still see what ran.
 
-    The artifacts are real, but the QQ/email channel did not acknowledge them.
+    The artifacts are real, but the external channel did not acknowledge them.
     We record a separate ledger entry that downstream tooling can grep for and
     that does NOT create an Issue (which would otherwise block ProjectState).
     """

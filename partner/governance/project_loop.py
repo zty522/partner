@@ -42,7 +42,7 @@ def _artifact_handoff(previous: IterationReceipt | None, inputs: list[str]) -> b
     input_names = {Path(value).name for value in normalized_inputs}
     if normalized_inputs.intersection(previous.artifacts) or previous_names.intersection(input_names):
         return True
-    # Legacy QQ delivery copies preserve the original basename after a
+    # Legacy delivery copies preserve the original basename after a
     # timestamp prefix. Keep this identical to the manual pre-gate so the
     # lower-level Receipt validator does not reject a migration-safe handoff.
     return any(input_name.endswith("_" + previous_name)

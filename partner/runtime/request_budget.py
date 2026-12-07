@@ -61,7 +61,7 @@ def validate_constraints(value):
     if 'delivery_channels' in result:
         channels = result['delivery_channels']
         if (not isinstance(channels, list) or not channels
-                or any(channel not in {'web', 'qq', 'local', 'log', 'file'}
+                or any(channel not in {'web', 'local', 'log', 'file'}
                        for channel in channels)):
             raise ValueError('delivery_channels must be a non-empty channel list')
         result['delivery_channels'] = list(dict.fromkeys(channels))

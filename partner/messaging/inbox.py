@@ -1,7 +1,7 @@
 """Inbound message queue (file-backed, cross-process safe).
 
-The QQ bridge writes each inbound message here on the fast path and the
-MessageAgent thread consumes it asynchronously, so the QQ event loop is
+The web submit path writes each inbound message here on the fast path and the
+MessageAgent thread consumes it asynchronously, so the submission path is
 never blocked by LLM calls.  Files are the transport because the instance
 host and the message thread share the same process, while the engine
 worker may also read the queue for engine scheduling.

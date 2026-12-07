@@ -330,7 +330,7 @@ _cycle_34_nodes.insert(report_ack_index + 1,
 CYCLE = replace(CYCLE, version='3.4.0', nodes=tuple(_cycle_34_nodes),
                 description='Run-level research contract, corpus-gated rounds, problem portfolio and semantic delivery audit.')
 CYCLE_V3_4 = CYCLE
-# Claims must be audited and, when necessary, repaired before either QQ/Web
+# Claims must be audited and, when necessary, repaired before either run-trace/Web
 # text or the PDF child is allowed to render and send them.  The previous 3.4
 # graph audited only after both channels had already delivered the content.
 _cycle_35_nodes = []

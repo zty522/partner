@@ -11,7 +11,7 @@ Final design contract (round 6):
   ``job_id``; the Job record is inserted via
   ``JobRepository.submit_idempotent(job_id=...)`` (which honours the
   external id); and on crash the resume path finds the Job by id.
-* The same orchestrator is the canonical entry for Web, CLI, QQ,
+* The same orchestrator is the canonical entry for the web console and
   benchmark.  ``direct_answer`` (``mode="direct_answer"`` or
   ``--direct-answer``) bypasses the reservation table and is allowed
   to return ``job_id=""`` when the application layer accepted the
@@ -80,7 +80,7 @@ def to_submission_result(
 
 @dataclass(frozen=True)
 class SubmissionResult:
-    """Public result returned to every entry point (Web / CLI / QQ)."""
+    """Public result returned to every entry point (the web console)."""
     job_id: str
     assigned_instance: str
     persona_hint: str
@@ -102,19 +102,14 @@ def _db_path_for(workspace_root: str | Path) -> Path:
 
 
 def _verify_identity(*, workspace_root, instance, recipient_ref) -> dict:
-    if not recipient_ref:
-        return {"instance_id": instance, "user_ref": None,
-                "bot_id": None, "sender_openid": ""}
-    from partner.identity.binding import verify_recipient
-    verified = verify_recipient(str(workspace_root), instance, recipient_ref)
-    # Normalize the typed identity result at the application boundary.  The
-    # verified user reference is the outbound recipient; the CLI's synthetic
-    # sender name must never replace it.
-    return {"instance_id": verified.instance_id,
-            "user_ref": verified.user_ref,
-            "bot_id": verified.bot_id,
-            "sender_openid": verified.user_ref,
-            "source": verified.source}
+    """The web console is the only entry point: there is no bot binding to check.
+
+    ``recipient_ref`` is kept as an inert field for legacy callers.  The web
+    product always answers the browser session that submitted the job, so
+    identity is simply the resolved instance.
+    """
+    return {"instance_id": instance, "user_ref": None,
+            "bot_id": None, "sender_openid": ""}
 
 
 def _authorise_subject(*, subject_allowed, instance) -> None:
@@ -127,7 +122,8 @@ def _authorise_subject(*, subject_allowed, instance) -> None:
 
 
 def _channel_for(reply_to: str) -> str:
-    return "qq" if reply_to in {"qq", "both"} else "web"
+    """The web console is the only delivery surface (legacy values map to web)."""
+    return "web"
 
 
 def _allocate_job_id() -> str:

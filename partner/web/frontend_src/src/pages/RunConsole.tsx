@@ -32,7 +32,6 @@ export function RunConsole({ csrf, subject, initialJobId = "" }: { csrf?: string
   const [maxRounds, setMaxRounds] = useState(5);
   const [reportPolicy, setReportPolicy] = useState("milestone");
   const [notificationMode, setNotificationMode] = useState("standard");
-  const [syncQq, setSyncQq] = useState(true);
   const [activeTab, setActiveTab] = useState<"research" | "iterations" | "eventflow" | "artifacts" | "evolution" | "messages">("research");
   const [submitting, setSubmitting] = useState(false);
   const [submitResult, setSubmitResult] = useState<string | null>(null);
@@ -81,7 +80,7 @@ export function RunConsole({ csrf, subject, initialJobId = "" }: { csrf?: string
     if (!draftMessage.trim() || !draftProject.trim()) { setSubmitResult("请填写消息和项目"); return; }
     setSubmitting(true); setSubmitResult(null);
     try {
-      const r = await api.submit({ request_id: "web-" + crypto.randomUUID(), message: draftMessage.trim(), project_id: draftProject.trim(), report_policy: reportPolicy, sync_qq: syncQq, execution_constraints: { evolution_cycle: true, max_rounds: maxRounds, notification_mode: notificationMode } }, csrf);
+      const r = await api.submit({ request_id: "web-" + crypto.randomUUID(), message: draftMessage.trim(), project_id: draftProject.trim(), report_policy: reportPolicy, execution_constraints: { evolution_cycle: true, max_rounds: maxRounds, notification_mode: notificationMode } }, csrf);
       setSubmitResult(`已接收，Job ${r.job_id}`); await refreshJobs(); if (r.job_id) await openJob(r.job_id);
     } catch (e: any) { setSubmitResult(`提交失败：${e.message}`); } finally { setSubmitting(false); }
   }
@@ -106,7 +105,6 @@ export function RunConsole({ csrf, subject, initialJobId = "" }: { csrf?: string
           <label>安全上限（非计划轮数）<input type="number" min={1} max={20} value={maxRounds} onChange={(e) => setMaxRounds(Number(e.target.value))} /></label>
           <label>报告<select value={reportPolicy} onChange={(e) => setReportPolicy(e.target.value)}><option value="none">不生成 PDF</option><option value="milestone">里程碑报告</option><option value="final">最终报告</option></select></label>
           <label>消息密度<select value={notificationMode} onChange={(e) => setNotificationMode(e.target.value)}><option value="standard">普通（约 8–15 条）</option><option value="audit">审计（业务 Event）</option><option value="debug">调试（全部细节）</option></select></label></div>
-        <label className="qq-sync"><input type="checkbox" checked={syncQq} onChange={(e) => setSyncQq(e.target.checked)} /> 同步发送到已验证的 QQ 会话</label>
         <button className="primary" disabled={submitting || !csrf} onClick={doSubmit}>{submitting ? "正在提交…" : "提交并打开运行页"}</button>
         {submitResult && <div className="inline-result">{submitResult}</div>}</div>
     </details>
@@ -177,7 +175,7 @@ export function RunConsole({ csrf, subject, initialJobId = "" }: { csrf?: string
 
           {activeTab === "messages" &&
           <section><div className="section-heading"><div><span className="eyebrow">UPDATES</span><h2>Partner 发出的过程消息</h2></div><div className="segmented"><button className={updateView === "milestones" ? "active" : ""} onClick={() => setUpdateView("milestones")}>里程碑 {trace?.milestone_update_count || 0}</button><button className={updateView === "events" ? "active" : ""} onClick={() => setUpdateView("events")}>逐 Event {trace?.user_update_count || 0}</button></div></div>
-            <p className="section-note">每条消息都由 compose Event 编辑、critic Event 审查，再分别投影到网页和 QQ；这里默认聚合里程碑。</p>
+            <p className="section-note">每条消息都由 compose Event 编辑、critic Event 审查，再投影到网页工作台；这里默认聚合里程碑。</p>
             <div className="update-feed">{visibleUpdates.map((item, index) => <article key={`${item.at}-${index}`}><time>{clock(item.at)}</time><span className="update-dot" /><div><small>{item.flow_name || item.phase}</small><p>{item.message}</p></div></article>)}</div>
             {updateView === "events" && (trace?.user_update_count || 0) > 40 && <div className="trace-warning">逐 Event 模式显示最近 40 条消息；完整消息与渠道回执保留在技术 Event 和运行日志中。</div>}
           </section>}

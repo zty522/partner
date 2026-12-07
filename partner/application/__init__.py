@@ -4,7 +4,7 @@ Public surface:
 - ``PartnerApplicationService`` / ``Submission`` — the legacy intent
   flow that callers can still hit directly.
 - ``orchestrate_submit`` — the unified submission entry point used by
-  the Web API, the CLI, the QQ adapter, and the benchmark runner.  All
+  the Web API and the benchmark runner.  All
   paths route through this function so identity / authorisation /
   idempotency / intent / projection live in one place.
 - ``compute_fingerprint`` / ``canonical_payload`` — the canonicalised

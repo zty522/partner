@@ -16,7 +16,7 @@ from partner.event_fabric.catalog import EventDefinition
 def acceptance_echo(ctx, params):
     """Write a single line to the local acceptance audit log.
 
-    No external side effects, no LLM calls, no QQ routing.
+    No external side effects, no LLM calls, no external channel routing.
     """
     audit_dir = Path(ctx.workspace) / "state/acceptance"
     audit_dir.mkdir(parents=True, exist_ok=True)

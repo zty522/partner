@@ -1,4 +1,4 @@
-"""Shared user-facing semantics for QQ, TUI and desktop GUI.
+"""Shared user-facing semantics for the web workbench and desktop GUI.
 
 This module is deliberately presentation-only.  It classifies an already
 selected Event; it never selects an action, changes Reward, or claims a
@@ -103,7 +103,7 @@ def report_filename(
     title: str = "",
     strategy_id: str = "",
 ) -> str:
-    """Return a readable QQ display filename; the evidence file stays intact."""
+    """Return a readable display filename; the evidence file stays intact."""
     topic = _safe_topic(title or strategy_id, "本轮结果")
     return f"{instance_id or 'Partner'}_{activity.report_label}_{topic}.pdf"
 

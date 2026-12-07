@@ -40,7 +40,8 @@ class SubmitPayload:
 
 
 def _channel_for(reply_to: str) -> str:
-    return "qq" if reply_to in {"qq", "both"} else "web"
+    """The web console is the only delivery surface (legacy values map to web)."""
+    return "web"
 
 
 def submit(payload: SubmitPayload, workspace_root: str) -> dict:

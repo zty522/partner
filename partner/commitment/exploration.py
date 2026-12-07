@@ -44,14 +44,14 @@ EXPLORE_SKIPPED_NO_VARIANT = "explore_no_variant_available"
 #: found in the triggering message" and the exploration could never be recorded.
 EXPLORE_TOKEN_PREFIX = "explore_trace_"
 #: The exploration is submitted on a channel the delivery layer actually supports
-#: (``partner.events.delivery.channel_route`` accepts qq/gui/tui/local/log/file); a novel
+#: (``partner.events.delivery.channel_route`` accepts web/gui/tui/local/log/file); a novel
 #: channel name makes the exploration's own flow fail at its send node with "unsupported
 #: delivery channel" -- after the bet has already settled.  The exploration is therefore
 #: identified by its ``sender_id`` prefix, not by a private channel.
 EXPLORE_CHANNEL = "log"
 EXPLORE_SENDER_PREFIX = "commitment_explore:"
 #: The delivery channels the flow may send on (kept in sync with channel_route).
-DELIVERY_CHANNELS = ("qq", "gui", "tui", "local", "log", "file")
+DELIVERY_CHANNELS = ("web", "gui", "tui", "local", "log", "file")
 #: The Event-flow node that may decline to wager is asked not to: an exploration bet exists
 #: to produce evidence, so abstaining on it would defeat the only way out of the dead end.
 EXPLORE_ABSTENTION_SUPPRESSED = "exploration_bet_declines_no_wager"

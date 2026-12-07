@@ -102,7 +102,7 @@ def load_native_runtime_config(workspace: str | Path) -> dict[str, Any]:
         ),
         "enabled_instances": [value for value in enabled if value in PROJECTS],
         # Listener availability is independent from autonomous project
-        # continuation.  Manual acceptance windows keep every QQ Bot online
+        # continuation.  Manual acceptance windows keep every instance process online
         # while only explicit user/Application work enters execution.
         "auto_continue": bool(runtime.get("instance_native_auto_continue", True)),
         # ADR 0062: defer to scheduler.effective_max_active which itself reads

@@ -7,7 +7,7 @@ Every output (progress, reply, notification, file) gets:
 4. Dispatched to the appropriate channel writers for backward compatibility
 
 The sequence_number + timestamp ensures that any downstream consumer
-(GUI, TUI, QQ bridge) can reconstruct the exact chronological order
+(GUI, TUI, web console) can reconstruct the exact chronological order
 of all outputs, regardless of which channel they were delivered on.
 """
 

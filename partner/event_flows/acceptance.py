@@ -3,7 +3,7 @@
 A single-node flow used to verify the JobRepository claim/release
 chain end-to-end.  Runs `improvement.recall` (local-only Event that
 records opportunities to the audit log) and then finishes.  No
-external side effects, no LLM calls required, no QQ routing.
+external side effects, no LLM calls required, no external channel routing.
 
 This flow is explicitly tagged as ``acceptance_only=true`` so it
 cannot be confused with a production flow.

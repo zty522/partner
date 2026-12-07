@@ -147,26 +147,10 @@ def publish_lifecycle(*, workspace, ctx, lifecycle_phase: str,
     if (is_v4 and
             lifecycle_phase not in {"flow_failed", "event_failed"}):
         # v4 owns its user narrative with dedicated compose/send Events.
-        # Runtime lifecycle prose would expose child-flow mechanics and even
-        # turn deliberately suppressed milestones into noisy QQ messages.
+        # Runtime lifecycle prose would expose child-flow mechanics.
         return {"ok": True, "suppressed": True, "mode": "dedicated_v4_events",
                 "reason": "v4 benchmark uses dedicated user-message Events"}
     mode = notification_mode(facts.get("intent_contract"))
-    # A flow whose final PDF was already delivered by the business
-    # ``send_pdf`` Event needs no wrap-up notification: the delivery message
-    # ("PDF 报告已生成，请查收附件") IS the completion notice, and a second
-    # generic "流程已完成" line is both redundant and a place where the LLM
-    # publish gate could mis-state the outcome.  Failures always still publish.
-    if lifecycle_phase == "flow_completed":
-        job_id = str(getattr(ctx, "job_id", "") or "")
-        if job_id:
-            try:
-                out_root = Path(str(workspace)) / "state/application/outbound"
-                if out_root.is_dir() and list(out_root.rglob(f"*{job_id}*.send_pdf.sent")):
-                    return {"ok": True, "suppressed": True, "mode": mode,
-                            "reason": "final PDF already delivered by send_pdf"}
-            except OSError:
-                pass
     if not should_publish(mode=mode, lifecycle_phase=lifecycle_phase,
                           node_id=str(facts.get("node_id") or ""),
                           is_child_flow=bool(facts.get("is_child_flow")),
@@ -189,16 +173,12 @@ def publish_lifecycle(*, workspace, ctx, lifecycle_phase: str,
                 "reason": "notification density policy"}
     token = uuid.uuid4().hex[:12]
     flow_id = f"notify_{getattr(ctx, 'job_id', 'job')}_{token}"
-    # (2026-10-24 问题62) 透传投递身份：QQ 桥接的消息携带 sender_openid
-    # （认证白名单身份），flow 通知 send 事件需要它在 params 里而非只靠 ctx，
-    # 否则 _qq_recipient 退回人名 sender_id（如 "ZLL"）被白名单拒绝。
+    # 投递身份：flow 通知的 send 事件需要 sender_id 在 params 里而非只靠 ctx。
     base = {**facts, "lifecycle_phase": lifecycle_phase,
             "notification_mode": mode,
             "notification_id": token,
             "channel": str(getattr(ctx, "channel", "") or facts.get("channel") or ""),
             "sender_id": str(getattr(ctx, "sender_id", "") or facts.get("sender_id") or ""),
-            "sender_openid": str(getattr(ctx, "sender_openid", "")
-                                or facts.get("sender_openid") or ""),
             "intent_contract": facts.get("intent_contract") or {}}
     composed = _run_event(workspace=workspace, ctx=ctx,
                           event_type="notification.lifecycle_compose", params=base,
@@ -242,37 +222,9 @@ def publish_lifecycle(*, workspace, ctx, lifecycle_phase: str,
     contract = dict(base.get("intent_contract") or {})
     _ec = contract.get("execution_constraints")
     constraints = dict(_ec) if isinstance(_ec, dict) else {}
-    # Preserve the delivery contract frozen at intake.  A Web-originated Job
-    # may explicitly request both Web and QQ; replacing that list with
-    # ``[web]`` silently dropped QQ from every lifecycle update.
-    declared = constraints.get("delivery_channels")
-    channels = ([str(value) for value in declared if str(value) in {"web", "qq"}]
-                if isinstance(declared, list) else [])
-    if "web" not in channels:
-        channels.insert(0, "web")
-    if (str(getattr(ctx, "sender_id", ""))
-            and str(getattr(ctx, "channel", "")) in {"qq", "both"}
-            and "qq" not in channels):
-        channels.append("qq")
-    # Audit density belongs in the Web event explorer.  Broadcasting every
-    # Event start/finish to QQ produced hundreds of low-information messages
-    # per run.  QQ keeps only root lifecycle, failures and explicit milestone
-    # messages composed by the business Flow.  Event-level failures ("未完成：
-    # 核验…") are mechanism noise for the user; only flow-level failures carry
-    # enough meaning to deserve a QQ push.
-    if (mode in {'audit', 'debug'} and lifecycle_phase in
-            {'event_started', 'event_completed', 'flow_started', 'event_failed'}):
-        channels = ['web']
-    if lifecycle_phase == "accepted":
-        # (2026-10-25, st77 实证) message_agent 受理时已立即直发"已收到"到 QQ
-        # （_process submit 成功后 _send），lifecycle accepted 再投 QQ 会形成
-        # 双回执（job_*.notification.*.sent 与 msg-*.sent 各一条、顺序不定）。
-        # accepted 生命周期通知只保留 web 事件流记录，QQ 侧由 message_agent
-        # 唯一负责。
-        channels = [c for c in channels if c != "qq"]
-        if not channels:
-            channels = ["web"]
-    constraints["delivery_channels"] = channels
+    # The web console is the only delivery surface: lifecycle updates are
+    # recorded in the job's run trace and never pushed to an external bot.
+    constraints["delivery_channels"] = ["web"]
     contract["execution_constraints"] = constraints
     sent = _run_event(
         workspace=workspace, ctx=ctx, event_type="delivery.send_text",

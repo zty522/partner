@@ -125,7 +125,7 @@ def run(root: Path, campaign_id: str, *, candidate_id: str,
                 str(root), campaign_id,
                 dispatch=lambda item, text: dispatch_to_instance(str(root), item, text),
                 switch_slots=None,
-                # QQ readiness is still recorded by the task and readiness
+                # Web readiness is still recorded by the task and readiness
                 # gates, but cannot idle the explicitly authorised local experience-policy learning
                 # experiment.  No delivered-business credit is granted.
                 runtime_ready=lambda _iid: True,

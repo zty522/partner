@@ -1,7 +1,7 @@
 """User-facing text cleanup.
 
 This module is deliberately small and dependency-free so every outbound path
-can share the same leak filter before text reaches QQ or other user channels.
+can share the same leak filter before text reaches the user.
 """
 
 from __future__ import annotations

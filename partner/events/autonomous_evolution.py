@@ -2667,7 +2667,7 @@ def engine_continue(ctx, params):
             message=msg,
             project_id=str(params.get('regression_project') or 'literature_github_learning'),
             mode=state['mode'],
-            reply_to='qq',
+            reply_to='web',
             conversation_id=None,
             scope=None,
             request_id=rid,

@@ -2,9 +2,9 @@
 
 The Partner process has one bounded foreground task at a time.  Keeping this
 small context on disk lets the runtime distinguish a local desktop/TUI task
-from a QQ task after the USER_MESSAGE event has been converted into a later
-BATCH_PLAN event.  A history write is accepted as delivery only for an
-explicit local UI channel; QQ tasks still require the QQ bridge callback.
+from a web-console task after the USER_MESSAGE event has been converted into a
+later BATCH_PLAN event.  A history write is accepted as delivery only for an
+explicit local UI channel; web tasks are visible through the run trace.
 """
 from __future__ import annotations
 
@@ -36,7 +36,7 @@ def record_active_user_context(
     local = normalized_source in LOCAL_SOURCES or normalized_sender in LOCAL_SOURCES
     data = {
         "schema_version": 1,
-        "channel": "local" if local else "qq",
+        "channel": "local" if local else "web",
         "source": normalized_source,
         "sender_id": normalized_sender,
         "sender_name": str(sender_name or ""),

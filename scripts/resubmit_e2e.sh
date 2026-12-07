@@ -13,7 +13,7 @@ service = PartnerApplicationService(root)
 text = "请精读这篇论文：arXiv 2303.11366（Reflexion: Language Agents with Verbal Reinforcement Learning），提炼核心思想、方法与可借鉴的自我改进机制，形成一份正式的 PDF 报告。"
 result = service.submit(
     text,
-    channel="qq",
+    channel="web",
     sender_id="676D0B2809EDED9F5EC34912E2E38FD1",
     sender_name="ZLL",
     persona_hint="01",

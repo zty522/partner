@@ -49,7 +49,7 @@ def _jobs_db(workspace_root: str = "") -> str:
 
 def _default_message() -> str:
     return ("【手动回归测试】在 literature_github_learning 项目下验证三阶段能力，"
-            "有界运行 3 轮，结束时生成 PDF 报告并经 QQ 投递。"
+            "有界运行 3 轮，结束时生成 PDF 报告并在网页工作台展示。"
             "停止条件：3 轮结束或已冻结 baseline 即停。")
 
 
@@ -80,7 +80,7 @@ def trigger_regression(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
         message=message,
         project_id=project,
         mode="project_iteration",
-        reply_to="qq",
+        reply_to="web",
         conversation_id=None,
         scope=None,
         request_id=request_id,

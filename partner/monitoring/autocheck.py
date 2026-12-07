@@ -39,7 +39,7 @@ class PushEvent:
     def __init__(self, type: str, subtype: str, title: str,
                  body: str = "", priority: int = 5,
                  id: str = "", created_at: str = "",
-                 pushed: bool = False, push_target: str = "qq"):
+                 pushed: bool = False, push_target: str = "web"):
         self.id = id or f"ev_{int(time.time())}_{abs(hash(str(vars()))) % 10000}"
         self.type = type
         self.subtype = subtype

@@ -1,6 +1,6 @@
 """Conversation - legacy direct-chat facade.
 
-The QQ/event runtime uses InteractionOrchestrator. This module remains as a
+The web/event runtime uses InteractionOrchestrator. This module remains as a
 small compatibility facade for PartnerCore and desktop chat widgets.
 """
 

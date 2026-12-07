@@ -24,7 +24,7 @@ def _handoff_present(previous_artifacts: list[str], inputs: list[str]) -> bool:
     current = {str(Path(value).expanduser()) for value in inputs}
     if prior & current or {Path(v).name for v in prior} & {Path(v).name for v in current}:
         return True
-    # QQ delivery storage prefixes a timestamp/random token to the original
+    # Legacy delivery storage prefixes a timestamp/random token to the original
     # filename.  This is the only durable copy available for some receipts
     # created before manual evidence archival; match the exact original
     # basename as a terminal underscore-delimited suffix, never a substring.
@@ -957,7 +957,7 @@ def record_manual_task_outcome(workspace: str, params: dict[str, Any]) -> dict[s
         (matched_experiment or isolated_learning_action or native_learning_action) and artifacts
         and all(Path(value).is_file() and Path(value).stat().st_size > 0 for value in artifacts)
     )
-    # Background instance-native project work deliberately does not notify QQ
+    # Background instance-native project work deliberately does not notify the user
     # for every Event.  Accept its local evidence only when the caller marked
     # the observation, execution succeeded, and every declared artifact is a
     # real non-empty file.  This is not a bypass for ordinary manual tasks.

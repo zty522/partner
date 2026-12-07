@@ -46,13 +46,13 @@ class ContinuationLoop:
         s = self._load_state()
         n = s.get("current_round", 0) + 1
         phases = [
-            ("baseline", f"【分子生成 R{n}】PocketFlow ZINC 50分子, CPU, ompa口袋。RDKit分析QED/LogP/MW/HBA/HBD/TPSA分布, 直方图。results/round_{n:03d}/。PDF报告+QQ通知。"),
+            ("baseline", f"【分子生成 R{n}】PocketFlow ZINC 50分子, CPU, ompa口袋。RDKit分析QED/LogP/MW/HBA/HBD/TPSA分布, 直方图。results/round_{n:03d}/。PDF报告+网页通知。"),
             ("compare", f"【分子生成 R{n}】PubChem模型50分子。对比ZINC: 多样性/环系/官能团/性质分布差异。箱线图+重叠直方图。results/round_{n:03d}/。"),
             ("temperature", f"【分子生成 R{n}】5温度(0.3/0.5/1.0/1.5/2.0)各20分子ZINC。Validity/Uniqueness/Novelty vs 温度折线图。results/round_{n:03d}/。"),
             ("filter", f"【分子生成 R{n}】RDKit筛选: QED>0.4, SA<4, LogP1-5, MW200-500。top20。复用脚本scripts/filter_pipeline.py。results/round_{n:03d}/。"),
             ("visualize", f"【分子生成 R{n}】ECFP4 PCA化学空间散点图。模型/温度/筛选前后分布对比。results/round_{n:03d}/。"),
             ("energy", f"【分子生成 R{n}】top10选5, AmberTools能量最小化(source amber.sh&&antechamber)。fallback RDKit MMFF94。results/round_{n:03d}/。"),
-            ("synthesis", f"【分子生成 R{n}】综合分析。提出>=1创新方案(两阶段/退火/投票)。实现+测试vs基线。reports/final_synthesis.pdf。QQ通知。"),
+            ("synthesis", f"【分子生成 R{n}】综合分析。提出>=1创新方案(两阶段/退火/投票)。实现+测试vs基线。reports/final_synthesis.pdf。网页通知。"),
         ]
         if n <= len(phases):
             title, task = phases[n-1]

@@ -85,7 +85,7 @@ class EventContext:
     channel: str
     sender_id: str
     adapter: Any
-    # ADR 0100: which QQ Bot originally accepted this Job.  Has a default
+    # ADR 0100: which entry originally accepted this Job.  Has a default
     # so the dataclass stays usable for legacy callers that don't set it.
     intake_instance_id: str = ""
     job_deadline_epoch: float = 0.0
@@ -483,7 +483,7 @@ class EventWorker:
     async def run_job_checkpoint(self, job: JobRecord) -> bool:
         # (2026-10-25) 取消信号硬闸：job 已请求取消时，不再推进任何事件——
         # 立即终态化 flow 并停止。此前 worker 从不检查 cancel_requested，
-        # 已持有锁的 job 在取消后仍把 flow 跑完并继续发 QQ 消息（幽灵 flow
+        # 已持有锁的 job 在取消后仍把 flow 跑完并继续发消息（幽灵 flow
         # 反复"收到/进展"刷屏的根因之一）。
         if getattr(job, "cancel_requested", 0):
             try:
@@ -642,7 +642,7 @@ class EventWorker:
         if state.current_event_id and state.waiting_task_id:
             if not str(state.waiting_task_id).startswith("action_"):
                 # Event-level async wait (e.g. cycle.delivery_settle's
-                # "delivery_ack:<node>" — waiting for the QQ channel receipt
+                # "delivery_ack:<node>" — waiting for the delivery receipt
                 # file).  This is NOT a BackgroundActions task: its directory
                 # does not exist, and BackgroundActions.inspect() would crash
                 # on the missing .state.lock.  Clear the wait so the event is

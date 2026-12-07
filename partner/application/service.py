@@ -767,58 +767,10 @@ class PartnerApplicationService:
                         outcome="真实 Task 已进入执行状态", evidence_refs=[f"task:{matched.get('task_id')}"],
                         notification_kind="routine",
                     ))
-                # Every QQ application job returns through the accepting Bot,
-                # including same-specialist work. Native application rounds
-                # deliberately keep their step stream local, so restricting
-                # this to cross-specialist jobs made 02 appear to disappear
-                # after the initial queue acknowledgement.
-                if (mapped in {"completed", "failed", "cancelled"}
-                        and job.channel == "qq" and job.origin_instance):
-                    self._queue_origin_notification(
-                        job, matched,
-                        sorted(matched_tasks, key=terminal_rank),
-                    )
+                # The web console is the only delivery surface: terminal job
+                # narratives are read from the run trace, so no external
+                # outbound queue is written here.
         return changed
-
-    def _queue_origin_notification(
-        self, job: JobRecord, task: Mapping[str, Any],
-        journey_tasks: Sequence[Mapping[str, Any]] = (),
-    ) -> None:
-        """Return one evidence-bound Job narrative through the accepting Bot.
-
-        Event handlers may emit machine summaries, but the user owns a Job, not
-        an Event registry.  Build the terminal copy from the whole Job journey
-        so project work, external learning and self-evolution do not appear as
-        unrelated or contradictory messages.
-        """
-        directory = self.state / "outbound" / job.origin_instance
-        directory.mkdir(parents=True, exist_ok=True)
-        governance = ((task.get("metadata") or {}).get("manual_iteration_governance") or {})
-        summary = self._governance_summary(governance, task)
-        files = self._governance_artifacts(governance, task)
-        pdfs = [str(path) for path in files
-                if str(path).lower().endswith(".pdf") and Path(str(path)).is_file()]
-        from .narrative import terminal_message
-
-        content = terminal_message(
-            job=job.to_dict(), task=task, files=files, summary=summary,
-            tasks=journey_tasks,
-        )
-        payload = {
-            "schema_version": 1,
-            "job_id": job.job_id,
-            "to_user": job.sender_id,
-            "content": content,
-            "pdf_artifacts": pdfs[:1],
-            "text_delivered": False,
-            "created_at": _now(),
-            "narrative_version": 2,
-            "journey_task_ids": [str(row.get("task_id") or "") for row in journey_tasks],
-        }
-        target = directory / f"{job.job_id}.json"
-        tmp = target.with_suffix(".tmp")
-        tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
-        os.replace(tmp, target)
 
     @staticmethod
     def _governance_artifacts(
@@ -862,41 +814,6 @@ class PartnerApplicationService:
                     return value
         return ""
 
-    def _enqueue_outbound_text(self, *, job_id: str, sender_id: str,
-                                content: str, persona_hint: str = "",
-                                project_id: str = "") -> None:
-        """Write a QQ outbound file so the instance notification_poller
-        delivers `content` to `sender_id` over QQ. Reuses the schema
-        delivery.py / qq_bridge already handle.
-        """
-        if not sender_id or not content:
-            return
-        try:
-            target_dir = Path(self.root) / "state/application/outbound" / (persona_hint or "")
-            target_dir.mkdir(parents=True, exist_ok=True)
-            target = target_dir / f"{job_id}.json"
-            payload = {
-                "schema_version": 2,
-                "job_id": job_id,
-                "to_user": sender_id,
-                "content": content,
-                "image_artifacts": [],
-                "pdf_artifacts": [],
-                "text_delivered": False,
-                "delivery_state": "queued",
-                "created_at": datetime.now(timezone.utc).isoformat(),
-            }
-            temporary = target.with_suffix(".tmp")
-            temporary.write_text(json.dumps(payload, ensure_ascii=False),
-                                encoding="utf-8")
-            os.replace(temporary, target)
-        except Exception as exc:  # noqa: BLE001
-            logging.getLogger(__name__).warning(
-                "[submit] outbound enqueue failed for %s: %s", job_id, exc)
-
-
-
-
     def submit(
         self,
         text: str,
@@ -916,15 +833,16 @@ class PartnerApplicationService:
     ) -> Submission:
         clean = str(text or "").replace("\x00", "").strip()
         incoming_constraints = dict(execution_constraints or {})
-        # A user may request a duration from QQ/Web without knowing the API
-        # schema. Structured fields remain authoritative when both are given.
+        # A user may request a duration from the web console without knowing
+        # the API schema. Structured fields remain authoritative when both are
+        # given.
         inferred_duration = _duration_constraints_from_text(clean)
         incoming_constraints = {**inferred_duration, **incoming_constraints}
         # Two-layer engine: progress spam is avoided by the publish_gate LLM
         # rewrite + notify decision inside delivery.py, NOT by suppressing the
         # final delivery.  (2026-10-22) 用户任务必须投递最终交付（总结/PDF）：
         # 此前默认 suppress=True 导致内层不投、外层 monitor 又只在有问题时投，
-        # 用户 QQ 永远收不到运行结果。普通任务默认投递，benchmark/实验等
+        # 用户网页工作台永远收不到运行结果。普通任务默认投递，benchmark/实验等
         # 审计类调用可显式传 suppress_user_delivery=True。
         incoming_constraints.setdefault("suppress_user_delivery", False)
         # Explicit slash syntax is a transport-level flag, not an LLM intent
@@ -989,7 +907,7 @@ class PartnerApplicationService:
             # -----------------------------------------------------------
             # 1b. Fast path: the message thread already classified the
             # request with one flash call and supplies the intent contract.
-            # Skip the three LLM intent passes so the QQ event loop is
+            # Skip the three LLM intent passes so the submission path is
             # never blocked waiting on model calls.
             # -----------------------------------------------------------
             explicit = dict(intent_contract)
@@ -1159,25 +1077,11 @@ class PartnerApplicationService:
                 })
                 answer_text = str((ans_out or {}).get("answer") or warm_reply or
                                   "已收到你的问题，但当前没有可回复的具体内容。").strip()
-                if channel == "qq" and sender_id:
-                    self._enqueue_outbound_text(
-                        job_id=f"da-{uuid.uuid4().hex[:16]}",
-                        sender_id=sender_id, content=answer_text,
-                        persona_hint=persona_hint or "",
-                        project_id=dispatch_target or persona_hint or "",
-                    )
                 return Submission(True, "", conversation_project or dispatch_target or persona_hint or "",
                                   persona_hint, "completed", "direct_answer",
                                   answer_text, "")
             except Exception as exc:  # noqa: BLE001
                 fallback_text = warm_reply or f"已收到；详细回复生成失败：{exc}"
-                if channel == "qq" and sender_id:
-                    self._enqueue_outbound_text(
-                        job_id=f"da-{uuid.uuid4().hex[:16]}",
-                        sender_id=sender_id, content=fallback_text,
-                        persona_hint=persona_hint or "",
-                        project_id=persona_hint or "",
-                    )
                 return Submission(True, "", "", persona_hint, "completed", "direct_answer",
                                   fallback_text, "")
 
@@ -1370,7 +1274,7 @@ class PartnerApplicationService:
             # LLM 生成 PDF → 发 PDF。显式学习意图（吸收/借鉴/落地）仍走
             # learning_improvement_cycle。
             # v11（2026-10-25 问题80 遗留1）：显式 mode='project_iteration'
-            # （调用方/用户在 Web/QQ/CLI 明确指定推进项目迭代）优先级高于
+            # （调用方/用户在网页工作台明确指定推进项目迭代）优先级高于
             # 消息关键词快路径——"继续推进X项目并调研文献"这类混合任务含
             # 调研/文献字样但本质是项目迭代，若走 research_explain 则四性
             # 续轮、execute 落地全部丢失（st82 实证 route=research_explain
@@ -1468,7 +1372,7 @@ class PartnerApplicationService:
                 intake_instance_id=persona_hint or "",
                 # Report policy is a caller contract.  Intent synthesis may
                 # recommend content, but it must never silently suppress a
-                # report explicitly requested by Web/QQ/CLI.
+                # report explicitly requested by the web console.
                 created_at=_now(), updated_at=_now(), report_policy=effective_report_policy,
                 attachments=[{"path": str(item.get("path")) if isinstance(item, Mapping) else item}
                              for item in attachments],

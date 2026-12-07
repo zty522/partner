@@ -40,8 +40,9 @@ def _recent_chat_lines(root, persona_hint: str = "", limit: int = 10) -> str:
     root = Path(str(root))
     candidates = []
     if persona_hint:
-        candidates.append(root / "instances" / str(persona_hint) / "state" / "qq_chat_history.jsonl")
-    candidates.append(root / "state" / "qq_chat_history.jsonl")
+        inst = root / "instances" / str(persona_hint)
+        candidates.append(inst / "state" / "dialog_history.jsonl")
+        candidates.append(inst / "dialogue" / "dialog_history.jsonl")
     candidates.append(root / "state" / "dialog_history.jsonl")
     rows: list[dict] = []
     for path in candidates:
@@ -57,7 +58,7 @@ def _recent_chat_lines(root, persona_hint: str = "", limit: int = 10) -> str:
                         row = json.loads(line)
                     except (TypeError, ValueError):
                         continue
-                    if persona_hint and str(row.get("source") or "") and str(row.get("source")) != "qq":
+                    if persona_hint and str(row.get("source") or "") and str(row.get("source")) != "web":
                         continue
                     rows.append(row)
         except OSError:

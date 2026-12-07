@@ -10,7 +10,7 @@ module fills the generic web-fetch gap with a 12-hour cache and works
 in any sandbox without a separate Hermes process.
 
 Boundary (matches ADR 0062 §4):
-- No writes to partner/<pkg>/ code, no QQ push, no manual_stable flip
+- No writes to partner/<pkg>/ code, no user-facing push, no manual_stable flip
 - Fetched artefacts go to share/external_cache/<source>/<sha-of-url>.json
 - Cache hit returns the same artefact, no network call
 - Failure: empty list, never raises (active learning must degrade open)

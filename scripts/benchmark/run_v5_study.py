@@ -15,7 +15,7 @@ def main() -> None:
     parser.add_argument("--instance",default="01")
     parser.add_argument("--project-id",default="partner_v5_research")
     parser.add_argument("--timeout",type=float,default=1800)
-    parser.add_argument("--channel",default="local",choices=["local","web","qq","both"])
+    parser.add_argument("--channel",default="local",choices=["local","web"])
     args=parser.parse_args(); study=Path(args.study).resolve(); load_and_validate(study)
     wrapper=PartnerBenchmarkWrapper(args.workspace)
     submission=wrapper.submit(protocol_id="v5_open_generalization_study_v1",

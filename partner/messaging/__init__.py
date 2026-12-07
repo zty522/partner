@@ -1,6 +1,6 @@
 """Messaging subsystem: asynchronous inbound handling for the engine.
 
-The QQ bridge receives a message and immediately writes it to the inbox
+The web submit path receives a message and immediately writes it to the inbox
 (fast path, never blocks the event loop on an LLM call).  A separate
 MessageAgent thread consumes the inbox, classifies each message with one
 flash model call using a rich chat context (recent conversation + runtime

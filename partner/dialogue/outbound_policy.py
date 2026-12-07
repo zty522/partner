@@ -1,4 +1,4 @@
-"""Shared policy for user-visible QQ Bot messages."""
+"""Shared policy for user-visible messages."""
 
 import json, os, time, re
 

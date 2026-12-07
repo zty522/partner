@@ -52,7 +52,7 @@ class ActivePlan:
     current_phase_index: int = 0
     phases: List[PlanPhase] = field(default_factory=list)
     last_heartbeat: str = field(default_factory=lambda: datetime.now().isoformat())
-    heartbeat_summary: str = ""  # brief summary for QQ notification
+    heartbeat_summary: str = ""  # brief summary for the web notification
 
     @property
     def current_phase(self) -> Optional[PlanPhase]:
@@ -203,7 +203,7 @@ class ActivePlanManager:
         self.save()
 
     def get_status_text(self) -> str:
-        """Human-readable status line for QQ notification."""
+        """Human-readable status line for the web notification."""
         p = self.plan
         if p.status == "idle":
             return "🟢 空闲中，等待新计划"

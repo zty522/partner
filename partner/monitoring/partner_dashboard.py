@@ -1,7 +1,7 @@
 """Deterministic single-page health dashboard for Partner.
 
 Collects evidence from systemd (service state), heartbeat.json, ProjectState,
-latest IterationReceipt, pytest results and QQ delivery receipts, then exposes
+latest IterationReceipt, pytest results and web delivery receipts, then exposes
 a single ``snapshot(workspace) -> dict`` API that CLI scripts and future
 dashboards can render as plain text or JSON.
 
@@ -104,12 +104,17 @@ def _instance_heartbeat(instance_workspace: str) -> JsonDict:
 
 
 def _delivery_state(instance_workspace: str) -> JsonDict:
-    state = _read_json(os.path.join(instance_workspace, "state", "qq_delivery_state.json"))
+    """The web workbench is the only delivery surface.
+
+    Delivery readiness is derived from the instance's runtime workspace (job
+    ledger present) instead of an external bridge hand-shake file."""
+    jobs_dir = os.path.join(instance_workspace, "state", "event_runtime", "jobs")
+    ready = os.path.isdir(jobs_dir)
     return {
-        "delivery_ready": bool(state.get("delivery_ready", False)),
-        "delivery_status": str(state.get("status") or "unknown"),
-        "delivery_error_type": str(state.get("error_type") or ""),
-        "delivery_updated_at": str(state.get("updated_at") or ""),
+        "delivery_ready": ready,
+        "delivery_status": "web_visible" if ready else "unknown",
+        "delivery_error_type": "",
+        "delivery_updated_at": "",
     }
 
 
@@ -401,7 +406,7 @@ def render_text(snapshot_data):
         )
     lines.append("")
     header = (
-        f"{'inst':<4} {'svc':<10} {'healthy':<8} {'qq':<10} {'age':<10} "
+        f"{'inst':<4} {'svc':<10} {'healthy':<8} {'web':<10} {'age':<10} "
         f"{'cycles':<8} {'crash':<6} {'pid':<7} {'proj':<8} {'status':<10}"
     )
     lines.append(header)

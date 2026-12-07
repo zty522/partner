@@ -2355,7 +2355,7 @@ Mind pool 状态：{json.dumps(pool_stats, ensure_ascii=False)[:300]}
         """Recover a user-visible LLM decision when JSON breaks on natural text.
 
         The selector sometimes writes a useful reply but forgets to escape quotes
-        inside reply_to_user. We should not drop that LLM output and leave QQ with
+        inside reply_to_user. We should not drop that LLM output and leave the user with
         only the thinking notice.
         """
         route = self._extract_selector_string_field(raw, "route")
@@ -2639,10 +2639,10 @@ Mind pool 状态：{json.dumps(pool_stats, ensure_ascii=False)[:300]}
                 title=task_title,
                 description=description,
                 priority=decision.priority,
-                tags=["qq_task", "lifeline"],
-                source="qq",
+                tags=["web_task", "lifeline"],
+                source="web",
                 sender_id=sender_id,
-                sender_name=sender_name or "QQ用户",
+                sender_name=sender_name or "网页用户",
                 event_catalog_version=decision.event_catalog_version,
                 flow_id=decision.event_flow_id,
                 flow_type=decision.event_flow_type,
