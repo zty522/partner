@@ -33,14 +33,14 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-sys.path.insert(0, "/mnt/e/work/partner")
+sys.path.insert(0, "~/partner")
 
 from partner.governance.instance_native import (
     _next_project_request_dict, load_state, save_state,
 )
 
 WORKSPACE = Path(os.environ.get("PARTNER_WORKSPACE",
-                                "/mnt/e/work/partner_workspace"))
+                                "~/partner_workspace"))
 
 INSTANCES = ["01", "02", "03", "04", "05"]
 

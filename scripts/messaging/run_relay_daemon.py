@@ -16,7 +16,7 @@ import os
 import sys
 from pathlib import Path
 
-sys.path.insert(0, "/mnt/e/work/partner")
+sys.path.insert(0, "~/partner")
 
 logging.basicConfig(
     level=logging.INFO,
@@ -24,7 +24,7 @@ logging.basicConfig(
 )
 logger = logging.getLogger("relay_daemon")
 
-WORKSPACE = Path(os.environ.get("PARTNER_WORKSPACE", "/mnt/e/work/partner_workspace"))
+WORKSPACE = Path(os.environ.get("PARTNER_WORKSPACE", "~/partner_workspace"))
 
 from partner.evolution.sprint18_relay import relay_daemon_loop
 

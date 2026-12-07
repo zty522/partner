@@ -33,12 +33,14 @@ import sys
 import time
 from pathlib import Path
 
-WORKSPACE = Path("/mnt/e/work/partner_workspace")
+WORKSPACE = Path("~/partner_workspace")
 JOBS_DIR = WORKSPACE / "state/application/jobs"
 SCRIPTS = Path("/home/os/partner_scripts")
 START_SLOT = SCRIPTS / "start_worker_slot.sh"
 STATE_FILE = Path("/tmp/worker_autoscaler_state.json")
-MIN_WORKERS = 1
+MIN_WORKERS = 1  # (2026-10-24 问题60) 空闲 1 槽：worker 数与 job 匹配，杜绝无 job 空转。
+                 # 多实例/高并发时可经 env PARTNER_RES_MIN_WORKERS 或资源治理推荐上调。
+                 # 动态调控在 [min,max] 区间按 demand(running+queued) 伸缩。
 DEBOUNCE_S = 60
 LOAD_RATIO = 0.75
 MIN_MEM_GB = 2.0
@@ -72,6 +74,31 @@ def _mem_available_gb() -> float:
     except Exception:  # noqa: BLE001
         return 0.0
     return 0.0
+
+
+def _ollama_busy() -> bool:
+    """ollama /api/ps 有加载模型即视为推理活跃（治理决策用）。失败保守返回 False。"""
+    try:
+        import urllib.request
+        base = os.getenv("PARTNER_OLLAMA_BASE_URL", "http://<ip>:11434/v1")
+        root = base[:-3] if base.endswith("/v1") else base
+        with urllib.request.urlopen(root + "/api/ps", timeout=3) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        return bool(data.get("models"))
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def _governance_recommendation() -> int | None:
+    """读 resource_governance.json 的 recommended_workers（外层治理决策优先）。"""
+    try:
+        gov = json.loads(STATE_FILE.parent.joinpath("resource_governance.json").read_text(encoding="utf-8"))
+        rec = gov.get("workers", {}).get("recommended_workers")
+        if isinstance(rec, int) and rec > 0:
+            return rec
+    except Exception:  # noqa: BLE001
+        pass
+    return None
 
 
 def _queue_depth() -> tuple[int, int]:
@@ -162,6 +189,15 @@ def main() -> int:
 
     load = _load_avg_1min()
     mem = _mem_available_gb()
+    busy = _ollama_busy()
+    # (问题50/143) 外层治理决策优先：resource_governance.json 的 recommended_workers
+    # 已综合 ollama 推理活跃/负载/内存，直接采用。
+    gov_rec = _governance_recommendation()
+    if gov_rec is not None:
+        desired = gov_rec
+    elif busy and desired > min_workers:
+        # ollama 串行推理中：多余 worker 只会等 gate 锁空转，压到 running 数
+        desired = max(min_workers, running)
     if load > LOAD_RATIO * nproc and desired > min_workers:
         desired = min_workers  # machine busy: park to the floor
     if mem < MIN_MEM_GB:
@@ -174,7 +210,7 @@ def main() -> int:
     if state.get("last_desired") == desired and now - state.get("last_action_ts", 0) < DEBOUNCE_S:
         _save_state({**state, "last_desired": desired, "last_action_ts": now})
         print(f"noop desired={desired} live={sorted(live)} running={running} queued={queued} "
-              f"load={load:.2f}/{nproc} mem={mem:.1f}G")
+              f"load={load:.2f}/{nproc} mem={mem:.1f}G busy={busy}")
         return 0
 
     started, stopped = [], []
@@ -189,7 +225,7 @@ def main() -> int:
 
     _save_state({"last_desired": desired, "last_action_ts": now})
     print(f"desired={desired} live={sorted(live)} started={started} stopped={stopped} "
-          f"running={running} queued={queued} load={load:.2f}/{nproc} mem={mem:.1f}G")
+          f"running={running} queued={queued} load={load:.2f}/{nproc} mem={mem:.1f}G busy={busy}")
     return 0
 
 

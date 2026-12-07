@@ -9,7 +9,7 @@ from partner.benchmark.wrapper import PartnerBenchmarkWrapper
 
 def main():
     ap=argparse.ArgumentParser()
-    ap.add_argument('--workspace',default='/mnt/e/work/partner_workspace')
+    ap.add_argument('--workspace',default='~/partner_workspace')
     ap.add_argument('--suite',required=True)
     ap.add_argument('--instance',default='01')
     ap.add_argument('--project-id',default='partner_v4_benchmark')

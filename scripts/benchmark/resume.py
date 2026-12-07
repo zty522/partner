@@ -31,7 +31,7 @@ def _resolve_repo_root() -> Path:
         if (cur / "pyproject.toml").exists() and (cur / "partner").exists():
             return cur
         cur = cur.parent
-    return Path("/mnt/e/work/partner")
+    return Path("~/partner")
 
 
 def main() -> int:

@@ -18,8 +18,8 @@ logger = logging.getLogger(__name__)
 # These are checked in order when the given input path doesn't exist.
 _DEFAULT_SEARCH_ROOTS: list[str] = [
     "/mnt/e/work/data/",
-    "/mnt/e/work/partner_workspace/data/",
-    "/mnt/e/work/partner_workspace/",
+    "~/partner_workspace/data/",
+    "~/partner_workspace/",
     "/data/",
     "/home/os/data/",
 ]
@@ -29,11 +29,11 @@ _DEFAULT_SEARCH_ROOTS: list[str] = [
 _AGENT_SEARCH_ROOTS: dict[str, list[str]] = {
     "cytobridge": [
         "/mnt/e/work/data/",
-        "/mnt/e/work/partner_workspace/",
+        "~/partner_workspace/",
     ],
     "cytobridge-agent": [
         "/mnt/e/work/data/",
-        "/mnt/e/work/partner_workspace/",
+        "~/partner_workspace/",
     ],
 }
 

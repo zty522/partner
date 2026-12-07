@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any
 import hashlib
 import json
@@ -151,6 +152,21 @@ def publish_lifecycle(*, workspace, ctx, lifecycle_phase: str,
         return {"ok": True, "suppressed": True, "mode": "dedicated_v4_events",
                 "reason": "v4 benchmark uses dedicated user-message Events"}
     mode = notification_mode(facts.get("intent_contract"))
+    # A flow whose final PDF was already delivered by the business
+    # ``send_pdf`` Event needs no wrap-up notification: the delivery message
+    # ("PDF 报告已生成，请查收附件") IS the completion notice, and a second
+    # generic "流程已完成" line is both redundant and a place where the LLM
+    # publish gate could mis-state the outcome.  Failures always still publish.
+    if lifecycle_phase == "flow_completed":
+        job_id = str(getattr(ctx, "job_id", "") or "")
+        if job_id:
+            try:
+                out_root = Path(str(workspace)) / "state/application/outbound"
+                if out_root.is_dir() and list(out_root.rglob(f"*{job_id}*.send_pdf.sent")):
+                    return {"ok": True, "suppressed": True, "mode": mode,
+                            "reason": "final PDF already delivered by send_pdf"}
+            except OSError:
+                pass
     if not should_publish(mode=mode, lifecycle_phase=lifecycle_phase,
                           node_id=str(facts.get("node_id") or ""),
                           is_child_flow=bool(facts.get("is_child_flow")),
@@ -173,9 +189,16 @@ def publish_lifecycle(*, workspace, ctx, lifecycle_phase: str,
                 "reason": "notification density policy"}
     token = uuid.uuid4().hex[:12]
     flow_id = f"notify_{getattr(ctx, 'job_id', 'job')}_{token}"
+    # (2026-10-24 问题62) 透传投递身份：QQ 桥接的消息携带 sender_openid
+    # （认证白名单身份），flow 通知 send 事件需要它在 params 里而非只靠 ctx，
+    # 否则 _qq_recipient 退回人名 sender_id（如 "ZLL"）被白名单拒绝。
     base = {**facts, "lifecycle_phase": lifecycle_phase,
             "notification_mode": mode,
             "notification_id": token,
+            "channel": str(getattr(ctx, "channel", "") or facts.get("channel") or ""),
+            "sender_id": str(getattr(ctx, "sender_id", "") or facts.get("sender_id") or ""),
+            "sender_openid": str(getattr(ctx, "sender_openid", "")
+                                or facts.get("sender_openid") or ""),
             "intent_contract": facts.get("intent_contract") or {}}
     composed = _run_event(workspace=workspace, ctx=ctx,
                           event_type="notification.lifecycle_compose", params=base,
@@ -190,23 +213,32 @@ def publish_lifecycle(*, workspace, ctx, lifecycle_phase: str,
     # rewrites their wording (rewrite_only) — the duplicate/too-frequent rules
     # target proactive milestone chatter, not the ack that answers the user's
     # own message.  Silently dropping the receipt reads as "没反应".
-    from partner.messaging.publish_gate import publish_gate
-    gated = publish_gate(workspace=workspace, ctx=ctx,
-                         candidate=composed.get("message") or "",
-                         facts=base,
-                         rewrite_only=(lifecycle_phase == "accepted"))
-    if not gated.get("send"):
-        return {"ok": True, "suppressed": True, "mode": mode, "stage": "gate",
-                "reason": f"llm publish gate: {gated.get('reason') or 'duplicate/too-frequent'}"}
-    if gated.get("message"):
-        composed["message"] = gated["message"]
-        composed["summary"] = gated["message"][:300]
-    reviewed = _run_event(
-        workspace=workspace, ctx=ctx, event_type="notification.lifecycle_critic",
-        params={**base, "previous": composed, "message": composed.get("message")},
-        flow_id=flow_id, node_id="critic", root_event_id=root_event_id)
-    if not reviewed.get("ok"):
-        return {"ok": False, "stage": "critic", "flow_id": flow_id, "output": reviewed}
+    # (2026-10-22, 问题54-2) accepted 回执必须零 LLM 必达：publish_gate 与 critic
+    # 都是 LLM 调用，27b 忙时让路/失败 → 本函数返回 not ok → 回执 silent drop
+    # （outbound 无记录、无异常，用户收不到"已收到"）。accepted 回执是受理快路径，
+    # 去重由"每个任务只 intake 一次"保证，compose 模板直发即可。
+    if lifecycle_phase == "accepted":
+        gated = {"send": True, "message": composed.get("message") or "",
+                 "reason": "accepted_fast_path", "gate": "bypass"}
+        reviewed = {"ok": True, "message": gated["message"], "previous": composed}
+    else:
+        from partner.messaging.publish_gate import publish_gate
+        gated = publish_gate(workspace=workspace, ctx=ctx,
+                             candidate=composed.get("message") or "",
+                             facts=base,
+                             rewrite_only=(lifecycle_phase == "accepted"))
+        if not gated.get("send"):
+            return {"ok": True, "suppressed": True, "mode": mode, "stage": "gate",
+                    "reason": f"llm publish gate: {gated.get('reason') or 'duplicate/too-frequent'}"}
+        if gated.get("message"):
+            composed["message"] = gated["message"]
+            composed["summary"] = gated["message"][:300]
+        reviewed = _run_event(
+            workspace=workspace, ctx=ctx, event_type="notification.lifecycle_critic",
+            params={**base, "previous": composed, "message": composed.get("message")},
+            flow_id=flow_id, node_id="critic", root_event_id=root_event_id)
+        if not reviewed.get("ok"):
+            return {"ok": False, "stage": "critic", "flow_id": flow_id, "output": reviewed}
     contract = dict(base.get("intent_contract") or {})
     _ec = contract.get("execution_constraints")
     constraints = dict(_ec) if isinstance(_ec, dict) else {}
@@ -231,6 +263,15 @@ def publish_lifecycle(*, workspace, ctx, lifecycle_phase: str,
     if (mode in {'audit', 'debug'} and lifecycle_phase in
             {'event_started', 'event_completed', 'flow_started', 'event_failed'}):
         channels = ['web']
+    if lifecycle_phase == "accepted":
+        # (2026-10-25, st77 实证) message_agent 受理时已立即直发"已收到"到 QQ
+        # （_process submit 成功后 _send），lifecycle accepted 再投 QQ 会形成
+        # 双回执（job_*.notification.*.sent 与 msg-*.sent 各一条、顺序不定）。
+        # accepted 生命周期通知只保留 web 事件流记录，QQ 侧由 message_agent
+        # 唯一负责。
+        channels = [c for c in channels if c != "qq"]
+        if not channels:
+            channels = ["web"]
     constraints["delivery_channels"] = channels
     contract["execution_constraints"] = constraints
     sent = _run_event(

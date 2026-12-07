@@ -75,6 +75,10 @@ def register_candidate_skill(workspace: str, payload: dict[str, Any]) -> dict[st
         ),
         "production_readiness_contract": dict(payload.get("production_readiness_contract") or {}),
         "success_criteria": success_criteria,
+        "success_criteria_expr": dict(payload.get("success_criteria_expr") or {}),
+        "evaluation_plan": dict(payload.get("evaluation_plan") or {}),
+        "derived_from_ledger": bool(payload.get("derived_from_ledger")),
+        "last_positive_gain_at": str(payload.get("last_positive_gain_at") or ""),
         "shadow_evidence": dict(payload.get("shadow_evidence") or {}),
         "promotion_decision_id": str(payload.get("promotion_decision_id") or ""),
         "rollback": str(payload.get("rollback") or "do not apply candidate"),
@@ -246,27 +250,4 @@ def project_candidate_decision(
     record["updated_at"] = now_iso()
     atomic_json(path, record)
     append_jsonl(root / "revisions.jsonl", record)
-# self_evolve_annotation: candidate_id=repair_to_pr_085e844e4714171e failure_class=planning.semantic_preflight intervention=mechanism_specific_bounded_repair
-# self_evolve_annotation: candidate_id=repair_to_pr_1da77208f413327a failure_class=lifecycle.unclosed_model_call intervention=mechanism_specific_bounded_repair
-# self_evolve_annotation: candidate_id=repair_to_pr_30979bf714da3a39 failure_class=planning.semantic_preflight intervention=mechanism_specific_bounded_repair
-# self_evolve_annotation: candidate_id=repair_to_pr_36ade5e3304ad5b4 failure_class=tool.execute_code.failed intervention=mechanism_specific_bounded_repair
-# self_evolve_annotation: candidate_id=repair_to_pr_40b511d1712b6a5b failure_class=tool.execute_code.failed intervention=mechanism_specific_bounded_repair
-# self_evolve_annotation: candidate_id=repair_to_pr_42c390a197cc5f67 failure_class=planning.semantic_preflight intervention=mechanism_specific_bounded_repair
-# self_evolve_annotation: candidate_id=repair_to_pr_4d90a8e1dd99e274 failure_class=tool.execute_code.failed intervention=mechanism_specific_bounded_repair
-# self_evolve_annotation: candidate_id=repair_to_pr_69603a654db448d4 failure_class=planning.semantic_preflight intervention=mechanism_specific_bounded_repair
-# self_evolve_annotation: candidate_id=repair_to_pr_79426daf6ea3705 failure_class=tool.molecular_diversity_benchmark.failed intervention=mechanism_specific_bounded_repair
-# self_evolve_annotation: candidate_id=repair_to_pr_801ae260bc8cea9f failure_class=tool.atomic_write_artifact.failed intervention=mechanism_specific_bounded_repair
-# self_evolve_annotation: candidate_id=repair_to_pr_95c2b09b3bccbfaf failure_class=runtime.timeout intervention=mechanism_specific_bounded_repair
-# self_evolve_annotation: candidate_id=repair_to_pr_b17a07394633c3a9 failure_class=tool.atomic_write_artifact.failed intervention=mechanism_specific_bounded_repair
-# self_evolve_annotation: candidate_id=repair_to_pr_f7923034ac33acdc failure_class=tool.extract.failed intervention=mechanism_specific_bounded_repair
-# self_evolve_annotation: candidate_id=repair_to_pr_10ebfabea00260c4 failure_class=tool.atomic_http_get.failed intervention=mechanism_specific_bounded_repair
-# self_evolve_annotation: candidate_id=repair_to_pr_129104a43a95216f failure_class=planning.semantic_preflight intervention=mechanism_specific_bounded_repair
-# self_evolve_annotation: candidate_id=repair_to_pr_1d5ec10869634030 failure_class=tool.molecular_diversity_benchmark.failed intervention=mechanism_specific_bounded_repair
-# self_evolve_annotation: candidate_id=repair_to_pr_24b167277d4d31f4 failure_class=planning.semantic_preflight intervention=mechanism_specific_bounded_repair
-# self_evolve_annotation: candidate_id=repair_to_pr_25f739141263917c failure_class=planning.semantic_preflight intervention=mechanism_specific_bounded_repair
-# self_evolve_annotation: candidate_id=repair_to_pr_2a4a11789d7c11da failure_class=planning.semantic_preflight intervention=mechanism_specific_bounded_repair
-# self_evolve_annotation: candidate_id=repair_to_pr_54633dc223e399b3 failure_class=planning.semantic_preflight intervention=mechanism_specific_bounded_repair
-# self_evolve_annotation: candidate_id=repair_to_pr_7d25f5da369f089 failure_class=tool.atomic_write_artifact.failed intervention=mechanism_specific_bounded_repair
-# self_evolve_annotation: candidate_id=repair_to_pr_89a7c12175b088bd failure_class=planning.semantic_preflight intervention=mechanism_specific_bounded_repair
-# self_evolve_annotation: candidate_id=repair_to_pr_f3a0087a9efc332b failure_class=planning.semantic_preflight intervention=mechanism_specific_bounded_repair
     return record

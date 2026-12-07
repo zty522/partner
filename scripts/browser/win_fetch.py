@@ -2,7 +2,7 @@
 """Windows-side login-state browser fetcher for Partner (xiaohongshu etc.).
 
 Runs on Windows with system Edge (msedge channel) + the dedicated logged-in
-profile (C:\\Users\\zty12\\partner_profile), so it uses the Windows network
+profile (C:\\Users\\<local-user>\\partner_profile), so it uses the Windows network
 stack, real Edge fingerprints and the user's login state.  WSL-side Partner
 invokes this script via WSL interop:
 

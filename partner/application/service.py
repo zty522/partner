@@ -925,6 +925,13 @@ class PartnerApplicationService:
         # schema. Structured fields remain authoritative when both are given.
         inferred_duration = _duration_constraints_from_text(clean)
         incoming_constraints = {**inferred_duration, **incoming_constraints}
+        # Two-layer engine: progress spam is avoided by the publish_gate LLM
+        # rewrite + notify decision inside delivery.py, NOT by suppressing the
+        # final delivery.  (2026-10-22) 用户任务必须投递最终交付（总结/PDF）：
+        # 此前默认 suppress=True 导致内层不投、外层 monitor 又只在有问题时投，
+        # 用户 QQ 永远收不到运行结果。普通任务默认投递，benchmark/实验等
+        # 审计类调用可显式传 suppress_user_delivery=True。
+        incoming_constraints.setdefault("suppress_user_delivery", False)
         # Explicit slash syntax is a transport-level flag, not an LLM intent
         # guess.  Web/API callers should prefer mode=benchmark plus the same
         # structured fields.
@@ -1127,7 +1134,12 @@ class PartnerApplicationService:
         # 路由兜底（修复③）：含执行型意图的消息绝不允许落到 direct_answer 同步
         # 快速路径——01 复盘实锤：任务"调研文献"被切到 direct_answer flow，LLM 在
         # 未执行前直接引用历史 job 结论回答"做不了"。纯问答/进展查询除外。
-        if route == "direct_answer" and not workstream_type:
+        # v8 修复：workstream_type 在 1130 行被引用时尚未从 intent_contract 赋值
+        # （该变量 1329 行才定义），direct_answer 路径触发 UnboundLocalError 崩溃
+        # （测试 test_project_classifier 两个用例实证）。改用 synth_sem/payload 的
+        # 流类型字段，未标记执行型流时再走执行型意图正则兜底。
+        _ws_type = str(synth_sem.get('workstream_type') or payload.get('workstream_type') or '')
+        if route == "direct_answer":
             _exe = re.search(
                 r"调研|文献|论文|讲解|分析|看看|查看|了解|改进|修复|运行|执行|扫描|检查|总结|报告|学习|研究|阅读|设计|开发|编写|部署|测试",
                 clean or "", re.I | re.S)
@@ -1251,7 +1263,8 @@ class PartnerApplicationService:
         _explain_only = str(synth_sem.get('workstream_type') or '') == 'research_explain'
         if (persona_hint in cycle_policy.get('instances', [])
                 and dispatch_target not in {'browser_video_learning', 'xhs_authoring', 'direct_answer'}
-                and not _explain_only):
+                and not _explain_only
+                and str(synth_sem.get('workstream_type') or '') == 'self_improvement'):
             defaults = {'evolution_cycle': True,
                         'evolution_apply': cycle_policy.get('apply') is True,
                         'action_seconds': cycle_policy.get('action_seconds', 300)}
@@ -1338,6 +1351,68 @@ class PartnerApplicationService:
                          else 'benchmark_experiment')
         elif read_link_request:
             flow_name = 'content_read_reply'
+        elif (re.search(r'项目数据根|results/[A-Za-z0-9_./-]+|读取.{0,20}\.csv|读取.{0,20}CSV'
+                        r'|计算.{0,30}(MAE|RMSE|指标|误差|对照表)', clean or '', re.I)
+              and not re.search(r'讲一讲|解释一下|是什么意思|科普|介绍.{0,6}(概念|原理)|'
+                                r'怎么理解|举.{0,4}例子|教学', clean or '', re.I)):
+            # (2026-10-29 SPEED_8c 实证) 本地数据计算任务确定性路由：用户明确点名
+            # 项目数据文件（results/...csv）并要求计算指标（MAE/RMSE/误差对照），
+            # 属于项目迭代执行，不是讲解/调研。此前这类请求被意图审议 LLM 判成
+            # workstream_type=research_explain → 走无 execute 的讲解快路径，
+            # 两轮 SPEED_8/8b execute 均空转检索、不读 CSV。显式模式优先
+            # （research_explain 由调用方指定时尊重）；否则强制 project_iteration。
+            if mode != 'research_explain':
+                intent_contract['workstream_type'] = 'project_iteration'
+                flow_name = 'project_iteration'
+                dispatch_target = (project_id or
+                                   (dispatch_target if dispatch_target not in {'', 'direct_answer', 'research_explain'}
+                                    else '') or
+                                   persona_hint or 'project_iteration')
+            else:
+                flow_name = 'research_explain'
+                dispatch_target = dispatch_target or 'research_explain'
+        elif re.search(
+                r'主动学习|学习.{0,10}(落地|借鉴|吸收|改进)|读一读.{0,10}(落地|借鉴)'
+                r'|学习.{0,8}(论文|文献|项目|文章|开源).{0,10}(落地|借鉴|吸收|改进)',
+                clean or ''):
+            # v9（问题31 02/03 实证）：确定性学习意图路由。LLM intent synthesis
+            # 不稳定——"主动学习 XX 并落地到咱们项目"常被误判为 workstream_type=
+            # project_research，从而进入 project_research_cycle（CYCLE，无学习环节）
+            # 导致主动学习 required=false 未执行、业务轮 failed。显式学习意图强制走
+            # learning_improvement_cycle（自带 source_retrieve→local_read→judge→
+            # learning_settlement→transfer_mapping 内建落地的完整闭环）。
+            intent_contract['workstream_type'] = 'active_learning'
+            intent_contract['execution_constraints'] = intent_contract.get('execution_constraints') or {}
+            intent_contract['execution_constraints']['evolution_cycle'] = False
+            flow_name = 'learning_improvement_cycle'
+            dispatch_target = dispatch_target or 'partner_learning_improvement'
+        elif re.search(
+                r'调研|文献|论文|最新进展|代表性论文|综述|盘点|前沿|进展',
+                clean or '') and not re.search(
+                r'学习|读一读|吸收|借鉴|落地|改进|做成|实现|修复|部署',
+                clean or ''):
+            # v10（2026-10-25 st75 实证）：纯调研/文献类文字任务不应走 27 节点
+            # project_iteration 主 flow（execute 无源先跑、execute 内 LLM 自主
+            # 搜索不受年份剥离保护、主 flow"零检索"消息与子 flow 检索结果矛盾、
+            # PDF 证据被旧 job 污染）。直接走 research_explain 快路径：
+            # source_retrieve（新代码年份剥离）→ LLM 总结 → 发消息 →
+            # LLM 生成 PDF → 发 PDF。显式学习意图（吸收/借鉴/落地）仍走
+            # learning_improvement_cycle。
+            # v11（2026-10-25 问题80 遗留1）：显式 mode='project_iteration'
+            # （调用方/用户在 Web/QQ/CLI 明确指定推进项目迭代）优先级高于
+            # 消息关键词快路径——"继续推进X项目并调研文献"这类混合任务含
+            # 调研/文献字样但本质是项目迭代，若走 research_explain 则四性
+            # 续轮、execute 落地全部丢失（st82 实证 route=research_explain
+            # 只产出讲解不迭代）。
+            if mode == 'project_iteration':
+                flow_name = 'project_iteration'
+                dispatch_target = dispatch_target or 'project_iteration'
+            else:
+                intent_contract['workstream_type'] = 'research_explain'
+                intent_contract['execution_constraints'] = intent_contract.get('execution_constraints') or {}
+                intent_contract['execution_constraints']['evolution_cycle'] = False
+                flow_name = 'research_explain'
+                dispatch_target = dispatch_target or 'research_explain'
         elif (user_urls or user_local_paths) and re.search(
                 r'看一看|了解一下|讲解|介绍|调研|在做什么|干什么|是什么|总结一下',
                 clean or '') and not re.search(
@@ -1711,8 +1786,34 @@ class PartnerApplicationService:
 
 
 def _intent_ctx(root, persona_hint, project_id, channel, sender_id):
-    """Context for intent events. Must carry a DirectAdapter for cognitive Events."""
-    from partner.adapters.adapter import DirectAdapter
+    """Context for intent events. Adapter follows the workspace agent config
+    (backend/model/provider), so the intent enrichment path uses the same
+    backend as the runtime (e.g. ollama_lite) instead of always DirectAdapter."""
+    from pathlib import Path as _Path
+    from partner.adapters.adapter import create_adapter
+
+    def _agent_cfg(ws):
+        p = _Path(str(ws)).expanduser().resolve()
+        if p.name == "instances":
+            p = p.parent.parent
+        for rel in ("config/partner_config.json", "partner_config.json",
+                    "00_config/partner_config.json"):
+            try:
+                data = json.loads((p / rel).read_text(encoding="utf-8"))
+                if isinstance(data.get("agent"), dict):
+                    return dict(data["agent"])
+            except (OSError, TypeError, ValueError):
+                continue
+        return {}
+
+    agent = _agent_cfg(str(root))
+    backend = str(agent.get("backend") or "direct")
+    model = agent.get("model")
+    provider = agent.get("provider")
+    try:
+        adapter = create_adapter(backend, str(root), model=model, provider=provider)
+    except TypeError:
+        adapter = create_adapter(backend, str(root))
     class _Stub:
         pass
     ctx = _Stub()
@@ -1723,7 +1824,7 @@ def _intent_ctx(root, persona_hint, project_id, channel, sender_id):
     ctx.channel = channel or ""
     ctx.sender_id = sender_id or ""
     ctx.intake_instance_id = persona_hint or ""
-    ctx.adapter = DirectAdapter(workspace_path=str(root))
+    ctx.adapter = adapter
     ctx.event_deadline = None
     return ctx
 

@@ -103,6 +103,32 @@ def settlement(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
 def route(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
     settled = _semantic(params, "core_settlement")
     raw = settled.get("trigger_evidence") if isinstance(settled.get("trigger_evidence"), dict) else {}
+    outputs = _outputs(params)
+    reflect = outputs.get("reflect") if isinstance(outputs.get("reflect"), dict) else {}
+    sem = reflect.get("semantic_output") if isinstance(reflect.get("semantic_output"), dict) else {}
+    next_candidates = []
+    if sem.get("next_question"):
+        next_candidates.append({"goal": str(sem["next_question"]), "source": "verified_reflection"})
+    # (2026-10-30 v2) 执行证据闭包：execute 已产出真实业务文件且 verify 通过时，
+    # 本轮科学目标已经执行到位，剩余工作只有交付物（图/PDF/报告），强制收敛到
+    # continue_project，覆盖 settlement trigger_evidence 中 LLM 对 epistemic_gap /
+    # external_evidence_can_resolve 的过度触发（实证：本地计算轮被误判
+    # ACTIVE_LEARNING，白开一轮外部检索 flow 拖长整轮）。执行证据优先于软布尔。
+    ex = outputs.get("execute") if isinstance(outputs.get("execute"), dict) else {}
+    ex_ok = bool(ex.get("ok")) or ex.get("status") == "completed"
+    ex_files = [f for f in (ex.get("files") or []) if isinstance(f, str)]
+    v = outputs.get("verify") if isinstance(outputs.get("verify"), dict) else {}
+    vs = v.get("semantic_output") if isinstance(v.get("semantic_output"), dict) else {}
+    if ex_ok and ex_files and (vs.get("verified") is not False):
+        return {"ok": True, "status": "completed",
+                "summary": "execute 已产出真实业务文件且核验通过，收敛到交付物路径",
+                "semantic_output": {"primary_route": "continue_project", "side_routes": [],
+                                    "reason": ("execute 已产出真实业务文件且核验未否定本轮目标；"
+                                               "剩余工作仅为生成图/PDF/报告交付物，外部检索无增益，"
+                                               "收敛到报告路径而非 active_learning（证据驱动确定性闭包）"),
+                                    "jev_agrees": None,
+                                    "next_event_candidates": next_candidates},
+                "next_event_candidates": next_candidates}
     if not raw:
         return {"ok": True, "status": "completed", "summary": "missing trigger evidence; waiting",
                 "semantic_output": {"primary_route": "waiting", "side_routes": [],
@@ -113,12 +139,6 @@ def route(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
     judgment_row = _semantic(params, "core_jev").get("judgment") or {}
     judgment = judgment_from_dict(judgment_row) if judgment_row else None
     decision = route_next(evidence, judgment)
-    outputs = _outputs(params)
-    reflect = outputs.get("reflect") if isinstance(outputs.get("reflect"), dict) else {}
-    sem = reflect.get("semantic_output") if isinstance(reflect.get("semantic_output"), dict) else {}
-    next_candidates = []
-    if sem.get("next_question"):
-        next_candidates.append({"goal": str(sem["next_question"]), "source": "verified_reflection"})
     return {"ok": True, "status": "completed", "summary": decision.reason,
             "semantic_output": {"primary_route": decision.route.value, "side_routes": [],
                                 "reason": decision.reason, "jev_agrees": decision.jev_agrees,

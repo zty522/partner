@@ -22,9 +22,9 @@ from .storage import append_jsonl, atomic_json, safe_id, workspace_root
 
 
 _ALLOWED_SOURCE_ROOTS = (
-    Path("/mnt/e/work/partner_workspace/external/code"),
-    Path("/mnt/e/work/partner_workspace/external/literature"),
-    Path("/mnt/e/work/partner"),
+    Path("~/partner_workspace/external/code"),
+    Path("~/partner_workspace/external/literature"),
+    Path("~/partner"),
 )
 _STOPWORDS = {
     "a", "an", "and", "are", "as", "at", "be", "by", "for", "from", "how",

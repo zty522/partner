@@ -23,7 +23,7 @@
     "description_for_planner": "【生信】通路富集分析专用Agent（ORA/过表达分析）。输入：差异基因列表（文件路径或逗号分隔字符串）+ 基因集库（默认 KEGG_2021_Human）。输出：enrichment_report.md（中文报告：显著通路表）+ enrichment_results.csv（全量）。参数: genes=基因列表文件路径或逗号分隔字符串, gene_set=Enrichr基因集库名, output=输出目录。预计耗时 1-5 分钟（取决于 Enrichr API）。",
     "command": "/home/os/miniconda3/envs/cytobridge/bin/python",
     "preamble_args": [
-      "/mnt/e/work/partner/partner/agents/wrappers/enrichment_wrapper.py",
+      "~/partner/partner/agents/wrappers/enrichment_wrapper.py",
       "--output",
       "{output}"
     ],

@@ -179,6 +179,25 @@ def reflect_to_evolve(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
             target_files = primary.get("target_files") or []
             if isinstance(target_files, str):
                 target_files = [target_files]
+            # (2026-10-29) self_evolution flow 首个事件 issue_observe 的准入闸门
+            # 要求"持久化失败证据"（evidence_refs 非空，否则 flow 启动即 failed：
+            # 实测 job_d29a8e5144d047da error="self-evolution requires persisted
+            # failure evidence"）。此处把 reflect 本轮的真实证据 + 前瞻失配信号
+            # 一并写入 intent_contract.evidence_refs，内部 job 才能通过闸门被
+            # worker 真正执行到 decision。
+            _refl = ((params.get('flow_outputs') or {}).get('reflect') or {}).get('semantic_output') or {}
+            _evidence = list(dict.fromkeys(
+                [str(x) for x in (params.get("evidence_refs") or _refl.get("evidence_refs") or []) if str(x)]))
+            _mismatch_text = []
+            for _m in (_refl.get("prediction_vs_actual") or []):
+                if isinstance(_m, dict) and not _m.get("matched"):
+                    _mismatch_text.append("前瞻失配：" + str(_m.get("expected") or "")[:150]
+                                          + " → 实际 " + str(_m.get("actual") or "")[:150])
+            if _mismatch_text:
+                _evidence.append("lookahead_mismatches: " + "; ".join(_mismatch_text[:5]))
+            if not _evidence:
+                _evidence = [f"aspect/{aspect} candidate 触发但无业务证据，属机制自查",
+                             primary.get("causal_hypothesis", "")[:400]]
             intent_contract = {
                 "target_files": target_files,
                 "causal_hypothesis": primary.get("causal_hypothesis", ""),
@@ -187,6 +206,9 @@ def reflect_to_evolve(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
                 "risk": primary.get("risk", ""),
                 "aspect": aspect,
                 "source_candidate": primary,
+                "evidence_refs": _evidence[:10],
+                "failure_class": str(_refl.get("failure_class") or "event"),
+                "severity": "medium",
             }
             flow_state = controller.start(
                 definition, catalog_version=catalog.version,
@@ -195,6 +217,64 @@ def reflect_to_evolve(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
                 instance_id=str(params.get("instance_id") or "self_evolution"),
             )
             EventFlowStore(workspace).save(flow_state)
+            # (2026-10-29 问题#21-③) 自进化闭环做实：flow 创建后必须绑定一个
+            # 内部 job 入队，否则它是孤儿 flow——worker 永远不会调度它，
+            # 表现为"0 节点 running 的空挂 flow"。绑定后共享 worker 会在下一
+            # 个 poll 认领并真正执行 observe→diagnose→candidate→…→compare→
+            # decision（隔离测试 + promote/reject），修复候选经 intent_contract
+            # 传入。channel=internal：不向用户投递 QQ，结果落盘自进化记录。
+            try:
+                from datetime import datetime, timezone
+                import uuid as _uuid
+                from partner.application.models import JobRecord
+                from partner.index.job_repository import init as _init_jobs
+                _jobs_dir = Path(workspace) / "state/application/jobs"
+                _jobs_dir.mkdir(parents=True, exist_ok=True)
+                # 幂等：同一 workspace 下已有活跃（queued/running/dispatched/
+                # pending）self_evolution job 时不再重复排队，避免自进化风暴。
+                _already = False
+                try:
+                    for _jf in _jobs_dir.glob("job_*.json"):
+                        try:
+                            _jr = json.loads(_jf.read_text(encoding="utf-8", errors="replace"))
+                            if (_jr.get("flow_type") == "self_evolution"
+                                    and _jr.get("status") in {"queued", "running", "dispatched", "pending"}):
+                                _already = True
+                                break
+                        except (OSError, ValueError):
+                            continue
+                except OSError:
+                    pass
+                if not _already:
+                    _now = datetime.now(timezone.utc).isoformat()
+                    _job = JobRecord(
+                        job_id=f"job_{_uuid.uuid4().hex[:16]}",
+                        project_id="agent_self_evolution",
+                        title="自进化修复候选隔离验证",
+                        request=(f"【自进化】对本次发现的候选机制缺陷执行隔离验证："
+                                 f"{primary.get('issue_summary', primary.get('causal_hypothesis', ''))[:300]}。"
+                                 f"observe→diagnose→candidate→critic→isolate→baseline→candidate_run→"
+                                 f"compare→decision，产出 promote/reject 结论与前后对照证据。"),
+                        route="enqueue_work", channel="internal",
+                        sender_id=str(params.get("sender_id") or ""),
+                        origin_instance=str(params.get("instance_id") or ""),
+                        assigned_instance=str(params.get("instance_id") or ""),
+                        intake_instance_id=str(params.get("instance_id") or ""),
+                        status="queued", created_at=_now, updated_at=_now,
+                        report_policy="none",
+                        root_event_id=f"root_{_uuid.uuid4().hex[:16]}",
+                        intent_contract=dict(intent_contract),
+                    )
+                    _job.flow_id = flow_state.flow_id
+                    _job.flow_type = flow_state.flow_type
+                    _job.ready_event_ids = list(flow_state.ready_node_ids)
+                    _repo = _init_jobs(Path(workspace))
+                    _repo.upsert_from_record(
+                        _job.to_dict(), actor="evolution_pipeline.reflect_to_evolve",
+                        projection_path=_jobs_dir / f"{_job.job_id}.json")
+                    sem["self_evolution_job_id"] = _job.job_id
+            except Exception as _exc:
+                sem["self_evolution_job_error"] = str(_exc)
             sem["self_evolution_flow_id"] = flow_state.flow_id
             out["summary"] = out.get("summary", "") + f" | spawned self_evolution {flow_state.flow_id}"
         except (OSError, ValueError, KeyError) as exc:

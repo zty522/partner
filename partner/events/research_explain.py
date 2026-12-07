@@ -176,8 +176,16 @@ def report_pdf(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
                 "## 改进建议\n" + "\n".join(f"- {r}" for r in recs[:5]))
     working = Path(str(getattr(ctx, "working_dir", "") or getattr(ctx, "project_dir", "") or "."))
     working.mkdir(parents=True, exist_ok=True)
-    title = str(params.get("chinese_filename") or "调研与改进建议报告").removesuffix(".md")
-    path = working / f"{title}.md"
+    # (2026-10-25 问题83c) 文件名跟随 LLM 生成的正文标题（直接点出对象与
+    # 结论），不再固定"调研与改进建议报告"；PDF 渲染端用同一标题命名。
+    import re as _re
+    _heading = _re.search(r'^#\s+(.+)$', body, _re.M)
+    title = (_heading.group(1).strip() if _heading else
+             str(params.get("chinese_filename") or "调研与改进建议报告")).removesuffix(".md")
+    safe_title = _re.sub(r'[<>:"/\\|?*\u0000-\u001f]', '', title).strip().strip('.')[:60]
+    if not safe_title:
+        safe_title = '调研与改进建议报告'
+    path = working / f"{safe_title}.md"
     path.write_text(body.strip() + "\n", encoding="utf-8")
     return {"ok": True, "status": "completed", "path": str(path), "files": [str(path)],
             "content": body, "summary": "调研讲解 PDF 报告草稿已形成", "token_usage": usage}

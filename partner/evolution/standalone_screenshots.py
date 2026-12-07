@@ -29,8 +29,8 @@ def _get_screenshots_dir() -> str:
 
 
 SCREENSHOTS_DIR = _get_screenshots_dir()
-HERMES_DIR = "/mnt/e/work/partner_workspace/external_repos/hermes/out/renderer"
-OPENCLAW_DIR = "/mnt/e/work/partner_workspace/external_repos/openclaw/dist"
+HERMES_DIR = "~/partner_workspace/external_repos/hermes/out/renderer"
+OPENCLAW_DIR = "~/partner_workspace/external_repos/openclaw/dist"
 
 
 def _find_free_port(start=5173) -> int:
@@ -112,13 +112,13 @@ def capture_all() -> dict:
 import sys, os
 os.environ["QT_QPA_PLATFORM"] = "offscreen"
 os.environ.pop("DISPLAY", None)
-sys.path.insert(0, "/mnt/e/work/partner")
+sys.path.insert(0, "~/partner")
 # 2026-09-17: PySide6 desktop GUI has been retired.
 raise RuntimeError("standalone_screenshots depends on PySide6 desktop_gui which has been retired; see docs/operations/gui_tui_retirement_checklist.md")
 app = QApplication(sys.argv)
 try:
     pass  # raised above
-    win = PartnerWorkspaceWindow(os.environ.get("PARTNER_WORKSPACE", "/mnt/e/work/partner_workspace"))
+    win = PartnerWorkspaceWindow(os.environ.get("PARTNER_WORKSPACE", "~/partner_workspace"))
     win.resize(1280, 900)
     win.show()
     from PySide6.QtCore import QTimer, QEventLoop

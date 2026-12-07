@@ -25,7 +25,7 @@
     "description_for_planner": "【生信】变异位点分析专用Agent（bcftools 1.19）。输入：VCF 文件路径。输出：variant_report.md（中文报告：样本数/位点数/SNP/Indel 统计）+ filtered.vcf.gz（按 QUAL/DP 过滤后）。参数: vcf=VCF文件路径, output=输出目录, min_qual=最低质量(默认20), min_dp=最低深度(默认10)。预计耗时 1-5 分钟。",
     "command": "/home/os/miniconda3/bin/python3",
     "preamble_args": [
-      "/mnt/e/work/partner/partner/agents/wrappers/bcftools_wrapper.py",
+      "~/partner/partner/agents/wrappers/bcftools_wrapper.py",
       "--output",
       "{output}"
     ],
@@ -37,7 +37,7 @@
     "inject_llm_credentials": false
   },
   "timeout": 900,
-  "health_check_cmd": "/mnt/e/work/partner_workspace/external/tools/bcftools/usr/bin/bcftools --version",
+  "health_check_cmd": "~/partner_workspace/external/tools/bcftools/usr/bin/bcftools --version",
   "install_info": {
     "method": "apt_local",
     "package": "bcftools 1.19 + libhts3t64",

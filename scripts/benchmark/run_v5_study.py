@@ -10,7 +10,7 @@ from partner.benchmark.wrapper import PartnerBenchmarkWrapper
 
 def main() -> None:
     parser=argparse.ArgumentParser()
-    parser.add_argument("--workspace",default="/mnt/e/work/partner_workspace")
+    parser.add_argument("--workspace",default="~/partner_workspace")
     parser.add_argument("--study",required=True)
     parser.add_argument("--instance",default="01")
     parser.add_argument("--project-id",default="partner_v5_research")

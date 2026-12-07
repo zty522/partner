@@ -101,7 +101,7 @@ def migrate_02(root: Path) -> list[dict]:
 
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--workspace-root", default="/mnt/e/work/partner_workspace")
+    parser.add_argument("--workspace-root", default="~/partner_workspace")
     args = parser.parse_args()
     root = Path(args.workspace_root).expanduser().resolve()
     results = {"01": migrate_01(root), "02": migrate_02(root)}

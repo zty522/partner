@@ -52,7 +52,7 @@ def _git_head():
     try:
         import subprocess
         r = subprocess.run(["git", "rev-parse", "--short", "HEAD"],
-                           cwd="/mnt/e/work/partner", capture_output=True, text=True, timeout=5)
+                           cwd="~/partner", capture_output=True, text=True, timeout=5)
         if r.returncode == 0:
             return r.stdout.strip()
     except Exception:

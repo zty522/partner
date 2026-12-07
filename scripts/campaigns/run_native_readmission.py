@@ -67,7 +67,7 @@ def loop(root: Path, interval: float) -> None:
 
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--workspace", default="/mnt/e/work/partner_workspace")
+    parser.add_argument("--workspace", default="~/partner_workspace")
     parser.add_argument("--interval", type=float, default=20)
     parser.add_argument("--once", action="store_true")
     args = parser.parse_args()

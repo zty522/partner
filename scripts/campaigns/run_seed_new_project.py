@@ -25,8 +25,8 @@ logging.basicConfig(level=logging.INFO,
                     format="%(asctime)s seed_project %(levelname)s %(message)s")
 logger = logging.getLogger("seed_project")
 
-sys.path.insert(0, "/mnt/e/work/partner")
-WORKSPACE = Path(os.environ.get("PARTNER_WORKSPACE", "/mnt/e/work/partner_workspace"))
+sys.path.insert(0, "~/partner")
+WORKSPACE = Path(os.environ.get("PARTNER_WORKSPACE", "~/partner_workspace"))
 
 
 PROJECTS = {
@@ -51,8 +51,8 @@ PROJECTS = {
         "instructions": (
             "读 hermes-agent 与 partner 代码 + 写新 skill 与 event：\n"
             "1. atomic_inspect_file 读 /home/os/.hermes/hermes-agent/skills/ 至少 1 个 SKILL.md, "
-            "读 /mnt/e/work/partner/partner/evolution/decision_loop.py 至少 200 行, "
-            "读 /mnt/e/work/partner/partner/mind/executor.py 至少 200 行。\n"
+            "读 ~/partner/partner/evolution/decision_loop.py 至少 200 行, "
+            "读 ~/partner/partner/mind/executor.py 至少 200 行。\n"
             "2. atomic_write_file:share/projects/hermes_partner_explore/project_brief.md ≥ 500 字 "
             "总结 hermes-agent 当前能力 + partner 当前 event 集合。\n"
             "3. atomic_write_file:share/skills/<new_skill_name>/SKILL.md (新建 SKILL.md, "

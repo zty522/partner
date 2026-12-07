@@ -32,8 +32,18 @@ def _regression_folder(ctx: Any) -> Path:
     return base / REGRESSION_DIR / job
 
 
-def _jobs_db() -> str:
-    cands = glob.glob("/home/os/.local/share/partner/runtime/*/jobs.db")
+def _jobs_db(workspace_root: str = "") -> str:
+    # Prefer the SQLite index that belongs to this workspace when one exists;
+    # the global /home/os/.local/share/partner/runtime/* glob can point at a
+    # stale runtime dir (dozens accumulate across restarts), which made
+    # regression_track poll a different database than the one that owns the job.
+    if workspace_root:
+        local = sorted(
+            glob.glob(str(Path(workspace_root) / "**" / "jobs.db"), recursive=True),
+            key=os.path.getmtime)
+        if local:
+            return str(local[-1])
+    cands = glob.glob("~/partner_workspace/state/runtime/*/jobs.db")
     return max(cands, key=os.path.getmtime) if cands else ""
 
 
@@ -227,7 +237,7 @@ def track_regression(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
         deadline = time.time() + int(params.get("regression_track_seconds") or 5400)
     seen_rounds = set(str(r) for r in st.get("seen_rounds") or [])
     live_supervision = list(st.get("live_supervision") or [])
-    db = _jobs_db()
+    db = _jobs_db(str(getattr(ctx, "workspace", "") or ""))
     ws = Path(str(getattr(ctx, "workspace", "") or ""))
     poll_window = int(params.get("regression_poll_seconds") or 260)
     remaining = max(0, deadline - time.time())
@@ -235,8 +245,18 @@ def track_regression(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
     status = str(st.get("last_status") or "queued")
     new_rounds = 0
     while time.time() < poll_until:
+        # The JSON projection under state/application/jobs/ is the
+        # authoritative status (operators cancel a job by rewriting it there).
+        # The SQLite index is only a fallback — polling a stale runtime db used
+        # to keep regression_track spinning until the deadline after a cancel.
+        projection = ws / "state" / "application" / "jobs" / f"{job_id}.json"
         try:
-            if db:
+            if projection.is_file():
+                pj = json.loads(projection.read_text(encoding="utf-8"))
+                pst = str(pj.get("status") or "")
+                if pst:
+                    status = pst
+            elif db:
                 con = sqlite3.connect(db)
                 row = con.execute("select status from jobs where job_id=?", (job_id,)).fetchone()
                 con.close()
@@ -316,7 +336,7 @@ def benchmark_gate(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
             r = subprocess.run(
                 ["/home/os/miniconda3/bin/python", "-m", "pytest", suite,
                  "-q", "--no-header", "-x"],
-                cwd="/mnt/e/work/partner", capture_output=True, text=True, timeout=1800)
+                cwd="~/partner", capture_output=True, text=True, timeout=1800)
             passed = r.returncode == 0
             results.append({"suite": suite, "passed": passed,
                             "tail": r.stdout.strip().splitlines()[-1][:160] if r.stdout.strip() else ""})
@@ -335,10 +355,12 @@ def benchmark_gate(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
 
 DEFINITIONS = [
     EventDefinition("autoevolution.trigger_regression", "evolution",
-                    "投递一个有界回归任务给兄弟实例并记录 job（evolution_cycle=False 防递归）", trigger_regression),
+                    "投递一个有界回归任务给兄弟实例并记录 job（evolution_cycle=False 防递归）", trigger_regression,
+                    timeout_seconds=900),
     EventDefinition("autoevolution.track_regression", "evolution",
                     "分段轮询回归任务到终态（300s 事件窗口内让出事件循环，持久化追踪状态跨次续跑）并实时监督每轮", track_regression,
                     timeout_seconds=300, max_attempts=30),
     EventDefinition("autoevolution.benchmark_gate", "evolution",
-                    "候选源码落地后跑仓库级基准套件作为确定性门", benchmark_gate),
+                    "候选源码落地后跑仓库级基准套件作为确定性门", benchmark_gate,
+                    timeout_seconds=1800),
 ]

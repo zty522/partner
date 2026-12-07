@@ -13,12 +13,27 @@ def _workspace(ctx: Any) -> str:
 
 
 def context_recall(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
-    value = EventMemory(_workspace(ctx)).recall(
-        project_id=str(params.get("project_id") or ""), query=str(params.get("query") or ""),
-        limit=max(1, min(20, int(params.get("limit") or 8))),
-    )
-    return {"ok": True, "status": "completed", "semantic_output": value,
-            "summary": f"召回 {len(value['observations'])} 条相关经验、{len(value['active_habits'])} 条已激活习惯"}
+    # (2026-10-30) 降级硬闸：记忆召回是增强而非硬依赖。stream_projection.sync
+    # 在 drvfs/9p 挂载上偶发 database is locked（2026-10-30 实证：recall 一失败
+    # 整轮 project_iteration 直接 failed，全轮白跑）。锁风暴下返回空召回继续，
+    # 代价远小于整轮失败；锁竞争由 WAL+重试缓解。
+    try:
+        value = EventMemory(_workspace(ctx)).recall(
+            project_id=str(params.get("project_id") or ""), query=str(params.get("query") or ""),
+            limit=max(1, min(20, int(params.get("limit") or 8))),
+        )
+        return {"ok": True, "status": "completed", "semantic_output": value,
+                "summary": f"召回 {len(value['observations'])} 条相关经验、{len(value['active_habits'])} 条已激活习惯"}
+    except Exception as exc:
+        if 'locked' in str(exc).lower():
+            # 降级分支不再依赖 Journal（partner/runtime/journal 不存在且接口不匹配），
+            # 锁竞争时直接返回空召回继续，日志非硬依赖。
+            return {"ok": True, "status": "completed", "degraded_reason": str(exc)[:300],
+                    "semantic_output": {"observations": [], "active_habits": [],
+                                        "lessons": [], "notes": [],
+                                        "degraded": "locked"},
+                    "summary": "记忆召回因锁竞争降级为空（不影响本轮执行）"}
+        raise
 
 
 def semantic_update(kind: str):

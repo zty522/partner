@@ -77,7 +77,7 @@ def scan_log(workspace: str, hours: int = 24) -> dict:
 def scan_all_instances(base_workspace: str = None) -> dict:
     """Scan all instance logs and produce a consolidated report."""
     if base_workspace is None:
-        base_workspace = "/mnt/e/work/partner_workspace/instances"
+        base_workspace = "~/partner_workspace/instances"
     
     results = {}
     all_ok = 0

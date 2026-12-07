@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from pathlib import Path
 from typing import Any
+import hashlib
 import json
 import os
 import re
@@ -10,6 +11,16 @@ import re
 from partner.event_fabric.catalog import EventDefinition
 from partner.governance.project_cognition import build_project_cognition_context
 from ._llm import call_model, json_object, event_facts
+
+
+def _file_sha256(handle) -> str:
+    """SHA-256 of an open binary stream; hashlib.file_digest is 3.11+."""
+    if hasattr(hashlib, "file_digest"):
+        return hashlib.file_digest(handle, "sha256").hexdigest()
+    digest = hashlib.sha256()
+    for chunk in iter(lambda: handle.read(65536), b""):
+        digest.update(chunk)
+    return digest.hexdigest()
 
 
 def _workspace(ctx: Any) -> str:
@@ -76,13 +87,77 @@ def state_inspect(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
     write_json(index,{'project_id':project_id,'artifacts':artifacts})
     value['verified_artifact_index']={'path':str(index),'count':len(artifacts),'recent':artifacts[:16],
         'historical_execution_inputs_suppressed':fresh_first}
+    # (2026-10-26 问题84)：项目根必须优先使用真实路径——plan 冻结动作声明的
+    # work_dir、request 里提取的本地路径、user_sources 目录。此前无条件使用
+    # canonical（share/projects/<project_id> 骨架），execute 扫到空壳目录只能
+    # 判 blocked_no_input_data（84e 实证：E:/work/projects/age_prediction 有真实
+    # 数据，却被带进 share/projects/age_prediction 空目录扫描，内部/外部 MAE/RMSE
+    # 全部为 null）。canonical 只作兜底（真实路径不存在时）。
+    _candidate_roots = []
+    _selected = params.get('selected') if isinstance(params.get('selected'), dict) else {}
+    _sel_params = _selected.get('parameters') if isinstance(_selected.get('parameters'), dict) else {}
+    # (2026-10-26 问题84b)：inspect 常在 plan 之前运行（拿不到 selected.work_dir），
+    # 必须直接从 request 原文提取盘符路径（E:/work/... / /mnt/e/...）。84f 实证：
+    # request 含 "E:/work/projects/age_prediction" 但原正则只捕 Unix 后缀文件路径，
+    # 候选为空 → fallback 空壳 canonical → execute 又 blocked。
+    _req_paths = []
+    for _m in re.finditer(r'[A-Za-z]:[\\/][A-Za-z0-9._-]+(?:[\\/][A-Za-z0-9._-]+)*|/[A-Za-z0-9._-]+(?:/[A-Za-z0-9._-]+)*', request):
+        _p = _m.group(0).rstrip('/\\.,;:)')
+        if _p and _p not in _req_paths:
+            _req_paths.append(_p)
+
+    def _map_host(_p_: str) -> str:
+        # Windows 盘符路径（E:/...）在 WSL 侧映射为 /mnt/e/... 才能探测存在
+        _mm = re.match(r'^([A-Za-z]):[\\/](.+)$', _p_)
+        return '/mnt/' + _mm.group(1).lower() + '/' + _mm.group(2) if _mm else _p_
+
+    for _cand in ([str(_sel_params.get('work_dir') or '')]
+                  + _req_paths
+                  + [str(x.get('project_root') or '') for x in local if isinstance(x, dict)]
+                  + [str(x.get('input') or '') for x in local if isinstance(x, dict)]
+                  + [str(x) for x in params.get('user_sources') or [] if isinstance(x, str)]
+                  + [str((x.get('url') or x.get('target') or '')) for x in params.get('user_sources') or [] if isinstance(x, dict)]):
+        _cand = str(_cand or '').strip()
+        if not _cand or '*' in _cand:
+            continue
+        _cand = _map_host(_cand)
+        try:
+            _cp = Path(_cand).resolve()
+        except OSError:
+            continue
+        if _cp.is_dir() and str(_cp) not in {str(x) for x in _candidate_roots}:
+            _candidate_roots.append(_cp)
+    _real_root = None
+    for _rr in _candidate_roots:
+        # 目录里确有数据/结果/分析/文档内容才算真实项目根；空壳骨架跳过
+        _content = [p for p in sorted(_rr.glob('*'))[:60]]
+        _has_real = any((_rr / d).is_dir() for d in ('data', 'results', 'analysis', 'docs', 'src'))
+        _has_files = any(p.is_file() for p in _content)
+        if _has_real or _has_files:
+            _real_root = _rr
+            break
     canonical_project_root = Path(_workspace(ctx)) / 'share' / 'projects' / project_id
-    if canonical_project_root.is_dir():
-        value['project_root'] = str(canonical_project_root)
+    if _real_root is not None:
+        value['project_root'] = str(_real_root)
         value['project_root_index'] = [
-            str(path.relative_to(canonical_project_root))
-            for path in sorted(canonical_project_root.glob('*'))[:40]
+            str(path.relative_to(_real_root))
+            for path in sorted(_real_root.glob('*'))[:40]
         ]
+        value['project_root_source'] = 'declared_work_dir_or_request_path'
+    elif canonical_project_root.is_dir():
+        # (2026-10-26 问题84b)：canonical 只是空壳骨架（无任何文件）时不是有效项目根，
+        # 不注入 project_root，避免 execute 被带进空目录扫描 → blocked。
+        _canon_has_file = any(p.is_file() for p in canonical_project_root.rglob('*'))
+        if not _canon_has_file:
+            value['project_root'] = ''
+            value['project_root_source'] = 'canonical_empty_skeleton'
+        else:
+            value['project_root'] = str(canonical_project_root)
+            value['project_root_index'] = [
+                str(path.relative_to(canonical_project_root))
+                for path in sorted(canonical_project_root.glob('*'))[:40]
+            ]
+            value['project_root_source'] = 'canonical_fallback'
     root_id=str(params.get('root_event_id') or '')
     if re.fullmatch(r'evt_[a-f0-9]+',root_id):
         feedback=Path(_workspace(ctx))/'state/application/request_context'/f'{root_id}.json'
@@ -91,6 +166,134 @@ def state_inspect(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
     value = {'recent_execution':recent, 'attached_evidence':attached, 'local_input_context':local, **value}
     return {"ok": True, "status": "completed", "semantic_output": value,
             "summary": f"已重建 {project_id} 的项目状态与证据上下文"}
+
+
+def _execution_facts_block(params: dict[str, Any]) -> str:
+    """收尾决策节点的硬事实注入：本轮 execute/verify 的真实产物。
+
+    event_facts 的 max_chars/逐节点 4000 截断会让 execute 的 files 列表与
+    统计结论落在截断边界外，导致 reflect/continuation 误判"本轮未产生
+    文件"→ 误触续轮 → PDF 永不生成（SPEED_6 实证 2026-10-28）。
+    本块在 event_facts 之外单独注入，硬性给足产物信息。
+    """
+    outputs = params.get('flow_outputs') if isinstance(params.get('flow_outputs'), dict) else {}
+    ex = outputs.get('execute') or {}
+    ex_sem = ex.get('semantic_output') if isinstance(ex.get('semantic_output'), dict) else {}
+    files = ex_sem.get('files') or ex_sem.get('artifact_paths') or []
+    summary = str(ex_sem.get('summary') or ex_sem.get('outcome') or '')
+    err = str(ex.get('error') or '')
+    verify = outputs.get('verify') or {}
+    v_sem = verify.get('semantic_output') if isinstance(verify.get('semantic_output'), dict) else {}
+    v_text = str(v_sem.get('verdict') or v_sem.get('conclusion') or v_sem.get('summary')
+                 or verify.get('summary') or '')
+    lines = []
+    lines.append('【本轮 execute/verify 真实产物（文件系统与执行回执，必须据此判断，禁止声称"本轮未产生文件/未执行检验"）】')
+    if files:
+        lines.append('产物文件清单:')
+        for p in list(files)[:14]:
+            lines.append(f'- {p}')
+    if summary:
+        lines.append('执行结果摘要:')
+        lines.append(summary[:2500])
+    if err:
+        lines.append(f'execute 错误: {err[:300]}')
+    if v_text:
+        lines.append(f'verify 结论: {v_text[:600]}')
+    if not files and not summary:
+        lines.append('（未检测到 execute 产物——若 execute 节点已完成，请以 event_facts 中的 execute 状态为准）')
+    return '\n'.join(lines)
+
+
+def _lookahead_expected_block(params: dict[str, Any]) -> str:
+    """前瞻规划（步骤2 lookahead）：执行前 plan/design 的显式预期。
+
+    plan（round_plan/design）已输出假设、预期观察、反证条件、验证方式。
+    把它们原样注入 reflect 的 prompt，要求"执行后对照"——这是预测 vs
+    实际失配信号的来源，也是自进化（步骤4）的输入。
+    """
+    outputs = params.get('flow_outputs') if isinstance(params.get('flow_outputs'), dict) else {}
+    parts: list[str] = []
+    for node in ("design", "round_plan", "plan"):
+        sem = (outputs.get(node) or {}).get('semantic_output')
+        if not isinstance(sem, dict):
+            continue
+        hyps = sem.get('hypotheses') or []
+        if isinstance(hyps, list):
+            for h in hyps[:4]:
+                if not isinstance(h, dict):
+                    continue
+                hid = str(h.get('id') or '?')
+                claim = str(h.get('claim') or '')[:200]
+                action = str(h.get('action') or '')[:150]
+                expect = str(h.get('expected_observation') or h.get('expected_effect') or '')[:250]
+                disproof = str(h.get('disproof') or '')[:150]
+                evid = str(h.get('required_evidence') or '')[:120]
+                parts.append(f"- 假设[{hid}] {claim}；动作：{action}；预期观察：{expect}；"
+                             f"反证条件：{disproof}；所需证据：{evid}")
+        # 叶子任务级别的 done_when / expected_observation
+        tasks = sem.get('tasks') or sem.get('leaves') or []
+        if isinstance(tasks, list):
+            for t in tasks[:6]:
+                if not isinstance(t, dict):
+                    continue
+                name = str(t.get('id') or t.get('name') or '?')
+                done = str(t.get('done_when') or '')[:180]
+                expect = str(t.get('expected_observation') or '')[:180]
+                if done or expect:
+                    parts.append(f"- 任务[{name}] 完成条件：{done}；预期观察：{expect}")
+        # A1-MPPI（2026-11-04 A1 补位）：plan-level 多候选加权前瞻——轨迹先验
+        # 生成候选+权重（与 A2 置信过滤互补），注入对照基准并落盘可审计记录。
+        try:
+            from partner.evolution.mppi_planner import plan_lookahead
+            _ws_a1 = (params.get('workspace') or '')
+            if not _ws_a1:
+                import os as _os
+                _ws_a1 = _os.environ.get('PARTNER_WORKSPACE', '')
+            _a1 = plan_lookahead(_ws_a1, project_id=str(sem.get('project_id') or ''),
+                                 goal=str(sem.get('goal') or sem.get('objective') or '')[:300])
+            _wmap = _a1.get('weights') or {}
+            for _c in (_a1.get('candidates') or [])[:3]:
+                _cid = str(_c.get('id') or '?')
+                parts.append(f"- 候选[{_cid}] 动作：{str(_c.get('action') or '')[:120]}；"
+                             f"预期观察：{str(_c.get('expected_observation') or '')[:120]}；"
+                             f"成功概率：{round(float(_wmap.get(_cid) or 0), 3)}")
+            parts.append("- MPPI 加权选择：chosen={}，权重={}".format(
+                _a1.get('selected_id'),
+                json.dumps({k: round(v, 3) for k, v in _wmap.items()}, ensure_ascii=False)[:180]))
+        except Exception:
+            pass
+        # A1（2026-10-31 P2-A1）：候选方案加权前瞻——把 plan 的 candidates
+        # （含各自预期观察/成功概率）与 weighted_choice 一并纳入对照基准，
+        # reflect 逐条对照真实结果，失配候选进入 prediction_vs_actual。
+        cands = sem.get('candidates') or []
+        if isinstance(cands, list):
+            for c in cands[:3]:
+                if not isinstance(c, dict):
+                    continue
+                cid = str(c.get('id') or '?')
+                act = str(c.get('action') or c.get('description') or '')[:150]
+                expect = str(c.get('expected_observation') or '')[:200]
+                lik = str(c.get('success_likelihood') or '')
+                if act or expect:
+                    parts.append(f"- 候选[{cid}] 动作：{act}；预期观察：{expect}"
+                                 + (f"；成功概率：{lik}" if lik else ""))
+        # A2（2026-11-01 P2-A2，WorldEvolver Selective Foresight）：候选前瞻
+        # 进入对照基准前先做置信过滤——低置信/无证据支持的预测不注入推理
+        # 上下文（不可靠前瞻会被误用或劣化下游决策），过滤数显式披露。
+        from partner.evolution.foresight_filter import summarize as ff_summarize
+        _ff = ff_summarize(cands, 0.7)
+        if _ff:
+            parts.append(_ff)
+        wc = sem.get('weighted_choice')
+        if isinstance(wc, dict):
+            chosen = str(wc.get('chosen_id') or '')
+            weights = wc.get('weights') if isinstance(wc.get('weights'), dict) else {}
+            if chosen:
+                parts.append(f"- 加权选择：chosen={chosen}，权重={json.dumps(weights, ensure_ascii=False)[:200]}")
+    if not parts:
+        return ""
+    return ("【执行前的规划预期（lookahead 对照基准，来自本轮 design/plan，必须逐条与真实结果对照）】\n"
+            + "\n".join(parts[:12]))
 
 
 def _deliberate(ctx: Any, params: dict[str, Any], purpose: str, instruction: str) -> dict[str, Any]:
@@ -116,6 +319,8 @@ def _deliberate(ctx: Any, params: dict[str, Any], purpose: str, instruction: str
     known = set()
     for k in ('lessons','active_habits','preferences'):
         for r in recalled.get(k,[]) or []:
+            if not isinstance(r, dict):
+                continue
             if not r:
                 continue
             rid = _synth_rid(r)
@@ -130,7 +335,7 @@ def _deliberate(ctx: Any, params: dict[str, Any], purpose: str, instruction: str
                           'status': r.get('status', ''),
                           'snippet': cs})
     from partner.memory import EventMemory
-    avail_json = json.dumps(avail[:24], ensure_ascii=False)
+    avail_json = json.dumps(avail[:12], ensure_ascii=False)
     # Sprint 37 (第四步纠偏): inject the project brief's falsified routes /
     # next minimum action / forbidden directions so the planner treats them as
     # hard constraints.  Without this, plan/continuation repeatedly re-propose
@@ -150,23 +355,30 @@ def _deliberate(ctx: Any, params: dict[str, Any], purpose: str, instruction: str
         "【先理解，再规划】开始前先完整阅读下方上下文：用户目标与约束（原始目标）、上一轮实际做了什么与结果（已执行与证据）、"
         "已确认的缺口与禁止项（guardrails）、可引用的长期笔记（记忆）。理解清楚后，才按指令规划本轮最小可执行的单一动作；"
         "规划必须直接服务原始目标，不重复已否证动作，不为耗时间空转。\n"
-        + "事实=" + event_facts(params)
+        + "事实=" + event_facts(params, max_chars=int(params.get("max_chars") or 8000))
         + "\n\n【规划指令】" + focus + guardrails + instruction
         + f"\n可引用的真实记忆(最多24条,kind+rid+snippet): {avail_json}. 使用记忆时输出memory_usage列表,每项含record_id(必须是上述rid之一)、effect、status(applied/rejected);没使用则空列表.不能声称读取未提供的记忆."
-        + "\n简洁回答，每个字段一两句话，完整 JSON 不超过2000汉字，不复述输入全文。只输出 JSON；不得把生成报告、发送消息或重复旧结果算作项目推进。\n"
+        + "\n简洁回答，每个字段一两句话，完整 JSON 不超过 800 汉字，不复述输入全文。只输出 JSON；不得把生成报告、发送消息或重复旧结果算作项目推进。\n"
     ))
     value = json_object(raw)
     usage_rows = value.get('memory_usage') or []
     if not isinstance(usage_rows, list):
         usage_rows = []
+    invalid_usage = 0
     for usage_row in usage_rows:
         if not isinstance(usage_row, dict):
             continue
+        # An LLM hallucinated record_id must not crash the Event: skip the
+        # invalid row (so it is never recorded as referenced) and keep going.
+        # A single bad row is a prompt-compliance slip, not a run failure.
         if usage_row.get('record_id') not in known or usage_row.get('status') not in ('applied','rejected'):
-            raise ValueError('memory usage cites unavailable memory or invalid status')
+            invalid_usage += 1
+            continue
         EventMemory(ctx.workspace).record_usage(event_id=params.get('event_id',params.get('node_id','')),
             flow_id=params.get('flow_id',''),memory_ids=[usage_row['record_id']],
             effect={'model_reported_effect':usage_row.get('effect'), 'verification':'await downstream outcome'},status='referenced')
+    if invalid_usage:
+        value['memory_usage_dropped_invalid'] = invalid_usage
     summary = (value.get("reason") or value.get("hypothesis") or value.get("lesson")
                or value.get("next_question") or purpose.replace("_", " "))
     return {"ok": True, "status": "completed", "semantic_output": value,
@@ -181,21 +393,61 @@ def plan_propose(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
     LLM 直接产出：本轮要执行的 event 是什么、参数是什么、为什么选它、
     怎么证伪、回滚方案。集成 proposer + attacker + selector 三视角于一次 LLM 调用。
     """
+    _a1_ref = ""
+    try:
+        from partner.evolution.mppi_planner import prior_hint
+        _a1_ref = prior_hint(_workspace(ctx),
+                             project_id=str(params.get('project_id') or ''),
+                             goal=str((params.get('intent_contract') or {}).get('goal') or '')[:200])
+    except Exception:
+        pass
     output = _deliberate(ctx, params, "project_plan_propose",
-        "你同时是 proposer / attacker / selector: 先列 2-3 个本轮可执行的 event 候选 (id, event_type, parameters)，"
-        "再对每个候选攻击 (重复?不可证伪?缺输入?只产报告?超权限?)，"
-        "最终选 1 个最能补齐原始目标缺口 (goal_gaps) 的 event。"
-        "字段 candidates (id,event_type,parameters,attack_findings,expected_observation,disproof,risk), "
-        "selected (event_type,parameters,reason,success_criteria,evidence_contract,rollback,goal_gaps)。"
-        "每个候选必须是最小但完整的业务实验，必要依赖/加载/修错/一次实测包含在同 action 内。"
-        "不要拆纯 import/文件列举/权重检查成独立轮次；不要凭追阈值绕过用户要求。"
-        "除非用户目标本身只是核验已经存在的产物，否则不得选择只读检查作为最终动作；"
+        "你同时是 proposer / attacker / selector: 给出本轮最小可执行 event 的**多候选方案与加权选择**（A1 前瞻，MPPI/WorldEvolver 式）。"
+        + _a1_ref
+        + "先输出 candidates 数组（2-3 个彼此不同的候选动作，每项含 id,event_type,parameters,action 描述,expected_observation（执行前对该动作结果的显式预期）,cost_estimate（预计耗时/代价，低/中/高）,risk（风险，低/中/高）,success_likelihood（0-1，达成预期观察的概率））；"
+        "再输出 weighted_choice：{weights:{candidate_id:0-1权重}, chosen_id, rationale}——权重按预期收益/成本/风险综合给出（Gibbs 式加权，不得平均分配、不得都打满分），chosen_id 必须指向权重最高的候选；"
+        "selected 必须与 weighted_choice.chosen_id 对应的候选一致（含其完整参数、expected_observation、disproof、risk、success_criteria、evidence_contract、rollback、goal_gaps）。"
+        "每个动作必须是最小但完整的业务实验，必要依赖/加载/修错/一次实测包含在同 action 内。不要拆纯 import/文件列举/权重检查成独立轮次；"
+        "不要凭追阈值绕过用户要求。除非用户目标本身只是核验已经存在的产物，否则不得选择只读检查作为最终动作；"
         "selected 的 event_type、参数、允许写入目录和预期产物会成为机器强制执行合同，执行阶段不得扩展。"
         "宁选能产生真实端到端业务测量的 event，工具检查作为其内部步骤。"
         "若一轮执行量过大, 先跑小样本再扩展, 不要凭空要求大规模阈值。"
-        "已成功恢复/解析/索引/复制的产物不能再次作为主任务, 必须找新增 evidence 或新算法。")
+        "已成功恢复/解析/索引/复制的产物不能再次作为主任务, 必须找新增 evidence 或新算法。"
+        "只输出 JSON，不超过1600汉字，不复述输入全文。")
     semantic = output.get("semantic_output") if isinstance(output.get("semantic_output"), dict) else {}
     selected = semantic.get("selected") if isinstance(semantic.get("selected"), dict) else {}
+    # A1（2026-10-31 P2-A1 多候选+加权前瞻）：selected 必须与 weighted_choice 的最高权重候选一致。
+    # 不一致时以权重最高候选为准并留痕（审计可查），不静默吞掉加权结果。
+    _cands = semantic.get("candidates") or []
+    _wc = semantic.get("weighted_choice") if isinstance(semantic.get("weighted_choice"), dict) else {}
+    if isinstance(_cands, list) and _cands:
+        _by_id = {str(c.get("id")): c for c in _cands if isinstance(c, dict) and c.get("id")}
+        _chosen_id = str(_wc.get("chosen_id") or "")
+        _weights = _wc.get("weights") if isinstance(_wc.get("weights"), dict) else {}
+        _best_id = None
+        _best_w = -1.0
+        for _cid, _w in _weights.items():
+            try:
+                _fw = float(_w)
+            except (TypeError, ValueError):
+                _fw = 0.0
+            if _fw > _best_w:
+                _best_w = _fw
+                _best_id = str(_cid)
+        _top_id = _chosen_id if _chosen_id in _by_id else (_best_id if _best_id in _by_id else None)
+        if _top_id and _by_id.get(_top_id):
+            _top = dict(_by_id[_top_id])
+            # 候选可能缺少下游必需的字段，从 selected 补齐（不覆盖候选自己的值）。
+            for _k, _v in selected.items():
+                if _k not in _top or _top.get(_k) in (None, ""):
+                    _top[_k] = _v
+            if not _top.get("reason"):
+                _top["reason"] = "weighted_choice 最高权重候选（A1 加权前瞻）"
+            if selected.get("id") != _top.get("id"):
+                semantic["selection_repaired"] = (
+                    "selected_rebased_to_weighted_choice_top: %s" % _top.get("id"))
+            selected = _top
+            semantic["selected"] = selected
     blueprint = (params.get("intent_contract") or {}).get("round_blueprint") or {}
     # The parent cycle has already frozen the purpose of this round.  The
     # domain LLM may propose implementation details, but it must not advance to
@@ -281,7 +533,8 @@ _READ_ONLY_ACTION_MARKERS = ("read", "inspect", "verify", "hash_check", "state_c
 
 def _read_only_action(selected: dict[str, Any]) -> bool:
     event_type = str(selected.get("event_type") or "").lower()
-    action = str((selected.get("parameters") or {}).get("action") or "").lower()
+    parameters = selected.get("parameters") if isinstance(selected.get("parameters"), dict) else {}
+    action = str(parameters.get("action") or "").lower()
     return any(marker in event_type or marker in action for marker in _READ_ONLY_ACTION_MARKERS)
 
 
@@ -553,12 +806,44 @@ def action_execute_inline(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
         (Path(_workspace(ctx)) / "state/event_runtime/work" /
          str(getattr(ctx, "job_id", "job")) / str(params.get("flow_id") or "action"))))
     request = str(params.get("request", ""))
+    # (2026-10-27 问题84c-8) 续轮 job 的 params.request 为空（_enqueue_followup
+    # 未把 continuation.next_goal 写入 request）时，execute 的"用户目标"注入为
+    # 空 → LLM 失去本轮目标锚点，自由发挥去 arxiv 检索（flow_af65ee781aca4842
+    # R2 实证）。回退到 continuation.next_goal / round_plan.goal，让本轮目标
+    # 硬约束（MAE/RMSE 计算优先）与"用户目标="注入始终有真实锚点。
+    if not request:
+        _fos = params.get("flow_outputs") or {}
+        _con = ((_fos.get("continuation") or {}).get("semantic_output") or {})
+        request = str(_con.get("next_goal") or _con.get("next_actions") or '')
+    if not request:
+        _rp = ((_fos.get("round_plan") or {}).get("semantic_output") or {})
+        request = str(_rp.get("goal") or '')
+    # (2026-10-27 84c6g 实证) 续轮 execute 的 params 可能连 flow_outputs 都没有
+    # （节点 params 不落盘、后台动作仅收窄字段），request 回退仍为空 → execute
+    # prompt 失去"用户目标"锚点 → _force_local 判 False → LLM 检索文件名空转
+    # （R2 连续复现）。兜底：intent_contract.original_request（用户原始请求，
+    # 恒含 MAE/RMSE 口径），并始终把原始请求拼进"用户目标="，作为本地计算
+    # 硬闸的恒定锚点——即使本轮推进目标措辞不含指标词也能拦截 arxiv 空转。
+    if not request:
+        request = str((params.get('intent_contract') or {}).get('original_request') or '')
+    _oq = str((params.get('intent_contract') or {}).get('original_request') or '')
+    _user_goal = (str(_oq)[:4000] + ('\n本轮推进目标=' + str(request)[:2000]
+                                     if request and request != _oq else '')) if _oq else request
     declared_root, root_error = _declared_output_root(
         request, _workspace(ctx),
         params.get("intent_contract") if isinstance(params.get("intent_contract"), dict) else None)
     work = declared_root or runtime_work
     work.mkdir(parents=True, exist_ok=True)
     runtime_work.mkdir(parents=True, exist_ok=True)
+    # (2026-10-29 SPEED_8c 终极根因) 后台动作 checkpoint 隔离：source_retrieve
+    # 等前置节点与 execute 共用同一 flow 工作目录 .execution/checkpoint.json，
+    # 前置节点先写完 state=completed 的 checkpoint 后，execute 后台循环命中
+    # action_execution.execute 的 saved.state==completed 短路 → 直接 return 旧
+    # 答案，execute 从未真正执行（SPEED_8c checkpoint conv 开头是 active_learning
+    # 检索 prompt 实证：四轮 execute 产物全是 source_retrieve 的旧检索回执）。
+    # execute 使用独立审计目录，保证 checkpoint 按节点隔离。
+    _audit_root = runtime_work / 'execute'
+    _audit_root.mkdir(parents=True, exist_ok=True)
     read_only = _read_only_action(selected)
     decision = ((params.get("flow_outputs") or {}).get("core_commit") or {}).get("semantic_output") or {}
     decision = decision.get("decision") if isinstance(decision.get("decision"), dict) else {}
@@ -644,14 +929,14 @@ def action_execute_inline(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
         typed_reply = ''
     prompt = (
         "你正在执行 Partner 的一个有界项目 Event，不是在写计划或报告。\n"
-        f"项目={project_id}\n用户目标={request}\n"
+        f"项目={project_id}\n用户目标={_user_goal}\n"
         f"已选动作={json.dumps(selected, ensure_ascii=False)}\n"
         # The action model needs the frozen decision and direct evidence refs,
         # not a replay of the whole memory/Flow history.  Bounded, but rich
         # enough to execute precisely from the verified context (raised from 8k).
         f"已核实上下文={event_facts(params, max_chars=20000)}\n"
         f"工作目录={work}\n"
-        f"运行时审计目录={runtime_work}\n"
+        f"运行时审计目录={_audit_root}\n"
         f"运行时 Event ID={params.get('event_id', '')}；Job ID={getattr(ctx, 'job_id', '')}。需要记录溯源编号时只使用这些真实编号，不自行发明。\n"
         "只能执行冻结的已选动作；不得把核验扩展为训练、修改、生成或其他未冻结动作。"
         "不得写占位文件或人为编造指标来满足产物要求。数值必须来自真实输入和实际运行。"
@@ -665,6 +950,139 @@ def action_execute_inline(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
         "【真实发现】<一句话>\n"
         "【未解决】<一句话>"
     )
+    # (2026-10-28 续轮数据源根因) 续轮 execute 的 params 常缺 project_root/
+    # user_sources（continuation 只带窄字段），event_facts 无项目数据路径 →
+    # execute 扫空工作目录 → 指标全 null → 空转续轮死循环（SPEED_5 实证：
+    # 工作区为空、metrics.json 全 null、每轮 15-25 分钟空转）。无条件从
+    # 原始请求提取真实项目根并注入，主轮/续轮一视同仁。
+    # (2026-10-29 SPEED_8c 第四轮 checkpoint 实证) 只从 request/_oq 提取不够：
+    # execute 节点 params 的 request 常为空、intent_contract 未透传 → _prj_hint
+    # 空 → LLM 无数据根锚点 → 第一轮就把 "predictions.csv" 当检索词空转
+    # （checkpoint conv 首行即 arxiv_search 查询）。flow_outputs 里其实有
+    # inspect.project_root（WSL 路径）与 plan.selected.parameters.work_dir
+    # （常为 Windows 风格）——把它们并入候选源，任何字段命中即注入。
+    _prj_hint = ""
+    try:
+        _fos_ins = ((params.get('flow_outputs') or {}).get('inspect') or {}).get('semantic_output') or {}
+        _ins_root = str(_fos_ins.get('project_root') or '')
+        _plan_sel = ((params.get('flow_outputs') or {}).get('plan') or {}).get('semantic_output') or {}
+        _plan_sel = _plan_sel.get('selected') if isinstance(_plan_sel.get('selected'), dict) else {}
+        _plan_wd = str((_plan_sel.get('parameters') or {}).get('work_dir') or '')
+        _prj_candidates = ' '.join(x for x in (_oq or '', request or '', _ins_root, _plan_wd) if x)
+        for _m in re.finditer(r'[A-Za-z]:[\\/][A-Za-z0-9._-]+(?:[\\/][A-Za-z0-9._-]+)*|/[A-Za-z0-9._-]+(?:/[A-Za-z0-9._-]+)*', _prj_candidates):
+            _p = _m.group(0).rstrip('/\\.,;:)')
+            if not _p or '*' in _p:
+                continue
+            _mm = re.match(r'^([A-Za-z]):[\\/](.+)$', _p)
+            _mp = '/mnt/' + _mm.group(1).lower() + '/' + _mm.group(2) if _mm else _p
+            if Path(_mp).is_dir() and Path(_mp) != work:
+                _prj_hint = _mp
+                break
+    except Exception:
+        pass
+    if _prj_hint:
+        prompt += (
+            f"\n【项目数据根】{_prj_hint}（用户项目的真实数据目录，可读）。"
+            "本地指标计算必须从该项目数据根读取原始数据（如 results/ 下预测/标签文件），"
+            "先 read_file/列目录确认数据存在，再执行计算；工作目录只用于写入本轮新产物。"
+            "不要把文件名当作检索词，也不要因为没有数据就空转——数据在项目数据根里。"
+        )
+        # (2026-10-29 SPEED_8c 实证) 仅提示"数据在数据根"不够：qwen execute
+        # 仍只检查工作目录就宣告"missing required input data"（两次实证）。
+        # 直接把数据根的真实目录清单注入 prompt，让 execute 不需要自己 find。
+        try:
+            _entries = sorted(Path(_prj_hint).iterdir())[:12]
+            _lines = []
+            for _e in _entries:
+                if _e.is_dir():
+                    _lines.append(f"{_e.name}/ (目录)")
+                else:
+                    try:
+                        _lines.append(f"{_e.name} ({_e.stat().st_size}B)")
+                    except OSError:
+                        _lines.append(_e.name)
+            prompt += (
+                "\n【数据根实际内容（来自真实列目录，禁止声称缺失）】\n"
+                + "\n".join(_lines[:12])
+                + "\n若任务点名的 CSV 不在此列，用 find 在数据根下查找含同名/近名文件"
+                  "（*prediction*.csv/*error*.csv），优先选择表头含 test_source 或年龄/预测/标签列的"
+                  "文件执行计算，并在产物说明中写明替代文件路径与列对应关系。"
+            )
+        except OSError:
+            pass
+    # v8（断点A）：验收判据前置注入。执行模型必须知道 outcome_verify 会怎么判，
+    # 按判据产出"数据型业务产物 + 哈希声明 + goal 绑定"，消除"真干活不被认可"的
+    # 契约断裂（r7 job_da24b9c1d5184b5a / job_ffe9065fb08a4fb9 均因此 falsified）。
+    # (2026-10-27 问题84c-6) 续轮目标对齐：request 含明确的指标计算目标时，
+    # execute 必须直接执行该计算，禁止改写成外部检索/环境探索（84q 第二轮
+    # execute 空转实证：continuation 要求算 cross_dataset 对照表，execute 却
+    # 去 arxiv 检索并全 429 失败）。
+    if re.search(r'MAE|RMSE|对照表|指标|误差', request, flags=re.I):
+        prompt += (
+            '\n【本轮目标硬约束】本轮用户目标明确要求计算具体指标（如 MAE/RMSE '
+            '对照表），必须优先基于本地数据直接执行该计算并产出真实数值文件；'
+            '禁止把可本地完成的指标计算改写成外部文献检索或环境探索。'
+            '检索/查资料只作为补充证据手段，不得替代核心计算。'
+        )
+        prompt += (
+            '\n【数据文件缺失处理（2026-10-29 实证：SPEED_8 两轮 execute 均因找不到'
+            '用户指定的 per_sample_error_comparison.csv 而空转检索）】用户点名的数据文件'
+            '不存在时，禁止直接放弃或去检索该文件名：先用 find 在【项目数据根】下查找'
+            '同名/近名文件（如 *prediction*.csv / *error*.csv），并检查各 CSV 的表头'
+            '（列名含 test_source/age/预测/标签 等即可用）。选择列结构最匹配的替代文件'
+            '执行计算，并在产物说明中明确写出"用户指定文件 X 不存在，实际使用替代文件 Y'
+            '（含列…）"以及两者列结构的对应关系。只有数据根下确实没有任何可计算文件时，'
+            '才如实报告失败与缺失输入。'
+        )
+        if re.search(r'校正|去偏差|MAE|RMSE|误差', request, flags=re.I):
+            prompt += (
+                '\n【校正口径硬约束（2026-10-30 SPEED_8c 实证：第8轮 execute 只算原始'
+                'MAE/RMSE，漏算校正后指标，用户要求"校正后 MAE/RMSE"未满足）】本任务'
+                '要求输出【校正后】误差指标：先按（年龄段×数据来源）分组计算该组平均偏差'
+                'bias=mean(predicted-actual)，再对每组用校正预测 y_corrected=predicted-bias'
+                '重新计算 MAE=mean(|actual-y_corrected|) 与 RMSE=sqrt(mean((actual-y_corrected)^2))。'
+                'grouped_metrics.json 每组必须同时含：sample_count、mae_corrected、rmse_corrected、'
+                'bias、mae（原始，供对照）。禁止只输出原始 MAE 而遗漏 mae_corrected。'
+                'max_mae_attribution.json 的 max_mae_value 必须取自 mae_corrected。'
+                '【报告图源产物集（2026-10-30 第13轮实证：execute 只落盘 3 个 JSON、'
+                '漏掉逐样本对照与分组误差 CSV → PDF 呈现层无图源、auto 兜底 0 图）】'
+                '本任务还必须一并落盘以下 3 个产物，缺一不可：'
+                '(a) prediction_vs_actual_comparison.json：数组，每项含 sample_id、actual_age、'
+                'predicted_age、source_type、age_group，并含 overall 汇总对象（original_mae、'
+                'corrected_mae、original_rmse、corrected_rmse）；'
+                '(b) error_comparison_plot_data.csv：表头列 age_group,source_type,mae_corrected,'
+                'rmse_corrected,sample_count（供报告"年龄段×内外部误差对比图"）；'
+                '(c) sources_predictions.json：记录所用预测文件路径与列名映射（数据来源溯源）。'
+                '三者在【业务产物】行逐一给出绝对路径。'
+            )
+    prompt += (
+        "\n【验收判据·必须遵守】后续 outcome_verify 将按以下全部条件判定本轮是否算业务推进"
+        "（execution_verified），缺一即判 falsified：\n"
+        "1) business_delta=true：必须产出真实可验证的【数据型业务产物】（JSON/CSV/代码/数据文件，"
+        "可哈希校验）；仅 PDF/叙述/日志不算业务数据产物。\n"
+        "2) artifact_checks：产物路径真实存在、sha256 与磁盘实际一致。\n"
+        "3) 产物必须是本轮新产出（哈希不与历史产物重复）。\n"
+        "4) 产物必须位于本 Job 工作目录（不得引用其他 Job 路径）。\n"
+        "5) 产物内容不得含模拟/占位/推导标记（simulated/mock/placeholder/模拟/推导 等词）。\n"
+        "6) 若声明消费了语料准入输入或外部来源，必须写 input_consumption.json"
+        "（consumed_inputs: path,sha256,purpose）。\n"
+        "因此：【业务产物】行必须给出数据型产物绝对路径，并尽量附带 goal 绑定，格式：\n"
+        "【业务产物】<绝对路径> [bytes=N] [goal=<对应本轮目标哪个方面>]\n"
+        "若无法产出真实数据产物，必须如实写失败原因与缺失输入/工具，禁止硬凑报告类文件充当业务产物。"
+    )
+    # v8：把上一轮/本轮已暴露的缺口（gap_report.json round_gaps）注入执行上下文，
+    # 要求本轮产物必须针对这些缺口产出（缺口驱动闭环，断点A 的 execute 侧一半）。
+    try:
+        _gap_path = (Path(_workspace(ctx)) / 'state/event_runtime/work'
+                     / str(getattr(ctx, 'job_id', '')) / 'gap_report.json')
+        if _gap_path.is_file():
+            _gap_data = json.loads(_gap_path.read_text(encoding='utf-8'))
+            _gaps = _gap_data.get('round_gaps') if isinstance(_gap_data, dict) else []
+            if _gaps:
+                prompt += ('\n【本轮必须消解的缺口清单】（来自 gap_report.json，产物必须逐条对消解负责，'
+                           '不得无视）：' + json.dumps(_gaps, ensure_ascii=False)[:4000])
+    except Exception:
+        pass
     inspected = (((params.get('flow_outputs') or {}).get('inspect') or {})
                  .get('semantic_output') or {})
     if inspected.get('project_root'):
@@ -752,8 +1170,14 @@ def action_execute_inline(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
                        "【真实发现】机器审计产物已生成，结论交由后续 Verify 与 Settlement。\n"
                        "【未解决】无。" if typed_audit else "")
     try:
+        # (2026-10-22) execute 预算显式给足：默认 240s 只够一轮 LLM 调用，
+        # read_file 回填后再调一轮必超时，导致"只读不写"空转。这里强制
+        # 至少 900s（对齐问题55 action_execute 1400s 意图），让 read_file
+        # 之后的 write 产物轮有足够时间。
+        action_budget = int(getattr(ctx, "action_seconds", 0) or 0)
         reply = typed_reply or str(adapter.execute_task(prompt, **(
-            {"seconds": ctx.action_seconds} if hasattr(ctx, "action_seconds") else {})) or "").strip()
+            {"seconds": action_budget} if action_budget >= 300
+            else {"seconds": 900})) or "").strip()
     except (RuntimeError, TimeoutError) as exc:
         if re.search(r'final_audit|异质性.{0,12}审计|paired.{0,12}audit', request, re.I):
             audit = _deterministic_paired_audit(explicit_refs, work)
@@ -804,6 +1228,16 @@ def action_execute_inline(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
     if not reply or reply.startswith("Task recorded:"):
         return {"ok": False, "status": "failed", "error": "project agent returned no executed result",
                 "failure_class": "environment", "mechanism": "project_agent/no_execution"}
+    # Sentinel guard (2026-10-19): __PARTNER_AGENT_STILL_RUNNING_OR_UNAVAILABLE__
+    # is an internal placeholder meaning the action backend did NOT produce a
+    # real result.  It must never settle a round as completed.  Both the
+    # background path (event_worker) and this inline path enforce this.
+    if ("STILL_RUNNING" in reply) or ("unavailable" in reply.lower()):
+        return {"ok": False, "status": "failed",
+                "error": "后台动作未返回真实执行结果（内部占位符：agent 未实际执行），本轮视为执行失败，禁止自我结算",
+                "failure_class": "model", "mechanism": "project_agent/placeholder_result",
+                "semantic_output": {"execution_status": "placeholder_result",
+                                    "original_outcome": reply[:200]}}
     after = _artifact_snapshot(work)
     changed = sorted(path for path, fingerprint in after.items()
                      if before.get(path) != fingerprint)
@@ -845,11 +1279,16 @@ def action_execute_inline(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
     # 业务产物判定：抓 reply 中"【业务产物】<绝对路径>"声明，逐个 stat 校验。
     # deepseek-v4-pro 常幻觉"声明产出"但实际没跑命令，必须以文件系统为准。
     declared = []
+    declared_goals: dict[str, str] = {}
     for line in reply.splitlines():
         if "业务产物" in line and "bytes=" in line:
             m = re.search(r"(/\S+\.(?:json|txt|csv|pdb|py|sh|md|sdf|mol|npy|nii|png|svg))", line)
             if m:
                 declared.append(m.group(1))
+                # v8：支持【业务产物】<path> [bytes=N] [goal=<对应本轮目标哪个方面>] 绑定
+                gm = re.search(r"\[goal=([^\]]+)\]", line)
+                if gm:
+                    declared_goals[m.group(1)] = gm.group(1).strip()[:120]
     # Declarations are not evidence. Only this task's generated data and
     # recorded successful commands can establish an execution delta.
     from partner.runtime.artifact_checks import inspect_artifacts
@@ -872,6 +1311,13 @@ def action_execute_inline(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
         return True
     domain_checks = [c for c in checks if is_domain_artifact(c)]
     artifact_files = [c['path'] for c in domain_checks]
+    # (2026-10-30 P2 根因A修复·R17 实证) 正文直出落盘路径：typed_reply 为空、
+    # 无 command 回执时，execute 直接把业务正文/产物写盘（L1183 执行结果.md、
+    # 数据 CSV/JSON）。此时 executed 必须认"业务产物已真实落盘"，否则
+    # business_delta=false → presentation.notification_decide 把 kind 判成
+    # progress 且 notify=false → compose..send 全 skipped → 用户 15min 静默
+    # （R17 flow_8d5c4cb 实证：只收到受理回执+PDF）。
+    executed = executed or bool(artifact_files)
     from partner.index.resource_catalog import ResourceCatalog
     catalog=ResourceCatalog(_workspace(ctx))
     for artifact in files:
@@ -887,7 +1333,7 @@ def action_execute_inline(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
     
     goal_coverage = []
     artifact_claims = []
-    
+
     for file_path in files:
         file_type = 'unknown'
         if file_path.endswith('.json'):
@@ -896,11 +1342,21 @@ def action_execute_inline(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
             file_type = 'markdown'
         elif file_path.endswith('.py'):
             file_type = 'python'
-        
+
+        # v8：优先使用执行模型在【业务产物】行声明的 goal 绑定；只有业务数据产物
+        # 才算覆盖（纯支持性文档/审计文件不算推进），无绑定则如实标"未明确绑定"。
+        declared_goal = declared_goals.get(file_path, '')
+        goal_aspect = declared_goal or '未明确绑定'
+        if declared_goal:
+            coverage_status = 'bound'
+        elif file_path in artifact_files:
+            coverage_status = 'unbound_artifact'
+        else:
+            coverage_status = 'supporting_doc'
         coverage_item = {
             'artifact': file_path,
-            'goal_aspect': '未明确绑定',
-            'coverage_status': 'partial'
+            'goal_aspect': goal_aspect,
+            'coverage_status': coverage_status
         }
         goal_coverage.append(coverage_item)
         
@@ -912,6 +1368,17 @@ def action_execute_inline(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
         }
         artifact_claims.append(claim)
     
+    # (2026-10-25 问题83h) execute 禁止自产 PDF 报告：报告由呈现层 PDF flow
+    # 统一生成（report_draft→pdf_render，含文献风格图与迭代史）。execute 内
+    # LLM 自写的 .pdf 保留在磁盘但不再列为业务产物，避免中间轮/收尾轮把
+    # execute 自写报告当附件投递、并与呈现层报告冲突。
+    filtered_files = []
+    for _fp in files:
+        if Path(str(_fp)).suffix.lower() == '.pdf':
+            continue
+        filtered_files.append(_fp)
+    files = filtered_files
+
     return {"ok": ok, "status": "completed" if ok else "failed",
             "error": "; ".join(violations), "summary": reply[:500],"requested_child_flow":handoff,
             "outcome": reply[:4000], "files": files, "evidence_refs": files,
@@ -937,33 +1404,245 @@ def action_execute(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
     from partner.adapters.adapter import DirectAdapter
     if not isinstance(ctx.adapter, DirectAdapter):
         return action_execute_inline(ctx, params)
+    # v5 无输入保护（2026-10-18）：本轮目标需要外部输入（找/检索/调研/精读论文文献）
+    # 但既没有合格语料输入、也没有 source_retrieve 产出检索结果时，禁止空跑后台动作。
+    # 空转根因：软编排缺检索节点 → corpus 0 合格 → execute 无工作对象仍跑 5 分钟 LLM。
+    _fos = params.get('flow_outputs') or {}
+    _round = ((_fos.get('round_design') or {}).get('semantic_output') or {})
+    _goal = str(_round.get('round_goal') or '') + ' ' + str(params.get('request') or '')
+    _eligible = ((_fos.get('input_eligibility') or {}).get('semantic_output') or {}).get('eligible_inputs') or []
+    _src_out = (_fos.get('source_retrieve') or {}).get('semantic_output') or {}
+    _src_rows = (_src_out.get('sources') or _src_out.get('results')
+                 or _src_out.get('retrieved') or [])
+    # (2026-10-30 v15) 机制级外部输入判定——替代 v12/v13/v14 词表启发式。
+    # 词表猜"检索/文献/精读"必然误伤否定语境（"禁止用检索代替本地计算"）与
+    # 探索性目标（"探索性去找新方法并跑本地数据"）。改为规划期结构化声明：
+    # round_design.semantic_output.external_needed 是唯一权威信号——
+    #   True   → 本轮明确需要外部资料；无合格语料且 source_retrieve 无结果时拦
+    #   False/缺失 → 默认本地执行，绝不因目标文本含"检索/文献"字眼拦截
+    # 已检索到真实语料（eligible/src_rows 非空）时始终放行（资料已到手，用得上）。
+    _ext_declared = False
+    try:
+        _ext_declared = bool(((_fos.get('round_design') or {}).get('semantic_output') or {})
+                             .get('external_needed'))
+    except Exception:
+        _ext_declared = False
+    _has_real_corpus = bool(_eligible) or bool(_src_rows)
+    if _ext_declared and not _has_real_corpus:
+        return {"ok": False, "status": "failed", "error":
+                "无输入源：本轮规划声明 external_needed=true（需要外部资料），但既无合格语料输入"
+                "且 source_retrieve 未产出检索结果，禁止空跑 execute。请先确保 event_sequence "
+                "包含 active_learning.source_retrieve 并真实抓取到语料。",
+                "semantic_output": {"execution_status": "no_input_source",
+                                    "missing_input": str(_goal)[:300]}}
     work = Path(_workspace(ctx)) / "state/event_runtime/work" / ctx.job_id / params["flow_id"]
     manager = BackgroundActions(_workspace(ctx))
     try:
         runtime = json.loads((Path(_workspace(ctx))/'config/partner_config.json').read_text()).get('runtime') or {}
-        seconds = max(60, min(86400, int(runtime.get('background_action_seconds', 900))))
+        seconds = max(60, min(86400, int(runtime.get('background_action_seconds', 600))))
     except (OSError, ValueError, TypeError):
-        seconds = 900
+        seconds = 600
     seconds = int(((params.get('intent_contract') or {}).get('execution_constraints') or {}).get('action_seconds') or seconds)
     # (2026-10-12) Never starve the real execution: the frozen intent may set
     # a smaller budget, but the bounded action runner needs a floor large
     # enough to fetch/scan and produce a parseable business artifact.
-    seconds = max(600, seconds)
+    # (2026-10-28 提速) 默认 900s→600s、floor 600s→480s：qwen 云 API 单次
+    # 2-3s，8 分钟足够完成指标计算/检索+落盘；缩短 execute 墙钟预算把单轮
+    # 从 ~20-30min 压到 ~12-18min，超时也更早暴露。
+    seconds = max(480, seconds)
+    # (2026-10-27 问题84c-8 补齐) 后台动作路径与 action_execute_inline 同需
+    # request 回退：续轮 job 的 execute 节点 params.request 为空（flow 模板
+    # 未定义 request 键、_enqueue_followup 未把 next_goal 写入节点 params）
+    # 时，execute prompt 的"用户目标"为空 → action_execution._force_local 判
+    # False → LLM 自由发挥检索文件名（84c6e R2/R3 与 84c6f R2 四连实证）。
+    # 回退 continuation.next_goal / round_plan.goal 注入 request，让本轮
+    # 目标硬约束（MAE/RMSE 计算优先）与 _force_local 始终有真实锚点。
+    _bg_req = str(params.get('request') or '')
+    if not _bg_req:
+        _bg_fos = params.get('flow_outputs') or {}
+        _bg_con = ((_bg_fos.get('continuation') or {}).get('semantic_output') or {})
+        _bg_req = str(_bg_con.get('next_goal') or _bg_con.get('next_actions') or '')
+    if not _bg_req:
+        _bg_rp = ((_bg_fos.get('round_plan') or {}).get('semantic_output') or {})
+        _bg_req = str(_bg_rp.get('goal') or '')
+    if _bg_req:
+        params = {**params, 'request': _bg_req}
     row = manager.submit(f"{ctx.job_id}:{params['flow_id']}:{params['node_id']}",
         {k: str(getattr(ctx, k, "")) for k in ("workspace", "job_id", "project_id", "instance_id")},
         {**params, "action_work":str(work)}, seconds=seconds)
+    # F2（单步前瞻，WorldEvolver 家族）：后台动作提交前记录预期效果
+    # （来自 round_plan/design 任务级 expected_observation/done_when），
+    # 动作返回后对照真实结果——单转移粒度的预测-观察对照。
+    _sf_expected = ""
+    _sf_checkable = ""
+    try:
+        _sf_rp = ((params.get('flow_outputs') or {}).get('round_plan') or {}).get('semantic_output') or {}
+
+        def _sf_as_list(_v):
+            if isinstance(_v, list):
+                return _v
+            return [] if _v in (None, '') else [str(_v)]
+
+        def _sf_anchor(_text):
+            # 产物描述是自然语言（「一个物理存在的、非空的 PDF 报告文件」），整串
+            # 永远匹配不到真实路径；抽出文件名/专有词才能拿来做可核对锚点。
+            _t = str(_text or '')
+            _m = re.search(r'[\w\u4e00-\u9fff./\-]+\.(?:pdf|md|json|jsonl|csv|xlsx|png|txt|docx)',
+                           _t, re.I)
+            if _m:
+                return _m.group(0)
+            return ' '.join(re.findall(r'[A-Za-z][A-Za-z0-9_\-]{2,}', _t)[:3])
+
+        # 单步前瞻的对象是"这一步 action 要留下什么"，不是本轮的项目级目标。
+        # plan.selected 的 description/parameters 直接描述这个 action（含 path 等），
+        # round_plan 的 goal 是整轮计划、常来自上轮遗留问题；拿它当 expected 会让
+        # 每一步前瞻都判 mismatch（2026-11-05 实测 recall 仅 0.014）。
+        _sf_plan = ((params.get('flow_outputs') or {}).get('plan') or {}).get('semantic_output') or {}
+        _sf_sel = _sf_plan.get('selected') if isinstance(_sf_plan, dict) else None
+        _sf_tasks = []
+        if isinstance(_sf_sel, dict):
+            _sf_desc = str(_sf_sel.get('description') or '').strip()
+            _sf_params = _sf_sel.get('parameters') or {}
+            _sf_art = (_sf_anchor(json.dumps(_sf_params, ensure_ascii=False))
+                       or _sf_anchor(_sf_desc))
+            if not _sf_desc and _sf_art:
+                # planner 有时只给 event_type+parameters、不给 description；
+                # 这时"执行什么、落到哪个路径"本身就是可核对的预期。
+                _sf_desc = '执行 %s，产出/核对 %s' % (
+                    str(_sf_sel.get('event_type') or _sf_sel.get('id') or '动作'),
+                    _sf_art)
+            if _sf_desc or _sf_art:
+                _sf_tasks = [{'expected_observation': _sf_desc, 'artifact': _sf_art}]
+        if not _sf_tasks:
+            _sf_tasks = _sf_rp.get('tasks') or _sf_rp.get('leaves') or []
+        # 兼容 round_plan 的真实结构：它产 flows[{goal,acceptance}]、acceptance_criteria、
+        # expected_outputs，不产 tasks/leaves（历史 25 行空对空即此因）。
+        if not isinstance(_sf_tasks, list) or not _sf_tasks:
+            _sf_flows = _sf_rp.get('flows')
+            if isinstance(_sf_flows, list) and _sf_flows:
+                _sf_tasks = [{'expected_observation': str((f or {}).get('goal') or ''),
+                              'artifact': ' | '.join(filter(None, (_sf_anchor(a) for a in
+                                                     _sf_as_list((f or {}).get('acceptance'))[:2])))} 
+                             for f in _sf_flows if isinstance(f, dict)]
+        if not isinstance(_sf_tasks, list) or not _sf_tasks:
+            _sf_acc = _sf_as_list(_sf_rp.get('acceptance_criteria'))
+            _sf_out = _sf_as_list(_sf_rp.get('expected_outputs'))
+            if _sf_acc or _sf_out:
+                # 整轮验收条件/产物清单是最后可用的预期；再不行退到 round goal。
+                # goal 是整轮目标，拿它比这一步会判失配——那是诚实的失配：planner
+                # 确实没有给出这一步的预期。
+                _sf_tasks = [{'expected_observation': (' | '.join(str(a) for a in _sf_acc[:2])
+                                                       or str(_sf_rp.get('goal') or '')),
+                              'artifact': ' | '.join(filter(None, (_sf_anchor(o) for o in _sf_out[:3])))}]
+        if not isinstance(_sf_tasks, list) or not _sf_tasks:
+            _sf_goal = str(_sf_rp.get('goal') or '')
+            _sf_out2 = _sf_as_list(_sf_rp.get('expected_outputs'))
+            if _sf_goal and _sf_out2:
+                _sf_tasks = [{'expected_observation': _sf_goal,
+                              'artifact': ' | '.join(filter(None, (_sf_anchor(o) for o in _sf_out2[:3])))}]
+        if isinstance(_sf_tasks, list):
+            for _t in _sf_tasks[:2]:
+                if not isinstance(_t, dict):
+                    continue
+                _sf_expected += str(_t.get('expected_observation') or _t.get('done_when') or '') + " "
+                _sf_checkable += str(_t.get('artifact') or _t.get('output_path')
+                                     or _t.get('evidence') or '') + " "
+    except Exception:
+        _sf_expected, _sf_checkable = "", ""
+    _sf_expected = _sf_expected.strip()
+    _sf_checkable = _sf_checkable.strip()
+    # F2 修复（2026-11-05）：此前 checkable_evidence 硬编码为空串、expected 取不到
+    # 时也照写，导致账本 25 行 matched 恒为 true（空对空）。现在两项都必须有值，
+    # 否则不写预测，只记一条 skipped 说明，让"没有前瞻"成为可见事实。
+    if _sf_expected and _sf_checkable:
+        try:
+            from partner.evolution.single_step_foresight import record_foresight as sf_record
+            sf_record(str(getattr(ctx, "workspace", "") or ""), str(row.get('task_id') or ""),
+                      str(params.get('request') or '')[:200], _sf_expected,
+                      checkable_evidence=_sf_checkable,
+                      node_id=str(params.get('node_id') or ''),
+                      flow_id=str(params.get('flow_id') or ''))
+        except Exception:
+            pass
+    else:
+        # 两项都空也必须留痕：否则"这个 flow 根本没产前瞻"和"前瞻写了但被吞掉"
+        # 在账本上完全无法区分——这正是原来 25 行空对空能长期存在的原因。
+        try:
+            _sf_skip = (Path(str(getattr(ctx, "workspace", "") or "")) /
+                        'state/application/calibration/single_step_foresight_skipped.jsonl')
+            _sf_skip.parent.mkdir(parents=True, exist_ok=True)
+            with open(_sf_skip, 'a', encoding='utf-8') as _sf_f:
+                _sf_f.write(json.dumps({
+                    'step_id': str(row.get('task_id') or ''),
+                    'flow_id': str(params.get('flow_id') or ''),
+                    'node_id': str(params.get('node_id') or ''),
+                    'reason': ('no_expected_effect_in_plan'
+                               if not _sf_expected else 'no_checkable_evidence_in_plan'),
+                    'expected_chars': len(_sf_expected),
+                    'checkable_chars': len(_sf_checkable),
+                }, ensure_ascii=False) + chr(10))
+        except Exception:
+            pass
     if row['status'] not in TERMINAL:
         return {"ok":False, "status":"waiting", "background_task_id":row['task_id'],
                 "summary":"已提交后台动作，等待真实执行回执"}
     result = manager.directory / row['task_id'] / 'result.json'
     if row['status'] in {'completed','failed'} and result.exists():
         output = json.loads(result.read_text())
+        # Sentinel guard (2026-10-19): a background action that only returns
+        # the internal progress sentinel (__PARTNER_AGENT_STILL_RUNNING_OR_
+        # UNAVAILABLE__) has NOT performed real work — e.g. the underlying
+        # LLM/bridge was loading or busy and the executor fell back to the
+        # placeholder.  Treat it as a failure so the round can retry or be
+        # reported as failed instead of silently settling a 0-evidence round.
+        _outcome = str(output.get('outcome') or output.get('summary') or '')
+        if (output.get('ok') and
+                ('STILL_RUNNING' in _outcome or 'unavailable' in _outcome.lower()
+                 or 'still running' in _outcome.lower())):
+            output['ok'] = False
+            output['error'] = ('后台动作未返回真实执行结果（内部占位符：agent 未实际执行），'
+                               '本轮视为执行失败，禁止自我结算')
+            semantic = output.setdefault('semantic_output', {})
+            semantic.update(execution_status='placeholder_result',
+                            error=output['error'],
+                            original_outcome=_outcome[:200])
         if not output.get('ok'):
             checkpoint = work / '.execution/checkpoint.json'
             output['evidence_refs'] = list(dict.fromkeys((output.get('evidence_refs') or []) + [str(result), str(checkpoint)]))
             semantic = output.setdefault('semantic_output', {})
             semantic.update(execution_status='failed', working_dir=str(work),
                             error=output.get('error', ''), checkpoint=str(checkpoint))
+        # 成功时 evidence_refs 往往只含 action 自报的字段；把工作目录里真实落盘的
+        # 产物补进来，否则单步前瞻声明的锚点（.md/.pdf 文件名）永远查不到，
+        # 判定会一律掉进 unverifiable——"前瞻有内容"仍然等于没验证。
+        if output.get('ok'):
+            try:
+                _sf_products = sorted(
+                    str(p) for p in Path(work).rglob('*')
+                    if p.is_file() and p.suffix.lower() in
+                    {'.md', '.pdf', '.json', '.jsonl', '.txt', '.csv', '.png'})[:8]
+            except Exception:
+                _sf_products = []
+            if _sf_products:
+                output['evidence_refs'] = list(dict.fromkeys(
+                    list(output.get('evidence_refs') or []) + _sf_products))
+        # F2（单步前瞻）：动作已返回，对照真实结果并沉淀失配教训。
+        try:
+            from partner.evolution.single_step_foresight import resolve_foresight as sf_resolve
+            _sfr = sf_resolve(
+                str(getattr(ctx, "workspace", "") or ""), str(row.get('task_id') or ""),
+                str(output.get('outcome') or output.get('summary') or '')[:300],
+                [str(r) for r in (output.get('evidence_refs') or [])],
+                success=bool(output.get('ok')))
+            if _sfr.get("matched") is False:
+                semantic = output.setdefault('semantic_output', {})
+                semantic["single_step_foresight"] = {
+                    "matched": False,
+                    "deviation": _sfr.get("deviation", ""),
+                    "lesson": _sfr.get("lesson", ""),
+                }
+        except Exception:
+            pass
         return output
     return {"ok":False, "status":"failed", "error":row.get('error') or 'background action failed',
             "evidence_refs":[str(manager.directory / row["task_id"] / "task.json")] + ([str(result)] if result.exists() else [])}
@@ -1106,6 +1785,27 @@ def input_consumption_verify(ctx: Any, params: dict[str, Any]) -> dict[str, Any]
     }
 
 
+def _drill_semantic_for_checks(node_out: dict[str, Any]) -> dict[str, Any]:
+    """递归下钻事件输出，直到找到含 artifact_checks 的 semantic_output 层。
+
+    background action（action_execute 走 manager.submit）的 execute 输出可能
+    多层嵌套 semantic_output（r7 实机：ex['semantic_output']['semantic_output']
+    ['artifact_checks']），outcome_verify 若只取一层会判 evidence=[]，导致
+    "真干活却被 verify 判空"的契约断链（问题 31 断点A）。
+    """
+    seen = 0
+    sem = node_out
+    while isinstance(sem, dict) and seen < 8:
+        if sem.get('artifact_checks'):
+            return sem
+        nxt = sem.get('semantic_output')
+        if not isinstance(nxt, dict):
+            break
+        sem = nxt
+        seen += 1
+    return sem if isinstance(sem, dict) else {}
+
+
 def outcome_verify(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
     prior = params.get("previous") if isinstance(params.get("previous"), dict) else {}
     from partner.runtime.artifact_checks import check_file
@@ -1116,7 +1816,7 @@ def outcome_verify(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
     # is never silently empty, which would reject every round as unverified.
     if not sem.get('artifact_checks'):
         executed = ((params.get('flow_outputs') or {}).get('execute') or {})
-        execute_sem = executed.get('semantic_output') or {}
+        execute_sem = _drill_semantic_for_checks(executed)
         if execute_sem.get('artifact_checks'):
             sem = execute_sem
     evidence = [check_file(Path(row['path'])) for row in sem.get('artifact_checks', []) if row.get('valid')]
@@ -1127,7 +1827,7 @@ def outcome_verify(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
         path = Path(str(attachment.get('path') if isinstance(attachment, dict) else attachment))
         if path.is_file():
             with path.open('rb') as handle:
-                previous_hashes.add(hashlib.file_digest(handle, 'sha256').hexdigest())
+                previous_hashes.add(_file_sha256(handle))
 
     novel = any(row.get('sha256') not in previous_hashes for row in evidence)
     foreign_job_refs = []
@@ -1170,9 +1870,32 @@ def outcome_verify(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
         hits = [m for m in _SIMULATED_MARKERS if m in text]
         if hits:
             provenance_suspected.append({'path': row['path'], 'markers': hits[:6]})
+    # (2026-10-26 问题84)：任务达成校验。execute 产物若显式声明 blocked/无法计算/
+    # 核心指标为空（如 internal_mae=null 的 blocked_no_input_data 状态），说明本轮
+    # 没有完成用户目标——不得算 execution_verified，否则 settlement 会错误 supported、
+    # 整轮"成功"结束而任务从未完成（84e 实证）。只有"产出了真实文件"不算完成。
+    _BLOCKED_MARKERS = (
+        'blocked_no_input_data', 'cannot compute', 'cannot_compute',
+        '无法计算', '数据不可访问', 'no input data', 'no_input_source',
+        'insufficient input', 'input missing', 'missing input', 'null"',
+        '"status": "blocked', 'mean_shift_correction_applied": false',
+    )
+    _METRIC_HINTS = ('mae', 'rmse', 'metric', '指标', 'prediction', '预测',
+                     'accuracy', 'correlation', '泛化', '评估', 'evaluate')
+    _goal_blocked = False
+    for row in evidence:
+        try:
+            _txt = Path(row['path']).read_text(errors='replace')[:200000].lower()
+        except OSError:
+            continue
+        _hit_marker = any(m in _txt for m in _BLOCKED_MARKERS)
+        _hit_metric = any(k in _txt for k in _METRIC_HINTS)
+        if _hit_marker and _hit_metric:
+            _goal_blocked = True
+            break
     execution_verified = bool(sem.get('business_delta') and evidence and novel and contract_ok and root_ok
                     and not foreign_job_refs and not scientific_contract_violations
-                    and not provenance_suspected and all(
+                    and not provenance_suspected and not _goal_blocked and all(
         row['valid'] and row['sha256'] == expected.get(row['path']) for row in evidence))
     contract_params = params.get('intent_contract') if isinstance(params.get('intent_contract'), dict) else {}
     eligibility = contract_params.get('input_eligibility') if isinstance(
@@ -1181,13 +1904,25 @@ def outcome_verify(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
         eligibility = ((((params.get('flow_outputs') or {}).get('input_eligibility') or {})
                         .get('semantic_output')) or {})
     corpus_required = bool(re.search(
-        r'论文|文献|内容|来源|corpus|paper|literature|source',
+        r'论文|文献|语料|综述|期刊|教材|paper|literature|corpus|检索|查阅',
         str(contract_params.get('original_request') or params.get('request') or ''), re.I))
     consumption = ((((params.get('flow_outputs') or {}).get('input_consumption') or {})
                     .get('semantic_output')) or {})
     corpus_eligible = ((eligibility.get('corpus_ready') is True
                         and consumption.get('consumption_valid') is True)
                        if corpus_required else True)
+    # (2026-10-30 P2 根因B修复·R17 实证) corpus_required 旧词表含"内容|来源|
+    # source"，把"数据来源/内容分析"这类口径描述误判成语料检索需求 → required=
+    # True → eligible=False → verify fail_layer=input_eligibility（R17 实判）。
+    # 收窄为真正表达"外部资料检索"的词。另有兜底：任务声明要语料但 execute
+    # 已用本地数据/项目数据根真实产出业务结果（evidence 含 domain 数值产物）
+    # 时，视为输入已就地消费，不因"没跑外部检索"误伤结算。
+    if corpus_required and not corpus_eligible:
+        _local_consumed = any(
+            Path(str(row.get('path') or '')).suffix.lower() in ('.csv', '.json', '.jsonl', '.npy', '.nii')
+            and row.get('valid') for row in evidence)
+        if _local_consumed:
+            corpus_eligible = True
     adequacy = ((((params.get('flow_outputs') or {}).get('input_adequacy') or {})
                 .get('semantic_output')) or {})
     metric_protocol_ready = adequacy.get('adequate_for_declared_metrics') is not False
@@ -1215,17 +1950,46 @@ def outcome_verify(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
     fail_layer = None
     missing_evidence = []
     next_round_fix = []
-    
+
+    # v8（断点A）：execution 层失败时把真实子条件写进归因，替代笼统"执行未通过验证"，
+    # 让下一轮 execute 读到 gap_report 就能知道缺什么（r7 01/04 均死于"未获得可验证业务数据"
+    # 但 gap 里只有笼统文案，execute 无从修）。
     if not execution_verified:
+        _sub_failures = []
+        if _goal_blocked:
+            fail_layer = 'goal_blocked'
+            missing_evidence.append('任务核心指标未产出——本轮产物显式声明 blocked/无法计算或指标为空')
+            next_round_fix.append(
+                '下一轮必须读取真实项目数据完成核心指标计算（如按 test_source 分内部/外部计算 MAE/RMSE），'
+                '不得再产出 blocked/空指标状态文件')
+        if not sem.get('business_delta'):
+            _sub_failures.append('execute 未声明业务增量（business_delta=false）——未产出数据型业务产物或产物被判定非业务')
+        if not evidence:
+            _sub_failures.append('artifact_checks 为空或全部无效——execute 未声明可验证产物路径，或产物路径/哈希不通过')
+        elif not novel:
+            _sub_failures.append('产物哈希与历史重复——本轮没有新产出')
+        if not contract_ok:
+            _sub_failures.append('execution_contract 未 conformant（violations 非空）')
+        if not root_ok:
+            _sub_failures.append('产物落在声明的输出根目录之外')
+        if foreign_job_refs:
+            _sub_failures.append(f'产物引用其他 Job 路径（{len(foreign_job_refs)} 处）')
+        if provenance_suspected:
+            _sub_failures.append('产物内容含模拟/占位/推导标记，不能作为真实执行证据')
+        if scientific_contract_violations:
+            _sub_failures.append('配对/防泄漏科学合约违规')
         if provenance_suspected:
             fail_layer = 'provenance'
             missing_evidence.append('产物声明为模拟/推导值，不能视为真实执行证据')
             next_round_fix.append('对声明为模拟的指标执行真实运行（如真实 pytest 插桩）后再主张推进')
-        elif not layers.get('execution_verified'):
+        else:
             fail_layer = 'execution'
-            missing_evidence.append('执行未通过验证')
-            next_round_fix.append('确保执行过程符合合约要求')
-        elif not layers.get('artifact_verified'):
+            missing_evidence.extend(_sub_failures or ['执行未通过验证'])
+            next_round_fix.extend(
+                ('确保 execute 产出真实数据型业务产物并在【业务产物】行声明路径+bytes+goal 绑定，'
+                 '产物须为本轮新建且位于本 Job 工作目录，不含模拟/占位标记') if not _sub_failures else
+                [('修复上述缺口：' + '；'.join(_sub_failures))])
+        if not layers.get('artifact_verified') and fail_layer in ('provenance', 'execution') and evidence:
             fail_layer = 'artifact'
             missing_evidence.append('产物验证失败')
             next_round_fix.append('检查产物完整性和哈希值')
@@ -1559,10 +2323,24 @@ def outcome_reflect(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
                  f"{len(verified)} 个（{declared[:5]}）。"
                  "在 supported/rejected 中必须显式记一条 rejected=execute_fabrication_detected，"
                  "并把 business_delta 判 false，禁止用叙事掩盖执行缺口。\n")
+    _la_block = _lookahead_expected_block(params)
     base = _deliberate(ctx, params, "project_outcome_reflect",
-        "只依据已验证结果反思：哪些认识被支持或否证、是否真的推进业务、下一项目问题是什么。有限样本未达阈值只是否定本次配置下的假设，不能推出物理不可能、化学不可达或性能上限。比较两轮效果前必须核对同一样本集合、预处理、搜索预算与指标口径；多个因素变化不能归因于单因素，不同候选数的最优值或TopK不能直接声称排名改善。还须对照 implementation_evidence 的实际函数调用和常量列表：写死候选列表再过滤不等于实现生成算法，记录方法名称不等于运行了该方法；仅有静态调用名也不能证明某分支已执行，须结合命令回执。字段 supported,rejected,unknown,business_delta,next_question,lesson,evidence_refs,objective_complete,failure_class(project/science/epistemic/mechanism/runtime/data),epistemic_gap,missing_external_evidence,source_query,reproducer_passed,repeated_falsified_route,scientific_negative_result,data_scarcity。路由字段必须依据证据：知识或外部来源缺口才标 epistemic；Partner 机制缺陷必须有稳定复现才标 mechanism/runtime 和 reproducer_passed；科学假设被否证要标 scientific_negative_result，不能伪装成自进化。"
+        _execution_facts_block(params)
+        + (_la_block if _la_block else "")
+        + " \n只依据已验证结果反思：哪些认识被支持或否证、是否真的推进业务、下一项目问题是什么。有限样本未达阈值只是否定本次配置下的假设，不能推出物理不可能、化学不可达或性能上限。比较两轮效果前必须核对同一样本集合、预处理、搜索预算与指标口径；多个因素变化不能归因于单因素，不同候选数的最优值或TopK不能直接声称排名改善。还须对照 implementation_evidence 的实际函数调用和常量列表：写死候选列表再过滤不等于实现生成算法，记录方法名称不等于运行了该方法；仅有静态调用名也不能证明某分支已执行，须结合命令回执。字段 supported,rejected,unknown,business_delta,next_question,lesson,evidence_refs,objective_complete,failure_class(project/science/epistemic/mechanism/runtime/data),epistemic_gap,missing_external_evidence,source_query,reproducer_passed,repeated_falsified_route,scientific_negative_result,data_scarcity,prediction_vs_actual。路由字段必须依据证据：知识或外部来源缺口才标 epistemic；Partner 机制缺陷必须有稳定复现才标 mechanism/runtime 和 reproducer_passed；科学假设被否证要标 scientific_negative_result，不能伪装成自进化。"
+        + "【前瞻对照（lookahead，必须做）】上方【执行前的规划预期】是执行前对预期结果的显式承诺。现在执行已完成，必须逐条对照真实结果，输出字段 prediction_vs_actual：数组，每项 {expected, actual, matched: bool, deviation, lesson}。matched=false 表示预测与实际不符（失配），必须写明 deviation（实际与预期的具体偏差，引用本轮真实数值/产物路径）和 lesson（下次应该怎么做，一句话可执行建议）。只有预期确实被反证/未实现/结果不同才标 false；预期得到验证标 true；没有对应证据的不列项。禁止全部 true 走形式——若存在任何偏差就如实标 false。"
         + "【必须具体，禁止通用模板】supported/rejected/unknown 每项必须写明本轮做了什么、看到了什么、具体数值或路径（例：'生成 coverage_report_round3.json，其中行覆盖率85.4%为基于历史推导的模拟值，非真实 pytest 插桩结果'；'input_consumption_audit 确认消费了 ADR 0112 与 v4 结果文档'）。不得输出与上一轮相同的陈述，不得只写'本轮已产生并核验当前 Job 的业务证据'这类空泛话。lesson 必须写一条本轮具体可复用的教训，并说明它在下一轮如何避免重蹈覆辙。"
         + "执行整体失败与中间数据有效是不同命题：若 evidence 已读取并给出有效数据行数，保留该部分事实，不能仅因后续超时或模型预算耗尽否定已经生成的数据。文件格式核验不证明来源科学合理，结合命令回执判断具体步骤是否运行。"
+        + "【四性反思（问题79 软编码）】本轮结束前必须批判性审视自己，并如实输出三个判断字段："
+        + " ① critical_gap_remaining：bool——本轮最大的未解决缺陷是否仍存在（例：结论只基于有限样本/单一数据集、方法未被独立验证、"
+        + "声称的改进缺对照或统计检验、探索面过窄只试了一种方法、跨数据集泛化未验证）。只要有一个明确、可验证、可继续推进的缺陷，"
+        + "就必须填 true——这是阻止浅停（verify 一过就收工）的批判闸门。"
+        + " ② exploration_needed：bool——是否存在需要查外部文献/资料/新方法才能推进的明确方向（例：不知道某领域最新方法、"
+        + "需要找基线对比、需要确认某技术是否已有人做过）。有就填 true 并在 next_question 写明要检索什么。"
+        + " ③ novel_approach_available：bool——本轮是否已形成**本轮还没试过**的新方法/新思路值得下一轮执行验证"
+        + "（例：换一种建模方法、换特征/归一化、加统计校正、换评价协议）。有就填 true 并在 next_question 写明新方法"
+        + "具体是什么、为什么值得试。三个字段都必须是**基于本轮证据的判断**，不是猜测；没有依据就填 false。"
+        + "禁止为了显得勤奋把明显没有依据的字段填 true——那会让系统空转。"
         + extra)
     sem_out = base.get("semantic_output") or {}
     execution = sem.get("execution") if isinstance(sem.get("execution"), dict) else {}
@@ -1636,18 +2414,83 @@ def outcome_reflect(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
                                     sem_out.get("unknown") or [],
                                     sem_out.get("business_delta") or False),
     }
+    # (2026-10-29 步骤3) 失配沉淀：把前瞻对照的失配（prediction_vs_actual 中
+    # matched=false）结构化写入 notes（lesson 类型 + lookahead_mismatch 标签）。
+    # 对标 WorldEvolver 的 Semantic Memory——记的不是摘要，是"我以为 X 会得到
+    # Y，实际得到 Z，下次应该 W"。后续 plan 的 recall 会自动召回，供 execute/
+    # 规划规避同类失配；失配信号也作为自进化（步骤4）的输入。
+    try:
+        _pva = (base.get("semantic_output") or {}).get("prediction_vs_actual") or []
+        _mismatches = [m for m in _pva if isinstance(m, dict) and not m.get("matched")]
+        if _mismatches:
+            from partner.mind_lab.notes import NoteStore
+            _ws = str(getattr(ctx, "workspace", "") or "")
+            _store = NoteStore(_ws) if _ws else None
+            _refs = [str(r) for r in (sem_out.get("evidence_refs") or []) if str(r)][:4]
+            if _store is not None:
+                for _m in _mismatches[:5]:
+                    _expected = str(_m.get("expected") or "")[:300]
+                    _actual = str(_m.get("actual") or "")[:300]
+                    _deviation = str(_m.get("deviation") or "")[:200]
+                    _lesson = str(_m.get("lesson") or "")[:200]
+                    _content = ("前瞻失配：预期「" + _expected + "」，实际「" + _actual
+                                + "」，偏差：" + _deviation + "。下次应该：" + _lesson)
+                    # (2026-10-31 B2, ExpeL) 提炼而非原文：失配浓缩为 if-then 规则卡
+                    # （insight 字段），原文快照保留在 raw 字段供双召回；is_snapshot 标记
+                    # 该笔记不是纯原文快照。后续 notes.recall 对 insight 命中加分。
+                    _insight = ("若 预测面临类似条件（" + _deviation + "），则 不应坚持预期「"
+                                + _expected + "」；实际观测为「" + _actual + "」，下次应"
+                                + _lesson)
+                    try:
+                        # (2026-10-31 B3, WALL-E) 走 append_rule：同 source+insight 的重复
+                        # 失配规则合并更新而非新增行，抑制笔记规模单调增长。
+                        _store.append_rule("lesson", {
+                            "content": _content,
+                            "insight": _insight,
+                            "is_snapshot": False,
+                            "raw": {"expected": _expected, "actual": _actual,
+                                    "deviation": _deviation, "lesson": _lesson},
+                            "confidence": 0.6,
+                            "source": "lookahead:" + str(getattr(ctx, "job_id", "")),
+                            "evidence_refs": _refs,
+                            "tags": ["lookahead_mismatch"],
+                        })
+                    except Exception:
+                        pass
+    except Exception:
+        pass
     return base
 
 
 def continuation_propose(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
+    params = {**params, 'max_chars': 12000}
     return _deliberate(ctx, params, "project_continuation_propose",
-        "把本轮终态变成下一轮新的可证伪任务，而非重复本轮。必须核对已验真历史产物和监督纠正，已经成功的恢复、解析、索引、文件复制不能再次作为主任务。why_new具体写新增哪个实验/来源/方案结论及与现有结果的差异，停止条件应对应用户目标而非文件数量；在剩余时间内选能完成的最小真实推进。字段 next_goal,why_new,required_inputs,stop_condition。")
+        _execution_facts_block(params)
+        + " \n把本轮终态变成下一轮新的可证伪任务，而非重复本轮。必须核对已验真历史产物和监督纠正，已经成功的恢复、解析、索引、文件复制不能再次作为主任务。why_new具体写新增哪个实验/来源/方案结论及与现有结果的差异，停止条件应对应用户目标而非文件数量；在剩余时间内选能完成的最小真实推进。字段 next_goal,why_new,required_inputs,stop_condition。"
+        + "【四性续轮（问题79 软编码）】在输出 next_goal 前，先基于上一轮 reflect 的三个判断字段决定续轮形态："
+        + " ① 若 critical_gap_remaining=true：下一轮必须直接攻击该缺陷（补对照/补统计检验/换数据集验证/独立验证），"
+        + "next_goal 必须写明攻击的是哪个缺陷、用什么具体方法，禁止用'继续探索/进一步优化'这类无指向的泛话。"
+        + " ② 若 exploration_needed=true：next_goal 必须包含一次真实的外部检索/文献核对（写清检索什么关键词、"
+        + "要找哪类方法），把外部证据作为下一轮的必要输入。"
+        + " ③ 若 novel_approach_available=true：next_goal 优先采用该新方法做一轮有界验证，写明该方法与上轮做法的"
+        + "具体差异和预期可观测结果。"
+        + " ④ 坚持性判定：如果上一轮客观上有未解缺陷或未探索方向，禁止以'本轮已完成目标'为理由停在原地——"
+        + "除非用户明确只要求一轮，或剩余预算/时间不足，否则必须给出指向更深的下一轮。"
+        + " ⑤ 诚实约束：三个字段上一轮都是 false 且目标已达时，stop_condition 应写'收敛完成'并允许结束；"
+        + "不要为了续轮而硬造一个没有证据支撑的下一轮。"
+        + "额外输出字段：critical_gap_remaining（bool，下一轮是否仍在攻击未解缺陷）、exploration_needed（bool，"
+        + "下一轮是否需外部检索）、novel_approach_available（bool，下一轮是否执行新方法）——与本轮 reflect 对齐，"
+        + "供 route 判定继续深度。"
+        + "【收尾优先（2026-10-25 问题83i）】若用户原始请求明确要求本轮收尾/终止迭代/生成最终报告"
+        + "（如\"最终轮\"\"收尾\"\"不再安排新的实验\"），且本轮已复核/验证达成用户要求："
+        + "禁止再提出续轮——next_goal 必须为空字符串、critical_gap_remaining 如实保留（供报告披露），"
+        + "并在 why_new 中写明\"按用户要求本轮收尾，不再续轮\"。用户的收尾指令优先于四性续轮。")
 
 
 DEFINITIONS = [
     EventDefinition("project.state_inspect", "project", "重建项目真实状态和证据边界", state_inspect, reads_existing_artifact=True),
-    EventDefinition("project.plan_propose", "project", "单步plan+event流: proposer+attacker+selector 合一", plan_propose, execution_method="llm"),
-    EventDefinition("project.action_execute", "project", "执行一个经过选择的有界项目能力", action_execute, idempotent=False),
+    EventDefinition("project.plan_propose", "project", "单步plan+event流: proposer+attacker+selector 合一", plan_propose, execution_method="llm", timeout_seconds=3600),
+    EventDefinition("project.action_execute", "project", "执行一个经过选择的有界项目能力", action_execute, idempotent=False, timeout_seconds=3600),
     EventDefinition("project.input_consumption_verify", "project", "独立核验执行确实消费了准入且哈希冻结的输入", input_consumption_verify, reads_existing_artifact=True),
     EventDefinition("project.outcome_verify", "project", "核验业务动作及其证据", outcome_verify, reads_existing_artifact=True),
     EventDefinition("project.outcome_reflect", "project", "根据终态修订项目认识", outcome_reflect, execution_method="llm"),

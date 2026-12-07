@@ -4,8 +4,8 @@
 # Intended to be triggered on VS Code folder open via .vscode/tasks.json.
 set -u
 
-WORKSPACE="${PARTNER_WORKSPACE:-/mnt/e/work/partner_workspace}"
-REPO="/mnt/e/work/partner"
+WORKSPACE="${PARTNER_WORKSPACE:-~/partner_workspace}"
+REPO="~/partner"
 PY="/home/os/miniconda3/bin/python"
 LOG="/tmp/partner_watchdog.log"
 
@@ -13,9 +13,9 @@ LOG="/tmp/partner_watchdog.log"
 # (xiaohongshu/bilibili).  The profile is a dedicated Chrome user-data dir
 # logged into xiaohongshu once; see docs/temp.md problem 35.
 export PARTNER_ENABLE_BROWSER_LOGIN=1
-export PARTNER_BROWSER_PROFILE="${PARTNER_BROWSER_PROFILE:-/mnt/c/Users/zty12/partner_profile}"
+export PARTNER_BROWSER_PROFILE="${PARTNER_BROWSER_PROFILE:-/mnt/c/Users/<local-user>/partner_profile}"
 export PARTNER_BROWSER_SAVE_SCREENSHOT=1
-export PARTNER_BROWSER_CAPTURE_DIR="${PARTNER_BROWSER_CAPTURE_DIR:-/mnt/e/work/partner_workspace/state/browser_captures}"
+export PARTNER_BROWSER_CAPTURE_DIR="${PARTNER_BROWSER_CAPTURE_DIR:-~/partner_workspace/state/browser_captures}"
 
 if pgrep -f "run_instance_native_runtime.py.*${WORKSPACE}" >/dev/null 2>&1; then
     echo "watchdog already running (${WORKSPACE})"

@@ -24,6 +24,208 @@ USER_FRIENDLY_PROGRESS_REPLY = INTERNAL_PROGRESS_SENTINEL
 _NTFLAGS = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
 
 
+# ============================================================================
+# LLM Gatekeeper（问题49-1完整版 / docs/architecture/resource_scheduling.md）
+# 跨进程串行化同一 ollama 端点的推理请求：Windows ollama NUM_PARALLEL=1 硬串行，
+# 无互斥时 supervise/worker/message 三方并发调用会在 ollama 队列堆积，低优先级
+# 被饿死 30 分钟（实测 round_plan 卡 socket）。这里在请求侧加 flock 文件锁，
+# 保证 ollama 队列里永远只有 1 个我方推理请求；优先级决定等待策略与让路行为。
+# ============================================================================
+LLM_GATE_LOCK_PATH = "/tmp/partner_llm_gate.lock"
+# 锁 owner sidecar：写持锁 pid/purpose/时间，僵尸检测据此击杀长期持锁者。
+LLM_GATE_OWNER_PATH = "/tmp/partner_llm_gate.owner.json"
+# 持锁最长时间：超过即视为僵尸（27b CPU 单次推理含极端长输出实测 ≤480s，
+# 600s 是覆盖 prefill+decode 全程的安全上限）。超过后等待方主动击杀持锁进程
+# 并接管，根治"拿锁后卡死不复位导致全系统饿死"（问题49复发，2026-10-23）。
+LLM_GATE_HOLD_LIMIT_SEC = float(os.getenv("PARTNER_LLM_GATE_HOLD_LIMIT_SEC", "1200"))
+
+# 优先级：P0 消息 > P1 执行 > P2 监督
+LLM_GATE_P0 = 0  # 消息分类类：短等拿不到锁立即 fallback（关键词兜底）
+LLM_GATE_P1 = 1  # worker 执行类：等到 timeout 余量，拿不到锁则失败可重试
+LLM_GATE_P2 = 2  # 监督类：短等拿不到锁则放弃本轮（让路给执行）
+
+
+class GateSkippedError(RuntimeError):
+    """P2 监督类拿不到锁主动放弃本轮；调用方应静默跳过（下轮再 judge/汇报）。"""
+
+    def __init__(self, purpose: str):
+        super().__init__(f"LLM gate busy, supervisor call skipped: {purpose}")
+
+
+class LLMGate:
+    """flock 文件锁门卫。锁文件放 WSL 原生文件系统（/tmp），drvfs 的 flock 不可靠。"""
+
+    def __init__(self, lock_path: str = LLM_GATE_LOCK_PATH):
+        self.lock_path = lock_path
+
+    @staticmethod
+    def priority_for(purpose: str) -> int:
+        p = (purpose or "").strip().lower()
+        if p == "classify" or p.startswith(("message_", "intent_", "chat_class")):
+            return LLM_GATE_P0
+        if p.startswith((
+                "supervise_", "monitor_", "judge", "compose", "lifecycle_",
+                "notify_", "channel_", "report_ack", "watchdog", "summary_gate",
+        )):
+            return LLM_GATE_P2
+        return LLM_GATE_P1
+
+    @staticmethod
+    def wait_for(purpose: str, timeout_sec: float) -> float:
+        """按优先级给出拿锁等待上限（秒）。"""
+        pri = LLMGate.priority_for(purpose)
+        if pri == LLM_GATE_P0:
+            # (2026-10-22, 问题54-1) 5s→180s→360s→900s：27b CPU 单次推理（含 prefill）
+            # 3-5 分钟、消息分类自身 ~4.5 分钟；monitor 存量推理持锁时 360s 仍拿不到
+            # （boot log 实证 00:28:23 gate 360s fallback）。monitor 已加"inbox 有消息
+            # 先让路"（不启动新推理），存量推理只能等其结束；900s 覆盖"存量推理
+            # 剩余 + 分类自身推理"全程。用户等待由 QQ 桥零-LLM 秒级回执兜底，
+            # 900s 内仍拿不到（ollama 真挂/长时间队列）才 fallback 保受理。
+            return 900.0
+        if pri == LLM_GATE_P2:
+            return 10.0
+        # P1 执行：最多等到 timeout 前留 60s 推理余量。封顶原为 240s，在
+        # 多 job 并行竞争全局 gate 时（14b CPU 单次推理 2-8 分钟）会让
+        # round_plan 等锁超时失败（2026-10-23 实证 "LLM gate busy after 240s"）。
+        # 改为环境变量可配，默认 900s 覆盖单次深度推理全程。
+        _p1_wait_cap = float(os.getenv("PARTNER_LLM_GATE_P1_WAIT_CAP_SEC", "900"))
+        budget = max((timeout_sec or 300.0) - 60.0, 10.0)
+        return min(budget, _p1_wait_cap)
+
+    def _write_owner(self, purpose: str) -> None:
+        """记录持锁者（pid/purpose/时间）；写入失败不影响主流程。"""
+        try:
+            import json as _json
+            with open(LLM_GATE_OWNER_PATH, "w", encoding="utf-8") as f:
+                _json.dump({
+                    "pid": os.getpid(),
+                    "purpose": purpose,
+                    "at": time.time(),
+                }, f)
+        except OSError:
+            pass
+
+    def _clear_owner(self) -> None:
+        try:
+            if os.path.exists(LLM_GATE_OWNER_PATH):
+                os.remove(LLM_GATE_OWNER_PATH)
+        except OSError:
+            pass
+
+    def _zombie_check(self, deadline: float) -> None:
+        """等待中检测持锁者是否僵尸（持锁超上限）：击杀并清 owner，等锁自然释放。
+
+        仅击杀长期持锁进程——正常情况下推理 ≤900s，超过即判定拿锁后卡死不复位
+        （2026-10-23 实证：worker 拿锁后 handler 卡死，其余 worker 饿死、事件挂起
+        半小时无推理）。kill 失败或 owner 缺失时静默，由既有 wait_for 上限兜底。
+        """
+        import json as _json
+        try:
+            with open(LLM_GATE_OWNER_PATH, encoding="utf-8") as f:
+                owner = _json.load(f)
+        except (OSError, ValueError):
+            # (2026-10-24 问题62) owner sidecar 缺失（手动清理/持锁进程写 owner
+            # 失败）：owner 式检测失效，僵尸可能一直持锁不放（实测 worker 持锁
+            # 32min、CPU 0.5%，round_plan 两次 gate busy 失败）。兜底：等待超过
+            # HOLD_LIMIT 时用 lslocks 直接找持锁进程并击杀（flock 随进程死亡释放）。
+            waited = (time.time() - getattr(self, "_wait_started", time.time()))
+            if waited >= LLM_GATE_HOLD_LIMIT_SEC:
+                holder = self._find_lock_holder(self.lock_path)
+                if holder and holder != os.getpid():
+                    try:
+                        import signal as _sig
+                        os.kill(holder, _sig.SIGKILL)
+                        self._clear_owner()
+                        import logging as _lg
+                        _lg.getLogger("partner.adapter").warning(
+                            "[gate] owner-missing zombie holder pid=%s killed after %.0fs wait",
+                            holder, waited,
+                        )
+                        time.sleep(2.0)
+                    except OSError:
+                        self._clear_owner()
+            return
+        pid = owner.get("pid")
+        at = owner.get("at") or 0.0
+        if not isinstance(pid, int) or pid <= 0 or pid == os.getpid():
+            return
+        age = time.time() - at
+        if age < LLM_GATE_HOLD_LIMIT_SEC:
+            return
+        # 僵尸：击杀持锁进程（flock 随进程死亡自动释放）
+        try:
+            import signal as _sig
+            os.kill(pid, _sig.SIGKILL)
+            self._clear_owner()
+            import logging as _lg
+            _lg.getLogger("partner.adapter").warning(
+                "[gate] zombie holder pid=%s purpose=%s age=%.0fs > limit=%.0fs; killed to release gate",
+                pid, owner.get("purpose"), age, LLM_GATE_HOLD_LIMIT_SEC,
+            )
+            # 等进程死亡、fd 关闭、flock 释放
+            time.sleep(2.0)
+        except OSError:
+            self._clear_owner()
+
+    @staticmethod
+    def _find_lock_holder(lock_path: str):
+        """owner sidecar 缺失时，用 lslocks 找 /tmp gate 锁的持锁 PID。"""
+        import subprocess
+        try:
+            r = subprocess.run(["lslocks"], capture_output=True, text=True,
+                               timeout=5)
+            for line in r.stdout.splitlines():
+                if lock_path not in line:
+                    continue
+                parts = line.split()
+                if len(parts) > 1 and parts[1].isdigit():
+                    return int(parts[1])
+        except Exception:
+            pass
+        return None
+
+    def acquire(self, purpose: str, wait_sec: float) -> "tuple":
+        """获取锁。返回 (fd, acquired)。acquired=True 时调用方持锁，HTTP 完成后必须 release(fd)。"""
+        import fcntl
+        fd = os.open(self.lock_path, os.O_CREAT | os.O_RDWR, 0o644)
+        self._wait_started = time.time()
+        deadline = time.time() + max(wait_sec, 0.0)
+        while True:
+            self._zombie_check(deadline)
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                self._write_owner(purpose)
+                return fd, True
+            except OSError:
+                if time.time() >= deadline:
+                    return fd, False
+                time.sleep(1.0)
+
+    @staticmethod
+    def release(fd) -> None:
+        import fcntl
+        try:
+            fcntl.flock(fd, fcntl.LOCK_UN)
+        finally:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+        # owner 由当前进程写的才清；误删他人 owner 可能延迟下一轮僵尸检测。
+        try:
+            import json as _json
+            if os.path.exists(LLM_GATE_OWNER_PATH):
+                with open(LLM_GATE_OWNER_PATH, encoding="utf-8") as _f:
+                    _own = _json.load(_f)
+                if _own.get("pid") == os.getpid():
+                    os.remove(LLM_GATE_OWNER_PATH)
+        except (OSError, ValueError):
+            pass
+
+
+_LLM_GATE = LLMGate()
+
+
 def _run_subprocess_tree(run_kwargs: dict):
     """Run a subprocess using hermes_chat_wrapper.sh to avoid PIPE deadlock.
     
@@ -425,7 +627,23 @@ def _load_qwen_vision_cfg(workspace: str) -> dict:
 
     返回 {"api_key", "base_url", "model"}；vision_model 字段优先，回退 model。
     未配置/解析失败返回空 dict。
+
+    (2026-10-19) 本地 ollama 视觉优先：设置 PARTNER_OLLAMA_BASE_URL +
+    PARTNER_OLLAMA_VISION_MODEL（如 qwen3-vl:30b）后，视觉转写走本地
+    ollama OpenAI 兼容端点，不再需要云端 api_key。
     """
+    _vb = os.environ.get("PARTNER_OLLAMA_BASE_URL", "").strip()
+    _vm = os.environ.get("PARTNER_OLLAMA_VISION_MODEL", "").strip()
+    if not _vm:
+        try:
+            from partner.runtime import llm_config as _llmcfg
+            _vm = _llmcfg.get("VISION_MODEL", "").strip()
+        except Exception:  # noqa: BLE001
+            _vm = ""
+    if _vb and _vm:
+        return {"api_key": "ollama-local",
+                "base_url": _vb.rstrip("/").removesuffix("/v1"),
+                "model": _vm}
     try:
         ws_root = _workspace_root_from_path(workspace)
         api_path = os.path.join(ws_root, "config", "api.json")
@@ -770,7 +988,7 @@ class HermesAdapter(AgentAdapter):
             env.pop(name, None)
 
         # WSL proxy workaround: clear proxy vars to prevent SYN-SENT hangs
-        # Background hermes subprocesses on WSL hit Windows proxy 172.26.176.1:10090
+        # Background hermes subprocesses on WSL hit Windows proxy <ip>:10090
         # and hang forever. Direct HTTP to DeepSeek needs no proxy.
         for proxy_var in ("http_proxy", "https_proxy", "HTTP_PROXY", "HTTPS_PROXY",
                           "all_proxy", "ALL_PROXY", "no_proxy", "NO_PROXY"):
@@ -1051,7 +1269,7 @@ class HermesAdapter(AgentAdapter):
             _ollama_env["OPENAI_API_KEY"] = "ollama"
             # Remove any purpose-specific model override — use the adapter's configured model
             # (set by self.model / self.provider above), just with restricted tools.
-            # The old hardcoded -m qwen2.5:7b --provider ollama caused "context window
+            # The old hardcoded -m qwen3.6:27b --provider ollama caused "context window
             # too small (32K vs 64K minimum)" errors. Let Hermes choose the right model.
         if purpose == "classify":
             cmd.extend(["-t", "", "--ignore-rules", "--max-turns", "1"])
@@ -1535,30 +1753,55 @@ class HermesAdapter(AgentAdapter):
                 f"这是第 {idx}/{len(selected)} 张图片或长截图切片。请读取图片中的文字和视觉信息，"
                 "不要编造看不见的内容。"
             )
-            payload = {
-                "model": model,
-                "messages": [{
-                    "role": "user",
-                    "content": [
-                        {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{b64}"}},
-                        {"type": "text", "text": prompt},
-                    ],
-                }],
-                "max_tokens": max_tokens or 2048,
-                "temperature": 0.1,
-                "stream": False,
-            }
+            # (2026-10-19) 本地 ollama 视觉（_load_qwen_vision_cfg 返回
+            # api_key="ollama-local"）：qwen3-vl:30b 必须走原生 /api/chat，
+            # 图片用 images:[base64]，顶层 think:false 关思考——OpenAI 兼容
+            # /v1/chat/completions 在 0.40.6 下关不掉 qwen3 thinking（实测
+            # content 空、仅 reasoning）。
+            _is_ollama_vision = (str(qwen_cfg.get("api_key") or "") == "ollama-local")
+            if _is_ollama_vision:
+                payload = {
+                    "model": model,
+                    "messages": [{
+                        "role": "user",
+                        "content": prompt,
+                        "images": [b64],
+                    }],
+                    "num_predict": max_tokens or 2048,
+                    "temperature": 0.1,
+                    "stream": False,
+                    "think": False,
+                }
+                url = f"{base}/api/chat"
+            else:
+                payload = {
+                    "model": model,
+                    "messages": [{
+                        "role": "user",
+                        "content": [
+                            {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{b64}"}},
+                            {"type": "text", "text": prompt},
+                        ],
+                    }],
+                    "max_tokens": max_tokens or 2048,
+                    "temperature": 0.1,
+                    "stream": False,
+                }
+                url = f"{base}/chat/completions"
             started_at = time.time()
             try:
                 req = urllib.request.Request(
-                    f"{base}/chat/completions",
+                    url,
                     data=json.dumps(payload).encode("utf-8"),
                     headers=headers,
                     method="POST",
                 )
-                resp = opener.open(req, timeout=120)
+                resp = opener.open(req, timeout=180)
                 data = json.loads(resp.read().decode("utf-8"))
-                content = str((data.get("choices") or [{}])[0].get("message", {}).get("content") or "").strip()
+                if _is_ollama_vision:
+                    content = str((data.get("message") or {}).get("content") or "").strip()
+                else:
+                    content = str((data.get("choices") or [{}])[0].get("message", {}).get("content") or "").strip()
                 elapsed_ms = int((time.time() - started_at) * 1000)
                 self._log_chat_attempt({
                     "ts": datetime.now().isoformat(),
@@ -1778,7 +2021,7 @@ class DynamicOllamaProjectAdapter(AgentAdapter):
                 "PARTNER_DYNAMIC_OLLAMA_MODELS",
                 config,
                 "models",
-                "qwen3:1.7b,qwen3:4b,qwen2.5:14b,qwen2.5:7b",
+                "",  # (问题53) 零硬编码：模型列表一律来自 env/config
             ).split(",")
             if m.strip()
         ]
@@ -2310,6 +2553,34 @@ class CodexAdapter(AgentAdapter):
                 pass
 
 
+def _ollama_block_from_config(workspace: str) -> dict:
+    """Read the top-level ``ollama`` block of config/api.json (unified backend).
+
+    Returns {} when the pointer / file / block is missing; callers fall back to
+    env then defaults.  (2026-10-20) config is the single source of truth for
+    the local backend; env PARTNER_OLLAMA_* still overrides per-process.
+    """
+    try:
+        pointer = os.path.expanduser("~/.partner_workspace")
+        ws_root = None
+        if os.path.exists(pointer):
+            raw = open(pointer, encoding="utf-8", errors="replace").read().strip()
+            norm = raw.replace("\\", "/")
+            if os.path.isabs(norm):
+                ws_root = norm
+            elif len(norm) >= 2 and norm[1] == ":":
+                ws_root = "/mnt/" + norm[0].lower() + norm[2:]
+        if not ws_root:
+            ws_root = workspace
+        import json as _json
+        with open(os.path.join(ws_root, "config", "api.json"), encoding="utf-8") as fh:
+            data = _json.load(fh)
+        block = data.get("ollama") or {}
+        return dict(block) if isinstance(block, dict) else {}
+    except Exception:
+        return {}
+
+
 class OllamaLiteAdapter(AgentAdapter):
     """Small local-model adapter for cheap short responses.
 
@@ -2321,16 +2592,75 @@ class OllamaLiteAdapter(AgentAdapter):
     def __init__(self, workspace_path: str, model: Optional[str] = None,
                  provider: Optional[str] = None):
         self.workspace = workspace_path
-        self.model = model or os.getenv("PARTNER_OLLAMA_MODEL", "qwen3:1.7b")
+        # (2026-10-20) 统一后端配置：config/api.json 顶层 ollama 块是默认值，
+        # env PARTNER_OLLAMA_* 覆盖（重启脚本已带 env，config 是文档化默认）。
+        # 这样"配置即环境"——改 api.json 的 ollama 块即可全量切换，不用逐处调整。
+        _oc = _ollama_block_from_config(workspace_path)
+        # (问题53) 模型名零硬编码：仅 env → llm_config(deploy 装配自 api.json) →
+        # api.json ollama 块；全部缺失由 __init__ 末尾校验并明确报错，不静默回退。
+        from partner.runtime import llm_config as _llmcfg
+        self.model = (model or os.getenv("PARTNER_OLLAMA_MODEL")
+                      or _llmcfg.get("MODEL")
+                      or _oc.get("model") or "")
+        # 文本类 purpose（project/report/interaction/message）使用无思考机制的
+        # 模型：qwen3 在无 format=json 时仍输出思考文本吃光预算，qwen2.5 系列
+        # 直接生成终态文本，更适合 execute/消息/PDF 叙述。
+        self.text_model = (os.getenv("PARTNER_OLLAMA_TEXT_MODEL")
+                           or _llmcfg.get("TEXT_MODEL")
+                           or _oc.get("text_model") or "")
+        # (2026-10-17) 执行/产出类 purpose（execute/design/项目落地/报告）使用
+        # 更强的模型：这些调用次数少、直接决定交付质量，值得多花时间。
+        # 模型名一律来自 config（api.json ollama 块），代码不写死。
+        self.execute_model = (os.getenv("PARTNER_OLLAMA_EXECUTE_MODEL")
+                              or _llmcfg.get("EXECUTE_MODEL")
+                              or _oc.get("execute_model") or "")
+        self.vision_model = (os.getenv("PARTNER_OLLAMA_VISION_MODEL")
+                             or _llmcfg.get("VISION_MODEL")
+                             or _oc.get("vision_model") or "")
+        # (问题53) 配置缺失校验：模型名只来自 env/api.json，全缺即明确报错，
+        # 绝不静默回退到代码字面量（消灭"加载了旧模型"类问题）。
+        if not (self.model or self.text_model or self.execute_model):
+            raise RuntimeError(
+                "Ollama 模型未配置：请设置 env PARTNER_OLLAMA_MODEL 或 "
+                f"config/api.json ollama 块（当前 workspace={workspace_path}，"
+                f"_oc={_oc}）")
+        _cfg_base = str(_oc.get("base_url") or "")
         self.base_url = (
             provider if provider and provider.startswith(("http://", "https://"))
-            else os.getenv("PARTNER_OLLAMA_BASE_URL", "http://127.0.0.1:11434/v1")
+            else os.getenv("PARTNER_OLLAMA_BASE_URL")
+            or (_cfg_base if _cfg_base.startswith(("http://", "https://")) else "")
+            or "http://<ip>:11434/v1"
         ).rstrip("/")
         self.timeout_sec = _env_optional_timeout("PARTNER_OLLAMA_TIMEOUT_SEC", None)
         self.probe_timeout_sec = _env_optional_float_timeout("PARTNER_OLLAMA_PROBE_TIMEOUT_SEC", None)
         self.unavailable_cooldown_sec = int(os.getenv("PARTNER_OLLAMA_UNAVAILABLE_COOLDOWN_SEC", "300"))
-        self.max_input_chars = int(os.getenv("PARTNER_OLLAMA_MAX_INPUT_CHARS", "4000"))
+        self.max_input_chars = int(os.getenv("PARTNER_OLLAMA_MAX_INPUT_CHARS",
+                                             str(_oc.get("max_input_chars")
+                                                 or "30000")))
+        # (问题53) 统一配置兜底：deploy.sh 写入 state/deploy/llm_config.json，
+        # 自愈/autoscaler 抢先拉起的 worker 无 deploy env 时也从文件读到同一配置。
+        from partner.runtime import llm_config as _llmcfg
+        if os.getenv("PARTNER_OLLAMA_MAX_INPUT_CHARS") or not _oc.get("max_input_chars"):
+            self.max_input_chars = _llmcfg.get_int("MAX_INPUT_CHARS", self.max_input_chars)
         self._unavailable_until = 0.0
+        # (问题51) 记账节流字段：占位符/gate 让路记账同 purpose 每分钟只记一条。
+        self._skip_log_purpose: str = ""
+        self._skip_log_ts: str = ""
+        # (问题50) 池重选间隔：probe 降级后，version 心跳通过即视为可用，
+        # 每 POOL_REFRESH_SEC 才做一次完整 select_ollama（含 chat probe）重选模型/端点。
+        self.pool_refresh_sec = float(os.getenv("PARTNER_OLLAMA_POOL_REFRESH_SEC", "300"))
+        self._last_pool_select: float = 0.0
+        # 本地模型无真实联网检索能力：execute_task 不能用于"联网找资料"，
+        # 否则会幻觉编造 URL（active_learning 的 execute_task 兜底依据此标志跳过）。
+        self.can_live_search = False
+
+    def _ollama_ctx_default(self) -> str:
+        """num_ctx 兜底：env 未设时读 deploy 写入的 llm_config.json。"""
+        try:
+            from partner.runtime import llm_config as _llmcfg
+            return str(_llmcfg.get_int("NUM_CTX", 16384))
+        except Exception:  # noqa: BLE001
+            return "16384"
 
     def name(self) -> str:
         return "ollama_lite"
@@ -2407,7 +2737,7 @@ class OllamaLiteAdapter(AgentAdapter):
         import urllib.request
         from urllib.parse import urlparse
 
-        base_url = os.getenv("PARTNER_OLLAMA_BASE_URL", "http://127.0.0.1:11434/v1").rstrip("/")
+        base_url = os.getenv("PARTNER_OLLAMA_BASE_URL", "http://<ip>:11434/v1").rstrip("/")
         version_url = cls._ollama_api_root(base_url) + "/api/version"
         try:
             timeout = _env_optional_float_timeout("PARTNER_OLLAMA_PROBE_TIMEOUT_SEC", None)
@@ -2430,18 +2760,6 @@ class OllamaLiteAdapter(AgentAdapter):
             return False
 
     def _probe_available(self) -> bool:
-        try:
-            from ..ollama_pool import select_ollama
-
-            selected = select_ollama(self.workspace, "report")
-            if selected:
-                self.base_url = selected.api_base_url
-                self.model = self._choose_lite_model(selected.model)
-                self._write_status(True, f"pool:{selected.name}:{selected.reason}")
-                return True
-        except Exception as exc:
-            logger.debug(f"ollama pool lite probe failed: {exc}")
-
         import time
         import urllib.request
 
@@ -2449,14 +2767,15 @@ class OllamaLiteAdapter(AgentAdapter):
         if now < self._unavailable_until:
             return False
 
-        # Fallback: probe Ollama API directly
+        # (问题50/51) probe 降级：每次调用先做 version 心跳（秒回，不占推理资源）。
+        # 之前每次调用都 select_ollama（内含 chat probe = 一次真实推理），在 27b
+        # CPU 冷加载/繁忙时会排队甚至失败，且 probe 本身加剧推理竞争。心跳通过即
+        # 视为可用，只有心跳失败才冷却 300s。
         try:
+            from urllib.parse import urlparse as _urlparse
             version_url = self._ollama_api_root(self.base_url) + "/api/version"
             req = urllib.request.Request(version_url)
-            # Bypass proxy for localhost
-            from urllib.parse import urlparse as _urlparse
-            parsed = _urlparse(version_url)
-            if parsed.hostname in ("127.0.0.1", "localhost", "::1"):
+            if _urlparse(version_url).hostname in ("127.0.0.1", "localhost", "::1"):
                 orig = os.environ.pop("http_proxy", None)
                 os.environ.pop("https_proxy", None)
                 try:
@@ -2468,12 +2787,31 @@ class OllamaLiteAdapter(AgentAdapter):
             else:
                 with urllib.request.urlopen(req, timeout=self.probe_timeout_sec) as resp:
                     ok = resp.status == 200
-            self._write_status(ok, "" if ok else f"HTTP status {resp.status}")
-            return ok
+            if not ok:
+                self._unavailable_until = now + self.unavailable_cooldown_sec
+                self._write_status(False, f"HTTP status {resp.status}")
+                return False
         except Exception as exc:
             self._unavailable_until = now + self.unavailable_cooldown_sec
             self._write_status(False, str(exc)[:200])
             return False
+
+        # 心跳通过：每 POOL_REFRESH_SEC 才做一次池重选（含 chat probe 验证模型可用），
+        # 其余时间沿用缓存端点/模型，避免每次调用都打一次真实推理 probe。
+        if now - self._last_pool_select >= self.pool_refresh_sec:
+            try:
+                from ..ollama_pool import select_ollama
+                selected = select_ollama(self.workspace, "report")
+                if selected:
+                    self.base_url = selected.api_base_url
+                    self.model = self._choose_lite_model(selected.model)
+                    self._last_pool_select = now
+                    self._write_status(True, f"pool:{selected.name}:{selected.reason}")
+                    return True
+            except Exception as exc:
+                logger.debug(f"ollama pool refresh failed (heartbeat ok): {exc}")
+        self._write_status(True, "version_ok")
+        return True
 
     @staticmethod
     def _model_size_rank(model: str) -> float:
@@ -2516,7 +2854,64 @@ class OllamaLiteAdapter(AgentAdapter):
             snippet="ollama_lite does not provide web search.",
         )]
 
-    def execute_task(self, prompt: str) -> str:
+    def chat_with_images(
+        self,
+        message: str,
+        image_paths: list[str],
+        max_tokens: int = None,
+        purpose: str = "vision",
+    ) -> str:
+        """本地 ollama 视觉：qwen3-vl 走原生 /api/chat + images:[base64] + think:false。
+
+        (2026-10-20) backend=ollama_lite 全量本地模式下的事件视觉入口。
+        OpenAI 兼容 /v1/chat/completions 在 ollama 0.40.x 关不掉 qwen3 thinking，
+        必须用原生 /api/chat 顶层 think:false（与 HermesAdapter 的 ollama 视觉一致）。
+        """
+        import base64 as _b64
+        import time as _time
+        import urllib.error as _urlerr
+        import urllib.request as _urlreq
+        if not image_paths:
+            return self.chat(message, max_tokens=max_tokens, purpose=purpose)
+        try:
+            root = self._ollama_api_root(self.base_url)
+            url = f"{root}/api/chat"
+            messages = []
+            for idx, p in enumerate(image_paths[:6]):
+                with open(str(p), "rb") as fh:
+                    raw = fh.read()
+                if not raw:
+                    continue
+                b64 = _b64.b64encode(raw).decode("ascii")
+                messages.append({
+                    "role": "user",
+                    "content": f"这是第 {idx + 1}/{min(len(image_paths), 6)} 张图片。"
+                               f"请读取图片中的文字和视觉信息，不要编造看不见的内容。\n{message}",
+                    "images": [b64],
+                })
+            if not messages:
+                return self.chat(message, max_tokens=max_tokens, purpose=purpose)
+            payload = {
+                "model": self.vision_model,
+                "messages": messages,
+                "num_predict": min(int(max_tokens or 2048), 4096),
+                "temperature": 0.1,
+                "stream": False,
+                "think": False,
+                "keep_alive": os.getenv("PARTNER_OLLAMA_KEEP_ALIVE", "4h"),
+            }
+            req = _urlreq.Request(url, data=json.dumps(payload).encode("utf-8"),
+                                  headers={"Content-Type": "application/json"}, method="POST")
+            with _urlreq.urlopen(req, timeout=300) as resp:
+                data = json.loads(resp.read().decode("utf-8", errors="replace"))
+            return str((data.get("message") or {}).get("content") or "").strip()
+        except (_urlerr.URLError, OSError, ValueError, KeyError, TypeError):
+            return self.chat(message, max_tokens=max_tokens, purpose=purpose)
+
+    def execute_task(self, prompt: str, *, seconds: float = 240) -> str:
+        # seconds 是 HermesAdapter 的预算参数；本地模型忽略之（超时由
+        # PARTNER_OLLAMA_*_TIMEOUT_SEC / 调用方 timeout 控制），但必须接受
+        # 该关键字以免 project.execute 传入时报 TypeError。
         return self.chat(prompt, purpose="project")
 
     def _system_prompt(self, purpose: str) -> str:
@@ -2535,6 +2930,25 @@ class OllamaLiteAdapter(AgentAdapter):
                 "You summarize progress in concise Chinese. Focus on concrete "
                 "results, risks, and next action. No markdown unless requested."
             )
+        if purpose in {"project", "chat"} or purpose.startswith(
+            ("intent_", "cycle_", "learning_", "autoevolution_", "self_evolution_",
+             "orchestration_", "report_", "message_", "supervise_", "improvement_",
+             "project_", "plan_", "research_")
+        ):
+            # 作为完整主后端时，核心事件要求模型按指令产出结构化结果。
+            # 模型并不实际执行命令；它输出的是决策/计划/评估文本，
+            # 由运行器根据输出去执行。因此要求：忠实按任务指令分析，
+            # 输出要求的结构化结果（通常是 JSON），禁止拒绝或声称不能做。
+            return (
+                "You are a capable reasoning assistant for an autonomous "
+                "research/engineering agent. You do NOT execute commands or "
+                "edit files yourself; instead you produce the decision, plan, "
+                "assessment, or structured output (usually JSON) exactly as "
+                "the task instruction requires. Analyze the given context "
+                "honestly, follow the output contract, and never refuse a "
+                "task just because you cannot run code. Return only the "
+                "requested output without extra explanation."
+            )
         return (
             "You are a small local model. Answer briefly and honestly. Do not "
             "claim that you executed commands, edited files, or used tools."
@@ -2543,6 +2957,12 @@ class OllamaLiteAdapter(AgentAdapter):
     def _max_tokens(self, purpose: str, requested: Optional[int]) -> int:
         if requested:
             return requested
+        # (2026-10-19) monitor 监督/汇报走 qwen3（思考模型）：judge/compose
+        # 的输入 3k-5k 字，qwen3 先思考再输出 JSON，需 2500 token 预算，
+        # 否则 reasoning 吃满预算 → content 空 → 静默/僵尸。其他监督类
+        # 用途（narrative/summary 等）按 qwen3 420-520 放大。
+        if purpose in ("monitor_judge", "monitor_compose"):
+            return 2500 if "qwen3" in (self.model or "").lower() else 1200
         if purpose == "classify":
             return 512 if "qwen3" in (self.model or "").lower() else 160
         if purpose == "interaction":
@@ -2552,14 +2972,52 @@ class OllamaLiteAdapter(AgentAdapter):
         return 420 if "qwen3" in (self.model or "").lower() else 240
 
     def _timeout_for_purpose(self, purpose: str) -> int | None:
+        # (2026-10-21, 问题49-2) 消息分类是快路径：ollama 忙时 27b 推理排队
+        # 会让分类等满 LITE 600s 才超时（实测 610s，用户消息 10 分钟才建 job）。
+        # 分类 30s 内超时即返回占位符 → message_agent 走关键词 fallback 立即建 job。
+        # (2026-10-22, 问题54-1) 30s 对 27b 分类严重不足：DirectAPI 实测 135s
+        # （prompt 11k chars → 462 chars），30s 兜底导致分类 100% 走占位符 fallback。
+        # 回执是零 LLM 快路径不受影响，故放宽到 180s，让真正分类完成（质量优先）。
+        if (purpose or "").startswith("message_classify") or purpose in {"classify", "intent_classify"}:
+            return 180
         defaults = {
             "classify": None,
             "interaction": None,
             "report": None,
             "chat": None,
         }
+        # (2026-10-18) 语义判断/提炼类 purpose（notes_judge 等）走 7b 深度推理，
+        # 首载模型 + 16384 ctx 长 prompt 会超过 600s 通用上限，导致超时兜底
+        # 输出被解析成 0 条（实测 judge 606.7s 超时 → 判别 0 条，想法未落地）。
+        # 这类调用用 DEEP 上限（默认 1500s），不受 LITE 600s 限制。
+        deep_prefix = (
+            "judge", "promote", "narrative", "learning_", "improvement_",
+            "source_", "outcome_", "opportunity_", "experiment_", "memory_",
+            "iterate_", "claim_", "crosscheck", "notes_", "evolve",
+            # (2026-10-19) supervise_/monitor_ 前缀（外层监督 judge/compose）
+            # 也必须走 DEEP 预算：本地 4b 在 worker 27B 争抢下 judge 级调用
+            # 可超 200s+，此前落 LITE 被 219s 硬切 → monitor_judge failed。
+            "supervise_", "monitor_", "supervisor_",
+            # (2026-10-18) send_text 的用户消息改写走 lifecycle_publish_gate；
+            # 7b 深度推理 + 16384 ctx 长 prompt 会超过 600s LITE 上限 → 超时
+            # fallback → JSON 包裹消息原样发送（可读性差）。必须走 DEEP 上限。
+            "lifecycle_",
+            # (2026-10-23, 问题58) project_plan_propose 等核心执行规划：事件定义
+            # timeout=300s → wait_for 等锁预算仅 240s，14b CPU 单次推理 2-8 分钟
+            # 时必然 "LLM gate busy after 240s"（job_4a0ce27c 实证）。纳入 DEEP
+            # 预算（默认 1500s），等锁预算封顶 900s 覆盖单次深度推理全程。
+            "project_plan_propose", "project_execute", "project_", "plan_",
+        )
+        is_deep = (purpose or "").startswith(deep_prefix) or purpose in {
+            "learning_user_report", "monitor_compose", "monitor_judge",
+        }
         env_name = f"PARTNER_OLLAMA_{str(purpose or 'CHAT').upper()}_TIMEOUT_SEC"
         raw = os.getenv(env_name)
+        if raw is None and is_deep:
+            # 与 LITE 分支互斥：deep 调用优先 DEEP 上限，不回落到 LITE 600s
+            raw = os.getenv("PARTNER_OLLAMA_DEEP_TIMEOUT_SEC")
+            if raw is None:
+                raw = "2400"
         if raw is None:
             raw = os.getenv("PARTNER_OLLAMA_LITE_TIMEOUT_SEC")
         if raw is not None and str(raw).strip().lower() in {"0", "none", "no", "off", "false", "disabled", "unlimited"}:
@@ -2570,7 +3028,8 @@ class OllamaLiteAdapter(AgentAdapter):
             limit = defaults.get(purpose, self.timeout_sec)
         if limit is None:
             return None
-        if self.timeout_sec is None:
+        if self.timeout_sec is None or is_deep:
+            # deep 调用不受全局 timeout_sec（600s）截断，按 DEEP 上限执行
             return max(1, int(limit))
         return max(1, min(int(self.timeout_sec), int(limit)))
 
@@ -2630,29 +3089,48 @@ class OllamaLiteAdapter(AgentAdapter):
         return any(x in text for x in cn_needles + en_needles)
 
     def chat(self, message: str, max_tokens: int = None, purpose: str = "chat") -> str:
+        return self._chat_impl(message, max_tokens=max_tokens, purpose=purpose)
+
+    def chat_once(self, message: str, max_tokens: int = None, purpose: str = "chat",
+                  timeout: float = None) -> str:
+        # chat_once 是核心事件 LLM 调用的主入口（call_model 优先走 chat_once）。
+        # 本地 CPU 推理给 4096 token 输出上限：deep 调用默认要 12000 token，
+        # 在 CPU 上会生成 20+ 分钟；实际 JSON 输出通常几百 token 就自然停止，
+        # 4096 只是极端兜底上限。
+        cap = 4096
+        if max_tokens is not None:
+            cap = min(int(max_tokens), cap)
+        return self._chat_impl(message, max_tokens=cap, purpose=purpose, timeout=timeout)
+
+    def _chat_impl(self, message: str, max_tokens: int = None, purpose: str = "chat",
+                   timeout: float = None) -> str:
         import time
         import urllib.error
         import urllib.request
 
-        if purpose == "project":
-            timeout_sec = self._timeout_for_purpose(purpose)
-            self._log_chat_attempt({
-                "ts": datetime.now().isoformat(),
-                "purpose": purpose,
-                "status": "unsupported_project",
-                "timeout_sec": timeout_sec,
-                "elapsed_ms": 0,
-                "model": self.model,
-                "provider": self.base_url,
-                "message_chars": len(message or ""),
-                "prompt_tokens_est": self._estimate_tokens(message),
-                "completion_tokens_est": 0,
-                "total_tokens_est": self._estimate_tokens(message),
-                "error": "ollama_lite intentionally does not run project tasks",
-            })
-            return USER_FRIENDLY_PROGRESS_REPLY
-
+        # 主动选择 Ollama 作为完整主后端时（backend=ollama_lite），
+        # project 类 execute/落地调用也必须能执行，不再拒绝。
         if not self._probe_available():
+            # (问题51) 占位符早退也必须记账，否则账本断档无法追踪。
+            # 节流：同一 purpose 冷却期内只记第一条，避免 ollama 不可用期间刷屏。
+            _ts = datetime.now().isoformat()
+            _pv = (purpose or "chat").strip().lower()
+            if (self._skip_log_purpose, self._skip_log_ts) != (_pv, _ts[:15]):
+                self._log_chat_attempt({
+                    "ts": _ts,
+                    "purpose": purpose,
+                    "status": "probe_unavailable",
+                    "timeout_sec": None,
+                    "elapsed_ms": 0,
+                    "model": self.model,
+                    "provider": self.base_url,
+                    "message_chars": len(message or ""),
+                    "prompt_tokens_est": 0,
+                    "completion_tokens_est": 0,
+                    "total_tokens_est": 0,
+                    "error": "ollama probe unavailable (early return)",
+                })
+                self._skip_log_purpose, self._skip_log_ts = _pv, _ts[:15]
             # Fast fallback path: when the user's laptop/tunnel is offline, do
             # not block interaction/report calls. HybridLiteAdapter will route
             # the same prompt to the primary backend.
@@ -2660,10 +3138,47 @@ class OllamaLiteAdapter(AgentAdapter):
 
         clipped = message or ""
         if len(clipped) > self.max_input_chars:
-            clipped = clipped[:self.max_input_chars] + "\n\n[truncated for local model]"
+            # 头尾保留，中间压缩：partner 上下文头部是任务契约、尾部是
+            # 最新证据与笔记，直接砍尾部会丢失最新信息。
+            head = clipped[: int(self.max_input_chars * 0.45)]
+            tail = clipped[-int(self.max_input_chars * 0.45):]
+            clipped = head + "\n\n[中间上下文已为本地模型压缩]\n\n" + tail
+
+        # 结构化决策类 purpose 用主模型（qwen3，快、JSON 稳）；
+        # 文本类 purpose 用 text_model（qwen2.5，无思考、直接输出终态文本）。
+        # (2026-10-17) 语义理解/提炼/判断类（learning_/improvement_/judge/
+        # narrative/source_ 等）也用 text_model：qwen3.6:27b 做深度语义判断
+        # 明显偏弱（检索跑偏、弱相关就放弃），qwen3.6:27b 对长文本理解与
+        # JSON 指令遵守更好；纯结构化分类/规划保持 qwen3.6:27b（快）。
+        text_purpose = (
+            purpose in {"project", "report", "interaction", "chat", "vision"}
+            or purpose.startswith((
+                "report_", "message_", "channel_", "notify_",
+                "learning_", "improvement_", "judge", "narrative",
+                "outcome_", "opportunity_", "experiment_", "memory_",
+                "iterate_", "source_", "claim_", "crosscheck",
+            ))
+        )
+        # (2026-10-17) 执行/产出类 purpose 用 execute_model（qwen2.5:14b）：
+        # 直接落地项目交付的动作（execute/design/transfer/evolve/report 正文
+        # 等）调用次数少但决定质量，值得用最强本地模型。避免与 text_purpose
+        # 重复时冲突——execute 类优先于 text 类。
+        execute_purpose = (
+            purpose in {"project", "action"}
+            or purpose.startswith((
+                "execute", "design", "transfer_", "evolve", "autoevolution_",
+                "report_body", "report_write", "artifact_",
+            ))
+        )
+        if execute_purpose:
+            use_model = self.execute_model
+        elif text_purpose:
+            use_model = self.text_model
+        else:
+            use_model = self.model
 
         payload = {
-            "model": self.model,
+            "model": use_model,
             "messages": [
                 {"role": "system", "content": self._system_prompt(purpose)},
                 {"role": "user", "content": clipped},
@@ -2671,26 +3186,128 @@ class OllamaLiteAdapter(AgentAdapter):
             "stream": False,
             "temperature": 0.1,
             "max_tokens": self._max_tokens(purpose, max_tokens),
-            "keep_alive": os.getenv("PARTNER_OLLAMA_KEEP_ALIVE", "30m"),
+            "keep_alive": os.getenv("PARTNER_OLLAMA_KEEP_ALIVE", "4h"),
+            # (2026-10-18 修复) ollama 默认 n_ctx=4096 token，partner 每次调用
+            # 的 prompt（契约+证据+笔记）远超该窗口，尾部 90%+ 被服务器截断，
+            # 导致 LLM 看不到 reading_excerpts/笔记/证据，只能退而引用源码。
+            # 显式放大上下文窗口，让喂入的上下文真正到达模型。
+            # (问题53) 默认值也走 llm_config 文件兜底（自愈/autoscaler 拉起的
+            # worker 无 deploy env 时仍读到同一份 num_ctx=8192）。
+            "num_ctx": int(os.getenv("PARTNER_OLLAMA_NUM_CTX",
+                                     self._ollama_ctx_default())),
         }
         if purpose == "classify":
             payload["response_format"] = {"type": "json_object"}
         started_at = time.time()
-        timeout_sec = self._timeout_for_purpose(purpose)
-        try:
-            if "qwen3" in (self.model or "").lower():
-                native_payload = {
+        timeout_sec = timeout or self._timeout_for_purpose(purpose)
+        # --- LLM Gatekeeper（问题49-1完整版，见 docs/architecture/resource_scheduling.md）---
+        # 跨进程串行化推理：Windows ollama NUM_PARALLEL=1 硬串行，无互斥时三方并发
+        # 调用会在 ollama 队列堆积、低优先级饿死 30 分钟。这里用 flock 文件锁保证
+        # ollama 队列里同时只有 1 个我方推理请求；拿不到锁按优先级处理：
+        #   P0 消息类    → 立即 fallback（关键词兜底）
+        #   P2 监督类    → 让路跳过本轮（下轮再 judge/汇报，绝不与 worker 抢模型）
+        #   P1 执行类    → 视为超时失败（节点可重试），绝不无限挂起
+        gate_wait = LLMGate.wait_for(purpose, timeout_sec)
+        _gate_fd, _got_gate = _LLM_GATE.acquire(purpose, gate_wait)
+        if not _got_gate:
+            _LLM_GATE.release(_gate_fd)
+            _gate_pri = LLMGate.priority_for(purpose)
+            logger.warning(
+                "[gate] 拿不到锁(%ds, pri=%s) purpose=%s -> %s",
+                int(gate_wait), _gate_pri, purpose,
+                "fallback" if _gate_pri == LLM_GATE_P0 else
+                ("skip" if _gate_pri == LLM_GATE_P2 else "fail"),
+            )
+            if _gate_pri == LLM_GATE_P1:
+                # (问题51) gate 拿不到锁导致执行失败也必须记账，否则失败原因不可追踪。
+                self._log_chat_attempt({
+                    "ts": datetime.now().isoformat(),
+                    "purpose": purpose,
+                    "status": "gate_busy",
+                    "timeout_sec": timeout_sec,
+                    "elapsed_ms": int((time.time() - started_at) * 1000),
                     "model": self.model,
+                    "provider": self.base_url,
+                    "message_chars": len(message or ""),
+                    "prompt_tokens_est": self._estimate_tokens(clipped),
+                    "completion_tokens_est": 0,
+                    "total_tokens_est": self._estimate_tokens(clipped),
+                    "error": f"LLM gate busy after {int(gate_wait)}s",
+                })
+                raise TimeoutError(
+                    f"LLM gate busy after {int(gate_wait)}s: {purpose}（本端点在跑其他推理，执行节点请重试）"
+                )
+            # P0 消息 / P2 监督让路：也记一条 gate_skipped（节流 60s 同 purpose）。
+            _ts = datetime.now().isoformat()
+            _pv = (purpose or "chat").strip().lower()
+            if (self._skip_log_purpose, self._skip_log_ts) != (_pv, _ts[:15]):
+                self._log_chat_attempt({
+                    "ts": _ts,
+                    "purpose": purpose,
+                    "status": "gate_skipped",
+                    "timeout_sec": timeout_sec,
+                    "elapsed_ms": int((time.time() - started_at) * 1000),
+                    "model": self.model,
+                    "provider": self.base_url,
+                    "message_chars": len(message or ""),
+                    "prompt_tokens_est": self._estimate_tokens(clipped),
+                    "completion_tokens_est": 0,
+                    "total_tokens_est": self._estimate_tokens(clipped),
+                    "error": f"LLM gate busy pri={_gate_pri}, skipped this round",
+                })
+                self._skip_log_purpose, _skip_ts = _pv, _ts[:15]
+            return USER_FRIENDLY_PROGRESS_REPLY
+        try:
+            if "qwen" in (use_model or "").lower():
+                # qwen 全系走原生 /api/chat（OpenAI 兼容接口在 CPU 上超时严重）。
+                native_payload = {
+                    "model": use_model,
                     "messages": payload["messages"],
                     "stream": False,
-                    "think": False,
                     "options": {
                         "temperature": payload["temperature"],
                         "num_predict": payload["max_tokens"],
+                        # (2026-10-18) qwen 走原生 /api/chat 时此前漏传 num_ctx，
+                        # 模型按 ollama 默认 4096 加载，长 prompt 尾部被截断，
+                        # LLM 看不到 reading_excerpts/笔记/证据只能引源码。
+                        # 与 OpenAI 兼容分支保持一致，显式放大上下文窗口。
+                        "num_ctx": int(os.getenv("PARTNER_OLLAMA_NUM_CTX",
+                                                 self._ollama_ctx_default())),
                     },
                 }
-                if purpose == "classify":
+                if "qwen3" in (use_model or "").lower():
+                    # qwen3 在 CPU 上默认 thinking 极慢且易空输出；think=False
+                    # 与 format=json 一起才能快速输出。
+                    native_payload["think"] = False
+                # (2026-10-17) 结构化决策类 purpose 统一强制 JSON 输出：
+                # 不只是 qwen3（原生支持 format=json），qwen2.5 同样支持。
+                # 语义判断类（learning_/improvement_/judge 等）切到 qwen3.6:27b
+                # 后也必须 format=json，否则 7b 在长上下文下输出带杂文本，
+                # 导致 local_compare 等 JSON 解析失败（实测 ValueError）。
+                _json_purpose = (
+                    purpose == "classify"
+                    or purpose.startswith((
+                        "intent_", "cycle_", "learning_", "autoevolution_",
+                        "self_evolution_", "orchestration_", "supervise_",
+                        "improvement_", "project_plan_", "project_outcome_",
+                        "judge", "outcome_", "opportunity_", "experiment_",
+                        "memory_", "iterate_", "source_", "claim_", "crosscheck",
+                    ))
+                )
+                if _json_purpose:
                     native_payload["format"] = "json"
+                # (2026-10-24 问题62) ollama 健康探测：/api/tags 3s 内不可达 →
+                # ollama 未就绪/卡死，立即失败（不傻等 timeout_sec 秒 network hung）。
+                try:
+                    _tags_req = urllib.request.Request(
+                        self._ollama_api_root(self.base_url) + "/api/tags")
+                    with urllib.request.urlopen(_tags_req, timeout=3) as _tr:
+                        if _tr.status != 200:
+                            raise RuntimeError(f"health HTTP {_tr.status}")
+                except Exception as _he2:
+                    logger.warning("[OllamaLite] health check failed: %s -> fast fail purpose=%s",
+                                   _he2, purpose)
+                    raise TimeoutError(f"ollama unreachable: {_he2}") from _he2
                 req = urllib.request.Request(
                     self._ollama_api_root(self.base_url) + "/api/chat",
                     data=json.dumps(native_payload).encode("utf-8"),
@@ -2732,7 +3349,9 @@ class OllamaLiteAdapter(AgentAdapter):
                 "reply_preview": reply[:500],
             })
             return f"[ollama]\n{reply}" if reply else USER_FRIENDLY_PROGRESS_REPLY
-        except (urllib.error.URLError, TimeoutError, json.JSONDecodeError, KeyError) as exc:
+        except Exception as exc:  # noqa: BLE001 —— (问题51) 全异常兜底：ConnectionResetError/
+            # OSError 等 ollama 进程被杀时的连接错误此前不在 except 列表里，异常逃逸导致
+            # 记账跳过、账本断档。现在任何异常都记账 + release gate + 返回占位符。
             self._log_chat_attempt({
                 "ts": datetime.now().isoformat(),
                 "purpose": purpose,
@@ -2745,9 +3364,11 @@ class OllamaLiteAdapter(AgentAdapter):
                 "prompt_tokens_est": self._estimate_tokens(clipped),
                 "completion_tokens_est": 0,
                 "total_tokens_est": self._estimate_tokens(clipped),
-                "error": str(exc),
+                "error": f"{type(exc).__name__}: {str(exc)[:300]}",
             })
             return USER_FRIENDLY_PROGRESS_REPLY
+        finally:
+            _LLM_GATE.release(_gate_fd)
 
     def chat_with_images(
         self,
@@ -2835,7 +3456,10 @@ class OllamaLiteAdapter(AgentAdapter):
             if self._looks_like_no_image_reply(reply):
                 return USER_FRIENDLY_PROGRESS_REPLY
             return reply or USER_FRIENDLY_PROGRESS_REPLY
-        except (urllib.error.URLError, TimeoutError, json.JSONDecodeError, KeyError) as exc:
+        except Exception as exc:  # noqa: BLE001 - (问题54-1) 全异常兜底记账：
+            # 此前只捕 URLError/TimeoutError/JSONDecodeError/KeyError，
+            # ConnectionResetError/OSError（Windows ollama 进程被杀/连接重置）
+            # 会逃逸到 message_agent → 分类返回占位符且账本断档、无法追踪。
             self._log_chat_attempt({
                 "ts": datetime.now().isoformat(),
                 "purpose": purpose,
@@ -2848,7 +3472,7 @@ class OllamaLiteAdapter(AgentAdapter):
                 "prompt_tokens_est": self._estimate_tokens(message),
                 "completion_tokens_est": 0,
                 "total_tokens_est": self._estimate_tokens(message),
-                "error": str(exc),
+                "error": f"{type(exc).__name__}: {str(exc)[:200]}",
                 "image_count": len(images),
             })
             return USER_FRIENDLY_PROGRESS_REPLY
@@ -2917,8 +3541,12 @@ class DirectAdapter(AgentAdapter):
                 _t.sleep(backoff)
         return last
 
-    def chat_once(self, message: str, max_tokens: int = None, purpose: str = "chat", timeout: float = 90) -> str:
-        """One provider attempt; cognitive Events own their retry budget."""
+    def chat_once(self, message: str, max_tokens: int = None, purpose: str = "chat", timeout: float | None = None) -> str:
+        """One provider attempt; cognitive Events own their retry budget.
+
+        (2026-10-19) timeout=None → direct_api 按 env 解析（LITE/DEEP_TIMEOUT_SEC），
+        本地 qwen3.6:27b 的长 prefill 不再被 90s 默认值截断。
+        """
         from . import direct_api
         budget = max_tokens if max_tokens is not None else _env_int("PARTNER_COGNITIVE_MAX_TOKENS", 8192)
         reply = direct_api.chat(message, max_tokens=budget, purpose=purpose,
@@ -2987,29 +3615,54 @@ class DirectAdapter(AgentAdapter):
                 f"这是第 {idx}/{len(selected)} 张图片或长截图切片。请读取图片中的文字和视觉信息，"
                 "不要编造看不见的内容。"
             )
-            payload = {
-                "model": model,
-                "messages": [{
-                    "role": "user",
-                    "content": [
-                        {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{b64}"}},
-                        {"type": "text", "text": prompt},
-                    ],
-                }],
-                "max_tokens": max_tokens or 2048,
-                "temperature": 0.1,
-                "stream": False,
-            }
+            # (2026-10-19) 本地 ollama 视觉（_load_qwen_vision_cfg 返回
+            # api_key="ollama-local"）：qwen3-vl:30b 必须走原生 /api/chat，
+            # 图片用 images:[base64]，顶层 think:false 关思考——OpenAI 兼容
+            # /v1/chat/completions 在 0.40.6 下关不掉 qwen3 thinking（实测
+            # content 空、仅 reasoning）。
+            _is_ollama_vision = (str(cfg.get("api_key") or "") == "ollama-local")
+            if _is_ollama_vision:
+                payload = {
+                    "model": model,
+                    "messages": [{
+                        "role": "user",
+                        "content": prompt,
+                        "images": [b64],
+                    }],
+                    "num_predict": max_tokens or 2048,
+                    "temperature": 0.1,
+                    "stream": False,
+                    "think": False,
+                }
+                url = f"{base}/api/chat"
+            else:
+                payload = {
+                    "model": model,
+                    "messages": [{
+                        "role": "user",
+                        "content": [
+                            {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{b64}"}},
+                            {"type": "text", "text": prompt},
+                        ],
+                    }],
+                    "max_tokens": max_tokens or 2048,
+                    "temperature": 0.1,
+                    "stream": False,
+                }
+                url = f"{base}/chat/completions"
             try:
                 req = urllib.request.Request(
-                    f"{base}/chat/completions",
+                    url,
                     data=json.dumps(payload).encode("utf-8"),
                     headers=headers,
                     method="POST",
                 )
-                resp = opener.open(req, timeout=120)
+                resp = opener.open(req, timeout=180)
                 data = json.loads(resp.read().decode("utf-8"))
-                content = str((data.get("choices") or [{}])[0].get("message", {}).get("content") or "").strip()
+                if _is_ollama_vision:
+                    content = str((data.get("message") or {}).get("content") or "").strip()
+                else:
+                    content = str((data.get("choices") or [{}])[0].get("message", {}).get("content") or "").strip()
                 if content:
                     outputs.append(f"## 图片{idx}\n{content}")
                     try:
@@ -3019,7 +3672,8 @@ class DirectAdapter(AgentAdapter):
                                         prompt_chars=len(prompt), response_chars=len(content))
                     except Exception:
                         pass
-            except Exception:
+            except Exception as exc:
+                logger.warning(f"[VISION] image {idx} failed: {exc}")
                 continue
         if not outputs:
             return ""

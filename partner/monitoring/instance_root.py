@@ -25,7 +25,7 @@ def _default_workspace_candidates() -> list[Path]:
     """Return platform-appropriate default workspace candidates.
 
     For Windows: C:\\Users\\<username>\\partner_workspace
-    For WSL:     /mnt/e/work/partner_workspace (if exists), else ~/partner_workspace
+    For WSL:     ~/partner_workspace (if exists), else ~/partner_workspace
     For Linux:   ~/partner_workspace
     """
     platform = _detect_platform()
@@ -39,7 +39,7 @@ def _default_workspace_candidates() -> list[Path]:
     elif platform == "wsl":
         # On WSL, user may have workspace on NTFS mount
         candidates = []
-        e_ws = Path("/mnt/e/work/partner_workspace")
+        e_ws = Path("~/partner_workspace")
         if e_ws.exists():
             candidates.append(e_ws)
         candidates.append(home / "partner_workspace")

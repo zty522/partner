@@ -43,7 +43,7 @@ CONFIG: Dict[str, Any] = {
     "AETHER_ENDPOINT": os.environ.get("AETHER_ENDPOINT", "http://localhost:8080"),
     "AETHER_TIMEOUT": int(os.environ.get("AETHER_TIMEOUT", "120")),
     # Local workspace for saving videos
-    "WORKSPACE": os.environ.get("WORKSPACE", "/mnt/e/work/partner_workspace"),
+    "WORKSPACE": os.environ.get("WORKSPACE", "~/partner_workspace"),
     "OUTPUT_DIR": os.environ.get("WORLD_MODEL_OUTPUT_DIR", ""),  # defaults to {WORKSPACE}/world_model_outputs
 }
 

@@ -12,6 +12,16 @@ from __future__ import annotations
 import asyncio
 import fcntl
 import hashlib
+
+
+def _file_sha256(handle) -> str:
+    """SHA-256 of an open binary stream; hashlib.file_digest is 3.11+."""
+    if hasattr(hashlib, "file_digest"):
+        return hashlib.file_digest(handle, "sha256").hexdigest()
+    digest = hashlib.sha256()
+    for chunk in iter(lambda: handle.read(65536), b""):
+        digest.update(chunk)
+    return digest.hexdigest()
 import json
 import logging
 import os
@@ -25,7 +35,7 @@ from typing import Any
 
 from partner.adapters.adapter import create_adapter
 from partner.application.models import JobRecord
-from partner.event_fabric import EventFlowController, EventFlowStore, EventLedger, EventSummary, build_catalog
+from partner.event_fabric import EventFlowController, EventFlowStore, EventLedger, EventSummary, EventRunResult, build_catalog
 from partner.event_fabric.runner import EventFlowRunner
 from partner.event_flows import build_flow_registry
 
@@ -423,7 +433,18 @@ class EventWorker:
         Notifications are an observability projection and fail open: a broken
         user channel is recorded in its own Event without changing the domain
         Event's result.
+
+        Since the two-layer engine, ALL user-facing progress reporting has
+        moved to the OUTER monitor loop (partner.runtime.supervisor +
+        monitor_compose, LLM-generated messages).  The inner worker no longer
+        publishes lifecycle notifications by default.  Set
+        ``PARTNER_INNER_MESSAGING=1`` to restore the legacy inner publishing
+        (diagnostics only).
         """
+        import os as _os
+        if _os.getenv("PARTNER_INNER_MESSAGING", "0") != "1":
+            return {"ok": True, "suppressed": "inner_messaging_off",
+                    "phase": phase, "reason": "inner lifecycle messages moved to outer monitor loop"}
         try:
             from partner.runtime.lifecycle_notifications import publish_lifecycle
             return publish_lifecycle(
@@ -460,6 +481,25 @@ class EventWorker:
         return True
 
     async def run_job_checkpoint(self, job: JobRecord) -> bool:
+        # (2026-10-25) 取消信号硬闸：job 已请求取消时，不再推进任何事件——
+        # 立即终态化 flow 并停止。此前 worker 从不检查 cancel_requested，
+        # 已持有锁的 job 在取消后仍把 flow 跑完并继续发 QQ 消息（幽灵 flow
+        # 反复"收到/进展"刷屏的根因之一）。
+        if getattr(job, "cancel_requested", 0):
+            try:
+                state = self.store.load(job.flow_id)
+                if state.status not in {"completed", "failed", "cancelled"}:
+                    state.status = "cancelled"
+                    ctx = dict(state.run_context or {})
+                    ctx["cancelled_by_request"] = True
+                    state.run_context = ctx
+                    self.store.save(state)
+            except Exception:
+                pass
+            job.status = "cancelled"
+            job.error = str(job.error or "cancelled by user request")
+            self._save_job(job)
+            return True
         state = self.store.load(job.flow_id)
         if (not state.current_event_id or state.waiting_task_id) and self._apply_control(job, state):
             return True
@@ -483,20 +523,17 @@ class EventWorker:
             self._save_job(job)
             return True
         if state.catalog_version != self.catalog.version:
-            # Source edits during a long run (developer workflow, watchdog
-            # restart) change the full catalog hash through extension/candidate
-            # churn alone.  Only builtin source changes invalidate an in-flight
-            # Job: its Event handlers must keep executing against a stable
-            # builtin set, while extension-only drift is safe to continue.
-            if (state.builtin_catalog_version
-                    and state.builtin_catalog_version == self.catalog.builtin_version):
-                logger.warning("catalog drift for %s: extension-only (%s -> %s); continuing",
-                               job.job_id, state.catalog_version, self.catalog.version)
-            else:
-                job.status = "failed"
-                job.error = "pinned_catalog_unavailable_after_restart"
-                self._save_job(job)
-                return True
+            # (2026-10-19) 重启/改代码后新提交的 job 常因 catalog 版本基线
+            # 跨进程/时序漂移被 pin 检查误杀（pinned_catalog_unavailable_
+            # after_restart），即使 builtin 事件集合完全一致。事件 handler 是
+            # 运行时按名从当前 catalog 解析的，执行新定义对 job 安全；pin 的
+            # 本意是防运行中定义漂移，但误杀重启场景的代价更大。因此统一
+            # 改为 rebaseline 并继续，仅记 warning 供追溯。
+            logger.warning("catalog drift for %s: %s -> %s; rebaseline and continue",
+                           job.job_id, state.catalog_version, self.catalog.version)
+            state.catalog_version = self.catalog.version
+            state.builtin_catalog_version = self.catalog.builtin_version
+            self.store.save(state)
         if state.definition_version != definition.version:
             job.status = "failed"
             job.error = "pinned_flow_definition_unavailable_after_restart"
@@ -603,8 +640,28 @@ class EventWorker:
         # closure a finished action would leave the job waiting on execute
         # forever, so the user never sees the outcome.
         if state.current_event_id and state.waiting_task_id:
+            if not str(state.waiting_task_id).startswith("action_"):
+                # Event-level async wait (e.g. cycle.delivery_settle's
+                # "delivery_ack:<node>" — waiting for the QQ channel receipt
+                # file).  This is NOT a BackgroundActions task: its directory
+                # does not exist, and BackgroundActions.inspect() would crash
+                # on the missing .state.lock.  Clear the wait so the event is
+                # re-run idempotently on the next checkpoint, where it re-reads
+                # the channel receipt file and either completes or keeps
+                # waiting (its own deadline governs).
+                state.waiting_task_id = ""
+                self.store.save(state)
+                return True
             from partner.runtime.background_actions import BackgroundActions, TERMINAL
             bm = BackgroundActions(self.root)
+            # The background task directory can be gone (historical action_*
+            # dirs have no retention policy): inspect() would crash on the
+            # missing .state.lock.  Clear the wait so the execute Event is
+            # re-run idempotently instead of checkpoint_crashed-ing the job.
+            if not (bm.directory / state.waiting_task_id).is_dir():
+                state.waiting_task_id = ""
+                self.store.save(state)
+                return True
             task_state = bm.inspect(state.waiting_task_id)
             if task_state.get("status") in TERMINAL:
                 ev_id = state.current_event_id
@@ -629,6 +686,40 @@ class EventWorker:
                     self.store.save(state)
                 else:
                     ok = bool(result.get("ok", task_state.get("status") == "completed"))
+                    # Sentinel guard (2026-10-19): an internal placeholder
+                    # (__PARTNER_AGENT_STILL_RUNNING_OR_UNAVAILABLE__) means the
+                    # background action produced NO real result — the underlying
+                    # LLM/bridge was busy or unavailable and the executor fell
+                    # back to the placeholder.  Settling it as "completed" is the
+                    # classic 0-evidence idle round.  Force it to failed so the
+                    # job reports honestly and can retry.
+                    _outcome = str(result.get("outcome") or result.get("summary") or "")
+                    if ok and ("STILL_RUNNING" in _outcome or "unavailable" in _outcome.lower()):
+                        ok = False
+                        result["ok"] = False
+                        result.setdefault("error", "后台动作未返回真实执行结果（内部占位符：agent 未实际执行），本轮视为执行失败")
+                    # F2（单步前瞻，#218）：后台动作终态由本消费路径直接投影结果并完成
+                    # 节点，action_execute 内的 resolve 只在事件被重跑时触发——异步路径不
+                    # 重跑事件，故账本永远 pending（#216 实机断链）。在同链路 resolve。
+                    try:
+                        from partner.evolution.single_step_foresight import resolve_foresight as _sf_resolve_w
+                        _sfr = _sf_resolve_w(
+                            str(self.root), str(state.waiting_task_id),
+                            str(result.get("outcome") or result.get("summary") or "")[:300],
+                            [str(x) for x in (result.get("evidence_refs") or [])],
+                            success=ok)
+                        if _sfr.get("matched") is False:
+                            _sem = result.get("semantic_output")
+                            if not isinstance(_sem, dict):
+                                _sem = {}
+                                result["semantic_output"] = _sem
+                            _sem["single_step_foresight"] = {
+                                "matched": False,
+                                "deviation": _sfr.get("deviation", ""),
+                                "lesson": _sfr.get("lesson", ""),
+                            }
+                    except Exception:
+                        pass
                     terminal_status = "completed" if ok else "failed"
                     artifacts = [{"path": str(x), "kind": "artifact"}
                                  for x in (result.get("files") or [])]
@@ -802,7 +893,23 @@ class EventWorker:
         # 5 小时无 finished，直到 job 级 stale sweep 才标记 failed，期间零产出。
         # to_thread 的线程无法被 wait_for 真正取消，若 Hermes 子进程卡死会占满
         # 线程池导致 worker 整体挂起——这里保证 worker 到点强制推进，绝不无限等。
-        watchdog = max(60, (int(event_def.timeout_seconds) if event_def else 300) + 60)
+        # (2026-10-18) 与 runner.py 放大逻辑保持一致：ollama LLM 事件原始超时
+        # 300s→900s，若看门狗仍按 300+60=360s 计算，judge 等慢 LLM 节点会在
+        # 6 分钟就被强制判失败（实测 NameError 崩溃点触发即此类）。
+        _event_timeout = int(event_def.timeout_seconds) if event_def else 300
+        # (2026-10-19) 与 runner.py 同源修复：ollama 检测不再依赖 backend 名
+        # （实际是 hermes/direct），LLM 事件无条件放大；深度节点以
+        # PARTNER_OLLAMA_DEEP_TIMEOUT_SEC=1500 为准。
+        if getattr(event_def, 'execution_method', '') == 'llm':
+            # (2026-10-28 提速) 与 runner.py 同源：qwen 云 API 深度节点
+            # 60-120s 完成，DEEP 默认 300s（本地 ollama 可经 env 显式调大）。
+            # 原 1500s 使看门狗 26 分钟才强切，属"停滞等待"主因。
+            try:
+                _deep_env = int(float(os.environ.get("PARTNER_OLLAMA_DEEP_TIMEOUT_SEC", "300")))
+            except Exception:
+                _deep_env = 300
+            _event_timeout = max(_event_timeout, _deep_env)
+        watchdog = max(60, _event_timeout + 60)
         watch_started = time.time()
         watch_fired = False
         while not pending.done():
@@ -891,6 +998,29 @@ class EventWorker:
                     'source_urls':handoff.get('source_urls') or [],
                     'source_ideas':handoff.get('source_ideas') or [],
                     'required_next_evidence':handoff.get('required_next_evidence')}
+            else:
+                # Generic flow completion: collect the real artifacts and the
+                # last substantive summary so the wrap-up message states facts
+                # (PDF produced, report sent) instead of an empty "flow done"
+                # line that the LLM publish gate may then mis-infer from.
+                outputs = result.flow_state.node_outputs or {}
+                pdfs = []
+                for node_out in outputs.values():
+                    if not isinstance(node_out, dict):
+                        continue
+                    files = node_out.get('files') or []
+                    for row in files:
+                        if isinstance(row, dict):
+                            row = row.get('path') or row.get('file') or ''
+                        if str(row).lower().endswith('.pdf'):
+                            pdfs.append(str(row))
+                    p = node_out.get('pdf_path')
+                    if p and str(p).lower().endswith('.pdf') and str(p) not in pdfs:
+                        pdfs.append(str(p))
+                synth = ((outputs.get('synthesize') or {}).get('semantic_output') or {})
+                report = ((outputs.get('report_pdf') or {}).get('semantic_output') or {})
+                summary = synth.get('summary') or synth.get('result') or report.get('summary') or ''
+                milestone_facts = {'artifacts': pdfs[:3], 'finding': summary}
             await asyncio.to_thread(
                 self._publish_lifecycle, job=job, ctx=ctx, flow_state=result.flow_state,
                 phase="flow_completed" if result.flow_state.status == "completed" else "flow_failed",
@@ -933,6 +1063,26 @@ class EventWorker:
             # leave status=completed + error=event_flow_failed.  Clear the stale
             # error so the authoritative terminal state is self-consistent.
             job.error = ""
+        # (2026-10-28 方向 #7) 轨迹沉淀：每个 flow 收尾时被动采集
+        # (plan, execute, verify) 三元组到 state/event_runtime/trajectories/，
+        # 作为自训前瞻世界模型的训练集。旁路记录，绝不阻塞收尾。
+        if result.flow_state.status in {"completed", "failed", "cancelled"}:
+            try:
+                from partner.runtime.trajectory import collect_round_triplet
+                collect_round_triplet(
+                    workspace=self.root, job_id=job.job_id, project_id=job.project_id,
+                    flow_id=result.flow_state.flow_id, flow_type=result.flow_state.flow_type,
+                    flow_status=result.flow_state.status,
+                    node_outputs=result.flow_state.node_outputs,
+                    request=str(job.request or (job.intent_contract or {}).get('original_request') or ''))
+            except Exception:
+                pass
+            # (2026-11-04 世界模型自训) flow 收尾后增量重训先验，旁路不阻塞
+            try:
+                from partner.evolution.world_model_self_train import self_train
+                self_train(self.root)
+            except Exception:
+                pass
         if node_id=='execute' and result.output.get('requested_child_flow') and not job.suspended_flows:
             from partner.runtime.domain_handoff import insert_video
             insert_video(self,job,result.flow_state,result.output['requested_child_flow'])
@@ -948,7 +1098,8 @@ class EventWorker:
                 child_definition = self.flows.get(child_name)
                 child = self.controller.start(
                     child_definition, catalog_version=self.catalog.version,
-                    task_id=job.job_id, project_id=job.project_id, instance_id=self.instance_id)
+                    task_id=job.job_id, project_id=job.project_id, instance_id=self.instance_id,
+                    builtin_catalog_version=self.catalog.builtin_version)
                 child.root_event_id = result.flow_state.root_event_id
                 self.store.save(child)
                 self.controller.suspend_for_child(
@@ -1009,7 +1160,22 @@ class EventWorker:
                         continue
                     self._lock_held = job.job_id
                     job.status = "failed"
-                    job.error = "stale_job_swept:no worker update for " + str(int(threshold)) + "s"
+                    # 2026-11-05: 同一个 "no worker update" 无法区分"根本没 worker"
+                    # 与"flow 从未注册"与"lease 断了"。写入可行动的原因码。
+                    try:
+                        from partner.runtime.stall_attribution import attribute as _stall_attr
+                        _names = getattr(self, "_flow_names_cache", None)
+                        if _names is None:
+                            try:
+                                from partner.event_flows.registry import build_flow_registry as _bfr
+                                _names = self._flow_names_cache = set(_bfr(str(self.root)).names())
+                            except Exception:  # noqa: BLE001
+                                _names = set()
+                        _reason = _stall_attr(job, names=_names, has_worker=True,
+                                              threshold_s=threshold)
+                    except Exception:  # noqa: BLE001
+                        _reason = "stale_no_update"
+                    job.error = "stale_job_swept:" + _reason + " for " + str(int(threshold)) + "s"
                     self._save_job(job)
                     logger.warning("stale job swept: %s (no update for %ss)", job.job_id, int(threshold))
                     swept = True
@@ -1018,6 +1184,56 @@ class EventWorker:
                 finally:
                     self._release_claim()
         return swept
+
+    def _sweep_stale_flows(self) -> bool:
+        """Reap ghost flows: a flow stuck ``running`` under a terminal job.
+
+        (2026-10-26 问题84c) 双 flow 场景下（主 flow failed 后其 aspect/子
+        flow 无人驱动），flow 会以 running 状态空转残留，job 已 terminal 但
+        flow 文件长时间未更新。此类残留只产生状态错位，把 flow 标 failed
+        并记录原因，不触碰 job 本体。
+        """
+        from datetime import datetime as _dt, timezone as _tz
+        now = _dt.now(_tz.utc).timestamp()
+        threshold = float(os.environ.get("PARTNER_STALE_FLOW_SECONDS", "1200"))
+        reaped = False
+        try:
+            for flow_path in sorted(self.store.directory.glob("*.json")):
+                try:
+                    raw = json.loads(flow_path.read_text(encoding="utf-8-sig"))
+                except Exception:  # noqa: BLE001
+                    continue
+                if raw.get("status") != "running":
+                    continue
+                updated = str(raw.get("updated_at") or "")
+                try:
+                    updated_ts = _dt.fromisoformat(updated.replace("Z", "+00:00")).timestamp()
+                except (ValueError, TypeError):
+                    updated_ts = 0.0
+                if not updated_ts or (now - updated_ts) <= threshold:
+                    continue
+                job_id = str(raw.get("task_id") or "")
+                job_path = self.jobs_dir / f"{job_id}.json"
+                job_terminal = False
+                if job_path.is_file():
+                    job = self._load_job(job_path)
+                    job_terminal = bool(job and job.status in {"failed", "completed", "cancelled"})
+                else:
+                    # (2026-10-26 问题84c-2) job 文件缺失（cleanup/归档后）且
+                    # flow 空转超阈值 → 孤儿 flow，直接回收，不再依赖 job 文件。
+                    job_terminal = True
+                if not job_terminal:
+                    continue
+                state = self.store.load(str(raw.get("flow_id") or flow_path.stem))
+                state.status = "failed"
+                state.error = "stale_flow_reaped: job terminal, flow not updated for %ss" % int(threshold)
+                self.store.save(state)
+                logger.warning("stale flow reaped: %s (job %s terminal, no update for %ss)",
+                               state.flow_id, job_id, int(threshold))
+                reaped = True
+        except Exception:  # noqa: BLE001 - reaping is best-effort, never blocks the loop
+            pass
+        return reaped
 
     async def run_forever(self, poll_seconds: float = 1.0) -> None:
         if threading.current_thread() is threading.main_thread():
@@ -1028,6 +1244,16 @@ class EventWorker:
             # Engine control gate: honour stop/pause before pulling work.
             blocker = await asyncio.to_thread(self._control_blocker)
             if blocker:
+                await asyncio.sleep(poll_seconds)
+                continue
+            # (2026-10-26 问题84c) 幽灵 flow 回收：job 已 terminal（failed/
+            # completed）或其下仍有 flow 空转 running（如 aspect 子 flow 未被
+            # 驱动、双 flow 状态错位）→ 标 failed，防止面板状态错位与续轮误读。
+            # 注意：必须放在 stale-job sweep 之前——历史残留 job 会让
+            # _sweep_stale_jobs 每轮返回 True，把 flow 回收永久短路（84j 实证：
+            # 两个空转 flow 超 20 分钟未被回收）。
+            stale_flow = await asyncio.to_thread(self._sweep_stale_flows)
+            if stale_flow:
                 await asyncio.sleep(poll_seconds)
                 continue
             # Stale-job sweeper: a running job whose file has not been updated
@@ -1139,14 +1365,44 @@ class EventWorker:
                     pass
                 return
             if not worked:
+                # (2026-10-26 问题84c-2) flow 已 terminal 时 checkpoint 常返回
+                # False（无 ready 节点），但 job 可能已 failed/completed——此时
+                # 必须仍走收尾判定（failed+rd=true → 补 PDF），否则 84h/84i/84j
+                # 缺最终报告的旧账永远无法在重放/回收时结清。
+                if job.status in {"completed", "failed", "cancelled"}:
+                    try:
+                        self._maybe_continue_iteration(job)
+                    except Exception:
+                        pass
+                    # (2026-10-31 机制门升级 e2e) 回执投影是 best-effort 收尾副作用，
+                    # 任何异常都不允许把 worker 主循环打死（实证：崩溃→进行中
+                    # pdf_report flow 悬挂→stale reaper 收割→e2e 截断）。
+                    try:
+                        from partner.runtime.iteration_receipts import write_request_receipts
+                        write_request_receipts(self.root, job.root_event_id)
+                    except Exception:
+                        pass
+                    try:
+                        self._write_terminal_trace(job)
+                    except Exception:
+                        pass
                 return
             if job.status == 'paused':
                 return
             if job.status in {"completed", "failed", "cancelled"}:
-                self._maybe_continue_iteration(job)
-                from partner.runtime.iteration_receipts import write_request_receipts
-                write_request_receipts(self.root, job.root_event_id)
-                self._write_terminal_trace(job)
+                try:
+                    self._maybe_continue_iteration(job)
+                except Exception:
+                    pass
+                try:
+                    from partner.runtime.iteration_receipts import write_request_receipts
+                    write_request_receipts(self.root, job.root_event_id)
+                except Exception:
+                    pass
+                try:
+                    self._write_terminal_trace(job)
+                except Exception:
+                    pass
                 return
 
     def _maybe_start_report(self, job: JobRecord, *, supersedes_report: str = '',
@@ -1162,6 +1418,17 @@ class EventWorker:
             flow = self.store.load(job.flow_id)
         except Exception:
             return
+        # (2026-10-25, 问题83m) 幂等：同一 root_event 下已有 active pdf_report
+        # job（queued/running/dispatched/pending）时不再重复创建——保证最终轮
+        # 只产出一份 PDF，杜绝"PDF 乱序/重复投递"（手动重放曾创建两个同型 job）。
+        try:
+            from partner.index.resource_catalog import related_jobs
+            for prev in related_jobs(self.root, job.root_event_id):
+                if prev.get('flow_type') == 'pdf_report' and prev.get('status') in (
+                        'queued', 'running', 'dispatched', 'pending'):
+                    return None
+        except Exception:
+            pass
         # 收尾交付决策（LLM）优先：flow 内 report_decision 节点已由 LLM 判断
         # 本轮是否需要 PDF 报告。report_requested=False → 明确不生成（覆盖固定
         # report_policy）；report_requested=True → 生成；无该节点（旧版本 flow）
@@ -1210,6 +1477,25 @@ class EventWorker:
                     or sem.get("evidence_refs") or sem.get("files") or []))
         except Exception:
             pass
+        # (2026-10-25) route 切子 flow（active_learning）后，PDF 证据必须包含
+        # 子 flow 的产物（学习来源/逐篇总结），否则报告只反映主 flow 的检索
+        # 结果，与消息内容（子 flow 的 A-MEM/MAST 学习结论）不一致。
+        try:
+            child_ids = [str(s.get('child_flow_id')) for s in (job.suspended_flows or [])
+                         if s.get('child_flow_id')]
+            for cid in child_ids:
+                if not cid:
+                    continue
+                cf = self.store.load(cid)
+                for value in (cf.node_outputs or {}).values():
+                    if not isinstance(value, dict):
+                        continue
+                    sem = value.get("semantic_output") if isinstance(value.get("semantic_output"), dict) else {}
+                    evidence.extend(str(x) for x in (
+                        value.get("evidence_refs") or value.get("files")
+                        or sem.get("evidence_refs") or sem.get("files") or []))
+        except Exception:
+            pass
         # The latest verified result is the report's primary evidence. Historical
         # experiments remain indexed, but must not crowd or silently redefine it.
         primary_paths = set(evidence)
@@ -1219,7 +1505,9 @@ class EventWorker:
         for previous_record in related_jobs(self.root,job.root_event_id):
             previous_job = _build_jobrecord(previous_record)
             if (previous_job and previous_job.root_event_id == job.root_event_id
-                    and previous_job.flow_type == 'project_iteration' and previous_job.flow_id):
+                    and previous_job.flow_type == 'project_iteration' and previous_job.flow_id
+                    and previous_job.updated_at and job.updated_at
+                    and previous_job.updated_at <= job.updated_at):
                 try:
                     previous_flow = self.store.load(previous_job.flow_id)
                     verification = previous_flow.node_outputs.get('verify', {})
@@ -1229,7 +1517,12 @@ class EventWorker:
                         prior_verified.append((previous_job.updated_at, refs))
                 except (OSError, ValueError):
                     pass
-        if not flow.node_outputs.get('verify', {}).get('business_delta') and prior_verified:
+        # (2026-10-25) 修复跨 job 证据污染：prior_verified 只能补充、不能替换
+        # 当前 flow 自己产出的来源证据。此前 st75 的 PDF 因主 flow verify 无
+        # business_delta 而把 primary 换成旧 job（st74）的 verify 证据，导致
+        # 报告引用 4 篇旧来源、与 st75 子 flow 新检索的 3 篇 2025 论文矛盾。
+        if (not flow.node_outputs.get('verify', {}).get('business_delta') and prior_verified
+                and not any(str(x).endswith(('source.txt', 'source.bin')) for x in primary_paths)):
             primary_paths = set(str(a.get('path') if isinstance(a, dict) else a)
                                 for a in job.attachments)
             primary_paths.update(max(prior_verified, key=lambda item:item[0])[1])
@@ -1255,7 +1548,7 @@ class EventWorker:
         seen_hashes = set()
         for raw in filtered:
             with open(raw, 'rb') as handle:
-                digest = hashlib.file_digest(handle, 'sha256').hexdigest()
+                digest = _file_sha256(handle)
             indexed.append({'path':raw, 'sha256':digest,
                             'role':'primary' if raw in primary_paths else 'historical'})
         priorities={'.json':0,'.csv':1,'.py':2,'.md':3,'.txt':3,'.smi':4,'.sdf':4,'.png':5,'.jpg':5}
@@ -1307,6 +1600,7 @@ class EventWorker:
             definition, catalog_version=self.catalog.version,
             task_id=report_job.job_id, project_id=report_job.project_id,
             instance_id=report_job.intake_instance_id,
+            builtin_catalog_version=self.catalog.builtin_version,
         )
         flow_state.root_event_id = job.root_event_id
         self.store.save(flow_state)
@@ -1321,6 +1615,39 @@ class EventWorker:
         from partner.index.job_repository import init
         repo=init(self.root)
         if repo.get_record(job.job_id):raise RuntimeError('followup already exists')
+        # (2026-10-26 问题83p) 风暴熔断：同一根请求（root_event_id）下已有
+        # >=2 个 failed flow 时，禁止继续排队续轮/跟进 job——failed→新job→
+        # 再 failed 的无限循环会打爆 worker（实测 10-30 秒一个 project_iteration
+        # 全部 failed，全因 execute 无输入）。失败 root 转为等待人工/下轮修复，
+        # 而不是自动重试。
+        if job.root_event_id and job.flow_type != 'pdf_report':
+            # (2026-10-26 问题84c-3) pdf_report 是终态收尾 job（用户要的最终
+            # PDF），不是续轮/跟进业务 job——风暴 guard 不得拦截它，否则
+            # root 一旦累计 2 个 failed flow（含被幽灵回收标 failed 的空转
+            # flow），用户明确要的最终 PDF 将永远无法入队（84h/84i/84j 实证
+            # 丢报告的最后一块硬闸）。
+            _flows_dir = self.root / 'state/event_flows'
+            _failed = 0
+            try:
+                if _flows_dir.is_dir():
+                    for _ff in _flows_dir.glob('flow_*.json'):
+                        try:
+                            _fs = json.loads(_ff.read_text(encoding='utf-8'))
+                            if (str(_fs.get('root_event_id') or '') == job.root_event_id
+                                    and _fs.get('status') == 'failed'
+                                    # 幽灵 flow（无任何节点输出/无失败节点）是
+                                    # 回收标记，不是真实业务失败，不计入风暴计数
+                                    and (_fs.get('failed_node_ids') or [])):
+                                _failed += 1
+                        except (OSError, ValueError, TypeError):
+                            continue
+            except Exception:
+                _failed = 0
+            if _failed >= 2:
+                logger.warning(
+                    "storm guard: root %s already has %d failed flows; refuse enqueue %s",
+                    job.root_event_id, _failed, job.job_id)
+                return
         repo.upsert_from_record(job.to_dict(),actor='enqueue_followup',
             projection_path=self.jobs_dir/f'{job.job_id}.json')
         for item in repo.outbox_pending():
@@ -1345,18 +1672,121 @@ class EventWorker:
             if not flow.failed_node_ids:
                 self._maybe_start_report(job)
             return
-        if job.status != "completed" or not self.shared_mode or job.flow_type not in {"project_iteration", "new_project"}:
-            return
+        if job.status != "completed" or not self.shared_mode or job.flow_type not in {"project_iteration", "new_project", "active_learning"}:
+            # (2026-10-26 问题84c-2) failed 的 project_iteration job 必须放行到
+            # 下方 failed 收尾分支：此前 failed job 在此被 gate 拦死，用户明确
+            # 要求的最终 PDF 在 84h/84i/84j 三轮实机中全部丢失（1683 的
+            # flow-failed→report 分支不可达）。failed 收尾分支只补报告不续轮。
+            if job.status == "failed" and self.shared_mode and job.flow_type in {"project_iteration", "new_project", "active_learning"}:
+                logger.info("cont-decision %s failed job passes gate to wrap-up", job.job_id)
+            else:
+                logger.warning("cont-decision early-return gate for %s: status=%s shared=%s ftype=%s",
+                               job.job_id, job.status, self.shared_mode, job.flow_type)
+                return
         try:
             flow = self.store.load(job.flow_id)
+        except Exception as exc:
+            logger.warning("cont-decision load flow %s failed: %s", job.flow_id, exc)
+            return
+        # (2026-10-25) route 切子 flow（active_learning/self_evolution）后 job.flow_id
+        # 指向子 flow，report_decision 在 project_iteration 主 flow 上。优先从
+        # suspended_flows 记录的主 flow 读取，保证用户要 PDF 时不因 flow 类型
+        # 或路由值不同而丢失报告。
+        parent_flow = None
+        for susp in (job.suspended_flows or []):
+            pfid = susp.get('parent_flow_id')
+            if pfid:
+                try:
+                    parent_flow = self.store.load(pfid)
+                except Exception:
+                    parent_flow = None
+                if parent_flow is not None:
+                    break
+        # (2026-10-25) report_decision 已由 LLM 判定 report_requested=true 时，
+        # 即使 route 不是 complete/report（如 active_learning 表示还需继续检索），
+        # 也要生成 PDF——用户明确要报告时不能因为路由值不同而丢报告。
+        # 【问题79 浅停修复】continue_project 必须优先续轮（坚持性四性），
+        # PDF 留到真正收敛（complete/report 或预算耗尽）再生成，禁止在中间
+        # 轮用 PDF 把续轮短路掉（st82 实证：rd_requests=True 时 return 导致
+        # round_plan 规划 3 个 flow 只执行 1 个）。
+        try:
+            rd = flow.node_outputs.get("report_decision") or {}
+            if parent_flow is not None:
+                rd = (parent_flow.node_outputs or {}).get("report_decision") or rd
+            rd_sem = rd.get("semantic_output") if isinstance(rd.get("semantic_output"), dict) else None
+            rd_requests = bool(rd_sem and rd_sem.get("report_requested") is True)
         except Exception:
+            rd_requests = False
+        # (2026-10-26 问题84c-2) failed 收尾优先：failed 的 project_iteration
+        # job 不再续轮；若本 flow 的 report_decision 明确 report_requested=true
+        # 则补出完整 PDF（诚实汇报失败），否则结束。此前 failed job 在 1573
+        # gate 被拦死、1683 分支不可达 → 用户明确要的最终 PDF 三轮实机全丢。
+        if job.status == 'failed':
+            rd_sem_here = None
+            try:
+                rd_here = flow.node_outputs.get('report_decision') or {}
+                rd_sem_here = rd_here.get('semantic_output') if isinstance(rd_here.get('semantic_output'), dict) else None
+            except Exception:
+                rd_sem_here = None
+            if rd_sem_here and rd_sem_here.get('report_requested') is True:
+                logger.info("cont-decision %s job-failed rd=true -> start report", job.job_id)
+                self._maybe_start_report(job)
+                return
+            try:
+                fflow = self.store.load(job.flow_id)
+                frd = (fflow.node_outputs or {}).get('report_decision') or {}
+                frd_sem = frd.get('semantic_output') if isinstance(frd.get('semantic_output'), dict) else None
+                if frd_sem and frd_sem.get('report_requested') is True:
+                    logger.info("cont-decision %s job-failed rd=true(flow) -> start report", job.job_id)
+                    self._maybe_start_report(job)
+                    return
+            except Exception:
+                pass
+            logger.info("cont-decision %s job-failed rd not requested -> end", job.job_id)
             return
         if flow.selected_route in {"complete", "report"}:
+            logger.info("cont-decision %s route=%s -> start report", job.job_id, flow.selected_route)
             self._maybe_start_report(job)
             return
+        # (2026-10-29 SPEED_8c 续轮死循环根因) route=continue_project 时，
+        # execute 禁自产 PDF（呈现层统一生成，project.py 1232 过滤），续轮目标
+        # 若只剩"生成 PDF/报告"，任何一轮 execute 都无法关闭该缺口——只会重复
+        # 执行直到 max_rounds/预算耗尽（实证：2fffaa 主轮 rd=True 后 route
+        # continue_project → 续轮 35a820 又继续 execute 重复算，58 分钟空转）。
+        # 确定性兜底（不依赖 LLM route）：LLM 已明确要 PDF（rd_requests）且
+        # 本轮有真实业务产物（business_delta 或非系统文件）且续轮目标指向
+        # 报告/PDF → 视为已收敛，直接生成 PDF 并停止续轮。
+        if flow.selected_route == "continue_project":
+            try:
+                _ex = (flow.node_outputs or {}).get('execute') or {}
+                _ex_sem = _ex.get('semantic_output') if isinstance(_ex.get('semantic_output'), dict) else {}
+                _biz = bool(_ex_sem.get('business_delta')) or bool(_ex_sem.get('files')) or bool(_ex.get('files'))
+                # (2026-10-30 SPEED_8c 第7轮) 收敛判据去词表化：此前依赖
+                # continuation.next_goal 是否含"PDF/报告/汇报"字样（re.search），
+                # LLM 未写这些词就继续续轮 → 每轮白跑 ~8min 主链才出 PDF。
+                # 改为证据驱动：LLM 已明确要 PDF（report_requested=true）且本轮
+                # execute 产出真实业务文件 → 本轮即最终轮，确定性收敛到 PDF。
+                # rd=false 或无业务产物才继续续轮。
+                if rd_requests and _biz:
+                    logger.info("cont-decision %s rd=true+biz -> converge to report (evidence-driven, no keyword gate)", job.job_id)
+                    self._maybe_start_report(job)
+                    return
+            except Exception:
+                pass
         # 只对 continue_project 推进；active_learning / self_evolution 当下停一轮，
         # 等那一轮真正执行完再由本函数重新评估，避免无限嵌套叙事。
         if flow.selected_route != "continue_project":
+            # v12（问题81-4 / 用户要求）：中间轮不生成 PDF——"不用每轮都发
+            # pdf报告，最后运行完了发一个完整的就行"。区分两种情形：
+            # ① 子 flow 结束但 job 仍在续轮（后续还有 continue_project 轮）→
+            #    不生成 PDF，等最终收敛（预算耗尽/complete/report）再出完整报告；
+            # ② job 已 completed（本 flow 是最后一个执行单元，不再续轮）且
+            #    report_decision 明确 report_requested=true（用户要 PDF）→
+            #    这就是最终轮，必须生成完整 PDF 交付，不能因为路由值非
+            #    complete/report 而丢报告。
+            if job.status in {'completed', 'failed'} and rd_requests:
+                logger.info("cont-decision %s non-continue route=%s terminal+rd -> start report", job.job_id, flow.selected_route)
+                self._maybe_start_report(job)
             return
         from partner.index.resource_catalog import related_jobs
         count = len(related_jobs(self.root,job.root_event_id))
@@ -1374,6 +1804,18 @@ class EventWorker:
         import uuid
         from datetime import datetime, timezone
         now = datetime.now(timezone.utc).isoformat()
+        # (2026-10-27 84c-9) 幽灵复活根治：halt 时会在
+        # state/event_flows/.halted_roots/<root_event_id> 写取消标记。续轮
+        # 创建前检查——已取消的根任务链不得再续出新 flow（实证：flow 标
+        # cancelled 后，已启动 flow 完成仍续出新 flow；DB job cancelled 只停
+        # 当前 job，worker 空闲扫描会反复复活旧链占用槽位）。
+        _halt_marker = self.root / 'state/event_flows/.halted_roots' / str(job.root_event_id or '')
+        try:
+            if _halt_marker.exists():
+                logger.info("cont-decision %s root halted -> no resurrection", job.job_id)
+                return
+        except Exception:
+            pass
         # 带上上一轮的具体下一步，避免 execute 陷入"探索环境"而非执行任务。
         next_question = ""
         next_candidates = []
@@ -1391,6 +1833,47 @@ class EventWorker:
         proposed = (flow.node_outputs.get('continuation') or {}).get('semantic_output') or {}
         if proposed.get('next_goal'):
             followup = proposed
+        # (2026-10-25 问题83m) 收尾判定修正：continuation（LLM 四性收尾仲裁）
+        # 优先于 route（下一轮方向建议）。st83n 实证：route.selected_route=
+        # continue_project（建议继续做对照实验）与 continuation.next_goal=''
+        # （用户要求收尾/目标已达成）矛盾时，旧逻辑因 followup 非空不判收尾，
+        # 创建第2轮续轮 job；第2轮 failed 后 _maybe_continue_iteration 对
+        # failed job 直接 return，导致"用户明确要的最终 PDF"永远丢失、消息
+        # 却虚称"PDF 已生成"。修正：只要 continuation 未提出 next_goal 即视为
+        # 最终收尾轮——启动 PDF 报告后结束，不再启用 route 的建议续轮。
+        if not proposed.get('next_goal'):
+            logger.info("cont-decision %s continuation-final (next_goal empty) -> start report", job.job_id)
+            self._maybe_start_report(job)
+            return
+        # (2026-10-25 问题83m) 续轮 job 执行失败（event_flow_failed）时，若其
+        # 父 flow 的 report_decision 明确要求 PDF 且用户请求要求最终报告，
+        # 也应补出报告（诚实汇报失败），而不是静默丢失用户明确要求的交付物。
+        # (2026-10-26 问题84c) 补强：job 存在双 flow（一空转 running 一 failed）
+        # 时 job.flow_id 可能指向空转 flow，原分支读不到 report_decision →
+        # PDF 丢失。因此同时检查"被评估的当前 flow"自身的 report_decision——
+        # 当前 flow failed 且其 report_requested=true 时必启动 PDF，不依赖
+        # job.flow_id 指向哪个 flow。
+        if flow.status == 'failed' or job.status == 'failed':
+            rd_sem_here = None
+            try:
+                rd_here = flow.node_outputs.get('report_decision') or {}
+                rd_sem_here = rd_here.get('semantic_output') if isinstance(rd_here.get('semantic_output'), dict) else None
+            except Exception:
+                rd_sem_here = None
+            if rd_sem_here and rd_sem_here.get('report_requested') is True:
+                logger.info("cont-decision %s flow-failed rd=true -> start report", job.job_id)
+                self._maybe_start_report(job)
+                return
+            try:
+                fflow = self.store.load(job.flow_id)
+                frd = (fflow.node_outputs or {}).get('report_decision') or {}
+                frd_sem = frd.get('semantic_output') if isinstance(frd.get('semantic_output'), dict) else None
+                if frd_sem and frd_sem.get('report_requested') is True:
+                    self._maybe_start_report(job)
+                    return
+            except Exception:
+                pass
+            return
         # 收集上一轮产物路径（真实证据），下一轮 request 直接列在 prompt 里。
         prev_evidence = []
         try:
@@ -1416,6 +1899,31 @@ class EventWorker:
             "如果无法产出真文件（如输入不可用、缺工具），必须在 reflect 中说明失败原因，"
             "并由下一轮真正推进，禁止用 'ls / find / 探索环境' 作为有效动作。"
         )
+        # (2026-10-28 问题17 根因修复) 幽灵续轮断链：cancel 一个 job 只置其
+        # 状态，若本函数继续创建下一轮，cancel 的轮次会以"【继续迭代 · 第
+        # N/12 轮】"重新入队（SPEED_6 实测：第4轮被 cancel 后又冒出第5轮）。
+        # 因此创建下一轮前必须检查：同一 root_event_id 链上已有 cancelled
+        # 标记（用户/系统清理过这条任务链）→ 立即断链，不再续轮，并补出
+        # 最终报告（如有 report_decision）。
+        try:
+            from partner.index.job_repository import connect_existing
+            _jrepo = connect_existing(self.root)
+            _cancelled = int(_jrepo.db_path and 0) or 0
+            _conn = _jrepo.db_path and __import__('sqlite3').connect(str(_jrepo.db_path))
+            if _conn is not None:
+                _cancelled = _conn.execute(
+                    "SELECT COUNT(*) FROM jobs WHERE root_event_id=? AND status='cancelled'",
+                    (job.root_event_id,)).fetchone()[0]
+                _conn.close()
+        except Exception:
+            _cancelled = 0
+        if _cancelled:
+            logger.info("cont-decision %s chain cancelled (root=%s) -> stop followup", job.job_id, job.root_event_id)
+            # 有 report_decision 明确要 PDF 时仍补出最终报告（诚实收尾）。
+            _rd = (flow.node_outputs.get('report_decision') or {}).get('semantic_output') or {}
+            if _rd.get('report_requested') is True:
+                self._maybe_start_report(job)
+            return
         next_job = JobRecord(
             job_id=f"job_{uuid.uuid4().hex[:16]}",
             project_id=job.project_id, title=job.title,
@@ -1438,6 +1946,7 @@ class EventWorker:
             definition, catalog_version=self.catalog.version,
             task_id=next_job.job_id, project_id=next_job.project_id,
             instance_id=next_job.intake_instance_id,
+            builtin_catalog_version=self.catalog.builtin_version,
         )
         flow_state.root_event_id = job.root_event_id
         self.store.save(flow_state)

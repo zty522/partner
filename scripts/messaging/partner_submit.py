@@ -210,7 +210,7 @@ def _build_parser() -> argparse.ArgumentParser:
     g = p.add_mutually_exclusive_group(required=True)
     g.add_argument("--message", default=None)
     g.add_argument("--message-file", default=None)
-    p.add_argument("--workspace", default="/mnt/e/work/partner_workspace")
+    p.add_argument("--workspace", default="~/partner_workspace")
     p.add_argument("--reply-to", default="web",
                    choices=sorted(_VALID_REPLY_TO))
     p.add_argument("--conversation-id", default=None)

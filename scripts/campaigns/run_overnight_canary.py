@@ -17,10 +17,10 @@ import sys
 import time
 from pathlib import Path
 
-sys.path.insert(0, "/mnt/e/work/partner")
+sys.path.insert(0, "~/partner")
 from partner.evolution.overnight_canary import run_once  # noqa: E402
 
-WORKSPACE = Path(os.environ.get("OVERNIGHT_WORKSPACE", "/mnt/e/work/partner_workspace"))
+WORKSPACE = Path(os.environ.get("OVERNIGHT_WORKSPACE", "~/partner_workspace"))
 INTERVAL_SECONDS = int(os.environ.get("OVERNIGHT_INTERVAL", "120"))
 DRY_RUN = os.environ.get("OVERNIGHT_DRY_RUN", "0") == "1"
 

@@ -13,7 +13,7 @@ from pathlib import Path
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("instance_id", choices=["01", "02", "03", "04", "05"])
-    parser.add_argument("--workspace-root", default="/mnt/e/work/partner_workspace")
+    parser.add_argument("--workspace-root", default="~/partner_workspace")
     parser.add_argument("--text", required=True)
     parser.add_argument("--timeout", type=int, default=900)
     args = parser.parse_args()

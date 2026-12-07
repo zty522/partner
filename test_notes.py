@@ -3,7 +3,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-sys.path.insert(0, "/mnt/e/work/partner")
+sys.path.insert(0, "~/partner")
 
 from partner.mind_lab.notes import (
     NOTE_TYPES,

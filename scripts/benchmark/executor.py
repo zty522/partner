@@ -191,7 +191,7 @@ def _production_workspace() -> Path:
     if pointer.exists():
         raw = pointer.read_text(encoding="utf-8").strip()
         return Path(raw).expanduser().resolve()
-    return Path("/mnt/e/work/partner_workspace")
+    return Path("~/partner_workspace")
 
 
 def _bootstrap_benchmark_workspace(cfg: BenchmarkRunConfig) -> None:

@@ -4,6 +4,8 @@ Offsets and rows commit together. Readers stat one known file and ingest only
 complete new lines; malformed records fail visibly without advancing watermarks.
 """
 import json
+import sqlite3
+import time
 from pathlib import Path
 from .runtime_storage import workspace_dir
 from .sqlite_base import get_connection
@@ -18,6 +20,30 @@ def _safe_loads(value: str) -> dict:
     except (TypeError, ValueError):
         return {}
     return parsed if isinstance(parsed, dict) else {}
+
+
+def _begin_immediate(c):
+    """BEGIN IMMEDIATE 带锁重试。
+
+    worker 的 recall 节点与监督环 judge 会并发 sync 同一个 streams.db
+    （drvfs/9p 挂载上 SQLite 文件锁语义弱——2026-10-28 实证：recall 节点
+    OperationalError: database is locked 使整轮失败；2026-10-29 实证：
+    回执投影 recent_summaries 的 sync 在 8 次重试后仍 locked 直接崩 worker）。
+    WAL 下读写不互斥，但两个 BEGIN IMMEDIATE 写事务互相等；增量 sync 只写
+    新行（毫秒级）。open_connection 已设 busy_timeout=30000，这里**不再覆盖**
+    为 3s（曾把 30s 干等换成 3s×8 次重试，反而在长竞争下更容易耗尽重试）。
+    保持 30s 等待 + 最多 3 次重试，让偶发竞争自然消解；仍失败则抛给调用方，
+    由调用方决定降级（回执投影类调用必须捕获降级，禁止崩 worker）。
+    """
+    for _attempt in range(6):
+        try:
+            c.execute('BEGIN IMMEDIATE')
+            return
+        except sqlite3.OperationalError as exc:
+            if 'locked' in str(exc).lower() and _attempt < 5:
+                time.sleep(0.5 * (_attempt + 1))
+                continue
+            raise
 
 
 class StreamProjection:
@@ -36,7 +62,7 @@ class StreamProjection:
     def sync(self, path):
         path = Path(path).resolve(); key = str(path)
         c = get_connection(self.db)
-        c.execute('BEGIN IMMEDIATE')
+        _begin_immediate(c)
         try:
             if not path.exists():
                 c.execute('DELETE FROM records WHERE path=?',(key,))

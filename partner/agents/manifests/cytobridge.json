@@ -24,7 +24,7 @@
     "description_for_planner": "【数据分析】单细胞轨迹推断专用Agent。输入h5ad文件，自动完成：预处理→降维(UMAP)→PAGA/DPT轨迹推断→驱动基因→差异表达→HTML+MD双报告。自带LLM，只需传文件路径+简短任务描述，不要写长篇指令。预计耗时10-60分钟（取决于数据大小）。输出: analysis_report_zh.md, HTML报告, PNG图表, CSV表格。参数: input=h5ad路径 output=输出目录 question=简短描述",
     "command": "/home/os/miniconda3/envs/cytobridge/bin/python",
     "preamble_args": [
-      "/mnt/e/work/partner/partner/agents/wrappers/cytobridge_wrapper.py",
+      "~/partner/partner/agents/wrappers/cytobridge_wrapper.py",
       "--partner-output",
       "{output}"
     ],

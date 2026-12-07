@@ -259,10 +259,10 @@ def _seed(root: Path, campaign_id: str) -> list[str]:
         project_id="literature_github_learning", title="Four Harness mechanism adoption", priority=95,
         instruction=(
             "[sprint18=true] 真实读取固定本地源："
-            "/mnt/e/work/partner_workspace/external/code/openai-codex，"
-            "/mnt/e/work/partner_workspace/external/code/deepseek-harness，"
-            "/mnt/e/work/partner_workspace/external/code/hermes-agent，"
-            "/mnt/e/work/partner_workspace/external/code/openclaw。"
+            "~/partner_workspace/external/code/openai-codex，"
+            "~/partner_workspace/external/code/deepseek-harness，"
+            "~/partner_workspace/external/code/hermes-agent，"
+            "~/partner_workspace/external/code/openclaw。"
             "主动选择一个能改善 Partner 项目承接/失败恢复/长上下文的可证伪机制，"
             "记录 git revision、源文件、逐字证据、不采用边界和 copied_source=false；"
             "生成最小隔离 Candidate 与三类真实下游 matched 验证方案，不替换 Event-first 根基。"
@@ -355,7 +355,7 @@ def run(root: Path, campaign_id: str, watchdog_seconds: int) -> int:
 
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--workspace", default="/mnt/e/work/partner_workspace")
+    parser.add_argument("--workspace", default="~/partner_workspace")
     parser.add_argument("--campaign-id", default="")
     parser.add_argument("--duration", type=int, default=172800)
     parser.add_argument("--watchdog-seconds", type=int, default=30)

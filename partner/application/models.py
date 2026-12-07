@@ -45,6 +45,24 @@ class JobRecord:
     benchmark_arm_id: str = ""
     checkpoint_policy_ref: str = ""
     evaluation_visibility: str = ""
+    # (2026-10-15) Runtime fields were silently dropped because JobRecord was
+    # narrower than the fields the runtime writes (49 keys vs 37).  started_at /
+    # finished_at / priority / lease_* / next_run_at were erased on every
+    # _load_job -> _save_job round-trip, so task records lost their timeline.
+    # Align the contract with what the runtime actually persists.
+    started_at: str = ""
+    finished_at: str = ""
+    priority: int = 50
+    cancel_requested: int = 0
+    revision: int = 0
+    next_run_at: float = 0.0
+    lease_expiry: float = 0.0
+    lease_owner: str = ""
+    fencing_token: int = 0
+    request_id: str = ""
+    request_fingerprint: str = ""
+    flow_version: str = ""
+    metadata: dict[str, Any] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)

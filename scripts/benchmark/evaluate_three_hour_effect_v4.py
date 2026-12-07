@@ -194,7 +194,7 @@ def evaluate_one(workspace: Path, job_id: str, role: str):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument('--workspace', default='/mnt/e/work/partner_workspace')
+    parser.add_argument('--workspace', default='~/partner_workspace')
     parser.add_argument('--manifest', required=True,
                         help='JSON with jobs: [{job_id, role}]')
     parser.add_argument('--output', required=True)

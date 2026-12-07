@@ -150,7 +150,7 @@ def run(root: Path, campaign_id: str, *, candidate_id: str,
 
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--workspace", default="/mnt/e/work/partner_workspace")
+    parser.add_argument("--workspace", default="~/partner_workspace")
     parser.add_argument("--candidate-id", default=CANDIDATE_ID)
     parser.add_argument("--campaign-id", default="")
     parser.add_argument("--duration", type=int, default=7 * 86400)

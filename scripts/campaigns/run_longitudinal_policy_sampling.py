@@ -20,8 +20,8 @@ from partner.governance.storage import atomic_json
 
 
 DEFAULT_SOURCES = [
-    "/mnt/e/work/partner_workspace/external/code/hermes-agent/agent/context_compressor.py",
-    "/mnt/e/work/partner_workspace/external/literature/Just-In-Time Reinforcement Learning Continual Learning in LLM Agents Without Gradient Updates.pdf",
+    "~/partner_workspace/external/code/hermes-agent/agent/context_compressor.py",
+    "~/partner_workspace/external/literature/Just-In-Time Reinforcement Learning Continual Learning in LLM Agents Without Gradient Updates.pdf",
 ]
 PROJECTS = [
     ("04", "literature_github_learning",
@@ -154,7 +154,7 @@ def review_and_maybe_activate(root: Path, *, candidate_id: str,
 
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--workspace", default="/mnt/e/work/partner_workspace")
+    parser.add_argument("--workspace", default="~/partner_workspace")
     parser.add_argument("--candidate-id", required=True)
     parser.add_argument("--research-project", default="partner04_harness_learning_20260831_v3")
     parser.add_argument("--pairs-per-project", type=int, default=2)

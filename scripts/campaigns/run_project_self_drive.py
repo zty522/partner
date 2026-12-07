@@ -32,7 +32,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-sys.path.insert(0, "/mnt/e/work/partner")
+sys.path.insert(0, "~/partner")
 
 logging.basicConfig(
     level=logging.INFO,
@@ -41,7 +41,7 @@ logging.basicConfig(
 logger = logging.getLogger("project_self_drive")
 
 
-WORKSPACE = Path(os.environ.get("PARTNER_WORKSPACE", "/mnt/e/work/partner_workspace"))
+WORKSPACE = Path(os.environ.get("PARTNER_WORKSPACE", "~/partner_workspace"))
 
 ROLE_PROJECT = {
     "01": "01实例原生项目续跑_项目_小红书账户推送与维护 最新",

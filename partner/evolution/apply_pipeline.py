@@ -505,8 +505,8 @@ def _generate_diagnostic_diff_for_candidate(candidate: dict[str, Any]) -> tuple[
     if candidate_workspace:
         search_dirs.append(Path(candidate_workspace))
     search_dirs.extend([
-        Path("/mnt/e/work/partner"),
-        Path("/mnt/e/work/partner_workspace"),
+        Path("~/partner"),
+        Path("~/partner_workspace"),
     ])
     for d in search_dirs:
         candidate_path = d / target
@@ -564,7 +564,7 @@ def _generate_diagnostic_diff_for_candidate(candidate: dict[str, Any]) -> tuple[
 
 def _find_repo_root_for_target(target: str) -> Path | None:
     # Find the partner repo that contains this target.
-    p = Path("/mnt/e/work/partner")
+    p = Path("~/partner")
     if (p / target).exists():
         return p
     for parent in Path("/mnt/e/work").iterdir() if Path("/mnt/e/work").exists() else []:

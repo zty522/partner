@@ -23,7 +23,7 @@ from typing import Any
 
 logger = logging.getLogger(__name__)
 
-WORKSPACE_HINT = Path("/mnt/e/work/partner_workspace")
+WORKSPACE_HINT = Path("~/partner_workspace")
 
 
 def _outbox_path(workspace: str | Path) -> Path:
@@ -65,7 +65,7 @@ def load_bridge_for_instance(workspace: str | Path, instance_id: str) -> Any:
         raise FileNotFoundError(f"qq_config not found for instance {chosen}: {cfg_path}")
 
     import sys
-    sys.path.insert(0, "/mnt/e/work/partner")
+    sys.path.insert(0, "~/partner")
     from shells.frontend.qq_bot.qq_official_bridge import create_bridge
 
     bridge = create_bridge(str(workspace), config_path=str(cfg_path))

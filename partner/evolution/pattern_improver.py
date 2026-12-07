@@ -348,7 +348,7 @@ class PatternImprover:
             A prompt string for the LLM.
         """
         # Read existing file content for context
-        project_root = Path("/mnt/e/work/partner")
+        project_root = Path("~/partner")
         full_path = project_root / target_file
         existing_content = ""
         if full_path.exists():
@@ -539,7 +539,7 @@ Partner 现有代码风格：
             return []
 
         # Collect unique target files and read their contents
-        project_root = Path("/mnt/e/work/partner")
+        project_root = Path("~/partner")
         file_contexts: dict[str, str] = {}
         gap_entries: list[dict] = []
         for gap in gaps:

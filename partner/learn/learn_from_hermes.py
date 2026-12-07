@@ -309,7 +309,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument(
         "--workspace", required=True,
-        help="Partner workspace root (e.g. /mnt/e/work/partner_workspace)"
+        help="Partner workspace root (e.g. ~/partner_workspace)"
     )
     parser.add_argument(
         "--source", default=str(HERMES_DEFAULT_ROOT),

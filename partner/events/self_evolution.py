@@ -167,10 +167,26 @@ def candidate_propose(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
 
 
 def candidate_critic(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
-    return _llm(ctx, params, "self_evolution_candidate_critic",
+    from partner.evolution.critic_calibration import record, summary
+    calibration_hint = summary(_workspace(ctx))
+    instruction = (
         "攻击 Candidate 的因果隔离、reward hacking、回归风险和不可逆性。字段 accepted,problems,missing_evidence,required_changes,rollback_trigger。"
         "accepted 仅表示是否可以进入后续隔离试验，不是修复成立或生产晋升；基线/候选运行和补丁精确适用检查将在后续 Event 执行，"
         "不能把尚未运行这些后续步骤作为拒绝所有实验的循环前置条件。指出真实阻碍，不捏造与已提供源码相反的行为。")
+    if calibration_hint:
+        instruction += "\n【critic 校准反馈】" + calibration_hint
+    out = _llm(ctx, params, "self_evolution_candidate_critic", instruction)
+    sem = out.get("semantic_output")
+    if not isinstance(sem, dict):
+        sem = {}
+    candidate = params.get("candidate")
+    cid = str(sem.get("candidate_id") or "") if sem else ""
+    if isinstance(candidate, dict) and not cid:
+        cid = str(candidate.get("candidate_id") or "")
+    if cid:
+        record(_workspace(ctx), cid, bool(sem.get("accepted")),
+               str(sem.get("problems") or ""), "candidate_critic")
+    return out
 
 
 def candidate_isolate(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
@@ -215,6 +231,12 @@ def candidate_isolate(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
                 }
     else:
         value["isolation_error"] = "No accepted executable patch with preexisting tests"
+    cid = str(candidate.get("candidate_id") or "")
+    if cid:
+        from partner.evolution.critic_calibration import outcome as calibration_outcome
+        iso = value.get("isolation") or {}
+        calibration_outcome(_workspace(ctx), cid,
+                            "isolate_ok" if iso.get("experiment_id") else "isolate_failed")
     value.setdefault("status", "completed" if value.get("ok") else "failed")
     return value
 
@@ -279,6 +301,94 @@ def promotion_decide(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
             requested = 'inconclusive'
             params = {**params, 'reason':'隔离候选通过匹配测试，但尚未绑定可治理的生产执行契约；保留候选，未应用生产代码。'}
     criteria = dict(params.get("criteria_results") or comparison.get("criteria_results") or {})
+    # E1: promotion depends on deterministic evidence, not on the model's self-
+    # assessment.  Expose an explicit deterministic-pass summary: regression
+    # tests passed (machine run) + evidence files actually exist.
+    evidence_paths = [str(ref) for ref in (comparison.get("evidence_refs") or [])]
+    deterministic_pass = bool(comparison.get("regression_passed"))
+    try:
+        from pathlib import Path
+        existing = [p for p in evidence_paths if Path(p).is_file()]
+    except Exception:
+        existing = []
+    deterministic = {
+        "regression_passed": bool(comparison.get("regression_passed")),
+        "evidence_files_exist": len(existing),
+        "evidence_files_total": len(evidence_paths),
+        "model_verdict_only": False,
+        "pass": deterministic_pass and len(existing) > 0,
+    }
+    criteria["deterministic_evidence"] = deterministic
+    # C2 (CREAM, arXiv 2410.12735): refuse an overconfident promote when the
+    # supporting signals contradict each other or metrics are near-equal/missing.
+    from partner.evolution.promotion_consistency import check as pc_check
+    from partner.evolution.promotion_consistency import record as pc_record
+    from partner.evolution.promotion_consistency import history_conflict as pc_conflict
+    pc_flags, pc_existing = pc_check(comparison, params.get("metrics_before") or {},
+                                     params.get("metrics_after") or {}, evidence_paths)
+    criteria["consistency_regularization"] = {"flags": pc_flags, "pass": not pc_flags,
+                                              "evidence_files_exist": pc_existing}
+    pc_reason = ""
+    if pc_flags and requested == "promoted":
+        requested = "inconclusive"
+        pc_reason = ("CREAM 一致性约束：低一致性证据不支持晋升（" + ",".join(pc_flags)
+                     + "），保留候选未应用生产代码。")
+    prev_decision = pc_conflict(_workspace(ctx), str(params.get("candidate_id")
+                                                     or candidate.get("candidate_id") or ""), requested)
+    if prev_decision and requested == "promoted":
+        requested = "inconclusive"
+        pc_reason += ("历史判定冲突（上次=" + prev_decision + "），按低一致性降级。")
+    # C3 (arXiv 2604.18131): outcome-based primary judge — promotion requires a
+    # confirmed business delta plus downstream outcome artifacts, not just tests.
+    from partner.evolution.outcome_gate import outcome_gate_for
+    if requested == "promoted":
+        reg_contract = (locals().get("registered") or {}).get("execution_contract") or {}
+        bd = params.get("business_delta")
+        if bd is None:
+            bd = reg_contract.get("business_delta")
+        c3_ok, c3_reason = outcome_gate_for(comparison, bd, evidence_paths)
+        criteria["outcome_based"] = {"ok": c3_ok, "reason": c3_reason}
+        if not c3_ok:
+            requested = "inconclusive"
+            pc_reason += ("C3 outcome 主判据：" + c3_reason + "；保留候选未应用生产代码。")
+    if pc_reason:
+        params = {**params, 'reason': ((params.get('reason') or '') + pc_reason).strip()}
+    pc_record(_workspace(ctx), str(params.get("candidate_id") or candidate.get("candidate_id") or ""),
+              requested, pc_flags)
+    # C4 (arXiv 2507.21046): what/when/how trace for every evolution decision.
+    from partner.evolution.evolution_trace import append as et_append, infer_component
+    _chg = str(candidate.get("change") or params.get("change") or params.get("reason") or "")
+    et_append(_workspace(ctx), kind="promotion", component=infer_component(_chg),
+              phase="continuous", method="isolation_experiment",
+              scope=str(params.get("candidate_id") or ""),
+              detail={"decision": requested, "flags": pc_flags})
+    # D3 (EMNLP 2024 Findings, DiVE): discover -> verify -> evolve the world
+    # dynamics ledger.  Every decision becomes one demonstration; validated
+    # dynamics accumulate in world_dynamics.json (evidence-bound, conflict-
+    # filtered, duplicate-merged), mirroring DiVE's Discoverer/Verifier/Evolver.
+    from partner.evolution.dynamics_evolve import discover as dv_discover
+    from partner.evolution.dynamics_evolve import verify as dv_verify
+    from partner.evolution.dynamics_evolve import evolve as dv_evolve
+    from partner.evolution.dynamics_evolve import load as dv_load
+    _dv_known = dv_load(_workspace(ctx))
+    _dv_samples = [{
+        "demo_id": str(params.get("candidate_id") or candidate.get("candidate_id") or "round_demo"),
+        "cause_effect": (_chg or str(candidate.get("causal_hypothesis") or "round_change"))[:400],
+        "condition": ("regression_passed=" + str(bool(comparison.get("regression_passed")))
+                      + ";decision=" + requested),
+        "evidence": evidence_paths,
+    }]
+    _dv_cands = dv_discover(_dv_samples)
+    _dv_acc, _dv_rej = dv_verify(_dv_cands, _dv_known["dynamics"], _workspace(ctx))
+    _dv_res = dv_evolve(_workspace(ctx), _dv_acc, _dv_known["dynamics"],
+                        source=str(params.get("candidate_id") or ""),
+                        tag="promotion_decision")
+    criteria["dynamics_evolved"] = {"discovered": len(_dv_cands),
+                                    "accepted": len(_dv_acc),
+                                    "rejected": len(_dv_rej),
+                                    "ledger_total": _dv_res.get("dynamics_total"),
+                                    "ledger_added": _dv_res.get("added"),
+                                    "ledger_bumped": _dv_res.get("bumped")}
     value = decide_experiment(_workspace(ctx), {
         "experiment_id": str(params.get("experiment_id") or experiment.get("experiment_id") or ""),
         "candidate_id": str(params.get("candidate_id") or candidate.get("candidate_id") or ""),

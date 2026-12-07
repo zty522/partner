@@ -8,7 +8,7 @@
 
 set -euo pipefail
 
-WORKSPACE_ROOT="${PARTNER_WORKSPACE:-/mnt/e/work/partner_workspace}"
+WORKSPACE_ROOT="${PARTNER_WORKSPACE:-~/partner_workspace}"
 MODE="table"
 WATCH_SEC=0
 PYBIN="/home/os/miniconda3/bin/python"
@@ -204,7 +204,7 @@ for inst in ["01", "02", "03", "04", "05"]:
                 project_id = ""
             receipts_count = 0
             if project_id:
-                receipts_dir = (Path("/mnt/e/work/partner_workspace") /
+                receipts_dir = (Path("~/partner_workspace") /
                                 "share" / "projects" / project_id /
                                 "governance" / "receipts")
                 if receipts_dir.exists():

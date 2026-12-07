@@ -64,6 +64,14 @@ non-deprecated document with the highest authority and newest `updated_at` in `d
 - Respect Campaign deadline, work-item, retry, failure, model-call, cost and human-approval budgets.
 - At campaign boundaries, create a final report and require real channel delivery; record delivery failure honestly.
 
+## Source control (closed source)
+
+- The partner repository is closed-source. Do not commit or push code, docs, tests, or credentials to
+  the GitHub remote or any other remote unless the owner explicitly asks in the current turn.
+- Keep all work local. If a commit is made, it stays on the local machine; never create new remotes,
+  mirrors, or backup pushes.
+- `docs/` and `benchmark/` remain local-only as already excluded by `.gitignore`.
+
 ## Required records
 
 - Project rounds produce an `IterationReceipt` and explicit `NextAction` states.

@@ -12,14 +12,14 @@ import argparse
 import sys
 from pathlib import Path
 
-sys.path.insert(0, "/mnt/e/work/partner")
+sys.path.insert(0, "~/partner")
 
 from partner.governance.terminal_bridge import watchdog_loop
 
 
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--workspace", default="/mnt/e/work/partner_workspace")
+    parser.add_argument("--workspace", default="~/partner_workspace")
     parser.add_argument("--interval", type=float, default=5.0)
     parser.add_argument("--once", action="store_true", help="single pass, then exit")
     args = parser.parse_args()

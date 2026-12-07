@@ -14,8 +14,8 @@ import os
 import subprocess
 import sys
 
-BCFTOOLS = "/mnt/e/work/partner_workspace/external/tools/bcftools/usr/bin/bcftools"
-LIB_DIR = "/mnt/e/work/partner_workspace/external/tools/bcftools/usr/lib/x86_64-linux-gnu"
+BCFTOOLS = "~/partner_workspace/external/tools/bcftools/usr/bin/bcftools"
+LIB_DIR = "~/partner_workspace/external/tools/bcftools/usr/lib/x86_64-linux-gnu"
 
 
 def run(cmd: list[str]) -> subprocess.CompletedProcess:

@@ -82,6 +82,31 @@ def _intent(ctx: Any, params: dict[str, Any], role: str) -> dict[str, Any]:
         value.get("semantic_output", value) for value in upstream.values()
         if isinstance(value, dict)
     ]
+    # (2026-10-19) 意图契约快路径：消息线程已用一次 flash 分类产出完整
+    # intent_contract（route/goal/constraints/workstream_type/warm_reply）。
+    # 合成阶段直接采用，不再重复三遍 LLM 审议（understand_1/2/3 曾是
+    # 单轮最重的前置冗余，每遍 1.5-3.5 分钟）。只做路由/工作流类型规范化。
+    if role == 'synthesize':
+        contract = params.get('intent_contract')
+        if isinstance(contract, dict) and str(contract.get('goal') or '').strip():
+            value = {k: contract[k] for k in (
+                'goal', 'constraints', 'success_criteria', 'evidence_requirements',
+                'knowledge_gaps', 'route', 'workstream_type', 'dispatch_target',
+                'warm_reply', 'payload', 'execution_constraints', 'report_policy',
+                'reason', 'assumptions', 'project_hint') if k in contract}
+            value.setdefault('goal', str(contract.get('goal') or request)[:500])
+            value['route'] = 'project_iteration' if value.get('route') == 'project' else value.get('route')
+            if value.get('route') not in ('direct_answer', 'project_iteration'):
+                value['route'] = 'project_iteration'
+            if value.get('workstream_type') not in (
+                    'project_research', 'research_explain', 'active_learning',
+                    'self_improvement', 'mixed'):
+                value['workstream_type'] = 'project_research'
+            value['intent_source'] = 'message_agent_contract'
+            return {"ok": True, "status": "completed", "semantic_output": value,
+                    "summary": str(value.get("goal") or value.get("reason") or "意图契约采用完成"),
+                    "token_usage": {}, "model_output": "", "model_calls": 0,
+                    "from_contract": True}
 
     from partner.runtime.status_context import runtime_status
     status_context = runtime_status(ctx, params)
@@ -108,9 +133,13 @@ def _intent(ctx: Any, params: dict[str, Any], role: str) -> dict[str, Any]:
             "route 只能为 direct_answer 或 project_iteration：用户仅问概念、解释差别且无需读取当前外部材料时选 direct_answer；"
             "查询已有任务进展且下方已有运行器读取的真实记录时选 direct_answer，不为状态查询再开研究或取证迭代；缺失部分如实说尚不能确认。"
             "需要新的外部文件读取、检索、计算、修改或推进任务时选 project_iteration。"
+            "【硬规则】只要用户消息中包含文件路径（如 /xxx/xxx、xxx.json、xxx.csv）、"
+            "或明确提到读取/分析某个文件/数据集/项目下的数据，就必须选 project_iteration，不得判为 direct_answer。"
+            "【硬规则】只要用户要求产出报告/分析结果/统计结果，即使是讲解类请求，也必须选 project_iteration——"
+            "因为需要读取数据、计算、整理，不是纯概念问答。"
             "同时判断 workstream_type，只能是 project_research、research_explain、active_learning、self_improvement、mixed："
             "主要目标是推进用户项目（改代码、跑实验、改文件、落地产出）选 project_research；"
-            "主要目标是总结已学内容、调研某方向/资料、向用户讲解说明、输出学习报告或改进建议（不修改项目代码、以产出可消费的知识讲解为目标）选 research_explain；"
+            "主要目标是总结已学内容、调研某方向/资料、向用户讲解说明、输出学习报告或改进建议（不修改任何项目代码/文件、以产出可消费的知识讲解为目标）选 research_explain；"
             "主要目标是阅读外部/本地资料并形成可消费新知识（不讲解、不总结已有内容）选 active_learning；"
             "主要目标是检查、修复或改进 Partner 自身代码/Event/Flow/消息/报告机制选 self_improvement；"
             "原始请求明确同时要求项目推进、主动学习和 Partner 自身改进时选 mixed。"
@@ -118,6 +147,12 @@ def _intent(ctx: Any, params: dict[str, Any], role: str) -> dict[str, Any]:
             "workstream_type 必须仍选 project_research；后续由证据门判断是否触发，不能提前选 mixed。"
             "用户明确说“总结/讲解/调研/介绍一下/给我讲讲/说说/有什么收获/学到的内容/怎么改进/建议”时优先考虑 research_explain，"
             "除非用户同时明确要求修改代码或执行落地操作。"
+            "【落地优先硬规则】凡请求中出现实施/落地/修改/改进（动手改）/验证效果/实际执行/把…做成/封装成脚本等"
+            "明确落地意图，即使同时包含‘回顾笔记/总结/检查/调研’等字样，也一律选 project_research——"
+            "回顾、总结只是手段，真正目标是动手落地并验证；不要把带落地动作的请求降级为纯讲解类 research_explain。"
+            "以下均为典型 project_research（动手执行），不是 research_explain："
+            "运行/执行测试或回归、修改或修复代码/bug、写脚本并运行、在仓库里跑命令、改文件并验证结果。"
+            "只有当用户只要求讲解/介绍/科普/是什么意思/总结一下学到了什么，且不要求动手改任何东西时，才选 research_explain。"
             "派发目标 dispatch_target 必须从下列候选中选一个：\n"
             "  - direct_answer：直接答，不入队\n"
             "  - browser_video_learning：用户想学一条具体视频（payload.url 必填）\n"
@@ -142,8 +177,8 @@ def _intent(ctx: Any, params: dict[str, Any], role: str) -> dict[str, Any]:
         + json.dumps(params.get("attachments") or [], ensure_ascii=False)[:4000]
         + "\n当前 instance 已有 project（供 dispatch_target 选择）="
         + json.dumps(params.get("available_projects") or [], ensure_ascii=False)[:4000]
-        + "\n已有审议=" + json.dumps(prior, ensure_ascii=False)[:16000]
-        + "\n运行器已读取的当前任务记录=" + json.dumps(status_context,ensure_ascii=False)[:14000]
+        + "\n已有审议=" + json.dumps(prior, ensure_ascii=False)[:10000]
+        + "\n运行器已读取的当前任务记录=" + json.dumps(status_context,ensure_ascii=False)[:10000]
         + "\n近期聊天记录（真实只读，供理解对话语境，不得当作已执行证据）="
         + json.dumps(_recent_chat_lines(getattr(ctx, "workspace", ""),
                                         str(params.get("persona_hint") or getattr(ctx, "instance_id", ""))),

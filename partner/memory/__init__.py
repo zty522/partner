@@ -35,6 +35,24 @@ from typing import Any
 logger = logging.getLogger(__name__)
 
 
+def _connect(db_path: str) -> sqlite3.Connection:
+    """WAL-mode, busy-waiting SQLite connection.
+
+    Concurrent flows / supervisor / workers previously hit ``OperationalError:
+    database is locked`` on every read path, which failed the whole round at
+    the recall node (2026-10-28 实证).  timeout + WAL + busy_timeout make
+    concurrent readers wait instead of failing the round.
+    """
+    conn = sqlite3.connect(db_path, timeout=30)
+    try:
+        conn.execute("PRAGMA journal_mode=WAL")
+        conn.execute("PRAGMA busy_timeout=30000")
+        conn.execute("PRAGMA synchronous=NORMAL")
+    except Exception:  # read-only fs / older sqlite: pragma is best-effort
+        pass
+    return conn
+
+
 # ---------------------------------------------------------------------------
 # Data types
 # ---------------------------------------------------------------------------
@@ -79,7 +97,7 @@ class MemoryRepresentation:
         if not self._db_path:
             return
         os.makedirs(os.path.dirname(self._db_path), exist_ok=True)
-        conn = sqlite3.connect(self._db_path)
+        conn = _connect(self._db_path)
         conn.execute("""
             CREATE TABLE IF NOT EXISTS layered_memory (
                 id TEXT PRIMARY KEY,
@@ -140,7 +158,7 @@ class MemoryRepresentation:
 
         if self._db_path:
             try:
-                conn = sqlite3.connect(self._db_path)
+                conn = _connect(self._db_path)
                 conn.execute(
                     """INSERT OR REPLACE INTO layered_memory
                        (id, level, topic, tags, importance, content, created_at,
@@ -180,7 +198,7 @@ class MemoryRepresentation:
         self, topic: str, level: str | None, limit: int, min_importance: float
     ) -> list[MemoryEntry]:
         try:
-            conn = sqlite3.connect(self._db_path)
+            conn = _connect(self._db_path)
             conn.row_factory = sqlite3.Row
 
             query = "SELECT * FROM layered_memory WHERE importance >= ?"
@@ -288,7 +306,7 @@ class MemoryOperations:
         # Delete compressed raw entries
         if self._store._db_path:
             try:
-                conn = sqlite3.connect(self._store._db_path)
+                conn = _connect(self._store._db_path)
                 ids_to_delete = [(e.id,) for e in to_compress]
                 conn.executemany("DELETE FROM layered_memory WHERE id=?", ids_to_delete)
                 conn.commit()
@@ -332,7 +350,7 @@ class MemoryOperations:
         # Delete merged entries
         if merged_ids and self._store._db_path:
             try:
-                conn = sqlite3.connect(self._store._db_path)
+                conn = _connect(self._store._db_path)
                 conn.executemany(
                     "DELETE FROM layered_memory WHERE id=?",
                     [(eid,) for eid in merged_ids],
@@ -349,7 +367,7 @@ class MemoryOperations:
         if not self._store._db_path:
             return False
         try:
-            conn = sqlite3.connect(self._store._db_path)
+            conn = _connect(self._store._db_path)
             conn.execute(
                 "UPDATE layered_memory SET importance = MAX(0, MIN(1, importance + ?)) WHERE id=?",
                 (delta, memory_id),
@@ -430,7 +448,7 @@ class MemoryEvolution:
             return 0
 
         try:
-            conn = sqlite3.connect(self._store._db_path)
+            conn = _connect(self._store._db_path)
             conn.execute(
                 """DELETE FROM layered_memory WHERE id IN (
                     SELECT id FROM layered_memory

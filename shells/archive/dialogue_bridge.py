@@ -58,6 +58,6 @@ def convert_dialogue_to_history(workspace_root: str, instance_id: str = "03") ->
 
 
 if __name__ == "__main__":
-    ws = sys.argv[1] if len(sys.argv) > 1 else "/mnt/e/work/partner_workspace"
+    ws = sys.argv[1] if len(sys.argv) > 1 else "~/partner_workspace"
     instance = sys.argv[2] if len(sys.argv) > 2 else "03"
     convert_dialogue_to_history(ws, instance)

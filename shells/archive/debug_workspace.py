@@ -1,5 +1,5 @@
 import sys, os
-sys.path.insert(0, r"E:\work\partner")
+sys.path.insert(0, r"~/partner")
 
 # 1. Test find_workspace
 from partner.state.setup import find_workspace

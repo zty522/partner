@@ -19,11 +19,11 @@ RESEARCH_EXPLAIN = Flow('research_explain', '1.1.0', (
     Node('synthesize', 'research_explain.synthesize', ('research',)),
     Node('send', 'delivery.send_text', ('synthesize',)),
     Node('report_pdf', 'research_explain.report_pdf', ('synthesize',)),
-    Node('render', 'presentation.pdf_render', ('report_pdf',),
-         parameters={'output_filename': '调研与改进建议报告.pdf'}),
+    Node('render', 'presentation.pdf_render', ('report_pdf',)),
     Node('send_pdf', 'delivery.send_pdf', ('render',)),
 ), '总结已学内容 + 调研方向 + 生成面向用户的讲解与建议；单趟完成，不进入项目循环或续跑。'
    '规划前 notes.recall 读笔记（偏好/约束），source_retrieve 遵守来源约束。'
+   'PDF 文件名由 report_draft 的真实标题决定（不再固定"调研与改进建议报告"）。'
    'Soft-orchestrated: the LLM may adjust the remaining graph at runtime against the shared Event pool.',
    soft_orchestrated=True)
 

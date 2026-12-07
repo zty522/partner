@@ -57,24 +57,74 @@ def notes_recall(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
             query = str(rc.get("goal") or rc.get("original_request") or "")[:200]
         if not query:
             query = str(params.get("request") or getattr(ctx, "request", "") or "")[:200]
-    types = params.get("types") or None
-    statuses = params.get("statuses") or None
-    limit = max(1, min(12, int(params.get("limit") or 6)))
+    # 默认只在判断类笔记中召回（2026-10-14 修复）：observation 曾占账本 99%，
+    # 把 preference/pending/lesson 等关键记忆挤出召回名额。observation 单独限量返回。
+    JUDGMENT_TYPES = {"preference", "constraint", "habit", "experience", "lesson", "growth",
+                      "belief", "pending", "insight", "issue_note", "user_insight"}
+    types = params.get("types")
+    if types:
+        types = list(types) if isinstance(types, list) else [types]
+    else:
+        types = list(JUDGMENT_TYPES)
+    statuses = params.get("statuses") or ["active", "candidate", "open", "progressing",
+                                          "confirmed", "adopted", "fixed", "recorded"]
+    # 判断类笔记全量召回（2026-10-15 浓缩后体积可控）：不召回部分、不砍内容，
+    # 全部判断类 + pending 进上下文；observation 单独按项目聚合（见下）。
+    limit = max(16, min(2000, int(params.get("limit") or 2000)))
     project_id = str(params.get("project_id") or getattr(ctx, "project_id", "") or "")
     notes = store.recall(query=query, types=types, statuses=statuses,
                          limit=limit, project_id=project_id)
-    pending = store.pending_open(limit=6)
+    # 硬约束（preference/constraint/habit）必须带出：不依赖关键词召回，
+    # 保证"必须遵守"的约束一定进上下文。
+    hard_all = store.recall(query=query, types=["preference", "constraint", "habit"],
+                            statuses=["active"], limit=2000, project_id=project_id)
+    seen = {n.get("id") for n in notes}
+    for h in hard_all:
+        if h.get("id") not in seen:
+            notes.append(h)
+            seen.add(h.get("id"))
+    pending = store.pending_open(limit=200)
+    # 近期运行观察限量（单独字段，不占召回名额，不作为判断依据）
+    recent_obs = [n for n in store.list_all()
+                  if (n.get("type") or "") == "observation"
+                  and (n.get("status") or "open") != "dismissed"][:8]
     injection = ""
+    _em = ""
+    _kt = ""
+    _rc = ""
+    _tiers: dict[str, int] = {}
     if params.get("inject", True):
         fake = SimpleNamespace(run_context={"note_injection": {
             "notes": notes, "pending": pending}})
         injection = notes_injection(fake)
+        # B1（情景记忆通道）：追加真实执行过的相似场景片段（可复用动作/教训）。
+        from partner.evolution.episodic_memory import injection as em_injection
+        _em = em_injection(_workspace(ctx), query, 3)
+        # B4（知识分级）：对召回判断类笔记按 T1-T4 分级注入，低等级显式标注待验证。
+        from partner.evolution.knowledge_tiering import tiered_inject, tier_counts
+        _kt = tiered_inject([n for n in notes if (n.get("type") or "") != "observation"], 2500)
+        # F1（WALL-E 规则压缩注入，arXiv 2410.07484）：对召回规则类笔记按
+        # 最大覆盖剪枝——只注入覆盖最多失败/失配场景的紧凑主规则集，冗余规则
+        # 省略（agent 推理只需少数主规则，而非冗长轨迹/全量规则缓冲）。
+        from partner.evolution.rule_compression import inject as rc_inject
+        _rc_rules = [n for n in notes if (n.get("type") or "") in ("insight", "lesson", "experience")]
+        _rc_scenes = [str(p.get("content") or "") for p in pending] + \
+                     [str(n.get("content") or "") for n in recent_obs]
+        _rc = rc_inject(_rc_rules, _rc_scenes, 4)
+        if _em or _kt or _rc:
+            injection = (injection + "\n" if injection else "") + "\n".join(
+                [p for p in (_em, _kt, _rc) if p])
+        _tiers = tier_counts(notes)
         _inject_into(ctx, injection)
     semantic = {
         "notes": notes,
         "pending": pending,
+        "recent_observations": recent_obs,
         "injection": injection,
         "note_stats": store.stats(),
+        "episodic_injected": bool(_em),
+        "tier_counts": dict(_tiers),
+        "rule_compressed": bool(_rc),
     }
     return {"ok": True, "status": "completed", "semantic_output": semantic,
             "summary": f"召回 {len(notes)} 条相关笔记、{len(pending)} 条待定项",
@@ -176,9 +226,11 @@ def notes_judge(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
         "硬约束：逐条精读原文，禁止凭标题猜；区分 事实/观点/可借鉴方法；"
         "不确定一律 record_note，不硬改不硬激活；每条必须有可追溯 source；"
         "不把一次成功变永久能力，不把用户偏好当业务事实。\n"
+        "【浓缩写入标准】content 必须是 ≤200 字符的要点式中文：保留 症状/问题、根因或方案、"
+        "涉及的测试或代码位置（如有），禁止粘贴原始 JSON/长文本、禁止流水账。\n"
         "只输出 JSON：{\"items\":[{\"index\":0,\"decision\":\"action_now|record_note|dismiss\","
         "\"note_type\":\"pending|insight|lesson|issue_note|user_insight|belief\","
-        "\"content\":\"一句话核心内容\",\"confidence\":0.0,\"gap\":\"为什么现在不改/不激活\","
+        "\"content\":\"≤200字符要点式核心内容\",\"confidence\":0.0,\"gap\":\"为什么现在不改/不激活\","
         "\"trigger_signal\":\"将来什么信号下升级\",\"evidence_refs\":[\"可追溯引用\"],\"reason\":\"理由\"}]}\n"
         "附加上下文（当前问题/目标，可选）：\n" + (context[:2000] if context else "（无）")
         + "\n待判别提炼点：\n"
@@ -305,10 +357,38 @@ def notes_promote(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
             dismissed.append(updated)
         else:
             kept.append(target)
+    # D2 消费回执：把本轮实际消费（规划时 notes_consumed + recall 召回的笔记）
+    # 记录进笔记库，供消费追踪与"未被消费的笔记"检测。
+    consumed_ids: list[str] = []
+    flow_outputs = outputs
+    for probe in ("round_plan", "notes_recall", "recall"):
+        node_out = flow_outputs.get(probe) or {}
+        sem = node_out.get("semantic_output") if isinstance(node_out, dict) else None
+        if isinstance(sem, dict):
+            consumed_ids.extend(str(i) for i in (sem.get("notes_consumed") or []))
+            consumed_ids.extend(str(r) for r in (sem.get("evidence_refs") or []))
+            for n in (sem.get("notes") or []):
+                if isinstance(n, dict) and n.get("id"):
+                    consumed_ids.append(str(n.get("id")))
+    consumed_ids = list(dict.fromkeys(nid for nid in consumed_ids if nid))
+    receipt = store.record_consumption(
+        consumed_ids,
+        flow_id=str(getattr(ctx, "flow_id", "") or ""),
+        job_id=str(getattr(ctx, "job_id", "") or ""),
+        effect=("promote scan: %d promoted, %d kept, %d dismissed"
+                % (len(promoted), len(kept), len(dismissed))))
     semantic = {"promoted": promoted, "kept": kept, "dismissed": dismissed,
-                "note_stats": store.stats()}
+                "note_stats": store.stats(), "notes_consumed": consumed_ids,
+                "consumption": receipt}
+    # (2026-10-31 B3, WALL-E) 周期规则维护：promote 机会触发轻量 prune，
+    # 合并重复规则（按 source+insight），统计并入 semantic 供审计。
+    try:
+        semantic["rule_maintenance"] = store.prune_rules()
+    except Exception:
+        semantic["rule_maintenance"] = {"ok": False, "rules_merged": 0}
     return {"ok": True, "status": "completed", "semantic_output": semantic,
-            "summary": f"晋升扫描 {len(targets)} 条：{len(promoted)} 升级、{len(kept)} 保持、{len(dismissed)} 关闭",
+            "summary": f"晋升扫描 {len(targets)} 条：{len(promoted)} 升级、{len(kept)} 保持、{len(dismissed)} 关闭"
+                       + (f"；本轮消费笔记 {len(consumed_ids)} 条" if consumed_ids else ""),
             "evidence_refs": [n.get("id", "") for n in promoted if n.get("id")],
             "token_usage": usage}
 

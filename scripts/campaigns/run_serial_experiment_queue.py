@@ -162,7 +162,7 @@ def drain(root: Path, instance_id: str, messages: list[str], timeout: int,
 
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--workspace", default="/mnt/e/work/partner_workspace")
+    parser.add_argument("--workspace", default="~/partner_workspace")
     parser.add_argument("--experiment-id", default="")
     parser.add_argument("--manifest", default="",
                         help="JSON object mapping instance IDs to ordered USER_MESSAGE arrays")

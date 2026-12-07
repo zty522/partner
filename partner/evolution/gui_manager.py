@@ -39,8 +39,8 @@ logger = logging.getLogger(__name__)
 
 # ── Constants ────────────────────────────────────────────────────────────────
 
-PROJECT_ROOT = Path("/mnt/e/work/partner")
-WORKSPACE_ROOT = Path("/mnt/e/work/partner_workspace")
+PROJECT_ROOT = Path("~/partner")
+WORKSPACE_ROOT = Path("~/partner_workspace")
 EXTERNAL_REPOS_DIR = WORKSPACE_ROOT / "external_repos"
 
 # Default external repo configs
@@ -78,7 +78,7 @@ raise RuntimeError("gui_manager depends on PySide6 desktop_gui which has been re
 app = QApplication(sys.argv)
 try:
     pass  # raised above
-    win = PartnerWorkspaceWindow(os.environ.get("PARTNER_WORKSPACE", "/mnt/e/work/partner_workspace"))
+    win = PartnerWorkspaceWindow(os.environ.get("PARTNER_WORKSPACE", "~/partner_workspace"))
     win.resize({width}, {height})
     win.show()
     from PySide6.QtCore import QTimer, QEventLoop

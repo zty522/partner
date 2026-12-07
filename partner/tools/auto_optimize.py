@@ -3,7 +3,7 @@ import os, json, time, logging
 
 logger = logging.getLogger(__name__)
 
-def analyze_and_suggest(workspace_base="/mnt/e/work/partner_workspace/instances") -> dict:
+def analyze_and_suggest(workspace_base="~/partner_workspace/instances") -> dict:
     """Analyze all instances and suggest concrete improvements."""
     from partner.tools.trend_analysis import detect_failure_patterns
     
@@ -69,7 +69,7 @@ def analyze_and_suggest(workspace_base="/mnt/e/work/partner_workspace/instances"
     }
 
 
-def apply_suggestions(suggestions: list, workspace_base="/mnt/e/work/partner_workspace/instances") -> dict:
+def apply_suggestions(suggestions: list, workspace_base="~/partner_workspace/instances") -> dict:
     """Apply auto-fixable suggestions by updating daemon tasks."""
     applied = 0
     for s in suggestions:

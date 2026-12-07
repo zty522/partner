@@ -31,7 +31,7 @@ from partner.governance.models import now_iso
 from partner.governance.completion_signal import TaskTerminalReceiver
 
 
-DEFAULT_ROOT = "/mnt/e/work/partner_workspace"
+DEFAULT_ROOT = "~/partner_workspace"
 _running = True
 
 

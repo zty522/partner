@@ -1461,7 +1461,7 @@ def _configure_ollama_pool_for_workspace(workspace: str, existing_agent: dict | 
         base_url = prompt_input(_txt("Ollama 地址", "Ollama URL"), default_url).rstrip("/")
         models = prompt_input(
             _txt("模型优先级，逗号分隔", "Model priority, comma-separated"),
-            "qwen3:1.7b,qwen3:4b,qwen2.5:7b",
+            "qwen3.6:27b",
         )
         if not base_url:
             status_warn(_txt("Ollama 地址为空，跳过", "Ollama URL is empty; skipped"))
@@ -1470,7 +1470,7 @@ def _configure_ollama_pool_for_workspace(workspace: str, existing_agent: dict | 
             endpoint = {
                 "name": name or f"ollama{len(endpoints)+1}",
                 "base_url": base_url,
-                "models": _split_csv(models, "qwen3:1.7b,qwen3:4b,qwen2.5:7b"),
+                "models": _split_csv(models, "qwen3.6:27b"),
                 "enabled": True,
                 "location": location_key,
             }

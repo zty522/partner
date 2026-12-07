@@ -13,7 +13,7 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")
 from partner.monitoring.run_control import load_control, set_paused
 from partner.governance.scheduler import assert_start_allowed, load_scheduler, set_active_slots
 
-ROOT = "/mnt/e/work/partner_workspace"
+ROOT = "~/partner_workspace"
 ALL = ["01", "02", "03", "04", "05"]
 
 

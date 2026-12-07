@@ -25,7 +25,7 @@ def _stop_signal(*_args):
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Partner QQ Bot bridge")
     parser.add_argument("--workspace", default=os.environ.get(
-        "PARTNER_WORKSPACE", "/mnt/e/work/partner_workspace"))
+        "PARTNER_WORKSPACE", "~/partner_workspace"))
     parser.add_argument("--instance", choices=("01", "02", "03", "04", "05"),
                         default=os.environ.get("PARTNER_INSTANCE_ID", "02"))
     parser.add_argument("--commands-only", action="store_true",

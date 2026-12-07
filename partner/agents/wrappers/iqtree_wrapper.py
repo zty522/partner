@@ -16,11 +16,11 @@ import subprocess
 import sys
 
 IQTREE_BIN = None
-for cand in glob.glob("/mnt/e/work/partner_workspace/external/tools/iqtree/*/bin/iqtree2"):
+for cand in glob.glob("~/partner_workspace/external/tools/iqtree/*/bin/iqtree2"):
     IQTREE_BIN = cand
     break
 if not IQTREE_BIN:
-    IQTREE_BIN = "/mnt/e/work/partner_workspace/external/tools/iqtree/iqtree-2.4.0-Linux-intel/bin/iqtree2"
+    IQTREE_BIN = "~/partner_workspace/external/tools/iqtree/iqtree-2.4.0-Linux-intel/bin/iqtree2"
 
 
 def main() -> int:

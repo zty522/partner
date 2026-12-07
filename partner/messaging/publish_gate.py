@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import json
 import os
+from pathlib import Path
 from typing import Any
 
 _GATE_PROMPT = """你负责决定一条发给项目负责人的消息该不该发、怎么发。消息必须基于真实事实，面向用户可读。
@@ -54,6 +55,9 @@ _GATE_PROMPT = """你负责决定一条发给项目负责人的消息该不该�
    改写成"做了什么、得到什么、下一步做什么"的自然中文，语气像助理向老板汇报。
 6. 具体事实优先：进展消息要写清楚具体做了什么——读了哪几份资料（可列标题/主题）、找到了几个候选、测试结果如何、发现了什么——不要用"确定方案/整理资料/推进中"这类空话；没有具体事实可讲时如实说"目前在做××，还没有可汇报的结果"。
 7. 真实性：只允许使用给定信息中的事实，禁止编造；读取外部内容失败时如实说明，不虚构内容。
+8. 禁止推断成败：【候选消息】若只描述流程状态（如"流程已完成"）或未提及任务结果，禁止从【近期任务】或【运行状态】推断、补充或添加成败结论（如"资源耗尽""任务中断""未完成""没有生成""还没有成功"）。消息只能包含【候选消息】中已存在的事实；候选没提的，一律不得添加。宁可只发候选的字面内容（如"流程已完成"），也不推断成败。
+9. 自相矛盾检测：若【候选消息】同时含相互矛盾的表述（如"尚未达到更好效果/未成功/没有结果"与"目标已达成/已完成/成功"并存，或"未执行"与"已全部完成"并存），必须重写为前后一致的真实结论：要么如实说未达成（并说明缺什么），要么如实说达成（并给出证据）；绝不允许同一条消息既说没做好又说做好了。
+10. 机器词必改：候选中出现"交接单/jsonl/证据边界/not_executed/no_改进方案/阶段阶段总结/项目周期/里程碑/回执/结算/轮次计数（Round N）"等词时，必须改写成用户能懂的话（如"上一轮成果""经验记录""证据范围""未执行""未发现改进方案""总结""阶段"），并删除"将按 ×× 流程执行"这类内部流程名表述，改为"我会按既定流程逐步推进"。
 
 【输出格式】严格 JSON，不要多余文字：
 {{"send": true 或 false, "message": "改写后的消息（send=false 时可留空）", "reason": "一句话说明判断理由"}}"""
@@ -97,9 +101,11 @@ def publish_gate(
             persona_hint=persona, sender_id=sender,
             request=str(facts.get("request") or "")[:2000],
         )
-        chat = str(cc.get("recent_chat") or "(暂无聊天记录)")[-4000:]
-        jobs = str(cc.get("recent_jobs") or "")[:1500]
-        status = json.dumps(cc.get("runtime_status") or {}, ensure_ascii=False)[:1500]
+        chat = str(cc.get("recent_chat") or "(暂无聊天记录)")[-2500:]
+        jobs = str(cc.get("recent_jobs") or "")[:1200]
+        # (2026-10-21 问题50) status 对"发不发"判断用处最小，裁剪到 800 字，
+        # 配合 LLM Gatekeeper 让 27b 推理的每次 gate 调用更轻（实测一次占模型 760s）。
+        status = json.dumps(cc.get("runtime_status") or {}, ensure_ascii=False)[:800]
         # Bind the publication to the task the user actually asked for: the
         # gate must never let stale project-cycle prose leak into the reply.
         contract = facts.get("intent_contract")
@@ -135,16 +141,18 @@ def publish_gate(
 
 
 def last_push_ts(workspace) -> float:
-    """Seconds since the newest delivered outbound message for the persona."""
+    """Seconds since the newest delivered outbound message for the persona.
+
+    Bounded scan of the outbound tree only (no full-workspace walk), so it
+    stays outside the maintenance-only index discipline.
+    """
     try:
         root = os.path.join(str(workspace), "state", "application", "outbound")
         newest = 0.0
-        for base, _dirs, files in os.walk(root):
-            for name in files:
-                if name.endswith(".sent"):
-                    mtime = os.path.getmtime(os.path.join(base, name))
-                    if mtime > newest:
-                        newest = mtime
+        for sent in Path(root).rglob("*.sent"):
+            mtime = sent.stat().st_mtime
+            if mtime > newest:
+                newest = mtime
         return newest
     except OSError:
         return 0.0

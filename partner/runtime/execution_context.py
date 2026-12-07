@@ -4,6 +4,16 @@ import hashlib
 from pathlib import Path
 
 
+def _file_sha256(handle) -> str:
+    """SHA-256 of an open binary stream; hashlib.file_digest is 3.11+."""
+    if hasattr(hashlib, "file_digest"):
+        return hashlib.file_digest(handle, "sha256").hexdigest()
+    digest = hashlib.sha256()
+    for chunk in iter(lambda: handle.read(65536), b""):
+        digest.update(chunk)
+    return digest.hexdigest()
+
+
 def recent_execution_context(workspace, project_id, current_job_id):
     root=Path(workspace)
     rows=[]
@@ -57,9 +67,9 @@ def recent_execution_context(workspace, project_id, current_job_id):
             'work':str(work),'checkpoint':str(checkpoint),'receipt':str(folder/'task.json'),
             'error':task.get('error',''), 'command_count':len(commands),
             'artifacts':[r['path'] for r in ResourceCatalog(root).query('artifact',scope=task['job_id'],limit=15)],
-            'command_results':[{'index':c['index'],'exit_code':c.get('exit_code'),
+            'command_results':[{'index':c.get('index',i),'exit_code':c.get('exit_code'),
                 'command':c.get('command','')[:130], 'output_tail':c.get('output','')[-160:]}
-                for c in commands[-12:]],
+                for i,c in enumerate(commands[-12:])],
             'rule':'Terminal result is authoritative for final status; command errors may be repaired intermediate attempts. Use checkpoint receipts to recover partial work, not to overwrite the terminal result with an earlier failure. 只把 is_current_job=true 的记录当作本次任务已完成的证据，其余是历史参考。'})
     return result
 
@@ -83,7 +93,7 @@ def verified_project_artifacts(workspace, project_id, current_job_id, input_path
                 if not isinstance(record,dict) or not record.get('valid') or not record.get('sha256'):continue
                 source=Path(record['path'])
                 if str(source) in seen or not source.is_file():continue
-                with source.open('rb') as stream:digest=hashlib.file_digest(stream,'sha256').hexdigest()
+                with source.open('rb') as stream:digest=_file_sha256(stream)
                 if digest!=record['sha256']:continue
                 seen.add(str(source));rows.append({'path':str(source),'sha256':digest,'bytes':source.stat().st_size,
                     'job_id':job['job_id'],'flow_id':job['flow_id'],'project_id':job['project_id'],

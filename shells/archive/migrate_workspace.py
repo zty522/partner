@@ -2,7 +2,7 @@
 
 Usage:
     from partner.migrate_workspace import migrate_workspace
-    migrate_workspace(old_workspace="/mnt/e/work/partner_workspace",
+    migrate_workspace(old_workspace="~/partner_workspace",
                       new_base="~/.partner")
 
 Or standalone:
@@ -372,7 +372,7 @@ def migrate_workspace(old_workspace: Optional[str] = None,
         old_workspace: Path to the old workspace directory.
                        If None, will try to read from partner_config.json
                        in the parent of common locations, or default to
-                       /mnt/e/work/partner_workspace.
+                       ~/partner_workspace.
         new_base: Target base directory (default: ~/.partner).
         dry_run: If True, only print what would be done without moving files.
 
@@ -384,8 +384,8 @@ def migrate_workspace(old_workspace: Optional[str] = None,
         # Try to find partner_config.json in common locations
         candidates = [
             os.path.expanduser("~/.partner/config/partner_config.json"),
-            "/mnt/e/work/partner_workspace/partner_config.json",
-            "/mnt/e/work/partner/config.json",
+            "~/partner_workspace/partner_config.json",
+            "~/partner/config.json",
         ]
         for candidate in candidates:
             cfg = _load_json(candidate)
@@ -393,7 +393,7 @@ def migrate_workspace(old_workspace: Optional[str] = None,
                 old_workspace = cfg["workspace"]["path"]
                 break
         if old_workspace is None:
-            old_workspace = "/mnt/e/work/partner_workspace"
+            old_workspace = "~/partner_workspace"
             logger.info(f"No config found, using default workspace: {old_workspace}")
 
     # Convert to absolute path
