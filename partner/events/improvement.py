@@ -752,7 +752,7 @@ def improvement_experiment_request(ctx, params):
         "context": {
             "intent_contract": params.get("intent_contract") or {},
             "evidence_refs": list(target.get("evidence_refs") or []),
-            "regression_mode": True,
+            "regression_mode": bool(((params.get("intent_contract") or {}).get("execution_constraints") or {}).get("system_regression")),
             "regression_project": str(params.get("project_id") or "literature_github_learning"),
             "experiment_context": {
                 "opportunity_id": target.get("opportunity_id"),
