@@ -26,7 +26,6 @@ export function TopBar({
         <strong>Partner Observatory</strong>
         <span className="subject">
           已登录：{auth.subject.display_name}（{auth.subject.subject_id}）
-          · 允许实例 {auth.subject.allowed_instances.join(", ") || "（无）"}
         </span>
       </header>
     );

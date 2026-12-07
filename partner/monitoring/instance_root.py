@@ -151,4 +151,14 @@ def resolve_global_config_path() -> Path:
 
 
 def resolve_instance_workspace(instance_id: str) -> Path:
-    return resolve_instances_dir() / instance_id
+    """Workspace directory for one instance id.
+
+    The product is single-instance since the multi-instance model was
+    collapsed: the primary id ``"01"`` degrades to the partner root itself when
+    no legacy ``instances/01`` directory exists.  Existing deployments keep
+    reading their legacy ``instances/01`` data unchanged.
+    """
+    legacy = resolve_instances_dir() / instance_id
+    if instance_id == "01" and not legacy.is_dir():
+        return resolve_partner_root()
+    return legacy

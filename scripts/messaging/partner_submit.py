@@ -201,7 +201,8 @@ def _build_parser() -> argparse.ArgumentParser:
         prog="partner_submit",
         description="Single-instance Partner submission CLI (M1 / Section 4).",
     )
-    p.add_argument("--instance", required=True, help="01..05.")
+    p.add_argument("--instance", default="01",
+                   help="单实例默认 01；显式传 02..05 仍兼容旧脚本。")
     p.add_argument("--project-id", default=None)
     p.add_argument("--mode", default=None,
                    help="learning_improvement | self_improvement | "

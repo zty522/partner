@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Supervise five channel hosts (pure QQ transport) + N shared workers.
+"""Supervise the single channel host (pure QQ transport) + N shared workers.
 
 ADR 0100 / migration_plan_0100 Phase 6 Step 6.
 
@@ -39,13 +39,22 @@ from partner.governance.scheduler import ALL_INSTANCES
 
 
 def _enabled(root: Path) -> list[str]:
+    """Single-instance runtime: exactly one channel host, the primary id "01".
+
+    Historical configs may still list 02..05 from the multi-instance era; the
+    collapsed product only starts one host (preferring "01") and treats it as
+    the default workspace.  Explicit ``--instances`` stays as an escape hatch
+    for bounded acceptance.
+    """
     try:
         value = json.loads((root / "config/partner_config.json").read_text(encoding="utf-8"))
         configured = ((value.get("runtime") or {}).get("instance_native_enabled_instances") or [])
         rows = [str(x) for x in configured if str(x) in ALL_INSTANCES]
-        return rows or list(ALL_INSTANCES)
     except (OSError, TypeError, ValueError):
-        return list(ALL_INSTANCES)
+        rows = []
+    if "01" in rows:
+        return ["01"]
+    return rows[:1] or ["01"]
 
 
 def _worker_count(root: Path) -> int:
@@ -58,14 +67,27 @@ def _worker_count(root: Path) -> int:
         value = json.loads((root / "config/partner_config.json").read_text(encoding="utf-8"))
         n = int((value.get("runtime") or {}).get("shared_worker_count") or 3)
         from partner.governance.scheduler import effective_max_active
-        return min(max(1, n), len(_enabled(root)), effective_max_active(str(root)))
+        # Worker count is decoupled from the (now single) instance count, but
+        # still bounded by the scheduler's global active-job ceiling.
+        return min(max(1, n), effective_max_active(str(root)))
     except (OSError, TypeError, ValueError):
         from partner.governance.scheduler import effective_max_active
-        return min(3, len(_enabled(root)), effective_max_active(str(root)))
+        return min(3, effective_max_active(str(root)))
+
+
+def _instance_workspace(root: Path, instance_id: str) -> Path:
+    """Workspace used by one channel host.
+
+    Single-instance product: a legacy ``instances/<id>`` directory is still
+    honoured when it already exists (compatibility read of existing runtime
+    data); otherwise the host runs directly on the workspace root.
+    """
+    legacy = root / "instances" / instance_id
+    return legacy if legacy.is_dir() else root
 
 
 def _spawn_instance(root: Path, instance_id: str) -> subprocess.Popen:
-    workspace = root / "instances" / instance_id
+    workspace = _instance_workspace(root, instance_id)
     workspace.mkdir(parents=True, exist_ok=True)
     output = (workspace / "instance.out.log").open("ab", buffering=0)
     return subprocess.Popen(
@@ -129,7 +151,8 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--workspace", default="~/partner_workspace")
     parser.add_argument("--watchdog-seconds", type=float, default=5)
-    parser.add_argument("--instances", nargs="+", choices=ALL_INSTANCES, help="Explicit channel hosts for bounded acceptance")
+    parser.add_argument("--instances", nargs="+", choices=ALL_INSTANCES,
+                        help="旧的多实例逃生口；不传则只起单实例 01")
     parser.add_argument("--bounded-acceptance", action="store_true",
                         help="Run channel hosts and shared workers only; do not start native continuation/readmission daemons")
     args = parser.parse_args()

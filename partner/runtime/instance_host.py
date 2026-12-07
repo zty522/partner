@@ -39,7 +39,7 @@ def _qq_config(instance_id: str, workspace: Path) -> Path | None:
 class InstanceHost:
     """Pure QQ transport host.  No EventWorker, no flow execution."""
 
-    def __init__(self, workspace: str, instance_id: str):
+    def __init__(self, workspace: str, instance_id: str = "01"):
         self.workspace = Path(workspace).resolve()
         self.instance_id = instance_id
         self.bridge = None
@@ -60,7 +60,7 @@ class InstanceHost:
             pass
 
 
-def run_instance_host(workspace: str, instance_id: str) -> None:
+def run_instance_host(workspace: str, instance_id: str = "01") -> None:
     InstanceHost(workspace, instance_id).run()
 
 
