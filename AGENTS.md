@@ -3,6 +3,14 @@
 This repository treats documentation, execution evidence, and state contracts as product code.
 Every human or coding agent working here must follow this file.
 
+## Product surface (2026-12-07)
+
+- The web console (`http://<host>:8765/`, served by `partner/web/`) is the only user entry. CLI, QQ bot,
+  desktop/TUI shells, social-video publishing and user-visible multi-instance selectors were removed;
+  do not add new entry points.
+- One fixed instance (`01`) runs under one workspace; `docs/operations/runbook_current.md` is the
+  start/verify/update runbook for the CPU-3 deployment.
+
 ## Required reading order
 
 1. `docs/README.md`
@@ -19,8 +27,8 @@ non-deprecated document with the highest authority and newest `updated_at` in `d
 
 - The production compatibility mode is `runtime.mode=manual_stable`: an ordinary user message remains a sole bounded task trigger.
   It must produce an immediate receipt, one bounded plan, visible start/finish for every real step,
-  and a truthful final result. Separately, `runtime.instance_native_autonomy=true` may authorize each
-  instance to continue its own project from authoritative task terminals. It must use the state machine
+  and a truthful final result. Separately, `runtime.instance_native_autonomy=true` may authorize
+  the single instance to continue its own project from authoritative task terminals. It must use the state machine
   in `docs/architecture/instance_native_runtime.md`; Campaign, Research Loop, automatic iteration,
   self-heal and autonomous cron remain off.
 - Never route a normal user message through a Campaign-specific fast path or replace its established
@@ -51,18 +59,16 @@ non-deprecated document with the highest authority and newest `updated_at` in `d
 - A production behavior change requires focused tests, proportional regression tests, and a documentation update.
 - Self-generated production changes begin as candidates. Promote only after validation; regressions must be rejected or rolled back.
 - Never expose API keys, access tokens, private QQ identifiers, cookies, or credentials in logs, tests, or documents.
-- Do not bypass the resource-adaptive slot scheduler. Its live CPU/load/memory
-  decision (bounded by the configured ceiling and five enabled instances) is
-  authoritative; do not hard-code a two-instance limit elsewhere.
-- Do not start instances 03–05 unless the user or the instance-native slot arbiter places them in an available slot.
-- Production long-running project work is instance-native and completion-signal driven. Campaign is retained only
-  for bounded benchmark/matched experiment/audit workloads; it must not act as an instance's mind or emit periodic
-  project progress. Process uptime, heartbeat, `Bot ready`, a written next step, or one passing task is not a
-  continuous-run result.
-- Every task has one continuation owner. When a Campaign marker is present, do not also start
-  the process-local Research Loop.
-- Respect Campaign deadline, work-item, retry, failure, model-call, cost and human-approval budgets.
-- At campaign boundaries, create a final report and require real channel delivery; record delivery failure honestly.
+- The product runs a single fixed instance (`01`). Do not add per-instance branches or new
+  user-visible instance selectors; worker concurrency is internal (`shared_worker --slot-index N`).
+
+- Production long-running project work is completion-signal driven. Campaign-era orchestration, QQ/CLI/desktop
+  entry points and social-video publishing were removed on 2026-12-07; do not reintroduce them. Process uptime,
+  heartbeat, a written next step, or one passing task is not a continuous-run result.
+
+
+- At the end of a long project round, produce a final report through the web console and record
+  delivery failure honestly.
 
 ## Source control (closed source)
 
@@ -79,9 +85,9 @@ non-deprecated document with the highest authority and newest `updated_at` in `d
 - Evolution attempts produce an `EvolutionExperiment` and `PromotionDecision`.
 - Context selection records document IDs, reasons, versions, and token/character budget usage.
 - Important architecture decisions are recorded under `docs/decisions/`.
-- Instance-native runs produce per-instance durable state and append-only native transition events. Explicit
-  benchmark Campaigns additionally produce CampaignState, WorkItem, InstanceLease, event history
-  and CampaignReport records. Manual tasks do not need these Campaign records.
+- The single instance run produces durable state under the workspace root plus append-only native
+  transition events. The Campaign records (CampaignState, WorkItem, InstanceLease, CampaignReport) are
+  historical; new work does not create them.
 
 See `docs/handoff/change_protocol.md` and `docs/handoff/verification_rules.md` for the full workflow.
 

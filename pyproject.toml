@@ -62,5 +62,12 @@ include = ["partner*"]
 partner = ["assets/*", "assets/icons/*", "agents/manifests/*.json", "protocols/*.json"]
 
 [tool.pytest.ini_options]
-testpaths = ["benchmark"]
+testpaths = ["tests"]
+markers = [
+    "slow: long-running end-to-end flow tests",
+    "integration: needs a live runtime/workspace",
+    "requires_torch: needs PyTorch",
+    "requires_sklearn: needs scikit-learn",
+    "requires_node: needs Node.js toolchain",
+]
 norecursedirs = ["studies"]
