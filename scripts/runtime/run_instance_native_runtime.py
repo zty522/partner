@@ -28,14 +28,14 @@ from partner.governance.scheduler import ALL_INSTANCES
 # WSL reaches the Windows ollama (0.40.6) via the host gateway <ip>.
 # Every instance host / worker spawned by this watchdog inherits these envs so
 # LLM calls (message compose, supervision, execution) go to the Windows backend.
-os.environ.setdefault("PARTNER_OLLAMA_BASE_URL", "http://<ip>:11434/v1")
-os.environ.setdefault("PARTNER_OLLAMA_MODEL", "qwen3.6:27b")
-os.environ.setdefault("PARTNER_OLLAMA_TEXT_MODEL", "qwen3.6:27b")
-os.environ.setdefault("PARTNER_OLLAMA_EXECUTE_MODEL", "qwen2.5:14b")
-os.environ.setdefault("PARTNER_OLLAMA_NUM_CTX", "16384")
-os.environ.setdefault("PARTNER_OLLAMA_KEEP_ALIVE", "30m")
-os.environ.setdefault("PARTNER_OLLAMA_LITE_TIMEOUT_SEC", "600")
-os.environ.setdefault("PARTNER_OLLAMA_DEEP_TIMEOUT_SEC", "1500")
+# [2026-12-07 CPU-2] WSL-ollama 默认已停用（api.json 统一管 LLM）：os.environ.setdefault("PARTNER_OLLAMA_BASE_URL", "http://<ip>:11434/v1")
+# [2026-12-07 CPU-2 停用] os.environ.setdefault("PARTNER_OLLAMA_MODEL", "qwen3.6:27b")
+# [2026-12-07 CPU-2 停用] os.environ.setdefault("PARTNER_OLLAMA_TEXT_MODEL", "qwen3.6:27b")
+# [2026-12-07 CPU-2 停用] os.environ.setdefault("PARTNER_OLLAMA_EXECUTE_MODEL", "qwen2.5:14b")
+# [2026-12-07 CPU-2 停用] os.environ.setdefault("PARTNER_OLLAMA_NUM_CTX", "16384")
+# [2026-12-07 CPU-2 停用] os.environ.setdefault("PARTNER_OLLAMA_KEEP_ALIVE", "30m")
+# [2026-12-07 CPU-2 停用] os.environ.setdefault("PARTNER_OLLAMA_LITE_TIMEOUT_SEC", "600")
+# [2026-12-07 CPU-2 停用] os.environ.setdefault("PARTNER_OLLAMA_DEEP_TIMEOUT_SEC", "1500")
 
 
 def _enabled(root: Path) -> list[str]:
