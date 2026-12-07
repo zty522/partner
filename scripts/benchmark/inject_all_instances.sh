@@ -2,9 +2,9 @@
 # Inject one message to all 5 partner instances (reverse direction: you → bot).
 #
 # This uses scripts/messaging/partner_local_message.py which writes to each instance's
-# desktop_inbox.jsonl, so the message bypasses QQ push limitations and goes
+# desktop_inbox.jsonl, so the message bypasses delivery limitations and goes
 # directly through the local inbox poller.  Each instance processes it as a
-# real USER_MESSAGE event and replies via its normal QQ bridge (subject to
+# real USER_MESSAGE event and replies via its normal web delivery (subject to
 # the bot-user push relationship state).
 #
 # Usage:

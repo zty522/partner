@@ -131,14 +131,6 @@ export interface Artifact {
   previewable: boolean;
 }
 
-export interface Binding {
-  instance_id: string;
-  bot_id: string;
-  bot_name: string;
-  sender_openid: string;
-  allowed_user_openids: string[];
-}
-
 export interface ConfigView {
   mode: string;
   instances: Array<{
@@ -170,7 +162,7 @@ export interface SubmitResult {
   assigned_instance: string | null;
   flow_id: string | null;
   web_view_url: string | null;
-  delivery: { qq: string; web: string };
+  delivery: { web: string };
   request_id: string;
   error?: string;
 }
@@ -234,8 +226,6 @@ export const api = {
     project_id?: string;
     mode?: string;
     scope?: string;
-    recipient_ref?: string;
-    sync_qq?: boolean;
     report_policy?: string;
     execution_constraints?: Record<string, unknown>;
   }, csrf: string): Promise<SubmitResult> {
@@ -253,9 +243,6 @@ export const api = {
   },
   async capabilityMatrix() {
     return request("/api/capability_matrix");
-  },
-  async binding(instance_id: string): Promise<Binding> {
-    return request("/api/bindings/" + instance_id);
   },
   async evolutionRuns(opts: { protocol_id?: string; project_id?: string; limit?: number } = {}): Promise<{ runs: EvolutionRun[] }> {
     const qs = new URLSearchParams();

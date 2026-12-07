@@ -1135,30 +1135,18 @@ def suite_delivery(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
     report = _semantic(params, "report")
     final_message = _semantic(params, "final_compose")
     required = [report.get("web_report_path"), report.get("pdf_path"), report.get("result_path")]
-    checks = {"web_report_exists": bool(required[0] and Path(required[0]).is_file()),
-              "pdf_exists": bool(required[1] and Path(required[1]).is_file()),
-              "machine_result_exists": bool(required[2] and Path(required[2]).is_file())}
-    channel = str(params.get("channel") or getattr(ctx, "channel", "local"))
-    constraints = ((params.get("intent_contract") or {}).get("execution_constraints") or {})
-    declared = list(constraints.get("delivery_channels") or [])
-    wants_qq = channel in {"qq", "both"} or "qq" in declared
-    if wants_qq:
-        from partner.events.delivery import send_pdf
-        flow_outputs = dict(params.get("flow_outputs") or {})
-        flow_outputs["summaries"] = {"semantic_output": {
-            "delivery_message": final_message.get("delivery_message")}}
-        transport = send_pdf(ctx, {**params, "pdf_path": required[1],
-                                   "notification_id": "v4_final_report",
-                                   "flow_outputs": flow_outputs})
-        transport["web_report_path"] = required[0]
-        transport["machine_result_path"] = required[2]
-        return transport
-    value = {"channels": {"web": {"accepted": checks["web_report_exists"], "path": required[0]},
-                          "pdf": {"accepted": checks["pdf_exists"], "path": required[1]},
-                          "qq": {"accepted": False, "status": "not_requested"}},
-             "checks": checks, "accepted": all(checks.values()), "acknowledged_at": _now()}
-    path = _write(_suite_root(ctx, _parent_suite_id(params)) / "delivery_request.json", value)
-    return _result(value, "v4 Web/PDF delivery requested", [path])
+    # The web workbench is the only delivery surface.  PDF delivery is projected
+    # into the run trace; there is no external messaging channel to fan out to.
+    from partner.events.delivery import send_pdf
+    flow_outputs = dict(params.get("flow_outputs") or {})
+    flow_outputs["summaries"] = {"semantic_output": {
+        "delivery_message": final_message.get("delivery_message")}}
+    transport = send_pdf(ctx, {**params, "pdf_path": required[1], "channel": "web",
+                               "notification_id": "v4_final_report",
+                               "flow_outputs": flow_outputs})
+    transport["web_report_path"] = required[0]
+    transport["machine_result_path"] = required[2]
+    return transport
 
 
 def suite_delivery_ack(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
@@ -1168,39 +1156,12 @@ def suite_delivery_ack(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
     if semantic:
         sent = {**semantic, **{k: v for k, v in sent.items() if k not in {"semantic_output"}}}
     suite_id = _parent_suite_id(params); root = _suite_root(ctx, suite_id)
-    receipt = sent.get("receipt") or {}
-    queue_path = Path(str(receipt.get("path") or "")) if receipt.get("path") else None
-    if queue_path:
-        ack_path = queue_path.with_suffix(".sent")
-        if ack_path.is_file():
-            ack = json.loads(ack_path.read_text())
-            expected = str(sent.get("pdf_sha256") or "")
-            pdf_ack = next((x for x in ack.get("component_acks") or []
-                            if isinstance(x, Mapping) and x.get("kind") == "pdf"), {})
-            matched = bool(ack.get("delivery_state") == "sent" and ack.get("text_delivered")
-                           and ack.get("pdf_delivered") and
-                           (not expected or str(pdf_ack.get("sha256") or "") == expected))
-            value = {"accepted": matched, "channels": {"web": {"accepted": True},
-                     "pdf": {"accepted": matched, "sha256": expected},
-                     "qq": {"accepted": matched, "ack_path": str(ack_path)}},
-                     "acknowledged_at": _now()}
-            path = _write(root / "delivery_ack.json", value)
-            return _result(value, "v4 QQ/PDF delivery acknowledged", [path, ack_path]) if matched else {
-                "ok": False, "status": "failed", "error": "QQ delivery ACK did not match frozen PDF"}
-        wait_path = root / "delivery_wait.json"
-        state = json.loads(wait_path.read_text()) if wait_path.is_file() else {
-            "started_at_epoch": time.time(), "deadline_epoch": time.time() + 180,
-            "queue_path": str(queue_path), "ack_path": str(ack_path)}
-        _write(wait_path, state)
-        if time.time() >= float(state["deadline_epoch"]):
-            return {"ok": False, "status": "failed", "error": "QQ delivery ACK timed out",
-                    "evidence_refs": [str(wait_path), str(queue_path)]}
-        return {"ok": True, "status": "waiting", "background_task_id": "v4_delivery_ack",
-                "summary": "waiting for QQ PDF ACK", "evidence_refs": [str(wait_path), str(queue_path)]}
-    accepted = bool(sent.get("accepted") or sent.get("delivered") or sent.get("web_visible"))
-    value = {"accepted": accepted, "channels": sent.get("channels") or {}, "acknowledged_at": _now()}
+    accepted = bool(sent.get("accepted") or sent.get("delivered")
+                    or sent.get("web_visible") or sent.get("ok"))
+    value = {"accepted": accepted, "channels": sent.get("channels") or {"web": {"accepted": accepted}},
+             "acknowledged_at": _now()}
     path = _write(root / "delivery_ack.json", value)
-    return _result(value, "v4 local/Web delivery acknowledged", [path]) if accepted else {
+    return _result(value, "v4 Web/PDF delivery acknowledged", [path]) if accepted else {
         "ok": False, "status": "failed", "error": "delivery was not accepted"}
 
 

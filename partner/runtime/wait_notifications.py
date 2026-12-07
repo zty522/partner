@@ -18,7 +18,7 @@ def enqueue_if_due(worker,job,state,now=None):
     # warranted.  Only report-failure notices (enqueue_report_failure) remain.
     return None
     now=time.time() if now is None else now
-    if job.channel!='qq' or job.flow_type=='message_delivery': return None
+    if job.flow_type=='message_delivery': return None
     if job.flow_type in {'autonomous_evolution','project_cycle'}:
         # The bounded cycle has already delivered its project result. Repeated
         # project-wait messages during post-delivery investigation are misleading

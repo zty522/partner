@@ -4,7 +4,7 @@
 Partner identities (compat IDs) that each carry their own memory,
 preferences, habits, growth, permissions and default config.  A readable
 name is a human-facing alias; the compat ID stays the canonical identity
-key so existing state (jobs.db, instances/, bot bindings) keeps working.
+key so existing state (jobs.db, instances/, workspace state) keeps working.
 
 A Partner's ``expertise`` is a *default suggestion* only.  It may steer
 the default project or a routing hint, but it must NEVER overwrite an

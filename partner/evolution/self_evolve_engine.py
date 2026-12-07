@@ -1450,8 +1450,7 @@ class SelfEvolveEngine:
         if ck_plans:
             if progress_callback:
                 await progress_callback(f"🔧 步骤 4/5：自动实施 {len(ck_plans)} 个前端改进方案")
-            # Batch progress to avoid QQ passive reply quota (~5 per msg_id)
-            # Only send one final summary instead of per-plan messages
+            # Batch progress: emit one final summary instead of per-plan noise.
             batch_applied = 0
             batch_skipped = 0
             batch_errors = 0
@@ -1607,7 +1606,7 @@ class SelfEvolveEngine:
                 logger.warning("[5STEP] Report generation failed: %s", _re)
                 report_path = ""
 
-            # ── Deliver results via QQ push callbacks ──
+            # ── Deliver results into the web workbench conversation ──
             try:
                 # Build delivery text
                 delivery_lines = ["## 📸 后台截图对比报告", ""]
@@ -1633,7 +1632,7 @@ class SelfEvolveEngine:
                     delivery_lines.append("⚠️ **截图失败**：无法捕获真实 GUI 窗口，无法提供对比图。")
                     delivery_lines.append("")
 
-                # Only push the most important screenshots (max 3 to avoid QQ daily limit)
+                # Only keep the most important screenshots (max 3)
                 _shots_to_push = available_shots[:3]
 
                 delivery_lines.append("### 已自动实施的改进方案（前10条）")
@@ -1656,72 +1655,42 @@ class SelfEvolveEngine:
 
                 delivery_text = "\n".join(delivery_lines)
 
-                # Use push callbacks for real delivery (bridges send via QQ API)
+                # Web-only product: persist the report into the instance's
+                # dialog history (visible in the workbench) instead of pushing
+                # it to an external chat bridge.
                 try:
-                    from partner.mind.executor import push_text_now, _file_push_callback
+                    history_path = _os.path.join(workspace, "state", "dialog_history.jsonl")
+                    _os.makedirs(_os.path.dirname(history_path), exist_ok=True)
+                    history_entry = json.dumps({
+                        "role": "assistant", "content": delivery_text,
+                        "timestamp": __import__("datetime").datetime.now().isoformat(),
+                        "source": "self_review", "sender_id": "partner", "sender_name": "Partner",
+                    }, ensure_ascii=False)
+                    with open(history_path, "a", encoding="utf-8") as f:
+                        f.write(history_entry + "\n"); f.flush(); _os.fsync(f.fileno())
+                    logger.info("[5STEP] Text written to dialog_history.jsonl")
+                except Exception as _qe:
+                    logger.warning("[5STEP] Dialog history write failed: %s", _qe)
+
+                # 2. Copy screenshots into outgoing/ so the web workbench can
+                # list them — only current-run shots, max 3.
+                try:
+                    from partner.workspace.workspace_layout import outgoing_dir as _outgoing_dir
+                    out_dir = _outgoing_dir(workspace)
                 except Exception:
-                    push_text_now = None
-                    _file_push_callback = None
-
-                # 1. Push text report
-                if push_text_now:
-                    try:
-                        _text_delivery = push_text_now(delivery_text, source="self_review:five_step")
-                        if _text_delivery.get("delivered"):
-                            logger.info("[5STEP] Text delivered via audited channel")
-                        else:
-                            logger.warning("[5STEP] Text delivery not acknowledged: %s", _text_delivery)
-                    except Exception as _pc:
-                        logger.warning("[5STEP] Audited text delivery failed: %s", _pc)
-                else:
-                    # Fallback: write to qq_chat_history directly
-                    qq_path = _os.path.join(workspace, "state", "qq_chat_history.jsonl")
-                    try:
-                        qq_entry = json.dumps({
-                            "role": "assistant", "content": delivery_text,
-                            "timestamp": __import__("datetime").datetime.now().isoformat(),
-                            "source": "self_review", "sender_id": "partner", "sender_name": "Partner",
-                        }, ensure_ascii=False)
-                        with open(qq_path, "a", encoding="utf-8") as f:
-                            f.write(qq_entry + "\n"); f.flush(); _os.fsync(f.fileno())
-                        logger.info("[5STEP] Text written to qq_chat_history.jsonl (fallback)")
-                    except Exception as _qe:
-                        logger.warning("[5STEP] Direct qq write failed: %s", _qe)
-
-                # 2. Push screenshots as file attachments — only current-run, max 3
-                if _file_push_callback:
+                    out_dir = _os.path.normpath(_os.path.join(workspace, "..", "..", "..", "files", "outgoing"))
+                if _os.path.isdir(out_dir):
+                    now_ts = __import__("datetime").datetime.now().strftime("%Y%m%d_%H%M%S_%f")
                     for fpath in _shots_to_push:
+                        fname = _os.path.basename(fpath)
+                        safe_name = fname.replace(" ", "_")
+                        out_name = f"{now_ts}_{safe_name}"
                         try:
-                            with open(fpath, "rb") as _f:
-                                png_bytes = _f.read()
-                            fname = _os.path.basename(fpath)
-                            caption = "改进前界面" if "before" in fname else "改进后界面"
-                            ok = _file_push_callback(png_bytes, fname, caption)
-                            if ok:
-                                logger.info("[5STEP] File sent via file push callback: %s", fname)
-                            else:
-                                logger.warning("[5STEP] File push callback returned False for: %s", fname)
-                        except Exception as _fe:
-                            logger.warning("[5STEP] File push failed for %s: %s", fpath, _fe)
-                else:
-                    # Fallback: copy to outgoing/
-                    try:
-                        from partner.workspace.workspace_layout import outgoing_dir as _outgoing_dir
-                        out_dir = _outgoing_dir(workspace)
-                    except Exception:
-                        out_dir = _os.path.normpath(_os.path.join(workspace, "..", "..", "..", "files", "outgoing"))
-                    if _os.path.isdir(out_dir):
-                        now_ts = __import__("datetime").datetime.now().strftime("%Y%m%d_%H%M%S_%f")
-                        for fpath in _shots_to_push:
-                            fname = _os.path.basename(fpath)
-                            safe_name = fname.replace(" ", "_")
-                            out_name = f"{now_ts}_{safe_name}"
-                            try:
-                                import shutil as _shutil
-                                _shutil.copy2(fpath, _os.path.join(out_dir, out_name))
-                            except Exception:
-                                pass
-                        logger.info("[5STEP] Screenshots copied to outgoing/ (fallback)")
+                            import shutil as _shutil
+                            _shutil.copy2(fpath, _os.path.join(out_dir, out_name))
+                        except Exception:
+                            pass
+                    logger.info("[5STEP] Screenshots copied to outgoing/")
 
                 if progress_callback:
                     await progress_callback(delivery_text)

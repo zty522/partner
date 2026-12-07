@@ -124,7 +124,7 @@ def seed_window(workspace: str, campaign_id: str, *, date_window: str | None = N
                                     - (1 if arm == "candidate" else 0)),
                     "max_attempts": 1,
                     "requires_artifact": True,
-                    # The experiment remains useful during a QQ outage: the
+                    # The experiment remains useful during a delivery outage: the
                     # normal Harness persists a local observation and Reward.
                     # Production-readiness still independently requires real
                     # delivery, so this cannot inflate sustained-business

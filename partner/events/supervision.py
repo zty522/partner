@@ -1027,7 +1027,7 @@ def monitor_compose(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
         "message_points": plan.get("points") or [],
     }
     prompt = (
-        "你是 Partner 的伙伴，负责把运行情况以**人的口吻**汇报给负责人（中文，QQ 消息）。\n"
+        "你是 Partner 的伙伴，负责把运行情况以**人的口吻**汇报给负责人（中文，网页消息）。\n"
         "要求：\n"
         "1) 先讲用户关心的：任务在做什么/做到哪一步/有什么新产出或异常/下一步；\n"
         "2) 若查阅了外部资料，说明看了哪些来源、它们讲什么；\n"

@@ -7,8 +7,8 @@ Consumes the inbox, classifies each message (``chat`` / ``control`` /
 - ``control`` -> writes a control signal for the running engine + replies
 - ``task``    -> submits a job via the fast-path intent contract + replies
 
-The thread never blocks the QQ event loop; it runs inside the instance
-process alongside the bridge.
+The thread never blocks the instance event loop; it runs inside the
+instance process alongside the runtime.
 """
 from __future__ import annotations
 
@@ -150,11 +150,11 @@ class MessageAgent:
 
     def _process(self, msg: dict) -> None:
         sender_id = str(msg.get("sender_id") or "")
-        # (2026-10-22) 投递目标优先真实 openid：自写 inbox 测试消息的 sender_id
-        # 可能是人名（"ZLL"），QQ bot 的 reply_sender 只认 openid；用错目标
-        # 会静默丢回执。聊天历史归属仍用 sender_id，两者分离。
+        # (2026-10-22) 投递目标优先使用显式 openid：自写 inbox 测试消息的
+        # sender_id 可能是人名（"ZLL"），用错目标会静默丢回执。聊天历史归属
+        # 仍用 sender_id，两者分离。
         recipient_id = str(msg.get("sender_openid") or msg.get("sender_id") or "")
-        # (2026-10-22) 兼容 text/content 两种字段：真实 QQ 桥接写 text，
+        # (2026-10-22) 兼容 text/content 两种字段：消息写入方写 text，
         # 注入测试可能只写 content；缺任一都补全，避免分类时 text 为空
         # 导致 LLM 忙时的 marker 兜底失效（任务被误判闲聊）。
         text = str(msg.get("text") or msg.get("content") or "")
@@ -213,10 +213,10 @@ class MessageAgent:
             self._stats["task"] += 1
             logger.info("[msg] submit_ok submitted=%s", str(submitted)[:80])
             # (2026-10-22) 受理回执必须即时可见：submit 成功也立即发一条
-            # "已收到"到 QQ（recipient=openid）。Double-receipt fix 只防
+            # "已收到"给消息来源。Double-receipt fix 只防
             # "同一 acceptance 重复发"；这里与 flow 后期 compose 的总结消息
-            # 内容不同，不会重复——用户期望"发消息→QQ 立即可见确认"。
-            # reply_sender 失败时 _send 会降级入 outbound，由 bridge 重试投递。
+            # 内容不同，不会重复——用户期望"发消息→立即看到确认"。
+            # reply_sender 不可用时 _send 返回 False，由调用方记录日志。
             self._send(recipient_id, submitted or reply or "已收到，正在处理。")
             mark_done(self.root, msg_id, outcome="task", detail=str(submitted or reply or "task"))
             return
@@ -356,7 +356,7 @@ class MessageAgent:
             service = PartnerApplicationService(self.root)
             submission = service.submit(
                 text=text,
-                channel="qq",
+                channel="web",
                 sender_id=sender_id,
                 sender_name=str(msg.get("sender_name") or "用户"),
                 persona_hint=self.instance_id,
@@ -409,26 +409,12 @@ class MessageAgent:
                 pass
         if self.reply_sender is not None:
             try:
-                ok = bool(self.reply_sender(sender_id, content))
+                return bool(self.reply_sender(sender_id, content))
             except Exception:  # noqa: BLE001
-                ok = False
-            # (2026-10-22) 回执不再静默丢失：reply_sender 失败（token 失效/
-            # 目标 openid 无效/网络断）时降级入 outbound 队列，由 bridge
-            # poller 重试投递，保证用户 QQ 至少能等到一条可见消息。
-            if ok:
-                return True
-        # Fallback: enqueue outbound text so the bridge poller delivers it.
-        try:
-            from partner.application.service import PartnerApplicationService
-            service = PartnerApplicationService(self.root)
-            service._enqueue_outbound_text(
-                job_id=f"msg-{int(time.time() * 1000)}",
-                sender_id=sender_id, content=content,
-                persona_hint=self.instance_id, project_id="",
-            )
-            return True
-        except Exception:  # noqa: BLE001
-            return False
+                return False
+        # The web console is the only delivery surface: there is no external
+        # outbound queue left to fall back to.
+        return False
 
 
 __all__ = ["MessageAgent", "CLASSIFY_SYSTEM"]

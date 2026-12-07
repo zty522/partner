@@ -2,7 +2,7 @@
 
 ADR 0100 / migration_plan_0100 Phase 6.
 
-Each instance is reduced to a pure QQ transport + LLM sync call.  All
+Each instance is reduced to a pure web transport + LLM sync call.  All
 business execution (EventFlowRunner flows, project scaffolding, artifact
 writing) is done by an independent worker process pulled off the same
 global job queue.

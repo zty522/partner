@@ -161,7 +161,7 @@ def evaluate_one(workspace: Path, job_id: str, role: str):
             usage['action_token_ratio'] is not None and usage['action_token_ratio'] <= .40),
         'token_metrics_available': usage['token_metrics_available'],
         'cognitive_thinking_used': usage['thinking_calls'] > 0,
-        'qq_message_budget': 3 <= messages['sent_count'] <= 20,
+        'message_budget': 3 <= messages['sent_count'] <= 20,
         'pdf_present': bool(pdfs),
         'learning_source_bound': (int(learning.get('run_count') or 0) > 0 and
                                   bool(learning.get('sources')))
@@ -210,7 +210,7 @@ def main():
     output.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
     md = output.with_suffix('.md')
     lines = ['# 五实例三小时 Expected Effect v4 对照', '',
-             '| Job | 角色 | Flow | 自动门 | 证据轮 | QQ | Action token占比 |',
+             '| Job | 角色 | Flow | 自动门 | 证据轮 | Web | Action token占比 |',
              '|---|---|---|---|---:|---:|---:|']
     for row in results:
         ratio = row['usage']['action_token_ratio']

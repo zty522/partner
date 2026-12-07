@@ -418,11 +418,10 @@ def execute_allowed_jobs(*, worker: Any, allow: JobAllowList, deadline: float,
 
 def deliver_reply(*, workspace: Path, instance_id: str, row_id: str, text: str,
                   refusal: dict[str, Any] | None = None) -> dict[str, Any]:
-    """Write the reply to the instance's authoritative delivery log, then try QQ.
+    """Write the reply to the instance's authoritative delivery log.
 
-    A successful delivery log write is the Web-visible reply.  QQ is attempted only
-    if a config exists; when it does not, an outbox record states the real reason and
-    the run still completes.
+    The delivery log row is the Web-visible reply; the web console is the only
+    delivery surface, so a successful durable write completes the reply.
     """
     instance_dir = workspace / "instances" / str(instance_id)
     delivery_path = instance_dir / "state" / "delivery_queue.jsonl"
@@ -436,8 +435,7 @@ def deliver_reply(*, workspace: Path, instance_id: str, row_id: str, text: str,
             if existing.get("row_id") == str(row_id) and existing.get("kind") == "commitment_reply":
                 return {"reply_id": existing.get("reply_id"), "web": {"ok": True,
                         "path": str(delivery_path)},
-                        "already_delivered": True,
-                        "qq": existing.get("qq") or {"sent": False}}
+                        "already_delivered": True}
     reply_id = f"reply_{instance_id}_{row_id}_{uuid.uuid4().hex[:8]}"
     record = {"reply_id": reply_id, "instance_id": str(instance_id), "row_id": str(row_id),
               "channel": "web", "created_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
@@ -447,28 +445,7 @@ def deliver_reply(*, workspace: Path, instance_id: str, row_id: str, text: str,
         stream.write(json.dumps({"kind": "commitment_reply", **record}, ensure_ascii=False) + "\n")
         stream.flush()
         os.fsync(stream.fileno())
-    result: dict[str, Any] = {"reply_id": reply_id, "web": {"ok": True,
-                              "path": str(delivery_path)}}
-    config = None
-    for candidate in (instance_dir / "qq_config.json", workspace / "qq_config.json"):
-        if candidate.is_file():
-            config = candidate
-            break
-    if config is None or os.environ.get("PARTNER_DISABLE_QQ", "").lower() in {"1", "true", "yes"}:
-        outbox = instance_dir / "state" / "delivery_outbox.jsonl"
-        reason = ("no qq_config.json for this instance" if config is None
-                  else "PARTNER_DISABLE_QQ is set")
-        with outbox.open("a", encoding="utf-8") as stream:
-            stream.write(json.dumps({"kind": "commitment_reply_pending", "reply_id": reply_id,
-                                     "channel": "qq", "channel_unavailable": True,
-                                     "reason": reason, "created_at": record["created_at"],
-                                     "text": text}, ensure_ascii=False) + "\n")
-        result["qq"] = {"sent": False, "channel_unavailable": True, "reason": reason,
-                        "outbox": str(outbox)}
-    else:
-        result["qq"] = {"sent": False, "channel_unavailable": True,
-                        "reason": f"transport not attempted in this run; config={config}"}
-    return result
+    return {"reply_id": reply_id, "web": {"ok": True, "path": str(delivery_path)}}
 
 
 # ---------------------------------------------------------------------------

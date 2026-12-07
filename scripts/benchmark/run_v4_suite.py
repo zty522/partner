@@ -14,7 +14,7 @@ def main():
     ap.add_argument('--instance',default='01')
     ap.add_argument('--project-id',default='partner_v4_benchmark')
     ap.add_argument('--timeout',type=float,default=1800)
-    ap.add_argument('--channel',default='local',choices=['local','web','qq','both'])
+    ap.add_argument('--channel',default='local',choices=['local','web'])
     ap.add_argument('--sender-id',default='benchmark-wrapper')
     ns=ap.parse_args()
     suite=Path(ns.suite).resolve(); load_and_validate(suite)

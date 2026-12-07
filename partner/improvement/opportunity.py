@@ -101,7 +101,7 @@ class EvidenceBundle:
 
     @classmethod
     def from_runtime_observation(cls, instance_id, source_paths,
-                                 boundary="internal only; no real QQ delivery"):
+                                 boundary="internal only; no real user delivery"):
         return cls(
             bundle_id=f"bundle-{uuid.uuid4().hex[:12]}",
             origin=EvidenceOrigin.RUNTIME_OBSERVATION,

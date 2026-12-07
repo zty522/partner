@@ -49,7 +49,7 @@ def improvement_recall(ctx, params):
 def improvement_observe_plan(ctx, params):
     """Read recent runtime state to scope which internal mechanism to probe.
 
-    Real runtime evidence only. Does not fabricate QQ messages or business rounds.
+    Real runtime evidence only. Does not fabricate user messages or business rounds.
     """
     from partner.index.resource_catalog import ResourceCatalog, job_records
     constraints = ((params.get("intent_contract") or {}).get("execution_constraints") or {})
@@ -97,7 +97,7 @@ def improvement_observe_plan(ctx, params):
 def improvement_observe_execute(ctx, params):
     """Run at most N bounded, low-side-effect probes to confirm a current symptom.
 
-    This handler does not restart business projects, send QQ messages, or
+    This handler does not restart business projects, send user messages, or
     fabricate message acknowledgments. Probes are limited to local partner/
     introspection: importing a module, calling a pure helper, reading an
     evidence file, or running an isolated pytest collection.
@@ -297,7 +297,7 @@ def improvement_observe_execute(ctx, params):
         "job_facts": job_facts, "observation_record": str(observation_path),
         "observed_job_ids": list(plan.get('observed_job_ids') or []),
         "evidence_boundary": plan.get('evidence_boundary'),
-        "side_effect": "internal only; no QQ delivery"},
+        "side_effect": "internal only; no user delivery"},
         "observation probes completed (internal only)")
 
 
@@ -320,7 +320,7 @@ def improvement_evidence_seal(ctx, params):
                 candidate_paths.append(str(full))
         candidate_paths=[p for p in candidate_paths if p and Path(p).is_file()]
         bundle = EvidenceBundle.from_runtime_observation(instance_id, candidate_paths,
-            "internal partner mechanisms only; no real QQ delivery")
+            "internal partner mechanisms only; no real user delivery")
     else:
         bundle = EvidenceBundle.from_sealed_cycle(bundle_path, ctx)
     if saved_hop(ctx,params,'local_compare'):
@@ -1060,7 +1060,7 @@ def improvement_iteration_controller(ctx, params):
 
     The user-facing root Flow owns the deadline and final delivery.  Child
     rounds contain only evidence acquisition, comparison and settlement, so a
-    three-hour contract does not generate one PDF or QQ conclusion per round.
+    three-hour contract does not generate one PDF or user-visible conclusion per round.
     """
     contract = params.get('intent_contract') or {}
     constraints = contract.get('execution_constraints') or {}
@@ -1411,13 +1411,13 @@ def improvement_narrative(ctx, params):
     value['milestone_message'] = milestone
     # (2026-10-15) LLM humanization: the deterministic milestone is machine-
     # templated.  Let the model rewrite it as a natural user-facing update
-    # (like a partner reporting on QQ).  Structural value stays intact for
+    # (like a partner reporting on the web workbench).  Structural value stays intact for
     # the report; only the delivered message text becomes human.
     try:
         from partner.events._llm import call_model
         raw_msg, _ = call_model(ctx, purpose='improvement_narrative_humanize', prompt=(
             "你是 Partner 的对外汇报者。把下面的事实材料改写成一两条用户可读的中文消息，"
-            "像同伴用 QQ 汇报那样自然（先讲做了什么/读了什么，再讲发现了什么，结果如何，下一步）。\n"
+            "像同伴在网页工作台汇报那样自然（先讲做了什么/读了什么，再讲发现了什么，结果如何，下一步）。\n"
             "硬规则：只使用材料中出现的事实，不夸大、不编造；禁止机器词"
             "（event/flow/job/结算/边界/证据/哈希/轮次编号/decision/effect/settlement/"
             "隔离实验/基准验证/监督/check_id/运行追踪等内部术语）；用自然语言说清结果；"

@@ -498,29 +498,23 @@ def final_compose(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
 
 def delivery(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
     frozen=_frozen(params); report_value=_semantic(params,"report"); final=_semantic(params,"final_compose")
-    channel=str(params.get("channel") or getattr(ctx,"channel","local"))
-    if channel in {"qq","both"}:
-        from partner.events.delivery import send_pdf
-        flow_outputs=dict(params.get("flow_outputs") or {}); flow_outputs["summaries"]={"semantic_output":{"delivery_message":final.get("message")}}
-        return send_pdf(ctx,{**params,"pdf_path":report_value["pdf_path"],"notification_id":"v5_final_report","flow_outputs":flow_outputs})
-    ok=all(Path(report_value[key]).is_file() for key in ("web_report_path","pdf_path","result_path"))
-    value={"accepted":ok,"channels":{"web":{"accepted":ok,"path":report_value.get("web_report_path")},"pdf":{"accepted":ok,"path":report_value.get("pdf_path")},"qq":{"accepted":False,"status":"not_requested"}},"acknowledged_at":_now()}
-    path=_write(Path(frozen["study_root"])/"delivery_request.json",value)
-    return _result(value,"v5 local/Web delivery accepted",[path]) if ok else {"ok":False,"status":"failed","error":"v5 report delivery missing artifact"}
+    # The web workbench is the only delivery surface; the report is projected
+    # into the run trace instead of being pushed to an external channel.
+    from partner.events.delivery import send_pdf
+    flow_outputs=dict(params.get("flow_outputs") or {}); flow_outputs["summaries"]={"semantic_output":{"delivery_message":final.get("message")}}
+    transport=send_pdf(ctx,{**params,"pdf_path":report_value["pdf_path"],"channel":"web","notification_id":"v5_final_report","flow_outputs":flow_outputs})
+    transport["web_report_path"]=report_value.get("web_report_path")
+    transport["machine_result_path"]=report_value.get("result_path")
+    return transport
 
 
 def delivery_ack(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
     frozen=_frozen(params); raw=_outputs(params).get("delivery") or {}; semantic=raw.get("semantic_output") or {}
     sent={**semantic,**{k:v for k,v in raw.items() if k!="semantic_output"}}
-    receipt=sent.get("receipt") or {}; queue=Path(str(receipt.get("path") or "")) if receipt.get("path") else None
-    if queue:
-        ack=queue.with_suffix(".sent")
-        if ack.is_file():
-            value={"accepted":True,"ack_path":str(ack),"acknowledged_at":_now()}; path=_write(Path(frozen["study_root"])/"delivery_ack.json",value); return _result(value,"v5 QQ delivery acknowledged",[path,ack])
-        return {"ok":True,"status":"waiting","background_task_id":"v5_delivery_ack","summary":"waiting for QQ ACK","evidence_refs":[str(queue)]}
-    value={"accepted":bool(sent.get("accepted") or sent.get("delivered") or sent.get("web_visible")),"channels":sent.get("channels") or {},"acknowledged_at":_now()}
+    accepted=bool(sent.get("accepted") or sent.get("delivered") or sent.get("web_visible") or sent.get("ok"))
+    value={"accepted":accepted,"channels":sent.get("channels") or {"web":{"accepted":accepted}},"acknowledged_at":_now()}
     path=_write(Path(frozen["study_root"])/"delivery_ack.json",value)
-    return _result(value,"v5 delivery acknowledged",[path]) if value["accepted"] else {"ok":False,"status":"failed","error":"v5 delivery not acknowledged"}
+    return _result(value,"v5 Web delivery acknowledged",[path]) if accepted else {"ok":False,"status":"failed","error":"v5 delivery not acknowledged"}
 
 
 def close(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:

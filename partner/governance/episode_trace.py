@@ -313,8 +313,8 @@ def reduce_task_episode(workspace: str, *, instance_id: str, task_id: str,
     # Task-local logs do not prove channel delivery. Governance is the authority
     # for confirmed final delivery; step progress is linked from channel history
     # by the shadow reducer only when explicit messages are found.
-    chat_paths = [root / "instances" / instance_id / "state" / "qq_chat_history.jsonl",
-                  root / "instances" / instance_id / "dialogue" / "qq_chat_history.jsonl"]
+    chat_paths = [root / "instances" / instance_id / "state" / "dialog_history.jsonl",
+                  root / "instances" / instance_id / "dialogue" / "dialog_history.jsonl"]
     seen_message: set[str] = set()
     window_start = _window(str(task.get("created_at") or ""), -2)
     window_end = _window(str((rows[-1].get("ts") if rows else "") or ""), 2)

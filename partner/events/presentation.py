@@ -133,7 +133,7 @@ def _humanize_internal_terms(text: str) -> str:
     from partner.events.emit_progress import _userify
     # Full-strength cleanup: _userify also strips not_executed / no_candidate /
     # round_evidence / 证据边界 / filename-like tokens that a small mapping
-    # cannot cover (r6 02 stage/final summaries leaked these to QQ).
+    # cannot cover (r6 02 stage/final summaries leaked these to the user).
     return _userify(text, 700)
 
 
@@ -344,7 +344,7 @@ def message_compose(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
     _fact_block, _fact_table = _number_fact_inject(ctx, params)
     prompt_text = (
         business_note + settle_note +
-        "你是用户的长期工作伙伴，刚做完一件事，像朋友发消息一样用 QQ 自然汇报。写作要求：\n"
+        "你是用户的长期工作伙伴，刚做完一件事，像朋友发消息一样用网页会话自然汇报。写作要求：\n"
         "1. 说人话：像微信聊天一样自然、口语化，可以用'我'，句子别太长；不要公文腔，不要罗列脚本名、哈希、英文指标和内部代号，不要自我表扬。\n"
         "2. 按需组织、不硬凑：先一句话说做了什么或结果如何；再说这对用户意味着什么（发现了什么/解决了什么/卡在哪）；需要时最后说下一步打算或需要用户做什么。简单情况一两句，重要进展三五句。\n"
         "3. 真实优先：只说自己实际做的；没做的别说'正在做'，计划中的说'打算'，不确定的说'可能'；旧轮结果别当新发现。\n"
@@ -861,17 +861,27 @@ def _recent_assistant_messages(ctx: Any, params: dict[str, Any], limit: int = 3)
     """Recent assistant messages actually delivered to this user on this
     channel. Injected into compose so the new message reports the *increment*
     instead of re-stating background/goals already told. Empty when none."""
-    history = Path(str(getattr(ctx, "instance_workspace", "") or "")) / "state/qq_chat_history.jsonl"
     from partner.presentation.notifications import identity
+    history_candidates: list[Path] = []
+    instance_workspace = str(getattr(ctx, "instance_workspace", "") or "")
+    if instance_workspace:
+        history_candidates.append(Path(instance_workspace) / "state" / "dialog_history.jsonl")
+        history_candidates.append(Path(instance_workspace) / "dialogue" / "dialog_history.jsonl")
     try:
         notification_identity = identity(ctx, params)
         if getattr(ctx, 'workspace', None) and notification_identity.get('origin'):
-            history = Path(ctx.workspace) / 'instances' / notification_identity['origin'] / 'state/qq_chat_history.jsonl'
+            origin = Path(ctx.workspace) / 'instances' / notification_identity['origin']
+            history_candidates.append(origin / 'state' / 'dialog_history.jsonl')
+            history_candidates.append(origin / 'dialogue' / 'dialog_history.jsonl')
     except Exception:
         pass
     rows = []
-    try:
-        for line in history.read_text(encoding="utf-8", errors="replace").splitlines()[-120:]:
+    for history in history_candidates:
+        try:
+            lines = history.read_text(encoding="utf-8", errors="replace").splitlines()[-120:]
+        except (OSError, ValueError):
+            continue
+        for line in lines:
             try:
                 row = json.loads(line)
             except ValueError:
@@ -882,8 +892,6 @@ def _recent_assistant_messages(ctx: Any, params: dict[str, Any], limit: int = 3)
             if not content:
                 continue
             rows.append(content)
-    except (OSError, ValueError):
-        return ''
     if not rows:
         return ''
     recent = rows[-limit:]
@@ -916,29 +924,40 @@ def message_deduplicate(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
     from partner.presentation.notifications import identity, already_acknowledged
     notification_identity=identity(ctx,params)
     duplicate = already_acknowledged(ctx,params,notification_identity) if getattr(ctx,'workspace',None) else False
-    history = Path(str(getattr(ctx, "instance_workspace", "") or "")) / "state/qq_chat_history.jsonl"
-    if getattr(ctx,'workspace',None) and notification_identity['origin']:
-        history=Path(ctx.workspace)/'instances'/notification_identity['origin']/'state/qq_chat_history.jsonl'
+    history_candidates: list[Path] = []
+    instance_workspace = str(getattr(ctx, "instance_workspace", "") or "")
+    if instance_workspace:
+        history_candidates.append(Path(instance_workspace) / "state" / "dialog_history.jsonl")
+        history_candidates.append(Path(instance_workspace) / "dialogue" / "dialog_history.jsonl")
+    if getattr(ctx,'workspace',None) and notification_identity.get('origin'):
+        origin = Path(ctx.workspace) / 'instances' / notification_identity['origin']
+        history_candidates.append(origin / 'state' / 'dialog_history.jsonl')
+        history_candidates.append(origin / 'dialogue' / 'dialog_history.jsonl')
     channel = str(params.get("channel") or getattr(ctx, "channel", "local"))
-    if normalized and channel == "qq":
+    if normalized and channel in {"web", "both"}:
         try:
-            for line in history.read_text(encoding="utf-8", errors="replace").splitlines()[-30:]:
-                row = json.loads(line)
-                if row.get("role") == "assistant" and row.get("delivery_acknowledged") is True:
-                    old = re.sub(r"\s+", "", str(row.get("content") or "")).lower()
-                    if old == normalized:
-                        duplicate = True
-                        break
-                    # (2026-10-25 问题83d) 跨轮语义重叠：不要求逐字相同——
-                    # 前一条消息已覆盖本条绝大部分信息时也视为重复（如每轮
-                    # 重复叙述"任务背景/目标/已有结论"）。用去重后字符重叠率
-                    # 近似语义覆盖：保留更短的基线后，重叠>60% 即判重复。
-                    if old and normalized:
-                        shorter, longer = (old, normalized) if len(old) <= len(normalized) else (normalized, old)
-                        overlap = _sentence_overlap(shorter, longer)
-                        if overlap >= 0.60:
+            for history in history_candidates:
+                if not history.is_file():
+                    continue
+                for line in history.read_text(encoding="utf-8", errors="replace").splitlines()[-30:]:
+                    row = json.loads(line)
+                    if row.get("role") == "assistant" and row.get("delivery_acknowledged") is True:
+                        old = re.sub(r"\s+", "", str(row.get("content") or "")).lower()
+                        if old == normalized:
                             duplicate = True
                             break
+                        # (2026-10-25 问题83d) 跨轮语义重叠：不要求逐字相同——
+                        # 前一条消息已覆盖本条绝大部分信息时也视为重复（如每轮
+                        # 重复叙述"任务背景/目标/已有结论"）。用去重后字符重叠率
+                        # 近似语义覆盖：保留更短的基线后，重叠>60% 即判重复。
+                        if old and normalized:
+                            shorter, longer = (old, normalized) if len(old) <= len(normalized) else (normalized, old)
+                            overlap = _sentence_overlap(shorter, longer)
+                            if overlap >= 0.60:
+                                duplicate = True
+                                break
+                if duplicate:
+                    break
         except (OSError, TypeError, ValueError):
             pass
     return {"ok": bool(message), "status": "completed" if message else "failed",
@@ -1297,7 +1316,7 @@ def report_finalize(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
             _md_rebuild_note = ("PDF 正文检测到表外组名 %s；确定性重建失败：%s"
                                 % ("、".join(_md_bad[:6]), str(_det_exc)[:120]))
     prompt_text = (
-        "对刚写好的中文报告做收尾：质量自检、写一条发给用户的 QQ 消息、挑消息配图。一次完成，只输出 JSON。\n"
+        "对刚写好的中文报告做收尾：质量自检、写一条发给用户的网页消息、挑消息配图。一次完成，只输出 JSON。\n"
         "一、质量自检（只看真实存在的草稿，禁止臆测）：核心结论是否明确、"
         "（deep/standard 档）关键章节是否讲清、数字是否来自草稿本身。输出 issues 列表，每条一句话；"
         "没问题就 issues=[]。\n"
@@ -1555,7 +1574,7 @@ def run_summary_collect(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
     from partner.index.artifact_repository import init as artifact_repository
     repo = artifact_repository(Path(ctx.workspace))
     for path, kind in ((result_path, "result_summary"), (run_path, "run_summary")):
-        repo.register(path=str(path), kind=kind, purpose="qq_final_delivery",
+        repo.register(path=str(path), kind=kind, purpose="web_final_delivery",
                       job_id=str(getattr(ctx, "job_id", "")),
                       flow_id=str(params.get("flow_id") or ""),
                       producer_event=str(params.get("event_id") or ""),
@@ -1778,7 +1797,7 @@ def flow_graph_render(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
     grouped={f['flow_id']:[n for n in nodes if n['flow_id']==f['flow_id']] for f in flows}
     width=1800; row_h=54; height=max(500,120+sum(2+len(v) for v in grouped.values())*row_h)
     image=PILImage.new('RGB',(width,height),'#F4FBF6'); draw=ImageDraw.Draw(image)
-    # (2026-10-25 问题83l) 图内中文必须用 Windows 侧微软雅黑（QQ/预览渲染最稳）；
+    # (2026-10-25 问题83l) 图内中文必须用 Windows 侧微软雅黑（网页预览渲染最稳）；
     # WSL 无 Noto CJK，此前 ImageFont.load_default() 会导致图内中文变方块。
     _img_font=None
     for _cand in ('/mnt/c/Windows/Fonts/msyh.ttc','/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc',
@@ -1825,7 +1844,7 @@ def summary_message_compose(_ctx: Any, params: dict[str, Any]) -> dict[str, Any]
                 "error": "result/run summary message is missing"}
     # Stage summaries originate from cycle.run_narrative's machine-oriented
     # receipt wording (not_executed / no_candidate / round_evidence / 证据边界).
-    # 2026-10-17 r6 job_75bec4c5 showed this path reaching QQ untouched.  Apply
+    # 2026-10-17 r6 job_75bec4c5 showed this path reaching the user untouched.  Apply
     # the same user-facing cleanup as lifecycle messages before delivery.
     clean = _userify(message, 600)
     if clean:
@@ -2619,7 +2638,7 @@ def report_draft(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
         "正文控制在1000至1800汉字加必要表格，图题由系统加入，正文不重复图题。禁止逐项抄 Event 日志；不生成附录章节（含 Event/Flow 执行图与运行摘要附录）。不要夸张标题、名人身份铺陈或流水账。\n"
         "禁止输出任何 LaTeX/数学标记（$$、\\left、\\right、上标下标等），正文一律纯文本 Markdown。"
         "禁止内部文档代号（如 ADR 0112、0112-effect-bearing、Expected Effect 第X版、机制文档文件名），涉及内部机制文档统一写“既有机制文档”。"
-        "本报告本身就是本次交付物：禁止写“报告生成/QQ投递/即时通讯投递 未在本轮实现、尚未启动、未执行”等自我否定表述；交付状态由投递环节负责，报告只写研究内容。"
+        "本报告本身就是本次交付物：禁止写“报告生成/网页投递/即时通讯投递 未在本轮实现、尚未启动、未执行”等自我否定表述；交付状态由投递环节负责，报告只写研究内容。"
         "JSON 数据文件（*.json）禁止整段原文节选；需要引用时用一句话概括其内容（如'第1轮基线快照：冻结的初始状态与假设'）。"
         "只有直接支撑核心结论的源代码（*.py）才可节选（如核心算法关键判断），且附一句简短说明；工具类、校验类、哈希计算、路径处理类代码一律禁止节选。"
         "2) 若【业务证据文件】为空，报告必须以 # 项目未推进 为标题，主体 200 字内说明："
@@ -2673,8 +2692,8 @@ def report_draft(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
     # the model drifts: no evidence-id index, no machine-path code excerpts,
     # no internal jargon.
     # The report is itself the delivered artifact; never claim delivery is missing.
-    raw = re.sub(r'[^。；\n]*?(?:报告生成|即时通讯投递|QQ\s*投递|PDF\s*报告)[^。；\n]*?(?:未在本轮实现|尚未启动|未实现|未启动)[^。；\n]*[。；]?',
-                 '本报告即为本次交付物，已通过 QQ 渠道发送。', raw)
+    raw = re.sub(r'[^。；\n]*?(?:报告生成|即时通讯投递|网页投递|PDF\s*报告)[^。；\n]*?(?:未在本轮实现|尚未启动|未实现|未启动)[^。；\n]*[。；]?',
+                 '本报告即为本次交付物，已在网页工作台展示。', raw)
     raw = re.sub(r'(?i)^\s*#+\s*证据索引.*?(?=^#|\Z)', '', raw, flags=re.S)
     raw = re.sub(r'\[E\d+\]', '', raw)
     raw = re.sub(r'(?i)^\s*#+\s*(?:实际代码节选|代码节选).*?(?=^#|\Z)', '', raw, flags=re.S)
@@ -3126,8 +3145,8 @@ def pdf_render(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
     from reportlab.platypus import Image, PageBreak, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle, KeepTogether
 
     font_name = "Helvetica"
-    # (2026-10-25 问题83l) 字体优先级：Windows 微软雅黑第一（QQ 端预览最稳，
-    # 此前 WSL 缺 Noto CJK 落到文泉驿 WenQuanYiZenHei，QQ 预览乱码）；
+    # (2026-10-25 问题83l) 字体优先级：Windows 微软雅黑第一（网页端预览最稳，
+    # 此前 WSL 缺 Noto CJK 落到文泉驿 WenQuanYiZenHei，网页预览乱码）；
     # Noto CJK 次之；文泉驿兜底。
     for candidate in (
         "/mnt/c/Windows/Fonts/msyh.ttc",

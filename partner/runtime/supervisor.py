@@ -10,7 +10,8 @@ Two-layer engine architecture (docs/architecture/two_layer_engine.md):
   auto-fix repair jobs for small/clear issues (mode=self_improvement with
   ``supervisor_scan:True`` so a repair job never spawns a repair of the
   repair), writes direction-level issues into notes pending for the user, and
-  delivers a user-readable report to QQ via the outbound queue.
+  records a user-readable report in the instance's web conversation
+  (``dialog_history.jsonl``) plus the supervision ledger.
 
 - INNER layer: the round-based execution loops (project_iteration / cycle
   rounds) whose Round Planner persists expectation documents under
@@ -48,7 +49,6 @@ RUNNING_SILENCE_AFTER_S = 600.0   # P1-1: job running >10min without any report 
 TERMINAL_EVENT_TYPES = ("cycle.finish", "metrics.token_aggregate",
                         "project.finish", "active_learning.finish", "improvement.finish")
 ISSUES_FILE = "state/supervision/issues.md"   # durable issue ledger (temp.md style)
-_ACK_RE = re.compile(r'已收到')
 
 
 def _load_cursors(ws: Path) -> dict[str, int]:
@@ -118,76 +118,78 @@ def _collect_incremental_events(ws: Path, cursors: dict[str, int],
 
 
 def _last_report_ts(ws: Path) -> float:
-    """Latest time a monitor message was actually queued (cadence baseline).
-    Reports dir is audit only; outbound queue writes are the delivery evidence."""
-    out_root = ws / "state/application/outbound"
+    """Latest time a monitor message was recorded in the web conversation
+    (cadence baseline).  Reports dir is audit only; the supervision ledger
+    (``state/supervision/notifications.jsonl``) is the delivery evidence."""
+    ledger = ws / SUPERVISION_DIR / "notifications.jsonl"
     mtimes: list[float] = []
-    if out_root.is_dir():
-        for inst_dir in out_root.iterdir():
-            if not inst_dir.is_dir():
-                continue
-            for fp in inst_dir.glob("monitor_*.json"):
-                mtimes.append(fp.stat().st_mtime)
+    try:
+        mtimes.append(ledger.stat().st_mtime)
+    except OSError:
+        pass
     if not mtimes:
-        # fallback: any outbound file (pre-monitor era) so a fresh deployment
-        # does not flood the user on first scan
-        for inst_dir in out_root.iterdir() if out_root.is_dir() else []:
-            if inst_dir.is_dir():
-                for fp in inst_dir.glob("*.json"):
-                    mtimes.append(fp.stat().st_mtime)
+        reports = ws / SUPERVISION_DIR / "reports"
+        if reports.is_dir():
+            mtimes = [fp.stat().st_mtime for fp in reports.glob("*.md")]
     return max(mtimes) if mtimes else 0.0
 
 
 def _recent_messages_text(ws: Path) -> str:
     """Recent delivered messages (dedup / cadence evidence), deterministic."""
-    out_root = ws / "state/application/outbound"
     rows: list[str] = []
-    if out_root.is_dir():
-        for inst_dir in sorted(out_root.iterdir()):
-            if not inst_dir.is_dir():
+    for inst_dir in sorted((ws / "instances").iterdir()) if (ws / "instances").is_dir() else []:
+        if not inst_dir.is_dir():
+            continue
+        history = inst_dir / "state" / "dialog_history.jsonl"
+        try:
+            lines = history.read_text(encoding="utf-8").splitlines()[-3:]
+        except OSError:
+            continue
+        for line in reversed(lines):
+            try:
+                d = json.loads(line)
+            except Exception:
                 continue
-            files = sorted(inst_dir.glob("*.json"), key=lambda p: p.stat().st_mtime, reverse=True)[:3]
-            for fp in files:
-                try:
-                    d = json.loads(fp.read_text(encoding="utf-8"))
-                except Exception:
-                    continue
-                rows.append(f"[{inst_dir.name}] {str(d.get('created_at') or '')[:16]} "
-                            f"{str(d.get('content') or '')[:200]}")
+            if d.get("role") != "assistant":
+                continue
+            rows.append(f"[{inst_dir.name}] {str(d.get('timestamp') or '')[:16]} "
+                        f"{str(d.get('content') or '')[:200]}")
     return "\n".join(rows[-8:]) or "(暂无已发消息)"
 
 
-def _enqueue_outbound(ws: Path, instance: str, recipient: str, content: str,
+def _enqueue_outbound(ws: Path, instance: str, content: str,
                       pdf_artifacts: list[str] | None = None) -> None:
-    """Deterministic delivery queue write; the QQ bridge consumes it.
-    A queue write is never an acknowledgment — delivery_state stays queued."""
+    """Record a supervisor notification in the instance's web conversation.
+
+    The web workbench is the only user entry: a supervisor note is appended to
+    ``instances/<id>/state/dialog_history.jsonl`` so it is visible there, and
+    the supervision ledger keeps the machine-readable copy."""
     from datetime import datetime, timezone
-    target_dir = ws / "state/application/outbound" / instance
-    target_dir.mkdir(parents=True, exist_ok=True)
-    job_id = f"monitor_{time.strftime('%Y%m%d%H%M%S')}"
-    target = target_dir / f"{job_id}.json"
-    payload = {
-        "schema_version": 2,
-        "job_id": job_id,
-        "to_user": recipient,
+    history_dir = ws / "instances" / instance / "state"
+    history_dir.mkdir(parents=True, exist_ok=True)
+    row = {
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "role": "assistant",
         "content": content,
-        "image_artifacts": [],
+        "source": "supervisor",
+        "channel": "web",
+        "delivery_acknowledged": True,
         "pdf_artifacts": [str(p) for p in (pdf_artifacts or [])][:1],
-        "text_delivered": False,
-        "delivery_state": "queued",
-        "created_at": datetime.now(timezone.utc).isoformat(),
     }
-    temporary = target.with_suffix(".tmp")
-    temporary.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
-    os.replace(temporary, target)
+    with (history_dir / "dialog_history.jsonl").open("a", encoding="utf-8") as fh:
+        fh.write(json.dumps(row, ensure_ascii=False) + "\n")
+    ledger = ws / SUPERVISION_DIR / "notifications.jsonl"
+    ledger.parent.mkdir(parents=True, exist_ok=True)
+    with ledger.open("a", encoding="utf-8") as fh:
+        fh.write(json.dumps(row, ensure_ascii=False) + "\n")
 
 
 def _deliver_monitor_messages(ws: Path, messages: list[str], args,
                               *, force: bool = False,
                               pdf_artifacts: list[str] | None = None) -> list[str]:
     """Delivery gate for monitor messages: anti-spam min-gap + force fallback.
-    Returns the messages actually queued."""
-    if not args.recipient:
+    Returns the messages actually recorded in the web conversation."""
+    if getattr(args, "no_deliver", False):
         return []
     instance = str(args.instance or "01")
     if not messages:
@@ -199,7 +201,7 @@ def _deliver_monitor_messages(ws: Path, messages: list[str], args,
     queued: list[str] = []
     for content in messages[:3]:
         try:
-            _enqueue_outbound(ws, instance, args.recipient, content,
+            _enqueue_outbound(ws, instance, content,
                               pdf_artifacts=pdf_artifacts)
             queued.append(content[:120])
         except Exception:
@@ -359,9 +361,9 @@ def _collect_pdf_artifacts(events: list[dict]) -> list[str]:
     PDF path in its output; attach it to the next monitor message so the user
     receives the report together with the progress note.
 
-    (2026-10-19) Only local file paths are kept: the QQ bridge delivers PDFs as
-    file uploads and cannot fetch remote URLs (a remote https://arxiv.org/pdf/...
-    artifact made monitor_20261019114253 delivery_state=blocked after 5 retries).
+    Only local file paths are kept: remote URLs cannot be rendered as report
+    attachments (a remote https://arxiv.org/pdf/... artifact made
+    monitor_20261019114253 delivery_state=blocked after 5 retries).
     Remote .pdf URLs are skipped so the message always ships with what the
     channel can actually deliver."""
     def _local_pdf(s: str) -> bool:
@@ -398,124 +400,24 @@ def _collect_pdf_artifacts(events: list[dict]) -> list[str]:
 
 
 def _quality_gate(ws: Path, instance: str, incremental: list[dict]) -> dict:
-    """Deterministic delivery / output quality audit (no LLM).
+    """Deterministic output quality audit (no LLM).
 
     (2026-10-25, 问题77) 监督此前只做"运行状态"扫描（stall/存活/计划偏差），
-    快照里只有每实例最新一条 outbound 消息，看不到：受理回执重复投递、PDF
-    附件缺失、消息与执行产物矛盾——st82 的 4 个问题全部漏检。这里加确定性
-    质量门：硬事实直接产出 problems（可自动修复的标 auto_fix=True），同时
-    把证据摘要喂给 LLM judge 做细化与分级。
+    快照里只有每实例最新一条会话消息，看不到消息与执行产物矛盾——st82 的
+    问题漏检。这里加确定性质量门：硬事实直接产出 problems（可自动修复的标
+    auto_fix=True），同时把证据摘要喂给 LLM judge 做细化与分级。
 
     检查项：
-      Q1 受理回执重复投递：同一实例 60s 内"已收到…"类消息 >1 条（快路径
-         回执与 lifecycle/flow 受理通知双发、文本不一致导致指纹锁失配）。
-      Q3 PDF 附件未投递：增量事件含 send_pdf/PDF 产物，但该实例 outbound
-         无 send_pdf/pdf 附件投递记录（消息说"见随附 PDF"却无附件）。
       Q4 消息-执行矛盾（启发式）：send/compose 输出含"还没/尚未/未开始"等
          否定声称，但增量窗口存在 completed/failed/artifact 事件。
     """
     problems: list[dict] = []
-    out_dir = ws / "state/application/outbound" / instance
     now = time.time()
-    # ---- Q1 双回执 ----
-    ack_rows: list[tuple[float, str, str]] = []
-    if out_dir.is_dir():
-        for fp in out_dir.glob("*.sent"):
-            try:
-                d = json.loads(fp.read_text(encoding="utf-8"))
-                c = str(d.get("content") or "")
-            except Exception:
-                continue
-            if _ACK_RE.search(c) and (now - fp.stat().st_mtime) < 60:
-                ack_rows.append((fp.stat().st_mtime, fp.name, c[:40]))
-    if len(ack_rows) > 1:
-        ack_rows.sort(key=lambda r: r[0])
-        problems.append({
-            "severity": "major",
-            "target": f"实例{instance} 受理回执重复投递",
-            "evidence": "；".join(
-                f"{fp}@{time.strftime('%H:%M:%S', time.localtime(mt))} {c}"
-                for mt, fp, c in ack_rows)[:320],
-            "diagnosis": f"{len(ack_rows)} 条'已收到'在 60 秒内重复投递（快路径回执与 "
-                         f"lifecycle/flow 受理通知双发，两路文本不一致导致内容指纹锁失配）",
-            "fix": "delivery.send_text 与 message_agent._send 必须共用同一把实例级 "
-                   f".ack_recent_{instance}.lock（60s 过期，与消息文本无关），后到发送点返回 suppressed",
-            "auto_fix": True,
-        })
-    # ---- Q3 PDF 附件未投递 ----
-    # 基于时间窗口检查：最近 15 分钟内新增/修改的 PDF 报告产物，若该 job
-    # 没有晚于该 PDF 的 send_pdf 投递记录 → 未投递。**不按"历史是否投递过
-    # PDF"判定**（历史 send_pdf.sent 会永久满足检查导致新问题漏检），而是
-    # 按 job 精确匹配：PDF 所在 job 的 outbound send_pdf 记录必须比 PDF 新。
-    pdf_events = [e for e in incremental
-                  if "send_pdf" in str(e.get("event_type") or "")
-                  or (str(e.get("event_type") or "") in ("project.finish", "cycle.finish")
-                      and "pdf" in str(e.get("output") or "").lower())]
-    has_pdf_event = bool(pdf_events)
-    fresh_pdf_paths = []
-    work_dir = ws / "state/event_runtime/work"
-    _cutoff = time.time() - 900.0
-    if work_dir.is_dir():
-        for p in work_dir.rglob("*.pdf"):
-            try:
-                if p.stat().st_mtime >= _cutoff:
-                    fresh_pdf_paths.append(p)
-            except Exception:  # noqa: BLE001
-                continue
-    undelivered: list[str] = []
-    if fresh_pdf_paths:
-        for pdf in sorted(fresh_pdf_paths, key=lambda p: p.stat().st_mtime, reverse=True)[:5]:
-            pdf_mt = pdf.stat().st_mtime
-            # job 目录路径形如 work/job_xxx/...：从路径中取 job_id
-            parts = pdf.parts
-            job_id = next((pt for pt in parts if pt.startswith("job_")), None)
-            delivered = False
-            if out_dir.is_dir() and job_id:
-                for fp in out_dir.glob("*.sent"):
-                    if not fp.name.startswith(job_id):
-                        continue
-                    try:
-                        d = json.loads(fp.read_text(encoding="utf-8"))
-                    except Exception:  # noqa: BLE001
-                        d = None
-                    # (2026-10-25 问题82) 投递证据以回执 JSON 内容为准：
-                    # 真实投递链在 send.sent 里携带 pdf_artifacts / pdf_delivered /
-                    # component_acks[kind=pdf]（含 http_status 与 platform_message_id），
-                    # 而不是看文件名是否含 "send_pdf"。此前只查文件名，把
-                    # send.sent（pdf_delivered=true）误判为未投递，产生误报。
-                    pdf_delivered_flag = False
-                    pdf_ack_ok = False
-                    if isinstance(d, dict):
-                        pdf_delivered_flag = bool(d.get("pdf_delivered"))
-                        for a in (d.get("component_acks") or []):
-                            if isinstance(a, dict) and a.get("kind") == "pdf":
-                                if a.get("http_status") in (200, 201, 202) or a.get("platform_message_id"):
-                                    pdf_ack_ok = True
-                    if (pdf_delivered_flag or pdf_ack_ok
-                            or "send_pdf" in fp.name.lower() or "pdf" in fp.name.lower()):
-                        try:
-                            if fp.stat().st_mtime >= pdf_mt:
-                                delivered = True
-                                break
-                        except Exception:  # noqa: BLE001
-                            continue
-            if not delivered:
-                undelivered.append(f"{job_id or 'work'}/{pdf.name}")
-    if (has_pdf_event or undelivered) and undelivered:        problems.append({
-            "severity": "major",
-            "target": f"实例{instance} PDF 附件未投递",
-            "evidence": "最近 15 分钟新增 PDF 无对应投递记录："
-                       + "；".join(undelivered[:3]),
-            "diagnosis": "PDF 报告已生成但附件未投递到 QQ（用户只收到'见随附 PDF'文字，附件缺失）",
-            "fix": "检查 delivery.send_pdf 投递链：PDF 必须进入 outbound 附件队列并触发 QQ 文件上传；"
-                   "投递失败要有 .blocked 状态记录并重试，不能只在文字里声称附件",
-            "auto_fix": True,
-        })
     # ---- Q4 消息-执行矛盾（2026-10-25 断点4升级：从 minor/仅记录 升为
     # major/可自动修复，让外层监督真正派发修复而不是只写 pending note） ----
     # 之前 Q4 是 minor + auto_fix=False，st82 实证：compose 生成"审视和调研
     # 做完了"，send 却发出"本轮还没有开始核查"——监督只记了一条 pending
-    # note，没有派发修复，用户 QQ 收到假消息。现在：检测到矛盾时 severity
+    # note，没有派发修复，用户收到假消息。现在：检测到矛盾时 severity
     # =major、auto_fix=True，监督会把修复任务派给实例走自进化流程。
     has_artifact = any(
         str(e.get("status") or "") in ("completed", "failed")
@@ -598,7 +500,7 @@ def _strip_pdf_claims(text: str) -> str:
     out = re.sub(
         r"[^，。；]*?(?:PDF报告已生成|PDF已生成|已生成PDF|PDF报告.*?已生成|"
         r"PDF.*?已经生成|已经生成.*?PDF|已把.*?放[到在]附件|放在附件|发到附件|"
-        r"已附上|附件里|已通过QQ发送PDF|PDF.*?通过QQ|"
+        r"已附上|附件里|"
         r"(?:整理|做成|形成|输出)(?:成)?(?:正式)? ?PDF ?报告|"
         r"(?:正|正在)?整理.{0,8}PDF ?报告|(?:正式)? ?PDF ?报告)"
         r"[^，。；]*[。；]?",
@@ -682,32 +584,14 @@ def _collect_snapshot(ws: Path, instance: str = "") -> dict[str, Any]:
         "collected_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
         "instances": {}, "jobs": [], "round_plans": [], "outputs": {},
     }
-    # ---- instances: process liveness + Bot ready heal log ----
+    # ---- instances: native runtime liveness (web workbench is the only entry) ----
     ps = subprocess.run(
         ["ps", "aux"], capture_output=True, text=True, timeout=10)
     ps_text = ps.stdout or ""
+    runtime_alive = "run_instance_native_runtime.py" in ps_text
     for inst in (([instance] if instance else INSTANCES)):
-        alive = f"partner --instance-id {inst} " in ps_text
-        heal = Path(f"/tmp/partner{inst}_heal.log")
-        bot_ready = False
-        heal_age = None
-        if heal.exists():
-            bot_ready = "Bot ready" in heal.read_text(errors="ignore")
-            heal_age = time.time() - heal.stat().st_mtime
-        if not bot_ready:
-            # (2026-10-19) heal log is watchdog-scoped and may lag; the QQ
-            # bridge writes "Bot ready" to the instance's out log on a
-            # successful gateway connect.  Trust that as a second source so a
-            # healthy bot is not misreported as not-ready every scan.
-            try:
-                out_log = ws / "instances" / inst / "instance.out.log"
-                if out_log.exists():
-                    tail = out_log.read_text(errors="ignore")[-2000:]
-                    bot_ready = "Bot ready" in tail
-            except Exception:
-                pass
         snap["instances"][inst] = {
-            "alive": alive, "bot_ready": bot_ready, "heal_log_age_s": round(heal_age, 1) if heal_age else None,
+            "alive": runtime_alive, "runtime_ready": runtime_alive, "heal_log_age_s": None,
         }
     # ---- jobs ----
     jobs_dir = ws / "state/application/jobs"
@@ -789,25 +673,33 @@ def _collect_snapshot(ws: Path, instance: str = "") -> dict[str, Any]:
                     "acceptance_criteria": (plan.get("acceptance_criteria") or [])[:5],
                     "expected_outputs": (plan.get("expected_outputs") or [])[:5],
                 })
-    # ---- outputs: outbound messages / pdf ----
-    out_root = ws / "state/application/outbound"
-    if out_root.is_dir():
-        for inst_dir in sorted(out_root.iterdir()):
-            files = list((inst_dir).glob("*.json")) if inst_dir.is_dir() else []
-            if not files:
-                continue
-            latest = max(files, key=lambda p: p.stat().st_mtime)
+    # ---- outputs: latest assistant message per instance (web conversation) ----
+    for inst_dir in sorted((ws / "instances").iterdir()) if (ws / "instances").is_dir() else []:
+        if not inst_dir.is_dir():
+            continue
+        history = inst_dir / "state" / "dialog_history.jsonl"
+        try:
+            lines = history.read_text(encoding="utf-8").splitlines()
+        except OSError:
+            continue
+        rows = []
+        for line in lines:
             try:
-                payload = json.loads(latest.read_text(encoding="utf-8"))
+                d = json.loads(line)
             except Exception:
-                payload = {}
-            snap["outputs"].setdefault(inst_dir.name, {
-                "message_count": len(files),
-                "latest_delivery_state": payload.get("delivery_state"),
-                "latest_text_delivered": payload.get("text_delivered"),
-                "latest_content": str(payload.get("content") or "")[:200],
-                "latest_ts": payload.get("created_at"),
-            })
+                continue
+            if d.get("role") == "assistant":
+                rows.append(d)
+        if not rows:
+            continue
+        latest = rows[-1]
+        snap["outputs"].setdefault(inst_dir.name, {
+            "message_count": len(rows),
+            "latest_delivery_state": "web_visible",
+            "latest_text_delivered": True,
+            "latest_content": str(latest.get("content") or "")[:200],
+            "latest_ts": latest.get("timestamp"),
+        })
     return snap
 
 
@@ -854,8 +746,8 @@ def _make_ctx(ws: Path, args) -> Any:
     ctx.project_id = "supervision"
     ctx.instance_id = "supervisor"
     ctx.job_id = ""
-    ctx.channel = "qq"
-    ctx.sender_id = str(args.recipient or "")
+    ctx.channel = "web"
+    ctx.sender_id = "system_supervisor"
     ctx.intake_instance_id = "supervisor"
     ctx.adapter = adapter
     ctx.event_deadline = time.monotonic() + 540
@@ -917,11 +809,11 @@ def _dispatch(ws: Path, value: dict[str, Any], args) -> dict[str, Any]:
                         "请按自进化流程：定位根因 → 修复 → 测试 → 验证后晋升，完成后用户可读总结。"),
                     project_id=None,
                     mode="self_improvement",
-                    reply_to="qq",
+                    reply_to="web",
                     conversation_id=None,
                     scope=None,
                     request_id=rid,
-                    recipient_ref=f"inst{instance}_{args.recipient or ''}" if args.recipient else f"inst{instance}",
+                    recipient_ref=f"inst{instance}",
                     constraints_file=None,
                     execution_constraints={
                         "evolution_apply": True, "supervisor_scan": True,
@@ -1093,14 +985,11 @@ def _dispatch_and_finish(ws: Path, value: dict[str, Any], args) -> None:
 
 
 def _deliver_report(ws: Path, value: dict[str, Any], dispatched: dict[str, Any], args) -> None:
-    """Deliver a user-readable report to QQ via the outbound queue."""
+    """Record a user-readable report in the instance's web conversation."""
     problems = value.get("problems") or []
     if not problems:
         return
     instance = str(args.instance or "01")
-    recipient = str(args.recipient or "")
-    if not recipient:
-        return
     lines = ["【Partner 监督简报】"]
     if value.get("summary"):
         lines.append(str(value["summary"])[:600])
@@ -1112,24 +1001,7 @@ def _deliver_report(ws: Path, value: dict[str, Any], dispatched: dict[str, Any],
         lines.append("本轮无需派发修复。")
     content = "\n".join(lines)
     try:
-        target_dir = ws / "state/application/outbound" / instance
-        target_dir.mkdir(parents=True, exist_ok=True)
-        job_id = f"supervisor_{time.strftime('%Y%m%d%H%M%S')}"
-        target = target_dir / f"{job_id}.json"
-        payload = {
-            "schema_version": 2,
-            "job_id": job_id,
-            "to_user": recipient,
-            "content": content,
-            "image_artifacts": [],
-            "pdf_artifacts": [],
-            "text_delivered": False,
-            "delivery_state": "queued",
-            "created_at": datetime.now(timezone.utc).isoformat(),
-        }
-        temporary = target.with_suffix(".tmp")
-        temporary.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
-        os.replace(temporary, target)
+        _enqueue_outbound(ws, instance, content)
     except Exception:  # noqa: BLE001
         pass
 
@@ -1137,8 +1009,9 @@ def _deliver_report(ws: Path, value: dict[str, Any], dispatched: dict[str, Any],
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--workspace", required=True, help="global workspace root")
-    parser.add_argument("--instance", default="01", help="QQ-bound instance used for reporting/dispatch")
-    parser.add_argument("--recipient", default="", help="QQ openid to receive reports (empty = no report)")
+    parser.add_argument("--instance", default="01", help="instance used for reporting/dispatch")
+    parser.add_argument("--no-deliver", action="store_true",
+                        help="只扫描并把报告写进监督台账，不写入实例的网页会话")
     parser.add_argument("--expectations-hint", default="", help="optional short baseline summary")
     args = parser.parse_args()
     ws = _ws(args)

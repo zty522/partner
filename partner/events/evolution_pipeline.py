@@ -222,7 +222,7 @@ def reflect_to_evolve(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
             # 表现为"0 节点 running 的空挂 flow"。绑定后共享 worker 会在下一
             # 个 poll 认领并真正执行 observe→diagnose→candidate→…→compare→
             # decision（隔离测试 + promote/reject），修复候选经 intent_contract
-            # 传入。channel=internal：不向用户投递 QQ，结果落盘自进化记录。
+            # 传入。channel=internal：不向用户投递，结果落盘自进化记录。
             try:
                 from datetime import datetime, timezone
                 import uuid as _uuid

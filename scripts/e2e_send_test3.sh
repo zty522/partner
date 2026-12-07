@@ -17,7 +17,7 @@ tasks = [
 for t in tasks:
     sub = svc.submit(
         text=t['text'],
-        channel='qq',
+        channel='web',
         sender_id=SENDER,
         persona_hint=t['persona'],
         intent_contract={

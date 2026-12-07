@@ -79,7 +79,7 @@ class LLMGate:
             # 3-5 分钟、消息分类自身 ~4.5 分钟；monitor 存量推理持锁时 360s 仍拿不到
             # （boot log 实证 00:28:23 gate 360s fallback）。monitor 已加"inbox 有消息
             # 先让路"（不启动新推理），存量推理只能等其结束；900s 覆盖"存量推理
-            # 剩余 + 分类自身推理"全程。用户等待由 QQ 桥零-LLM 秒级回执兜底，
+            # 剩余 + 分类自身推理"全程。用户等待由网页工作台回执兜底，
             # 900s 内仍拿不到（ollama 真挂/长时间队列）才 fallback 保受理。
             return 900.0
         if pri == LLM_GATE_P2:

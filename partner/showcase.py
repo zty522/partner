@@ -161,7 +161,7 @@ def _collect_dialogue(workspace: Path) -> list[str]:
                 continue
             if "思考中" in line:
                 continue
-            if re.search(r"(ZLL|partner\d+|用户|user|assistant|qq)", line, re.I):
+            if re.search(r"(ZLL|partner\d+|用户|user|assistant)", line, re.I):
                 lines.append(line[:500])
     return lines[-MAX_DIALOGUE_LINES:]
 
@@ -429,9 +429,9 @@ def _story(project: str, sources: list[SourceDoc]) -> str:
     )
 
 
-def _qq_conversation(lines: list[str]) -> str:
-    body = "\n".join(f"- {line}" for line in lines) if lines else "当前没有找到可展示的 QQ 对话片段。"
-    return "# QQ Conversation Excerpts\n\n" + body + "\n"
+def _web_conversation(lines: list[str]) -> str:
+    body = "\n".join(f"- {line}" for line in lines) if lines else "当前没有找到可展示的网页对话片段。"
+    return "# Web Conversation Excerpts\n\n" + body + "\n"
 
 
 def _limitations(sources: list[SourceDoc]) -> str:
@@ -549,7 +549,7 @@ def _reproduce(workspace: Path, project: str) -> str:
             f"partner showcase build --workspace {workspace} --project \"{project}\"",
             "```",
             "",
-            "如果要重新跑 demo，建议先备份并清空对应实例 workspace，只保留 `00_config/qq_config.json` 和必要的 `partner_config.json`。",
+            "如果要重新跑 demo，建议先备份并清空对应实例 workspace，只保留必要的 `partner_config.json`。",
             "",
         ]
     )
@@ -593,7 +593,7 @@ def build_showcase(workspace: str, project: str | None = None, output: str | Non
     _write(out_dir / "distilled_evidence.md", _distilled_evidence(sources))
     _write(out_dir / "execution_evidence.md", _execution_evidence(ws, project_name))
     _write(out_dir / "timeline.md", _timeline(sources))
-    _write(out_dir / "qq_conversation.md", _qq_conversation(dialogue))
+    _write(out_dir / "web_conversation.md", _web_conversation(dialogue))
     _write(out_dir / "ability_evidence_matrix.md", "# Ability Evidence Matrix\n\n" + _ability_matrix(sources) + "\n")
     _write(out_dir / "reasoning_chain.md", _reasoning_chain(sources))
     _write(out_dir / "before_after.md", _before_after(project_name, sources))
@@ -626,7 +626,7 @@ def build_showcase(workspace: str, project: str | None = None, output: str | Non
                 "6. `ability_evidence_matrix.md`：逐项查看逻辑推理、迭代学习、项目推进、自我进化等能力证据。",
                 "7. `experience_cards.md`：查看用户纠偏、失败经验和习惯形成。",
                 "8. `timeline.md`：查看推进轨迹。",
-                "9. `qq_conversation.md`：查看用户交互片段。",
+                "9. `web_conversation.md`：查看用户交互片段。",
                 "10. `key_artifacts.md` / `artifacts/`：查看可展示报告、PPT、PDF 或审计文件。",
                 "11. `limitations.md`：查看当前 demo 还没证明什么。",
                 "",

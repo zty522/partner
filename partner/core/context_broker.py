@@ -2,7 +2,7 @@
 
 Context Broker — 打通对话上下文与研究循环。
 
-负责在 QQ 对话与 Mind 自主研究循环之间建立桥梁：
+负责在网页对话与 Mind 自主研究循环之间建立桥梁：
 1. 从 dialog_history.jsonl 提取项目关键信息
 2. 将对话中提炼的事实写入 knowledge.json
 3. 为研究循环提供完整的项目上下文

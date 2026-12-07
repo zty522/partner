@@ -90,18 +90,10 @@ def register_api_routes(app: Any) -> None:
         if request_id and len(request_id) < 8:
             abort(400, description="request_id must be >= 8 chars")
 
-        sync_qq = body.get("sync_qq") is True
-        recipient_ref = str(body.get("recipient_ref") or "")
+        # The web console is the only product entry: submissions are always
+        # routed to the browser-visible run trace, never to an external bot.
         submit_channel = str(body.get("channel") or "web")
         constraints = dict(body.get("execution_constraints") or {})
-        if sync_qq:
-            from partner.identity.binding import load_bot_binding
-            binding = load_bot_binding(str(_workspace_root()), instance)
-            if len(binding.allowed_user_openids) != 1:
-                abort(409, description="QQ 同步要求该实例恰好绑定一个授权用户")
-            recipient_ref = f"inst{instance}_{binding.allowed_user_openids[0]}"
-            submit_channel = "both"
-            constraints["delivery_channels"] = ["web", "qq"]
         try:
             result = orchestrate_submit(
                 workspace_root=str(_workspace_root()),
@@ -119,7 +111,6 @@ def register_api_routes(app: Any) -> None:
                 attachments=body.get("attachments"),
                 report_policy=str(body.get("report_policy") or "milestone"),
                 request_id=request_id,
-                recipient_ref=recipient_ref,
                 subject_allowed_instances=sub.get("allowed_instances") or [],
                 subject_id=str(sub.get("subject_id") or ""),
                 attachments_signature=body.get("attachments_signature"),
@@ -153,7 +144,7 @@ def register_api_routes(app: Any) -> None:
             "persona_hint": result.persona_hint,
             "flow_id": None,
             "web_view_url": _job_view_url(result.job_id) if result.job_id else None,
-            "delivery": {"web": "pending", "qq": "n_a"},
+            "delivery": {"web": "pending"},
             "request_id": result.request_id,
             "fingerprint": result.fingerprint,
             "owner_token": result.owner_token,
@@ -261,25 +252,6 @@ def register_api_routes(app: Any) -> None:
         if not p.exists():
             return jsonify({"error": "capability matrix not found"}), 404
         return jsonify({"path": str(p), "size_bytes": p.stat().st_size})
-
-    @app.get("/api/bindings/<instance_id>")
-    def get_binding(instance_id: str) -> Any:
-        sub = _resolve_caller_subject()
-        if instance_id not in set(sub.get("allowed_instances") or []):
-            abort(403, description="instance not allowed")
-        workspace = _workspace_root()
-        try:
-            from partner.identity.binding import load_bot_binding
-            b = load_bot_binding(str(workspace), instance_id)
-            return jsonify({
-                "instance_id": b.instance_id,
-                "bot_id": b.bot_id,
-                "bot_name": b.bot_name,
-                "sender_openid": b.sender_openid,
-                "allowed_user_openids": list(b.allowed_user_openids),
-            })
-        except Exception as exc:
-            return jsonify({"error": str(exc)}), 503
 
     @app.get("/api/evolution/runs")
     def evolution_runs() -> Any:

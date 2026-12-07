@@ -9,11 +9,11 @@ resource layer (``partner/index/*.py``).  See
 """
 
 
-# Sprint 7: Report summarizer — reads latest research output and creates clean QQ message
+# Sprint 7: Report summarizer — reads latest research output and creates a clean summary message
 import os, glob, re
 
 def summarize_latest_output(workspace: str, instance_id: str = "") -> str:
-    '''Read the latest research output and create a brief summary for QQ.'''
+    '''Read the latest research output and create a brief summary for the user.'''
     task_dir = os.path.join(workspace, "state", "tasks")
     if not os.path.isdir(task_dir):
         return ""

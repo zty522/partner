@@ -558,7 +558,7 @@ def input_eligibility(ctx, params):
         'eligible_count': len(eligible), 'rejected_count': len(decisions) - len(eligible),
         # corpus_ready must reflect inputs that actually exist for THIS round.
         # The model frequently lists downstream/final deliverables (later-round
-        # handoffs, the PDF, the QQ payload, candidate patches) as missing,
+        # handoffs, the PDF, the delivery payload, candidate patches) as missing,
         # which would make corpus_ready permanently false and reject every
         # round.  Base readiness on the admitted files; keep the model's list
         # as advisory notes only.
@@ -2467,7 +2467,7 @@ def cross_channel_verify(ctx, params):
     }
     value = {'ok': all(checks.values()), 'checks': checks,
              'final_state_hash': expected,
-             'rule': 'Web, QQ and PDF must render the same immutable FinalRunState'}
+             'rule': 'Web, run trace and PDF must render the same immutable FinalRunState'}
     path = folder(ctx) / 'cross_channel_verification.json'; write_json(path, value)
     output = result(value, '三渠道共享事实版本核验' + ('通过' if value['ok'] else '失败'), [str(path)])
     if not value['ok']:
@@ -2503,7 +2503,7 @@ def semantic_claim_audit(ctx, params):
         '把一个目录为空扩大成整个语料库为空；把未配置某厂商环境变量扩大成没有可用模型；'
         '把代理指标扩大成研究目标成立；把文件生成扩大成科学改善；把相关性写成因果。'
         '输出JSON：accepted,unsupported_claims,safe_replacements,checked_layers。每个unsupported_claim含claim,reason,evidence_boundary。'
-        '只要已存在的QQ/Web/PDF任一核心结论越界，accepted=false；未生成的层不得猜测。\n运行协议=' +
+        '只要已存在的Web/运行详情/PDF任一核心结论越界，accepted=false；未生成的层不得猜测。\n运行协议=' +
         json.dumps(preflight, ensure_ascii=False)[:10000] + '\n评估=' +
         json.dumps(assessment, ensure_ascii=False)[:22000] + '\nFinalRunState=' +
         json.dumps(final_state, ensure_ascii=False)[:22000] + '\nNarrative=' +
@@ -2661,61 +2661,13 @@ def delivery_settle(ctx, params):
     path = (sent.get('receipt') or {}).get('path')
     if not path:
         return {'ok': False, 'status': 'failed', 'error': 'missing delivery receipt; retained for self audit'}
-    ack = Path(path).with_suffix('.sent')
-    # A fully observable run can legitimately queue two lifecycle messages per
-    # Event.  The terminal business/PDF payload must not be declared missing
-    # merely because it entered a real serial QQ queue behind those updates.
-    pending = 0
-    try:
-        pending = sum(1 for item in Path(path).parent.glob('*.json')
-                      if item != Path(path))
-    except OSError:
-        pass
-    # Real QQ queues can lag several minutes behind local enqueue when every
-    # lifecycle update is dual-delivered.  Previous 75–314 second budgets
-    # expired shortly before a valid HTTP-200 ACK arrived, falsely failing the
-    # parent Job.  Keep waiting bounded, but cover the observed queue tail.
-    ack_budget = min(900, max(300, 120 + pending * 5))
-    wait_path = folder(ctx) / (params['node_id'] + '_ack_wait.json')
-    wait_state = read(wait_path)
-    now = time.time()
-    first_wait = not bool(wait_state)
-    if first_wait:
-        wait_state = {'started_at': now, 'deadline': now + ack_budget,
-                      'queue_path': str(path), 'ack_path': str(ack),
-                      'budget_seconds': ack_budget}
-        write_json(wait_path, wait_state)
-    row = read(ack)
-    if row.get('delivery_state') == 'sent' and row.get('text_delivered'):
-        if sent.get('delivery_kind') != 'pdf' or row.get('pdf_delivered'):
-            if sent.get('delivery_kind') == 'pdf':
-                pdf_ack = next((item for item in row.get('component_acks', [])
-                                if isinstance(item, dict) and item.get('kind') == 'pdf'), {})
-                expected_sha = str(sent.get('pdf_sha256') or '')
-                if expected_sha and str(pdf_ack.get('sha256') or '') != expected_sha:
-                    return {'ok': False, 'status': 'failed',
-                            'error': 'PDF channel ACK does not match the frozen report version',
-                            'evidence_refs': [str(wait_path), str(ack)]}
-            receipt = {'path': str(ack), 'delivery_state': 'sent',
-                       'component_acks': row.get('component_acks', []),
-                       'pdf_delivered': bool(row.get('pdf_delivered')),
-                       'pdf_sha256': str(sent.get('pdf_sha256') or '')}
-            target = folder(ctx) / (params['node_id'] + '.json')
-            write_json(target, receipt)
-            return result(receipt, '已取得本次渠道回执', [str(target), str(wait_path)])
-    if Path(path).with_suffix('.blocked').exists():
-        return {'ok': False, 'status': 'failed',
-                'error': 'delivery channel explicitly blocked the payload',
-                'evidence_refs': [str(wait_path), str(Path(path).with_suffix('.blocked'))]}
-    if now >= float(wait_state.get('deadline') or now):
-        return {'ok': False, 'status': 'failed',
-                'error': 'delivery ACK missing after bounded asynchronous wait; audit must inspect this failure',
-                'evidence_refs': [str(wait_path), str(path)]}
-    return {'ok': True, 'status': 'waiting',
-            'background_task_id': 'delivery_ack:' + params['node_id'],
-            'first_wait': first_wait,
-            'summary': '渠道消息已入队，异步等待平台回执',
-            'evidence_refs': [str(wait_path), str(path)]}
+    # The web-only product has no asynchronous platform ACK: web delivery is
+    # projected synchronously into the run trace (web_visible) and local/log/file
+    # delivery returns its receipt inline, both handled above.  A receipt that
+    # carries neither is a real failure and must not be masked by waiting.
+    return {'ok': False, 'status': 'failed',
+            'error': 'delivery receipt carries no web-visible or delivered evidence',
+            'evidence_refs': [str(path)]}
 
 
 def memory_update(ctx, params):
@@ -2764,7 +2716,7 @@ def seal(ctx, params):
                           for p in dict.fromkeys(refs) if Path(p).is_file()],
                 'artifact_lifecycle': {
                     'research_evidence': 'present' if refs else 'due_missing',
-                    'final_run_state': 'not_due', 'qq_final_message': 'not_due',
+                    'final_run_state': 'not_due',
                     'web_projection': 'not_due',
                     'pdf_report': ('not_due' if read(folder(ctx) / 'cycle_policy.json').get('report_required')
                                    else 'not_applicable'),

@@ -519,7 +519,7 @@ class OODAEngine:
                     f"分析: {decision.get('analysis', '')}\n"
                     f"失败次数: {self.breaker.failure_count.get(current_phase, 0)}"
                 )
-                self._send_qq_notification(msg)
+                self._record_pause_notification(msg)
                 self._save_paused_state(current_phase, decision)
             return None
 
@@ -542,21 +542,21 @@ class OODAEngine:
         else:
             return self._build_research_task(round_n, ctx, knowledge)
 
-    def _send_qq_notification(self, message: str) -> None:
-        """Write a notification to QQ chat history."""
+    def _record_pause_notification(self, message: str) -> None:
+        """Record a pause notification for the web workbench."""
         try:
-            qq_path = os.path.join(self.workspace, "state", "qq_chat_history.jsonl")
+            notice_path = os.path.join(self.workspace, "state", "ooda_notifications.jsonl")
             entry = {
                 "role": "assistant",
                 "content": message,
                 "ts": datetime.now().isoformat(),
                 "source": "ooda_circuit_breaker",
             }
-            with open(qq_path, "a") as f:
+            with open(notice_path, "a") as f:
                 f.write(json.dumps(entry, ensure_ascii=False) + "\n")
-            logger.info("[OODA-v4] QQ notification sent")
+            logger.info("[OODA-v4] pause notification recorded")
         except Exception as e:
-            logger.warning("[OODA-v4] QQ notification failed: %s", e)
+            logger.warning("[OODA-v4] pause notification failed: %s", e)
 
     def _save_paused_state(self, phase: str, decision: dict) -> None:
         """Save paused state for recovery."""
@@ -698,7 +698,7 @@ class OODAEngine:
                     logger.warning("[OODA-v4] Breaker OPEN even after force-advance - pausing")
                     decision = self._analyze_failures_and_decide(phase, phase)
                     if decision.get("should_pause"):
-                        self._send_qq_notification(
+                        self._record_pause_notification(
                             f"任务暂停\n\n{decision.get('message_to_user', '')}"
                         )
                         self._save_paused_state(phase, decision)

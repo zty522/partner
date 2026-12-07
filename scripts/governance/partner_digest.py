@@ -2,7 +2,7 @@
 """Partner 多实例状态聚合器 — 把 4 个实例的最新动态汇总为一条消息。
 
 用法: python3 partner_digest.py
-输出: 纯文本汇总（供 QQ 推送）
+输出: 纯文本汇总（供网页推送）
 """
 import json
 import os

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Supervise the shared workers that execute queued Jobs.
 
-The web console is the only user entry; the QQ transport hosts
+The web console is the only user entry; the legacy bot transport hosts
 (``python -m partner``) were removed with the entry collapse, so this
 launcher starts and supervises shared workers (plus the optional native
 continuation helpers when not in bounded-acceptance mode).

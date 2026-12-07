@@ -2,14 +2,14 @@
 """Submit one fresh project Job to every selected instance.
 
 This is a one-shot acceptance helper, not a Campaign or periodic scheduler.
-Every request enters the same Application -> Event Flow boundary as GUI/TUI/QQ;
-the resource-adaptive runtime independently decides how many Jobs may run.
+Every request enters the same Application -> Event Flow boundary as the web
+console; the resource-adaptive runtime independently decides how many Jobs may
+run.
 """
 from __future__ import annotations
 
 import argparse
 import hashlib
-import json
 import logging
 import os
 import sys
@@ -31,26 +31,6 @@ ROLES = {
 }
 
 
-def _real_qq_sender(instance_id: str) -> str:
-    """Return only a recipient observed on the real QQ inbound channel."""
-    history = WORKSPACE / "instances" / instance_id / "state/qq_chat_history.jsonl"
-    sender = ""
-    try:
-        lines = history.read_text(encoding="utf-8", errors="replace").splitlines()
-    except OSError:
-        return ""
-    for line in lines:
-        try:
-            row = json.loads(line)
-        except (TypeError, ValueError):
-            continue
-        candidate = str(row.get("sender_id") or "").strip()
-        if (row.get("role") == "user" and row.get("source") == "qq"
-                and candidate and not candidate.startswith("partner_")):
-            sender = candidate
-    return sender
-
-
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--run-id", default="")  # retained for operator audit labels
@@ -63,18 +43,16 @@ def main() -> int:
     failed = False
     for instance_id in selected:
         project_id, request = ROLES[instance_id]
-        sender = _real_qq_sender(instance_id)
-        channel = "qq" if sender else "local"
-        if not sender:
-            sender = f"partner_{instance_id}_local_acceptance"
-            logger.warning("%s has no real QQ inbound recipient; result stays local", instance_id)
+        # The web workbench is the only delivery surface: the acceptance
+        # sender is a stable synthetic browser identity per instance.
+        sender = f"partner_{instance_id}_web_acceptance"
         result = service.submit(
-            request, channel=channel, sender_id=sender, sender_name="ZLL",
+            request, channel="web", sender_id=sender, sender_name="ZLL",
             persona_hint=instance_id, project_id=project_id, report_policy="milestone",
         )
         recipient_fp = hashlib.sha256(sender.encode()).hexdigest()[:8]
-        logger.info("%s accepted=%s job=%s channel=%s recipient=%s",
-                    instance_id, result.accepted, result.job_id, channel, recipient_fp)
+        logger.info("%s accepted=%s job=%s channel=web recipient=%s",
+                    instance_id, result.accepted, result.job_id, recipient_fp)
         failed = failed or not result.accepted
     return 1 if failed else 0
 

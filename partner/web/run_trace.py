@@ -385,10 +385,10 @@ def trace_overview(workspace: str | Path, job_id: str, *, after: int = 0,
         *iteration_stages[1:],
         make_stage("总结与 PDF", "报告 Event 编辑、核验、渲染和交付",
                    lambda r: flow(r) == "pdf_report" or et(r).startswith(("presentation.report", "visualization.")),
-                   (("早期报告失败已保留；修复后的 PDF 已生成并取得 QQ 回执"
+                   (("早期报告失败已保留；修复后的 PDF 已生成并投射到网页"
                      if any(str(r.get("status")) in {"failed", "blocked"} for r in business
                             if flow(r) == "pdf_report")
-                     else "PDF 已生成、质量检查通过并取得 QQ 回执")
+                     else "PDF 已生成、质量检查通过并投射到网页")
                     if outcome["delivery"].get("report") else ""),
                    "recovered" if outcome["delivery"].get("report") and any(
                        str(r.get("status")) in {"failed", "blocked"} for r in business
@@ -401,11 +401,11 @@ def trace_overview(workspace: str | Path, job_id: str, *, after: int = 0,
                    outcome["evolution"].get("decision")
                    if outcome["evolution"].get("decision") in {"promoted", "rejected", "inconclusive", "no_change"}
                    else ""),
-        make_stage("交付与终态", "网页和 QQ 显示同一结论、报告和回执",
+        make_stage("交付与终态", "网页展示结论、报告和回执",
                    lambda r: node(r) in {"notify", "compose", "message_critic", "deduplicate", "send", "text_ack",
                                                "report_ack", "final_notify", "final_compose", "final_critic",
                                                "final_deduplicate", "final_send", "final_ack", "finish"},
-                   "早期超时已保留；网页、QQ 文本和 PDF 最终均取得回执" if delivery_complete else "交付尚未完整",
+                   "早期超时已保留；网页文本和 PDF 最终均投射成功" if delivery_complete else "交付尚未完整",
                    "recovered" if delivery_complete and delivery_had_retry else
                    "completed" if delivery_complete else "")]
 

@@ -18,11 +18,11 @@ def recent_chat(
     limit: int = 12,
     max_chars: int = 6000,
 ) -> str:
-    """Last N conversation turns for this user (QQ chat history +
-    dialog history), oldest first, truncated.  Real content only."""
+    """Last N conversation turns for this user (dialog history), oldest
+    first, truncated.  Real content only."""
     root = Path(root)
     rows: list[dict] = []
-    for name in ("qq_chat_history.jsonl", "dialog_history.jsonl"):
+    for name in ("dialog_history.jsonl",):
         path = root / "state" / name
         if not path.is_file():
             continue
@@ -37,8 +37,6 @@ def recent_chat(
                     except (TypeError, ValueError):
                         continue
                     if sender_id and str(row.get("sender_id") or "") and str(row.get("sender_id")) != str(sender_id):
-                        continue
-                    if persona_hint and str(row.get("source") or "") and str(row.get("source")) != "qq":
                         continue
                     rows.append(row)
         except OSError:

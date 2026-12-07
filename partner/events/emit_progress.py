@@ -101,7 +101,7 @@ def _userify(text, limit=140):
     text = re.sub(r'flow_[A-Za-z0-9_]+|event_[A-Za-z0-9_]+', '', text)
     # Strip only filename-like tokens (snake_case with an underscore, or
     # alphanumeric names with a file extension).  Proper nouns such as
-    # arXiv / DYNOSAUR / PDF / QQ must survive user-facing messages.
+    # arXiv / DYNOSAUR / PDF must survive user-facing messages.
     text = re.sub(r'`?[A-Za-z_][A-Za-z0-9_]*_[A-Za-z0-9_]*`?(?:\.[a-z]{2,4})?', '', text)
     text = re.sub(r'`?[A-Za-z][A-Za-z0-9_]*\.[a-z]{2,4}`?', '', text)
     text = re.sub(r'\b[\w-]+\.(?:md|py|json|txt|pdf|log)\b', '', text)
@@ -157,7 +157,7 @@ def lifecycle_compose(_ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
         request = _clean(str(params.get("request") or "").splitlines()[0], 150)
         message = f"已收到你的任务：{request}。" if request else "已收到你的任务。"
         if flow_label:
-            message += f"将按{flow_label}流程执行，后续步骤会持续同步到网页和 QQ。"
+            message += f"将按{flow_label}流程执行，后续步骤会持续同步到网页工作台。"
         elif flow_name:
             message += "我会按照既定流程逐步推进，后续进展会持续同步给你。"
     elif phase == "flow_planned":

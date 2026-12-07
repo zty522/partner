@@ -13,13 +13,13 @@ from .storage import workspace_root
 
 
 def runtime_instance_ready(workspace: str, instance_id: str) -> bool:
-    """Return true only when the instance's real delivery bridge is ready."""
-    path = workspace_root(workspace) / "instances" / str(instance_id) / "state" / "qq_delivery_state.json"
-    try:
-        payload = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError, TypeError):
-        return False
-    return payload.get("delivery_ready") is True and payload.get("status") == "ready"
+    """Return true when the instance's native runtime workspace is ready.
+
+    The web workbench is the only delivery surface; there is no external
+    delivery bridge to hand-shake with, so readiness is the instance workspace
+    existing with its runtime state directory."""
+    instance_ws = workspace_root(workspace) / "instances" / str(instance_id)
+    return instance_ws.is_dir() and (instance_ws / "state").is_dir()
 
 
 def dispatch_to_instance(workspace: str, item: WorkItem, instruction: str) -> str:

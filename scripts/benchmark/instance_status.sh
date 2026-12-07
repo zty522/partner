@@ -1,10 +1,10 @@
 #!/bin/bash
 # Compact status dashboard for all 5 partner instances.
-# Reads state files directly (no QQ bridge dependency).
+# Reads state files directly (no external bridge dependency).
 # Shows heartbeat, current task with step progress and failure reason,
 # last event, last dialog message, push delivery count, and relay outbox
 # backlog so you can verify self-drive business progress without depending
-# on QQ-side message delivery.
+# on message delivery.
 
 set -euo pipefail
 

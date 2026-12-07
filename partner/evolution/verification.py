@@ -16,7 +16,7 @@ The verification flow:
 Task execution uses the **desktop_inbox injection** method:
 
 - Write the task description to ``<workspace>/state/desktop_inbox.jsonl``
-- Poll ``<workspace>/state/qq_chat_history.jsonl`` for the agent's reply
+- Poll ``<workspace>/state/dialog_history.jsonl`` for the agent's reply
 - Timeout after 120 seconds
 - Track start/end time and whether a reply was received
 
@@ -56,7 +56,7 @@ logger = logging.getLogger(__name__)
 # ── Constants ──────────────────────────────────────────────────────────────────
 
 _DEFAULT_TIMEOUT_S = 120  # seconds to wait for a single task reply
-_POLL_INTERVAL_S = 0.5  # seconds between polls of qq_chat_history
+_POLL_INTERVAL_S = 0.5  # seconds between polls of dialog_history
 _IMPROVEMENT_INJECT_WAIT_S = 5.0  # seconds to wait after injecting improvement
 
 # Verdict thresholds
@@ -172,8 +172,8 @@ def _inbox_path(workspace: str) -> str:
 
 
 def _chat_history_path(workspace: str) -> str:
-    """Return the absolute path to the qq_chat_history.jsonl file."""
-    return os.path.join(workspace, "state", "qq_chat_history.jsonl")
+    """Return the absolute path to the dialog_history.jsonl file."""
+    return os.path.join(workspace, "state", "dialog_history.jsonl")
 
 
 def _now_iso() -> str:
@@ -220,7 +220,7 @@ def _poll_for_reply(
     timeout: int = _DEFAULT_TIMEOUT_S,
     poll_interval: float = _POLL_INTERVAL_S,
 ) -> dict[str, Any]:
-    """Poll ``qq_chat_history.jsonl`` for a reply referencing *message_id*.
+    """Poll ``dialog_history.jsonl`` for a reply referencing *message_id*.
 
     Reads the chat history file repeatedly until a matching reply is found
     or *timeout* seconds elapse.
@@ -315,7 +315,7 @@ def _poll_for_reply(
                     # (for agents that don't use reply_to)
                     src = entry.get("source", "")
                     channel = entry.get("channel", "")
-                    if src in ("proactive", "self_review", "qq", "desktop_gui") or \
+                    if src in ("proactive", "self_review", "desktop_gui") or \
                        channel in ("proactive", "desktop"):
                         # Check timestamp roughly
                         ts_str = entry.get("timestamp", "")
@@ -469,7 +469,7 @@ async def run_verification(
             targeted by the improvement plan.
         workspace: Absolute path to the Partner workspace.  The
             ``state/desktop_inbox.jsonl`` and
-            ``state/qq_chat_history.jsonl`` files must exist here.
+            ``state/dialog_history.jsonl`` files must exist here.
         timeout: Maximum seconds to wait for each individual task reply
             (default 120).  The total verification time will be roughly
             ``2 * len(benchmark_tasks) * timeout`` in the worst case.

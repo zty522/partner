@@ -234,7 +234,7 @@ DEFAULT_SEEDS = {
         "小红书流程安全审计",
         "执行确定性事件 xiaohongshu_inspect_upload_requirements。读取最新小红书 ProjectState、Receipt "
         "和操作手册；执行一个不会真实发布的最小验证。"
-        "如果操作浏览器，每个关键步骤必须截图、调用视觉模型描述，并通过真实 QQ callback 发送说明。"
+        "如果操作浏览器，每个关键步骤必须截图、调用视觉模型描述，并通过网页消息发送说明。"
         "产出一份包含证据、发现、限制和下一项可执行动作的 Markdown。不得发布内容。",
     ),
     "02": (
@@ -256,7 +256,7 @@ DEFAULT_SEEDS = {
     "05": (
         "自进化机制证据审计",
         "执行确定性事件 offline_policy_learning_self_evolution。把当前 Campaign 真实 WorkItem 转换为可审计轨迹，"
-        "用产物、QQ 送达、验收、重试和 watchdog 更新离线候选策略，建立一个正式 candidate "
+        "用产物、网页送达、验收、重试和 watchdog 更新离线候选策略，建立一个正式 candidate "
         "Experiment。未达样本和回归门槛不得 promoted。",
     ),
 }
@@ -368,7 +368,7 @@ def seed_targetdiff_project_work(workspace: str, campaign_id: str, stages: int =
             "title": "TargetDiff 项目里程碑自进化审计",
             "instruction": (
                 f"Campaign 总目标：{state.goal}\n\n直接执行确定性事件 offline_policy_learning_self_evolution。"
-                "等待 02 所有阶段终态后，把真实产物、验收、QQ 交付、失败与重试转成离线轨迹；"
+                "等待 02 所有阶段终态后，把真实产物、验收、网页交付、失败与重试转成离线轨迹；"
                 "只提出有证据且可证伪的下一项方法改进。样本或回归门不足必须保持 inconclusive，"
                 "不得用自评替代晋升证据。生成并发送详细报告。"
             ),
@@ -911,7 +911,7 @@ def materialize_portfolio_work(workspace: str, campaign_id: str) -> list[WorkIte
                 "instruction": (
                     f"{PORTFOLIO_MARKER} [portfolio_lane=05] [source_fingerprint={outcome_fingerprint}] "
                     "直接执行确定性事件 offline_policy_learning_self_evolution。只摄取本轮新终态 WorkItem 的真实产物、"
-                    "验收、QQ 回执、失败与重试，奖励新证据和跨轮承接；形成 candidate Experiment。"
+                    "验收、网页回执、失败与重试，奖励新证据和跨轮承接；形成 candidate Experiment。"
                     "样本或回归门不足不得 promoted，自进化不得替代 01–04 项目推进。"
                 ),
                 "priority": 79, "requires_artifact": True, "requires_delivery": True,
@@ -959,7 +959,7 @@ def materialize_portfolio_work(workspace: str, campaign_id: str) -> list[WorkIte
                         f"{PORTFOLIO_MARKER} [portfolio_lane={instance}] "
                         f"[portfolio_exploration_round={round_index + 1}] [execution_wave={wave}] "
                         f"直接执行确定性事件 {event_type}。{objective}"
-                        "必须承接最新 Receipt/本轮业务结果，产出新的机器证据、详细 PDF 和 QQ 回执；"
+                        "必须承接最新 Receipt/本轮业务结果，产出新的机器证据、详细 PDF 和网页回执；"
                         "不得只改标题或原样重跑。"
                     ),
                     "priority": 74 - round_index, "requires_artifact": True, "requires_delivery": True,
@@ -1088,7 +1088,7 @@ def materialize_targetdiff_continuous_work(workspace: str, campaign_id: str) -> 
                 "title": f"TargetDiff Stage {current} 里程碑 EGPL 审计",
                 "instruction": (
                     f"[molecular_continuous=true] [{marker}] 直接执行确定性事件 offline_policy_learning_self_evolution。"
-                    f"只摄取截至 Stage {current} 的真实完成、失败、重试、产物 lineage 和 QQ 回执；"
+                    f"只摄取截至 Stage {current} 的真实完成、失败、重试、产物 lineage 和网页回执；"
                     "计算新证据与结果承接奖励，形成 candidate Experiment。样本或回归门不足不得 promoted。"
                 ),
                 "priority": 85, "requires_artifact": True, "requires_delivery": True,
@@ -1254,7 +1254,7 @@ def campaign_instruction(item: WorkItem) -> str:
         "这是长期 Campaign 中的一个有边界 WorkItem，只执行这一轮；不要自行启动旧 Research Loop。\n"
         f"项目：{item.project_id}\n任务：{item.instruction}\n\n"
         "强制要求：先读取最新 ProjectState/IterationReceipt 和相关上下文；承接上一轮产物；"
-        "实际执行并验证；产出文件；需要 user_progress_v2 时通过真实 QQ callback 依次发送 "
+        "实际执行并验证；产出文件；需要 user_progress_v2 时通过网页消息依次发送 "
         "instruction_received、started、executed、verified、finished 五阶段消息并记录回执，"
         "必须复述收到的业务指令并逐步说明实际动作，不能只在最后发送 PDF。"
         "如果需要文件交付则调用 push_files 并检查 delivered。遇到登录、发布、付费、凭证、"

@@ -70,7 +70,7 @@ def _delivery_channels(ctx: Any, params: dict[str, Any]) -> list[str]:
     declared = constraints.get("delivery_channels")
     if isinstance(declared, list):
         channels = [str(value) for value in declared
-                    if str(value) in {"qq", "web", "local", "log", "file"}]
+                    if str(value) in {"web", "local", "log", "file"}]
         if channels:
             return list(dict.fromkeys(channels))
     return [str(params.get("channel") or getattr(ctx, "channel", "local"))]
@@ -78,10 +78,10 @@ def _delivery_channels(ctx: Any, params: dict[str, Any]) -> list[str]:
 
 def _discover_pdf_artifacts(ctx: Any, params: dict[str, Any],
                             flow_outputs: dict) -> list[str]:
-    """Find the report PDF(s) this job produced so the QQ message can carry
-    the file.  Delivery Events do not own the PDFs: the execution terminals
-    (execute / verify / report) write them into the project share dir or the
-    job work dir, and the bridge only sends files that are listed here.
+    """Find the report PDF(s) this job produced so the delivery record can
+    reference the file.  Delivery Events do not own the PDFs: the execution
+    terminals (execute / verify / report) write them into the project share dir
+    or the job work dir, and the web console only shows files listed here.
     Previously this list was hardcoded empty, so a completed PDF report was
     announced in text but never attached (observed job_85261e1918cc4b93)."""
     candidates: list[Path] = []
@@ -171,74 +171,14 @@ def _web_receipt(ctx: Any, *, projection: str) -> dict[str, Any]:
             "job_id": str(getattr(ctx, "job_id", "")), "visible": True}
 
 
-def _qq_recipient(ctx: Any, params: dict[str, Any]) -> str:
-    """Return the already verified QQ recipient carried by the Job context.
-
-    Dual-channel Web submissions resolve ``recipient_ref`` at the application
-    boundary and replace the synthetic Web sender with that verified OpenID.
-    Delivery must never guess from last-seen chat state.
-    """
-    channel = str(params.get("channel") or getattr(ctx, "channel", ""))
-    # (2026-10-24 问题62) 投递目标优先真实 openid：QQ bridge 的消息携带
-    # sender_openid（认证过的白名单身份）；人名 sender_id（如注入测试的
-    # "ZLL"）只用于聊天历史归属，不用于投递目标。flow 通知事件若只带
-    # 人名 sender_id，会在白名单校验处被拒（identity missing）。
-    sender = str(params.get("sender_openid")
-                 or params.get("sender_id")
-                 or getattr(ctx, "sender_openid", "")
-                 or getattr(ctx, "sender_id", "")).strip()
-    # ``channel`` was absent on older internal Event calls; those calls are
-    # still safe because the QQ destination is the explicit ``sender_id``.
-    # A Web request, however, carries a synthetic browser identity and must
-    # never be treated as an OpenID.
-    if channel not in {"", "qq", "both"} or not sender:
-        return ""
-    # The application boundary normally verifies the recipient.  Delivery is
-    # nevertheless a security/reliability boundary of its own: a historical
-    # v4 run queued a synthetic label (``codex-v4-final``), which could only be
-    # rejected later by QQ.  When this is a real Partner workspace, require the
-    # recipient to occur in this instance's authenticated C2C allow-list.
-    workspace = Path(str(getattr(ctx, "workspace", "") or ""))
-    instance_id = str(params.get("origin_instance") or
-                      getattr(ctx, "instance_id", "") or "")
-    binding_path = workspace / "instances" / instance_id / "state" / "record" / "bot_id.json"
-    # Only an instance with an authenticated QQ bot binding is a production
-    # delivery target.  ``.partner_workspace_identity`` merely marks that some
-    # storage initialized the directory (index bootstrap writes it even in a
-    # unit/local context), so it must not turn a test workspace into a strict
-    # production gate and silently drop receipts.
-    if binding_path.is_file():
-        try:
-            binding = json.loads(binding_path.read_text(encoding="utf-8"))
-            allowed = {str(value).strip() for value in
-                       binding.get("allowed_user_openids") or [] if str(value).strip()}
-        except (OSError, TypeError, ValueError):
-            return ""
-        # QQ callbacks carry the bare OpenID.  Web submissions may carry the
-        # canonical instance-scoped form after application-level verification.
-        candidate = sender
-        prefix = f"inst{instance_id}_"
-        if candidate.startswith(prefix):
-            candidate = candidate[len(prefix):]
-        if candidate not in allowed:
-            # (2026-10-28 问题84c 后续)：SIM 注入测试消息只带人名 sender_id
-            # （不在 QQ 白名单），此前回退到 "" 导致 outbound to_user 为空，
-            # QQ bridge 投递一直失败（retry_wait 死循环）。实例绑定文件里的
-            # allowed_user_openids 是已经过 QQ C2C 回调认证的唯一真实收件人，
-            # 回退到白名单第一个用户既安全又能让测试消息真正到达用户 QQ。
-            if allowed:
-                return next(iter(allowed))
-            return ""
-        return candidate
-    # Unit-sized/local contexts without a Partner workspace keep the explicit
-    # sender contract; they do not claim production QQ delivery.
-    return sender
-
-
 def channel_route(_ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
     channel = str(params.get("channel") or getattr(_ctx, "channel", "") or "local")
-    if channel not in {"qq", "web", "both", "gui", "tui", "local", "log", "file", "sim"}:
-        return {"ok": False, "status": "failed", "error": "unsupported delivery channel"}
+    if channel not in {"web", "gui", "tui", "local", "log", "file", "sim"}:
+        # The web console is the only product entry.  Historical bot-era
+        # channel names ("qq", "both") are rejected explicitly instead of
+        # being silently treated as a successful delivery.
+        return {"ok": False, "status": "failed",
+                "error": f"unsupported delivery channel: {channel!r} (web-only product)"}
     return {"ok": True, "status": "completed", "semantic_output": {"channel": channel},
             "summary": f"交付路由：{channel}"}
 
@@ -325,9 +265,9 @@ def _delivery_consistency_fix(ctx: Any, text: str) -> str:
     if not pdfs:
         return text
     pat = re.compile(
-        r'(?:PDF\s*报告|报告|QQ\s*投递|投递|端到端交付物|附件)[^。；\n]*?'
+        r'(?:PDF\s*报告|报告|投递|端到端交付物|附件)[^。；\n]*?'
         r'(?:未能执行|未执行|未能完成|未完成|未实现|未能生成|未能投递|未投递)[^。；\n]*[。；]?')
-    return pat.sub('PDF 报告已生成并通过 QQ 发送。', text)
+    return pat.sub('PDF 报告已生成并在网页工作台展示。', text)
 
 
 def _execution_fact_consistency_fix(ctx: Any, text: str,
@@ -362,19 +302,6 @@ def _execution_fact_consistency_fix(ctx: Any, text: str,
         r'[^。；\n]*?'
         r'(?:核查|执行|读取|检索|调研|运行|工作|开始)[^。；\n]*[。；]?')
     return neg.sub('', text).strip('，。；、 \t') or text
-    ws = str(getattr(ctx, "workspace", "") or "")
-    job = str(getattr(ctx, "job_id", "") or "")
-    pdfs = []
-    if ws and job:
-        root = Path(ws) / "state" / "event_runtime" / "work" / job
-        if root.is_dir():
-            pdfs = list(root.glob("**/*.pdf"))
-    if not pdfs:
-        return text
-    pat = re.compile(
-        r'(?:PDF\s*报告|报告|QQ\s*投递|投递|端到端交付物|附件)[^。；\n]*?'
-        r'(?:未能执行|未执行|未能完成|未完成|未实现|未能生成|未能投递|未投递)[^。；\n]*[。；]?')
-    return pat.sub('PDF 报告已生成并通过 QQ 发送。', text)
 
 
 
@@ -523,7 +450,7 @@ def send_text(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
     # last-resort cleanup; the LLM gate owns the final wording, including
     # stripping internal markers like [commitment]/settlement_class=.../bet=...
     # Fails open: on any model/parse error the sanitized text is sent as-is.
-    if (text and channel in {"qq", "both", "web", "gui", "tui", "local"}
+    if (text and channel in {"web", "gui", "tui", "local"}
             and not (isinstance(_ec, dict) and _ec.get('suppress_user_delivery'))):
         try:
             from partner.messaging.publish_gate import publish_gate as _pg
@@ -567,13 +494,14 @@ def send_text(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
         return {"ok": True, "status": "completed", "delivered": False,
                 "suppressed": True, "message": text, "delivery_kind": "text",
                 "summary": "重复消息已抑制，未调用渠道"}
-    if channel == "web" and "qq" not in channels:
+    if channel in {"web", "both"}:
         # The Web console is a pull channel.  The durable Event/run-trace
-        # projection is its channel receipt; do not enqueue a fake QQ message
-        # for the browser's local operator identity.
+        # projection is its channel receipt; browser identities are never
+        # queued for an external push transport.
         return {"ok": True, "status": "completed", "delivered": False,
                 "web_visible": True,
                 "receipt": _web_receipt(ctx, projection="run_trace"),
+                "channel_receipts": [(_web_receipt(ctx, projection="run_trace"))],
                 "message": text, "delivery_kind": "text",
                 "summary": "消息已写入 Web 运行详情"}
     if channel in {"gui", "tui", "local"}:
@@ -608,52 +536,12 @@ def send_text(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
                             "bytes": len(encoded),
                             "sha256": hashlib.sha256(encoded).hexdigest()},
                 "message": text, "delivery_kind": "text"}
-    qq_recipient = _qq_recipient(ctx, params)
-    root = Path(str(getattr(ctx, "workspace", "") or ".")).resolve()
-    origin = str(params.get("origin_instance") or getattr(ctx, "instance_id", ""))
-    target = root / "state/application/outbound" / origin / _outbound_name(ctx, params)
-    target.parent.mkdir(parents=True, exist_ok=True)
-    if not qq_recipient:
-        # (2026-10-26 问题84c)：缺少已认证 QQ 收件人（如 SIM 注入测试消息）时，
-        # 不得把 flow 标 failed——否则 cont-decision early-return 杀死后续轮次，
-        # 最终 PDF/总结都不会生成。改为：消息照常落 outbound 队列（交付状态
-        # queued_no_recipient），由真实 QQ 桥接在有收件人时再投递；flow 正常收尾。
-        payload = {"schema_version": 2, "job_id": getattr(ctx, "job_id", ""),
-                   "to_user": "", "content": text, "notification_identity":
-                   dedup.get("notification_identity", {}),
-                   "pdf_artifacts": _discover_pdf_artifacts(ctx, params, flow_outputs),
-                   "text_delivered": False, "delivery_state": "queued_no_recipient",
-                   "created_at": datetime.now(timezone.utc).isoformat()}
-        temporary = target.with_suffix(".tmp")
-        temporary.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
-        os.replace(temporary, target)
-        return {"ok": True, "status": "completed", "delivered": False,
-                "queued": True, "receipt": {"channel": "qq", "path": str(target),
-                                            "delivery_state": "queued_no_recipient"},
-                "message": text, "delivery_kind": "text"}
-    # (2026-10-28 问题84c 二修)：白名单回退修复后 qq_recipient 非空，
-    # 走不到上面 not qq_recipient 分支——此前这里直接引用 payload 导致
-    # UnboundLocalError，send 节点失败使整轮 failed（flow_b6e62 实证）。
-    # 有真实收件人时以 schema_version 4 落 outbound 队列，to_user 写 openid，
-    # QQ bridge 即可真实投递。
-    payload = {"schema_version": 4, "job_id": getattr(ctx, "job_id", ""),
-               "to_user": qq_recipient, "content": text, "notification_identity":
-               dedup.get("notification_identity", {}),
-               "pdf_artifacts": _discover_pdf_artifacts(ctx, params, flow_outputs),
-               "text_delivered": False, "delivery_state": "queued",
-               "created_at": datetime.now(timezone.utc).isoformat()}
-    temporary = target.with_suffix(".tmp")
-    temporary.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
-    os.replace(temporary, target)
-    web_receipt = (_web_receipt(ctx, projection="run_trace")
-                   if "web" in channels else None)
-    return {"ok": True, "status": "completed", "delivered": False,
-            "queued": True, "receipt": {"channel": "qq", "path": str(target)},
-            "web_receipt": web_receipt,
-            "channel_receipts": ([web_receipt] if web_receipt else [])
-                                + [{"channel": "qq", "path": str(target),
-                                    "delivery_state": "queued"}],
-            "message": text, "delivery_kind": "text", "quality_audit": _dod_audit}
+    # The web console is the only product entry.  Any remaining channel value
+    # (historical bot-era "qq"/"both", typos, future transports) is rejected
+    # explicitly instead of being silently reported as a successful delivery.
+    return {"ok": False, "status": "failed",
+            "error": f"unsupported delivery channel: {channel!r} (web-only product)",
+            "message": text, "delivery_kind": "text"}
 
 
 def _sha256_file(path: Path) -> str:
@@ -741,8 +629,8 @@ def send_pdf(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
     draft = upstream.get("claims") or upstream.get("draft") or outputs.get('claims') or outputs.get('draft') or {}
     if not isinstance(draft, dict):
         draft = {}
-    # 用 draft 第一段标题 + "报告请查收 PDF" 作为发送文本（QQ bridge 的
-    # send_proactive 会因空 content 返回 False，导致持续 backoff）。
+    # 用 draft 第一段标题 + "报告请查收 PDF" 作为发送文本（空 content 会让
+    # 网页运行详情里只有附件没有说明）。
     draft_path = str(draft.get("path") or "")
     lead_text = ""
     if draft_path and Path(draft_path).is_file():
@@ -759,16 +647,11 @@ def send_pdf(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
     if not path.is_file():
         return {"ok": False, "status": "failed", "error": f"PDF does not exist: {source}"}
     # Freeze the exact report version at the delivery boundary.  A pathname is
-    # mutable; the digest lets the QQ bridge reject a file that changed while
-    # queued and lets settlement prove that Web and QQ refer to the same PDF.
+    # mutable; the digest lets settlement prove that the web console and the
+    # client-visible artifact refer to the same PDF.
     pdf_bytes = path.read_bytes()
     pdf_sha256 = hashlib.sha256(pdf_bytes).hexdigest()
     pdf_size = len(pdf_bytes)
-    # 把 PDF 路径写到 outbound payload（QQ bridge 轮询时会一起发）
-    root = Path(str(getattr(ctx, "workspace", ""))).resolve()
-    origin = str(params.get("origin_instance") or getattr(ctx, "instance_id", ""))
-    target = root / "state/application/outbound" / origin / _outbound_name(ctx, params)
-    target.parent.mkdir(parents=True, exist_ok=True)
     text_msg = (lead_text + "【PDF 报告已生成】请查收附件。").strip()
     if (params.get('intent_contract') or {}).get('supersedes_report'):
         text_msg = (lead_text + "这是更正版报告，修正了上一版的表述与引用问题，请以本附件为准。").strip()
@@ -805,36 +688,10 @@ def send_pdf(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
             _a = _sorted[0]
             _message_imgs = [{'path': _a['path'], 'sha256': _a.get('sha256') or _sha256_file(Path(_a['path'])),
                               'id': _a.get('id') or Path(_a['path']).stem[:40]}]
-    channel=str(params.get('channel') or getattr(ctx,'channel','qq'))
-    channels = _delivery_channels(ctx, params)
-    if channel == 'web' and 'qq' not in channels:
-        return {'ok':True,'status':'completed','delivered':False,'web_visible':True,
-                'pdf_path':str(path),'message':text_msg,'files':[str(path)],
-                'receipt':_web_receipt(ctx, projection='artifact_index')}
-    if channel in {'local','gui','tui'}:
-        return {'ok':True,'status':'completed','delivered':True,'pdf_path':str(path),'message':text_msg,
-                'files':[str(path)],'receipt':{'channel':channel,'projection':'event_ledger'}}
-    qq_recipient = _qq_recipient(ctx, params)
+    channel=str(params.get('channel') or getattr(ctx,'channel','web'))
     from partner.events.message_sanitizer import sanitize_message
     text_msg = sanitize_message(text_msg)
     text_msg = _delivery_consistency_fix(ctx, text_msg)
-    payload = {"schema_version": 4, "job_id": getattr(ctx, "job_id", ""),
-               "to_user": qq_recipient,
-               "content": text_msg,
-               "image_artifacts": _message_imgs[:2],
-               "figure_manifest":(outputs.get('visuals') or {}).get('manifest_path'), "pdf_artifacts": [str(path)],
-               "pdf_sha256": pdf_sha256, "pdf_size_bytes": pdf_size,
-               "text_delivered": False,
-               "delivery_state": ("pdf_queued_no_recipient" if not qq_recipient else "pdf_queued"),
-               "created_at": datetime.now(timezone.utc).isoformat()}
-    temporary = target.with_suffix(".tmp")
-    temporary.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
-    os.replace(temporary, target)
-    # (2026-10-26 问题84c)：无已认证收件人（SIM 注入测试）时 PDF 照常落 outbound
-    # 队列并返回 ok，不能 failed——否则 cont-decision early-return 杀死任务，
-    # 最终 PDF 永不生成。真实 QQ 消息有收件人，走正常投递不受影响。
-    web_receipt = (_web_receipt(ctx, projection='artifact_index')
-                   if 'web' in channels else None)
     # (2026-10-30 P0b/机制门2·产物双回读) PDF 投递前确定性回读（页数/图数量/
     # 图注/对比图对位），结果随投递记录留痕，不阻塞投递。
     _pdf_dod = {"ok": True, "issues": [], "pages": 0, "image_count": 0}
@@ -849,35 +706,69 @@ def send_pdf(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
         _pdf_dod['figure_check'] = _chk
     except Exception:  # noqa: BLE001
         _pdf_dod['figure_check'] = {"ok": True, "issues": ["fitz/dod 不可用"]}
-    return {"ok": True, "status": "completed", "delivered": False, "queued": True,
-            "files": [str(path)], "pdf_path": str(path), "delivery_kind": "pdf",
-            "pdf_sha256": pdf_sha256, "pdf_size_bytes": pdf_size,
-            "quality_audit": _pdf_dod,
-            "receipt": {"channel": "qq", "path": str(target),
-                        "delivery_state": payload["delivery_state"]},
-            "web_receipt": web_receipt,
-            "channel_receipts": ([web_receipt] if web_receipt else [])
-                                + [{"channel": "qq", "path": str(target),
-                                    "delivery_state": payload["delivery_state"]}]}
+    if channel in {'web', 'both'}:
+        receipt = _web_receipt(ctx, projection='artifact_index')
+        return {'ok': True, 'status': 'completed', 'delivered': False,
+                'web_visible': True, 'pdf_path': str(path), 'message': text_msg,
+                'files': [str(path)], 'pdf_sha256': pdf_sha256,
+                'pdf_size_bytes': pdf_size, 'quality_audit': _pdf_dod,
+                'receipt': receipt, 'channel_receipts': [receipt]}
+    if channel in {'local', 'gui', 'tui', 'sim'}:
+        return {'ok': True, 'status': 'completed', 'delivered': True,
+                'pdf_path': str(path), 'message': text_msg,
+                'files': [str(path)], 'pdf_sha256': pdf_sha256,
+                'pdf_size_bytes': pdf_size, 'quality_audit': _pdf_dod,
+                'receipt': {'channel': channel, 'projection': 'event_ledger'}}
+    if channel in {'log', 'file'}:
+        # A log/file channel: the receipt names the durable artifact the operator
+        # can read back; nothing is pushed to an external transport.
+        receipt = {'channel': channel, 'projection': 'artifact_index',
+                   'path': str(path), 'pdf_sha256': pdf_sha256}
+        return {'ok': True, 'status': 'completed', 'delivered': True,
+                'pdf_path': str(path), 'message': text_msg,
+                'files': [str(path)], 'pdf_sha256': pdf_sha256,
+                'pdf_size_bytes': pdf_size, 'quality_audit': _pdf_dod,
+                'receipt': receipt, 'channel_receipts': [receipt]}
+    # The web console is the only product entry.  Any remaining channel value
+    # (historical bot-era "qq"/"both", typos) fails explicitly.
+    return {'ok': False, 'status': 'failed',
+            'error': f"unsupported delivery channel: {channel!r} (web-only product)",
+            'pdf_path': str(path), 'files': [str(path)], 'delivery_kind': 'pdf'}
 
 
-def _outbound_ack_exists(ctx: Any, params: dict[str, Any]) -> bool:
-    """A2 条件③：outbound 目录存在本 job 的 .sent ACK（QQ bridge 确认投递）。"""
-    try:
-        root = Path(str(getattr(ctx, "workspace", ""))).resolve()
-        origin = str(params.get("origin_instance") or getattr(ctx, "instance_id", ""))
-        out_dir = root / "state/application/outbound" / origin
-        if not out_dir.is_dir():
-            return False
-        job_id = str(getattr(ctx, "job_id", ""))
-        for f in out_dir.glob("*.sent"):
-            if job_id and job_id in f.name:
-                return True
-        name = _outbound_name(ctx, params)
-        base = name.rsplit(".", 1)[0] if name.endswith(".json") else name
-        return (out_dir / (base + ".sent")).is_file()
-    except Exception:  # noqa: BLE001
-        return False
+_WEB_DELIVERY_CHANNELS = {"web", "gui", "tui", "local", "log", "file", "sim"}
+
+
+def _delivery_evidence_exists(ctx: Any, params: dict[str, Any]) -> bool:
+    """A2 条件③：交付回执存在。
+
+    网页工作台是唯一用户入口，所以本轮交付必须在 web 投射（web_visible）或
+    本地/日志/文件渠道回执里留下证据；只把消息写进一个没人消费的 outbound
+    队列不算交付。
+    """
+    prior = params.get("previous") if isinstance(params.get("previous"), dict) else {}
+    sem = prior.get("semantic_output") if isinstance(prior.get("semantic_output"), dict) else {}
+    for src in (prior, sem):
+        if not isinstance(src, dict):
+            continue
+        if src.get("web_visible") is True:
+            return True
+        if src.get("delivered") is True and str(src.get("status") or "") in {"sent", "completed"}:
+            return True
+        receipts = src.get("channel_receipts")
+        if isinstance(receipts, list) and any(
+                isinstance(item, dict) and str(item.get("channel")) in _WEB_DELIVERY_CHANNELS
+                for item in receipts):
+            return True
+        receipt = src.get("receipt")
+        if isinstance(receipt, dict) and (str(receipt.get("channel")) in _WEB_DELIVERY_CHANNELS
+                                          or bool(receipt.get("projection"))):
+            return True
+        if isinstance(receipt, list) and any(
+                isinstance(item, dict) and str(item.get("channel")) in _WEB_DELIVERY_CHANNELS
+                for item in receipt):
+            return True
+    return False
 
 
 def delivery_gate_check(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
@@ -885,7 +776,8 @@ def delivery_gate_check(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
 
     ① PDF 文件存在；② PDF 确定性回读（与生成路径不同的独立回读）——
     有图计划时要求 ≥1 图且图型命中诉求→图型映射，无图计划只要求 PDF 有效
-    （pages≥1 且正文非空）；③ outbound .sent ACK 存在（QQ bridge 已确认投递）。
+    （pages≥1 且正文非空）；③ 本轮存在交付回执（web 投射/本地回执；网页
+    工作台是唯一用户入口，不依赖任何外部桥接进程）。
 
     任一不满足 → ok=false + blocked_on（卡在哪个条件）+ needed（需要什么），
     调用方不得标 completed。
@@ -933,7 +825,7 @@ def delivery_gate_check(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
                 rb["ok"] = image_count >= 1
         except Exception as exc:  # noqa: BLE001
             results["pdf_readback"]["issues"].append(f"回读失败: {str(exc)[:80]}")
-    results["delivery_ack"] = _outbound_ack_exists(ctx, params)
+    results["delivery_ack"] = _delivery_evidence_exists(ctx, params)
 
     # P0 修复（2026-11-04）：自动检测是否真的需要 PDF。
     # 如果前序节点根本没产出 PDF（pdf_path 为空，且 flow_outputs 里也没有 send_pdf 节点），
@@ -958,7 +850,8 @@ def delivery_gate_check(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
                           + json.dumps(results["pdf_readback"]["issues"][:3], ensure_ascii=False))
     if not results["delivery_ack"]:
         blocked_on.append("condition_3_delivery_ack")
-        needed.append("outbound 需存在 .sent ACK（QQ bridge 未确认投递）")
+        needed.append("发送节点需产出交付回执（web 投射 web_visible 或本地/日志/文件回执）；"
+                      "当前没有可核对的交付证据")
     return {"ok": not blocked_on, "conditions": results,
             "blocked_on": blocked_on, "needed": needed,
             "verdict": "passed" if not blocked_on else "blocked",
@@ -980,8 +873,10 @@ def verify(_ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
     # A2/A3（2026-10-31）交付物必达门：report_requested 轮次（本轮投 PDF 或
     # 用户明确要报告/进展/总结）在 accepted 之外还必须三条件齐——
     # ① PDF 文件存在 ② PDF 回读 ≥1 图且图型命中（无图计划放宽为可读正文）
-    # ③ outbound .sent ACK 存在。任一不满足 → failed + 显式阻塞声明
-    # （卡在哪个条件/需要什么），completed 不可达。
+    # ③ 本轮存在交付回执（web 投射 web_visible 或本地/日志/文件回执；网页
+    # 工作台是唯一用户入口，交付是同步的，没有异步桥接窗口需要轮询）。
+    # 任一不满足 → failed + 显式阻塞声明（卡在哪个条件/需要什么），completed
+    # 不可达。
     contract = params.get("intent_contract") or {}
     _request_text = str(contract.get("original_request") or params.get("request") or "")
     report_requested = bool(_get("pdf_path")) or bool(
@@ -989,17 +884,6 @@ def verify(_ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
     delivery_gate = None
     if report_requested:
         delivery_gate = delivery_gate_check(_ctx, params)
-        if not delivery_gate["ok"] and delivery_gate["blocked_on"] == ["condition_3_delivery_ack"]:
-            # QQ bridge 异步投递窗口：send 写 outbound 投递指令（queued）→
-            # bridge 消费并真实发送 → 写 .sent 确认（实测 A7 间隔 ~6s）。
-            # verify 若在 send 后立即判定会误判"已投递却无 ACK"，这里短轮询
-            # 吸收该异步窗口后再重算门。
-            _import_time = __import__("time")
-            for _ in range(40):  # 最长 ~120s
-                _import_time.sleep(3)
-                if _outbound_ack_exists(_ctx, params):
-                    break
-            delivery_gate = delivery_gate_check(_ctx, params)
         if not delivery_gate["ok"]:
             return {"ok": False, "status": "failed", "semantic_output": {
                 "delivered": delivered, "web_visible": web_visible, "accepted": accepted,
@@ -1027,7 +911,7 @@ def verify(_ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
     elif prior.get("suppressed"):
         summary = "重复消息已抑制，无需渠道交付"
     elif accepted:
-        summary = "已进入渠道队列，等待独立 ACK Event"
+        summary = "已接受投递，等待回执投射"
     else:
         summary = "渠道没有接受交付"
     return {"ok": accepted, "status": status, "semantic_output": semantic_output,
@@ -1037,7 +921,7 @@ def verify(_ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
 DEFINITIONS = [
     EventDefinition("delivery.channel_route", "delivery", "将消息路由到指定渠道", channel_route),
     # (2026-10-17) ollama CPU 推理下，消息合成 + publish_gate 的 LLM 可读性
-    # 重写 + QQ 投递在 300s 内完不成（曾实测 effective timeout 失败）。放宽
+    # 重写 + 投递在 300s 内完不成（曾实测 effective timeout 失败）。放宽
     # 到 900s 并允许重试一次，保证最终消息/PDF 必达。
     EventDefinition("delivery.send_text", "delivery", "将文本投递到本地队列或渠道", send_text,
                     timeout_seconds=900, max_attempts=2),

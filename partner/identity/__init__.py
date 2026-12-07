@@ -1,17 +1,8 @@
-"""Identity resolution for Partner (M1).
+"""Identity resolution for Partner.
 
-See ``binding.py`` for the indexed lookups and the strict-recipient
-contract.
+The web workbench is the only user entry, so identity is derived from the
+web session/instance context rather than an external bot binding.
 """
-from .binding import (
-    BotBinding, RecipientRef, IdentityError, UnknownInstanceError,
-    MissingBindingError, RecipientMismatchError, AmbiguousRecipientError,
-    load_bot_binding, parse_recipient_ref, verify_recipient,
-    allowed_instances_for_project,
-)
-__all__ = [
-    "BotBinding", "RecipientRef", "IdentityError", "UnknownInstanceError",
-    "MissingBindingError", "RecipientMismatchError", "AmbiguousRecipientError",
-    "load_bot_binding", "parse_recipient_ref", "verify_recipient",
-    "allowed_instances_for_project",
-]
+from .partners import resolve_partner
+
+__all__ = ["resolve_partner"]

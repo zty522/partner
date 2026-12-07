@@ -2,7 +2,7 @@
 
 The transport callback remains responsible for the actual channel send.  This
 module records every attempted send (including suppressed and failed attempts)
-and persists acknowledged semantic fingerprints across process/QQ reconnects.
+and persists acknowledged semantic fingerprints across process restarts.
 """
 
 from __future__ import annotations
