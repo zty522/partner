@@ -116,3 +116,12 @@ production Event needs history, knowledge, code, or docs:
 This rule applies to user-facing flows as well as Hermes / Codex /
 automated tooling.  See the daily ledger for the rationale and
 limits.
+
+## Public-release hygiene (2026-12-08)
+
+This repository is public. Before **every** push run
+`scripts/security/prepush_check.sh`; it uses the pattern list in
+`~/.partner_private_patterns` (never committed) and fails on leaks in the tree,
+commit messages or ref names. Sanitize snapshots with
+`scripts/security/sanitize_public_snapshot.py`. Never commit secrets, internal
+hostnames, absolute cluster paths or third-party usernames.
