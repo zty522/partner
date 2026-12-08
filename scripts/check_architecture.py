@@ -107,6 +107,26 @@ def import_details(path: str, mod: str, is_pkg: bool) -> list[tuple[str, int, bo
     return details
 
 
+def find_package_cycles(graph: dict[str, set[str]]) -> list[list[str]]:
+    """Enumerate simple package cycles (each cycle once, rotated to its min node)."""
+    cycles: list[list[str]] = []
+    seen: set[tuple[str, ...]] = set()
+
+    def walk(start: str, node: str, path: list[str]) -> None:
+        for nxt in sorted(graph.get(node, ())):
+            if nxt == start and len(path) >= 2:
+                key = tuple(sorted(path))
+                if key not in seen:
+                    seen.add(key)
+                    cycles.append(path + [start])
+            elif nxt not in path and len(path) < 8:
+                walk(start, nxt, path + [nxt])
+
+    for node in sorted(graph):
+        walk(node, node, [node])
+    return cycles
+
+
 def package_of(mod: str) -> str:
     parts = mod.split(".")
     return parts[1] if len(parts) >= 2 else "(root)"
@@ -158,6 +178,29 @@ def main(argv: list[str]) -> int:
             if dpkg == info["pkg"]:
                 continue
             edges[(info["pkg"], dpkg)] += 1
+
+    # Import-time package graph: module-level imports only.
+    module_level_edges: Counter = Counter()
+    for mod, info in modules.items():
+        for target, _lineno, is_module_level in info["import_details"]:
+            if not is_module_level:
+                continue
+            dpkg = package_of(target)
+            if dpkg == info["pkg"]:
+                continue
+            module_level_edges[(info["pkg"], dpkg)] += 1
+    import_graph: dict[str, set[str]] = defaultdict(set)
+    for (src, dst) in module_level_edges:
+        import_graph[src].add(dst)
+    import_time_cycles = find_package_cycles(import_graph)
+
+    # Full package graph (module-level + deferred imports): the Phase-3 cycle
+    # budget. Deferred cycles cannot deadlock an import, but they still blur
+    # package ownership and block later package extraction.
+    full_graph: dict[str, set[str]] = defaultdict(set)
+    for (src, dst) in edges:
+        full_graph[src].add(dst)
+    package_cycles = find_package_cycles(full_graph)
 
     violations: Counter = Counter()
     legacy_edges: Counter = Counter()
@@ -235,6 +278,13 @@ def main(argv: list[str]) -> int:
         "kernel_upward_module_level_budget": cfg.get("kernel_upward_module_level_budget", 0),
         "kernel_upward_deferred_budget": cfg.get("kernel_upward_deferred_budget"),
         "violations": [{"from": s, "to": d, "n": n} for (s, d), n in violations.most_common()],
+        "import_time_edges": [{"from": s, "to": d, "n": n} for (s, d), n in module_level_edges.most_common()],
+        "import_time_cycles": len(import_time_cycles),
+        "import_time_cycle_list": [" -> ".join(c) for c in import_time_cycles],
+        "import_time_cycles_budget": cfg.get("import_time_cycles_budget"),
+        "package_cycles": len(package_cycles),
+        "package_cycle_list": [" -> ".join(c) for c in package_cycles],
+        "package_cycles_budget": cfg.get("package_cycles_budget"),
         "legacy_edges_total": sum(legacy_edges.values()),
         "legacy_edges": [{"from": s, "to": d, "n": n} for (s, d), n in legacy_edges.most_common(30)],
         "component_issues": comp_issues,
@@ -258,6 +308,8 @@ def main(argv: list[str]) -> int:
             "violations": {f"{v['from']}->{v['to']}": v["n"] for v in result["violations"]},
             "legacy_edges_total": result["legacy_edges_total"],
             "kernel_share": result["kernel_share"],
+            "import_time_cycles": result["import_time_cycles"],
+            "package_cycles": result["package_cycles"],
         }
         if update:
             with open(BASELINE_PATH, "w", encoding="utf-8") as f:
@@ -296,6 +348,20 @@ def main(argv: list[str]) -> int:
         if result["legacy_edges_total"] > baseline.get("legacy_edges_total", 0):
             errors.append("legacy importers increased: %s -> %s"
                           % (baseline.get("legacy_edges_total", 0), result["legacy_edges_total"]))
+        import_time_budget = cfg.get("import_time_cycles_budget")
+        if import_time_budget is not None and result["import_time_cycles"] > int(import_time_budget):
+            errors.append("import-time package cycles %s over budget %s (Phase 3 must break them)"
+                          % (result["import_time_cycles"], import_time_budget))
+        if "import_time_cycles" in baseline and result["import_time_cycles"] > baseline["import_time_cycles"]:
+            errors.append("import-time package cycles increased: %s -> %s"
+                          % (baseline["import_time_cycles"], result["import_time_cycles"]))
+        package_cycles_budget = cfg.get("package_cycles_budget")
+        if package_cycles_budget is not None and result["package_cycles"] > int(package_cycles_budget):
+            errors.append("package cycles %s over budget %s (Phase 3 must break them)"
+                          % (result["package_cycles"], package_cycles_budget))
+        if "package_cycles" in baseline and result["package_cycles"] > baseline["package_cycles"]:
+            errors.append("package cycles increased: %s -> %s"
+                          % (baseline["package_cycles"], result["package_cycles"]))
         if kernel_share > budget:
             errors.append("kernel share %.1f%% over budget %.1f%%" % (kernel_share * 100, budget * 100))
 
@@ -317,6 +383,14 @@ def main(argv: list[str]) -> int:
         for v in result["violations"][:20]:
             print(f"  - {v['from']} -> {v['to']} ({v['n']})")
         print(f"legacy edges: {result['legacy_edges_total']} (baseline {baseline.get('legacy_edges_total', 'n/a')})")
+        print(f"import-time package cycles: {result['import_time_cycles']}"
+              f" (budget {result['import_time_cycles_budget']})")
+        print(f"package cycles (all imports): {result['package_cycles']}"
+              f" (budget {result['package_cycles_budget']})")
+        for cyc in result["import_time_cycle_list"][:10]:
+            print(f"  - {cyc}")
+        for cyc in result["package_cycle_list"][:10]:
+            print(f"  - cycle {cyc}")
         if comp_issues:
             print("component issues:")
             for i in comp_issues:

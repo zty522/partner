@@ -18,7 +18,7 @@ pgrep -af "scripts/runtime/run_partner_web.py" | sed 's/^/  /' \
 echo "== job workers"
 pgrep -af "run_instance_native_runtime.py" | sed 's/^/  supervisor: /' \
   || echo "  worker supervisor not running"
-pgrep -af "partner.runtime.shared_worker" | sed 's/^/  worker: /' \
+pgrep -af "run_shared_worker.py|partner.runtime.shared_worker" | sed 's/^/  worker: /' \
   || echo "  no shared worker process"
 echo "== recent jobs"
 "$PY" - "$WS" <<'PY' 2>/dev/null || echo "  (job index unreadable)"

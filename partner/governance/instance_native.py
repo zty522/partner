@@ -722,8 +722,8 @@ def _enqueue(workspace: str | Path, state: NativeInstanceState, *, kind: str,
     # retired desktop_inbox.jsonl.  Reuse PartnerApplicationService so the job
     # gets a real flow (project_iteration / learning_improvement_cycle /
     # self_improvement_cycle) and is discoverable by EventWorker._queue_jobs.
-    from partner.application.service import PartnerApplicationService
-    svc = PartnerApplicationService(str(root))
+    from partner.kernel import ports as _kernel_ports
+    svc = _kernel_ports.application_service(str(root))
     submission = svc.submit_native(
         text=headed_request,
         instance_id=state.instance_id,
@@ -1085,9 +1085,11 @@ def handle_terminal(workspace: str | Path, *, instance_id: str,
         # gives LLM reviewers a unified view of "why this branch was chosen after
         # failure" without needing to read native_learning_triggered side-channels.
         try:
-            from partner.mind.decision_handoff import (
-                dispatch_to_decision_loop, signals_count,
-            )
+            from partner.kernel import ports as _kernel_ports
+
+            _handoff = _kernel_ports.decision_handoff()
+            dispatch_to_decision_loop = _handoff["dispatch_to_decision_loop"]
+            signals_count = _handoff["signals_count"]
             signals = signals_count(receipt)
             classification = {"failure_class": "bug_in_partner_source",
                               "confidence": 0.6, "signals_count": signals}

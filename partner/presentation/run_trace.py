@@ -481,8 +481,11 @@ def trace_overview(workspace: str | Path, job_id: str, *, after: int = 0,
             "event_view": view, "next_after": min(start+page_size, len(selected_rows)),
             "has_more": start+page_size < len(selected_rows), "total_visible_events": len(selected_rows)}
     if include_acceptance:
-        from partner.benchmark.run_acceptance import evaluate_run
-        response["acceptance"] = evaluate_run(root, job_id, projection=response)
+        from partner.kernel import ports as _kernel_ports
+
+        response["acceptance"] = _kernel_ports.benchmark_acceptance()(
+            root, job_id, projection=response
+        )
     return response
 
 def event_detail(workspace: str | Path, job_id: str, event_id: str) -> dict[str, Any]:

@@ -1,35 +1,20 @@
 {
-  "schema_version": 1,
   "_comment": "Phase 0 layer assignment. Lower = more central. Rule: a package may import the same layer or a lower layer; importing a higher layer is an upward-import violation. Legacy packages are quarantined: no new importers allowed (baseline enforced).",
+  "import_time_cycles_budget": 0,
+  "package_cycles_budget": 3,
+  "kernel_share_budget": 0.2,
+  "kernel_upward_budget": 0,
+  "kernel_upward_deferred_budget": 0,
+  "kernel_upward_module_level_budget": 0,
   "layers": {
-    "kernel": 0,
     "capability": 1,
     "domain": 2,
-    "product": 3,
     "flows": 4,
+    "kernel": 0,
+    "product": 3,
     "web": 5
   },
-  "kernel_share_budget": 0.2,
-  "kernel_upward_budget": 37,
-  "kernel_upward_module_level_budget": 0,
-  "kernel_upward_deferred_budget": 45,
   "packages": {
-    "kernel": [
-      "(root)",
-      "kernel",
-      "event_fabric",
-      "runtime",
-      "session",
-      "agent",
-      "spec",
-      "state",
-      "utils",
-      "monitoring",
-      "journal",
-      "api_log",
-      "workspace",
-      "operations"
-    ],
     "capability": [
       "adapters",
       "llm",
@@ -49,26 +34,24 @@
       "bioinformatics",
       "bioscience"
     ],
-    "product": [
-      "events",
-      "evolution",
-      "governance",
-      "application",
-      "commitment",
-      "projects",
-      "presentation",
-      "meta",
-      "improvement",
-      "observe",
-      "research",
-      "quality"
-    ],
     "flows": [
       "event_flows"
     ],
-    "web": [
-      "web",
-      "boot"
+    "kernel": [
+      "(root)",
+      "kernel",
+      "event_fabric",
+      "runtime",
+      "session",
+      "agent",
+      "spec",
+      "state",
+      "utils",
+      "monitoring",
+      "journal",
+      "api_log",
+      "workspace",
+      "operations"
     ],
     "legacy": [
       "benchmark",
@@ -91,16 +74,35 @@
       "rules",
       "identity",
       "interfaces"
+    ],
+    "product": [
+      "events",
+      "evolution",
+      "governance",
+      "application",
+      "commitment",
+      "projects",
+      "presentation",
+      "meta",
+      "improvement",
+      "observe",
+      "research",
+      "quality"
+    ],
+    "web": [
+      "web",
+      "boot"
     ]
   },
+  "schema_version": 1,
   "target_layout": {
     "_comment": "Phase 1-4 target. Current packages are mapped onto these homes one phase at a time; nothing moves in Phase 0.",
-    "kernel": "partner/kernel/{session,events,flows_runtime,jobs,registry,spec}",
     "capabilities": "partner/capabilities/{llm,models,fs,shell,sandbox,index,knowledge,memory,messaging}",
-    "product": "partner/product/{application,commitment,evidence,governance,evolution,projects,quality,research}",
+    "components": "partner/components/ (installable capability plugins)",
     "domains": "partner/domains/{bioinformatics,bioscience}",
     "flows": "partner/flows/ (declarative event/flow definitions + registry)",
-    "web": "partner/web/{api,ui_panels}",
-    "components": "partner/components/ (installable capability plugins)"
+    "kernel": "partner/kernel/{session,events,flows_runtime,jobs,registry,spec}",
+    "product": "partner/product/{application,commitment,evidence,governance,evolution,projects,quality,research}",
+    "web": "partner/web/{api,ui_panels}"
   }
 }

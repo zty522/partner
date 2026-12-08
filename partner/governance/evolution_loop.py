@@ -222,9 +222,11 @@ def decide_experiment(workspace: str, params: dict[str, Any]) -> dict[str, Any]:
                         "error": "enforce_bdk_ocamms requires candidate_id", "retryable": False}
             else:
                 try:
-                    from partner.learn.bdk_ocamms_promotion_guard import (
-                        bdk_ocamms_promotion_guard,
-                    )
+                    from partner.kernel import ports as _kernel_ports
+
+                    bdk_ocamms_promotion_guard = _kernel_ports.bdk_promotion_guard()[
+                        "bdk_ocamms_promotion_guard"
+                    ]
                     bdk_ocamms_verdict = bdk_ocamms_promotion_guard(
                         workspace, candidate_id,
                         margin=float(params.get("bdk_ocamms_margin") or 0.20),

@@ -16,10 +16,33 @@ from pathlib import Path
 from typing import Any
 
 from partner.adapters.direct_api import chat
-from partner.governance.maturity_gates import assess_sprint24
-from partner.governance.models import now_iso
-from partner.governance.storage import atomic_json, workspace_root
-from partner.governance.evolution_events import append_evolution_event
+
+
+def _governance_tools() -> dict:
+    """Governance helpers arrive through the kernel port (no direct import)."""
+    from partner.kernel import ports
+
+    return ports.governance_tools()
+
+
+def assess_sprint24(*args: Any, **kwargs: Any) -> Any:
+    return _governance_tools()["assess_sprint24"](*args, **kwargs)
+
+
+def now_iso(*args: Any, **kwargs: Any) -> Any:
+    return _governance_tools()["now_iso"](*args, **kwargs)
+
+
+def atomic_json(*args: Any, **kwargs: Any) -> Any:
+    return _governance_tools()["atomic_json"](*args, **kwargs)
+
+
+def workspace_root(*args: Any, **kwargs: Any) -> Any:
+    return _governance_tools()["workspace_root"](*args, **kwargs)
+
+
+def append_evolution_event(*args: Any, **kwargs: Any) -> Any:
+    return _governance_tools()["append_evolution_event"](*args, **kwargs)
 
 
 DENIED_TARGET_PARTS = {

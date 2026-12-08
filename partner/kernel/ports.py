@@ -123,6 +123,51 @@ def application_service(workspace: Any) -> Any:
     return _port("app_service")["service_cls"](workspace)
 
 
+def events_interaction() -> Any:
+    """Event-handler functions used by the application submit pipeline."""
+    return _port("events_interaction")["module"]
+
+
+def api_config_resolver() -> Any:
+    """Return the api.json resolver (adapters capability)."""
+    return _port("api_config")["resolve"]
+
+
+def optional_adapters() -> dict:
+    """Optional third-party adapters discovered by the composition root."""
+    return dict(_port("optional_adapters"))
+
+
+def benchmark_acceptance() -> Any:
+    """Return the benchmark acceptance evaluator (legacy capability)."""
+    return _port("benchmark")["evaluate_run"]
+
+
+def events_llm_utils() -> Any:
+    """Low-level event LLM helpers (legacy benchmark capability)."""
+    return _port("events_llm_utils")["module"]
+
+
+def event_run_log(root: Any, task_id: Any) -> Any:
+    """Return the run-log recorder for one task (runtime capability)."""
+    return _port("run_log")["cls"](root, task_id)
+
+
+def governance_tools() -> dict:
+    """Governance helpers used by the evolution product domain."""
+    return dict(_port("governance_tools"))
+
+
+def decision_handoff() -> dict:
+    """Mind decision-loop hooks used by governance."""
+    return dict(_port("decision_handoff"))
+
+
+def bdk_promotion_guard() -> dict:
+    """BDK promotion guard hooks used by governance/learn flows."""
+    return dict(_port("bdk_promotion_guard"))
+
+
 def project_dir(workspace: Any, project_name: Any) -> Any:
     return _port("projects")["project_dir"](workspace, project_name)
 

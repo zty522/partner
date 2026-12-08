@@ -271,7 +271,11 @@ def assess_production_readiness(workspace: str, *, candidate_id: str,
         # self-loop can drive a self_evolve branch attempt. Failures are non-fatal
         # — the candidate is already on disk; only the routing is best-effort.
         try:
-            from partner.mind.decision_handoff import dispatch_to_decision_loop
+            from partner.kernel import ports as _kernel_ports
+
+            dispatch_to_decision_loop = _kernel_ports.decision_handoff()[
+                "dispatch_to_decision_loop"
+            ]
             dispatch_to_decision_loop(
                 root,
                 instance_id="governance",
