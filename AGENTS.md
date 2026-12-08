@@ -8,10 +8,12 @@ Every human or coding agent working here must follow this file.
 - The web console (`http://<host>:8765/`, served by `partner/web/`) is the only user entry. CLI, QQ bot,
   desktop/TUI shells, social-video publishing and user-visible multi-instance selectors were removed;
   do not add new entry points.
-- Since 2026-12-08 the product is **one process**: the web process serves the chat UI, answers chat
-  messages in background threads (`POST /api/chat`) and hosts the EventFlow workers in-process
-  (deep tasks via `POST /api/submit`). Do not reintroduce a separate runtime process as the default;
-  `scripts/runtime/run_instance_native_runtime.py` is an optional fallback only.
+- Since 2026-12-08 the product separates the **web front end** from **Job execution**: the web
+  process serves the chat/workbench UI and JSON API (chat answers run in background threads), while a
+  separate supervised worker process (`scripts/runtime/run_instance_native_runtime.py` plus N x
+  `python -m partner.runtime.shared_worker`) executes Event Flow Jobs. Restarting or closing the web
+  console never interrupts running Jobs; restarting the workers never interrupts the UI. Do not move
+  Job execution back into the web process as the default (`--with-executor` is a debugging fallback).
 - Start/stop/status with `scripts/runtime/partner_start.sh`, `partner_stop.sh`, `partner_status.sh`;
   boot persistence is crontab `@reboot` + `*/2` health check via `partner_boot.sh` (CPU-3 has no
   working `systemctl --user`). One fixed instance (`01`) runs under one workspace.
