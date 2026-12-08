@@ -1,6 +1,8 @@
 {
-  "kernel_share": 0.1193,
-  "kernel_upward": 39,
+  "kernel_share": 0.1199,
+  "kernel_upward": 37,
+  "kernel_upward_deferred": 45,
+  "kernel_upward_module_level": 0,
   "legacy_edges_total": 65,
   "violations": {
     "application->event_flows": 2,
@@ -17,7 +19,7 @@
     "messaging->application": 1,
     "messaging->events": 1,
     "runtime->adapters": 4,
-    "runtime->application": 3,
+    "runtime->application": 1,
     "runtime->event_flows": 3,
     "runtime->events": 3,
     "runtime->evolution": 2,
@@ -26,5 +28,5 @@
     "runtime->messaging": 2,
     "runtime->projects": 2
   },
-  "violations_total": 51
+  "violations_total": 49
 }

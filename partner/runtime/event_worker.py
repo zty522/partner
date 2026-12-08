@@ -33,11 +33,9 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
-from partner.adapters.adapter import create_adapter
-from partner.application.models import JobRecord
 from partner.event_fabric import EventFlowController, EventFlowStore, EventLedger, EventSummary, EventRunResult, build_catalog
 from partner.event_fabric.runner import EventFlowRunner
-from partner.event_flows import build_flow_registry
+from partner.kernel.jobs import JobRecord
 
 logger = logging.getLogger("partner.runtime.event_worker")
 
@@ -127,12 +125,18 @@ class EventWorker:
         self.root_job_id = str(root_job_id or "")
         self.instance_workspace = self.root / "instances" / self.instance_id
         config = _agent_config(self.root, self.instance_workspace)
-        self.adapter = create_adapter(
+        # Lazy imports keep the kernel import graph acyclic: adapters are a
+        # capability provider and event_flows is a data/flow layer above this
+        # runtime.  Both are resolved at worker start, never at module import.
+        from partner.adapters.adapter import create_adapter as _create_adapter
+        from partner.event_flows import build_flow_registry as _build_flow_registry
+
+        self.adapter = _create_adapter(
             str(config.get("backend") or "hermes"), str(self.instance_workspace),
             model=config.get("model"), provider=config.get("provider"),
         )
         self.catalog = build_catalog(workspace=self.root)
-        self.flows = build_flow_registry(workspace=self.root)
+        self.flows = _build_flow_registry(workspace=self.root)
         self.store = EventFlowStore(self.root)
         self.controller = EventFlowController(self.store)
         self.ledger = EventLedger(self.root)
