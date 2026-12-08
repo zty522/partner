@@ -40,6 +40,40 @@ CONVERSATION_ID_RE = re.compile(r"^conv_[0-9a-f]{12}$")
 _WRITE_LOCK = threading.RLock()
 _ACTIVE: dict[str, threading.Thread] = {}
 
+# Auto-routing: the chat model decides whether a message can be answered
+# directly or must become a bounded work job.  The web layer installs the
+# starter callback so this module stays free of job/orchestrator imports.
+WORK_MARKER = "WORK_REQUIRED"
+ROUTER_INSTRUCTION = (
+    "路由规则：如果这条用户消息只需要你直接回答（闲聊、解释、询问、建议、"
+    "对已有结果做说明），就直接用中文回答，不要提及本规则。"
+    f"如果它需要多步骤执行（查找资料、读取/修改文件、生成报告或简报、"
+    f"检查服务、整理数据、跑测试、研究调研、分析产物），不要尝试回答，"
+    f"只输出一行 {WORK_MARKER}，不要输出其它任何内容。"
+)
+_WORK_STARTER = None
+
+
+def set_work_starter(starter) -> None:
+    """Install the callback that turns a routed message into a work job.
+
+    ``starter(workspace, conversation_id, message_id, user_text) -> job_id``.
+    """
+    global _WORK_STARTER
+    _WORK_STARTER = starter
+
+
+def is_work_marker(answer: str) -> bool:
+    """True only when the reply is exactly the router marker (one line)."""
+    lines = [line.strip() for line in str(answer or "").splitlines() if line.strip()]
+    if not lines:
+        return False
+    first = lines[0].upper().lstrip("\"'`")
+    if not first.startswith(WORK_MARKER):
+        return False
+    rest = first[len(WORK_MARKER):].strip(" \t:.-")
+    return rest == ""
+
 
 # ---------------------------------------------------------------------------
 # ids / paths / time
@@ -164,13 +198,19 @@ def get_conversation(workspace: Path | str, conversation_id: str) -> dict | None
 def public_messages(conversation: dict) -> list[dict]:
     out = []
     for message in conversation.get("messages") or []:
-        out.append({
+        row = {
             "message_id": str(message.get("message_id") or ""),
             "role": "assistant" if message.get("role") == "assistant" else "user",
             "text": str(message.get("text") or ""),
             "ts": str(message.get("ts") or ""),
             "status": str(message.get("status") or "done"),
-        })
+        }
+        extra = message.get("extra")
+        if isinstance(extra, dict):
+            for key in ("kind", "job_id", "artifacts", "progress"):
+                if key in extra:
+                    row[key] = extra[key]
+        out.append(row)
     return out
 
 
@@ -218,7 +258,8 @@ def list_conversations(workspace: Path | str, limit: int = 50) -> list[dict]:
 # ---------------------------------------------------------------------------
 # writing turns
 # ---------------------------------------------------------------------------
-def post_message(*, workspace: Path | str, conversation_id: str, text: str) -> dict:
+def post_message(*, workspace: Path | str, conversation_id: str, text: str,
+                 provider: str = "", auto_route: bool = False) -> dict:
     """Append a user turn, schedule the reply, return immediately."""
     message = str(text or "").strip()
     if not message:
@@ -253,7 +294,8 @@ def post_message(*, workspace: Path | str, conversation_id: str, text: str) -> d
 
     thread = threading.Thread(
         target=_reply_worker,
-        args=(str(Path(workspace).expanduser().resolve()), conversation_id, reply_turn["message_id"]),
+        args=(str(Path(workspace).expanduser().resolve()), conversation_id,
+              reply_turn["message_id"], str(provider or ""), bool(auto_route)),
         name=f"chat-reply-{conversation_id}",
         daemon=True,
     )
@@ -277,7 +319,7 @@ def _new_conversation(workspace: Path | str, conversation_id: str, message: str)
     }
 
 
-def _build_prompt(conversation: dict) -> str:
+def _build_prompt(conversation: dict, auto_route: bool = False) -> str:
     turns: list[str] = []
     history = [m for m in conversation.get("messages") or []
                if m.get("role") in {"user", "assistant"}
@@ -293,16 +335,27 @@ def _build_prompt(conversation: dict) -> str:
     ]
     lines.extend(turns)
     lines.append("")
+    if auto_route:
+        lines.append(f"系统：{ROUTER_INSTRUCTION}")
+        lines.append("")
     lines.append("助手：")
     return "\n".join(lines)
 
 
-def _reply_worker(workspace: str, conversation_id: str, message_id: str) -> None:
+def _last_user_text(conversation: dict) -> str:
+    for message in reversed(conversation.get("messages") or []):
+        if message.get("role") == "user":
+            return str(message.get("text") or "").strip()
+    return ""
+
+
+def _reply_worker(workspace: str, conversation_id: str, message_id: str,
+                  provider: str = "", auto_route: bool = False) -> None:
     try:
         conversation = get_conversation(workspace, conversation_id)
         if not conversation:
             return
-        prompt = _build_prompt(conversation)
+        prompt = _build_prompt(conversation, auto_route=auto_route)
         # Imported inside the worker so tests can monkeypatch
         # ``partner.adapters.direct_api.chat`` and so the web process never
         # pays the import cost on a request thread.
@@ -311,9 +364,21 @@ def _reply_worker(workspace: str, conversation_id: str, message_id: str) -> None
             prompt,
             max_tokens=MAX_REPLY_TOKENS,
             purpose="chat",
+            provider=str(provider or ""),
             workspace=workspace,
         )
         answer_text = str(answer or "").strip()
+        if auto_route and is_work_marker(answer_text):
+            starter = _WORK_STARTER
+            if starter is not None:
+                try:
+                    starter(workspace, conversation_id, message_id,
+                            _last_user_text(conversation))
+                except Exception:  # noqa: BLE001 - job submission failure
+                    logger.exception("chat: work starter failed for %s", conversation_id)
+                    _finish(workspace, conversation_id, message_id,
+                            "抱歉，这个任务没能启动，请稍后重试。", "error")
+                return
         if answer_text:
             _finish(workspace, conversation_id, message_id, answer_text, "done")
         else:
@@ -352,6 +417,102 @@ def _finish(workspace: str, conversation_id: str, message_id: str,
         _write(path, conversation)
 
 
+def append_exchange(*, workspace: Path | str, conversation_id: str,
+                    user_text: str, assistant_text: str,
+                    assistant_status: str = "done",
+                    assistant_extra: dict | None = None) -> dict:
+    """Append one user turn plus an already-resolved assistant turn.
+
+    Used by the work path: the assistant bubble is created immediately with
+    ``kind="work"`` metadata and rewritten later when the job finishes.
+    """
+    message = str(user_text or "").strip()
+    if not message:
+        raise ValueError("message is required")
+    conversation_id = str(conversation_id or "").strip()
+    if conversation_id and not valid_conversation_id(conversation_id):
+        raise ValueError("invalid conversation_id")
+    with _WRITE_LOCK:
+        if conversation_id:
+            path = _conversation_path(workspace, conversation_id)
+            conversation = _read(path)
+            if conversation is None:
+                conversation = _new_conversation(workspace, conversation_id, message)
+        else:
+            conversation_id = new_conversation_id()
+            path = _conversation_path(workspace, conversation_id)
+            conversation = _new_conversation(workspace, conversation_id, message)
+        now = _now()
+        user_turn = {
+            "message_id": _message_id(), "role": "user", "text": message,
+            "ts": now, "status": "done",
+        }
+        reply_turn = {
+            "message_id": _message_id(), "role": "assistant",
+            "text": str(assistant_text or ""), "ts": now,
+            "status": str(assistant_status or "done"),
+        }
+        if isinstance(assistant_extra, dict) and assistant_extra:
+            reply_turn["extra"] = dict(assistant_extra)
+        conversation["messages"].append(user_turn)
+        conversation["messages"].append(reply_turn)
+        conversation["updated_at"] = now
+        _write(path, conversation)
+    return {
+        "conversation_id": conversation_id,
+        "message_id": reply_turn["message_id"],
+        "status": reply_turn["status"],
+    }
+
+
+def update_message(*, workspace: Path | str, conversation_id: str,
+                   message_id: str, text: str | None = None,
+                   status: str | None = None,
+                   extra: dict | None = None) -> dict | None:
+    """Rewrite one assistant message in place (idempotent; returns public row)."""
+    if not valid_conversation_id(conversation_id):
+        return None
+    path = _conversation_path(workspace, conversation_id)
+    with _WRITE_LOCK:
+        conversation = _read(path)
+        if conversation is None:
+            return None
+        found = None
+        for message in conversation.get("messages") or []:
+            if message.get("message_id") != message_id:
+                continue
+            if text is not None:
+                message["text"] = str(text)
+            if status is not None:
+                message["status"] = str(status)
+            if isinstance(extra, dict):
+                merged = dict(message.get("extra") or {})
+                merged.update(extra)
+                message["extra"] = merged
+            message["ts"] = _now()
+            found = message
+            break
+        if found is None:
+            return None
+        conversation["updated_at"] = _now()
+        _write(path, conversation)
+    public = public_messages({"messages": [found]})[0]
+    return public
+
+
+def find_message(workspace: Path | str, conversation_id: str,
+                 message_id: str) -> dict | None:
+    if not valid_conversation_id(conversation_id):
+        return None
+    conversation = get_conversation(workspace, conversation_id)
+    if not conversation:
+        return None
+    for message in conversation.get("messages") or []:
+        if message.get("message_id") == message_id:
+            return message
+    return None
+
+
 def has_active_reply(conversation_id: str) -> bool:
     return str(conversation_id or "") in _ACTIVE
 
@@ -365,8 +526,10 @@ def join_active_replies(timeout: float = 10.0) -> None:
 
 
 __all__ = [
-    "SYSTEM_PROMPT", "MAX_REPLY_TOKENS", "new_conversation_id",
-    "valid_conversation_id", "get_conversation", "list_conversations",
-    "post_message", "public_conversation", "public_messages",
+    "SYSTEM_PROMPT", "MAX_REPLY_TOKENS", "WORK_MARKER", "ROUTER_INSTRUCTION",
+    "new_conversation_id", "valid_conversation_id", "get_conversation",
+    "list_conversations", "post_message", "public_conversation",
+    "public_messages", "append_exchange", "update_message", "find_message",
+    "set_work_starter", "is_work_marker",
     "join_active_replies", "has_active_reply", "conversations_root",
 ]

@@ -1,8 +1,19 @@
-// Shared view registry.  The console is now two surfaces only: the chat
-// home page and a single scrolling "管理" page.  The old seven pages are
-// intentionally unreachable from the UI.
-export type View = "chat" | "manage";
+// The console has exactly two pages now: the chat page (/) and the
+// workbench (/work).  Both are real URLs handled by the server with the same
+// index.html; switching between them uses history.pushState so the page never
+// reloads.
 
-export function viewLabel(view: View): string {
-  return view === "manage" ? "管理" : "对话";
+export type Page = "chat" | "work";
+
+export function pageFromPath(pathname: string): Page {
+  const value = String(pathname || "").replace(/\/+$/, "");
+  return value === "/work" ? "work" : "chat";
+}
+
+export function pathForPage(page: Page): string {
+  return page === "work" ? "/work" : "/";
+}
+
+export function pageLabel(page: Page): string {
+  return page === "work" ? "工作台" : "对话";
 }

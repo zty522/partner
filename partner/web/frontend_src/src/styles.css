@@ -1030,3 +1030,164 @@ a.link-btn { color: var(--accent); }
   .work-card { width: 100%; }
 }
 
+/* ================================================================== */
+/* Two-page console: top navigation, model picker, rich text, workbench */
+/* ================================================================== */
+
+.topnav {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  padding: 3px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface-soft);
+}
+.topnav a {
+  padding: 5px 13px;
+  border-radius: 999px;
+  color: var(--muted);
+  font-size: 12.5px;
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.topnav a:hover { color: var(--accent-strong); background: var(--surface); }
+.topnav a.active { color: var(--accent-strong); background: var(--surface); box-shadow: var(--shadow-sm); }
+
+.model-picker { display: inline-flex; align-items: center; gap: 7px; min-width: 0; }
+.model-picker > span { color: var(--faint); font-size: 11.5px; white-space: nowrap; }
+.model-picker select { padding: 5px 8px; border-radius: 8px; font-size: 12px; background: var(--surface); max-width: 200px; }
+.model-picker small { color: var(--faint); font-size: 11px; line-height: 1.5; }
+
+.rich-text { display: grid; gap: 5px; min-width: 0; }
+.rich-text p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.rich-text a { color: var(--accent); font-weight: 600; text-decoration: none; overflow-wrap: anywhere; }
+.rich-text a:hover { text-decoration: underline; }
+.bubble .rich-text { font-size: inherit; line-height: inherit; }
+.bubble .rich-text p { white-space: pre-wrap; }
+
+.auto-chip {
+  padding: 5px 10px;
+  border: 1px solid var(--accent-border);
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent-strong) !important;
+  font-size: 11.5px;
+  font-weight: 600;
+}
+.chat-empty-hints .auto-chip { border-color: var(--accent-border); background: var(--accent-soft); }
+.chat-new-btn { font-size: 12.5px; }
+
+/* --- chat work bubble -------------------------------------------------- */
+.work-card.running { background: #fdfdff; }
+.work-auto-note {
+  padding: 2px 7px;
+  border: 1px dashed var(--accent-border);
+  border-radius: 999px;
+  color: var(--accent-strong);
+  background: var(--accent-soft);
+  font-size: 10.5px;
+  font-weight: 600;
+}
+.work-open { margin-left: auto; font-size: 12px; white-space: nowrap; }
+.work-progress { display: flex; align-items: center; gap: 8px; color: var(--text-2); font-size: 12.5px; }
+.work-hint { color: var(--faint); font-size: 11.5px; }
+.work-summary { font-size: 12.5px; }
+.work-artifacts {
+  display: grid;
+  gap: 6px;
+  justify-items: start;
+  padding-top: 8px;
+  border-top: 1px dashed var(--border);
+}
+.work-artifacts-title { color: var(--faint); font-size: 11.5px; font-weight: 650; }
+.work-artifact { font-size: 12px; padding: 6px 10px; max-width: 100%; overflow-wrap: anywhere; text-align: left; }
+
+/* --- workbench --------------------------------------------------------- */
+.work-head { align-items: flex-start; justify-content: space-between; gap: 14px; flex-wrap: wrap; }
+.work-head-copy { min-width: 0; }
+.work-head-copy p { max-width: 760px; margin-top: 4px; color: var(--muted); font-size: 12.5px; line-height: 1.65; }
+.work-model-picker { flex-direction: column; align-items: flex-start; gap: 4px; }
+
+.service-models { margin-top: 14px; display: grid; gap: 8px; }
+.model-catalog { display: flex; flex-wrap: wrap; gap: 8px; }
+.model-catalog-item {
+  padding: 4px 10px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 11.5px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+.model-catalog-item.is-default {
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+  font-weight: 650;
+}
+.model-catalog-item.is-reserve { border-style: dashed; color: var(--faint); }
+
+.job-row { cursor: pointer; }
+.job-row td { transition: background 0.12s ease; }
+.job-title { color: var(--text); font-size: 12.5px; line-height: 1.45; }
+
+.result-panel {
+  display: grid;
+  gap: 11px;
+  padding: 13px 14px;
+  border-top: 1px dashed var(--border);
+  background: #fcfdff;
+}
+.result-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; font-size: 12px; }
+.result-meta .ghost { padding: 5px 10px; font-size: 12px; }
+.result-section { display: grid; gap: 6px; }
+.result-section-title { color: var(--faint); font-size: 11.5px; font-weight: 650; letter-spacing: 0.02em; }
+.result-request {
+  padding: 8px 11px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--text-2);
+  font-size: 12.5px;
+  line-height: 1.65;
+  white-space: pre-wrap;
+}
+.result-summary {
+  max-height: 360px;
+  overflow: auto;
+  padding: 9px 11px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--text-2);
+  font-size: 13px;
+  line-height: 1.7;
+}
+.result-artifacts { display: flex; flex-wrap: wrap; gap: 8px; }
+.result-artifacts .artifact-download { max-width: 100%; overflow-wrap: anywhere; text-align: left; }
+
+@media (max-width: 760px) {
+  .job-table th:nth-child(2), .job-table td:nth-child(2) { display: table-cell; }
+  .job-table th:nth-child(3), .job-table td:nth-child(3),
+  .job-table th:nth-child(4), .job-table td:nth-child(4),
+  .job-table th:nth-child(6), .job-table td:nth-child(6) { display: none; }
+  .work-head { flex-direction: column; align-items: flex-start; }
+  .work-model-picker { width: 100%; }
+  .work-model-picker select { max-width: none; width: 100%; }
+  .topnav a { padding: 5px 10px; font-size: 12px; }
+  .chat-header { height: auto; min-height: 56px; padding: 8px 12px; }
+  .chat-header .topnav a { padding: 4px 9px; font-size: 11.5px; }
+  .chat-new-btn { display: none; }
+  .result-summary { max-height: none; }
+  .page-head { align-items: flex-start; }
+}
+
+@media (max-width: 480px) {
+  .topbar { padding: 8px 12px; gap: 8px; }
+  .header-title small { display: none; }
+  .work-artifact { width: 100%; }
+  .result-panel { padding: 10px 2px; }
+}
+

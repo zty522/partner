@@ -1,28 +1,75 @@
 import { useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import { api, Subject } from "../lib/api";
+import { pageLabel, pathForPage } from "../lib/views";
+import type { Page } from "../lib/views";
 
 export interface AuthState {
   csrf?: string;
   subject?: Subject;
 }
 
-function Brand({ withSub = true }: { withSub?: boolean }) {
+function Brand({ onNavigate }: { onNavigate?: (page: Page) => void }) {
   return (
-    <a className="topbar-brand" href="/" onClick={(event) => event.preventDefault()}>
+    <a
+      className="topbar-brand"
+      href="/"
+      onClick={(event) => {
+        event.preventDefault();
+        onNavigate?.("chat");
+      }}
+    >
       <span className="brand-mark">P</span>
       <span>
         <span className="topbar-name">Partner</span>
-        {withSub && <span className="topbar-sub">研究工作台</span>}
+        <span className="topbar-sub">研究工作台</span>
       </span>
     </a>
   );
 }
 
-export function TopBar({ auth, children }: { auth: AuthState; children?: ReactNode }) {
+export function PageNav({
+  page,
+  onNavigate,
+}: {
+  page: Page;
+  onNavigate: (page: Page) => void;
+}) {
+  return (
+    <nav className="topnav" aria-label="页面导航">
+      {(["chat", "work"] as Page[]).map((item) => (
+        <a
+          key={item}
+          className={page === item ? "active" : ""}
+          href={pathForPage(item)}
+          aria-current={page === item ? "page" : undefined}
+          onClick={(event) => {
+            event.preventDefault();
+            onNavigate(item);
+          }}
+        >
+          {pageLabel(item)}
+        </a>
+      ))}
+    </nav>
+  );
+}
+
+export function TopBar({
+  auth,
+  page,
+  onNavigate,
+  children,
+}: {
+  auth: AuthState;
+  page?: Page;
+  onNavigate?: (page: Page) => void;
+  children?: ReactNode;
+}) {
   return (
     <header className="topbar">
-      <Brand />
+      <Brand onNavigate={onNavigate} />
+      {page && onNavigate ? <PageNav page={page} onNavigate={onNavigate} /> : null}
       <div className="topbar-right">
         {children}
         {auth.subject && (

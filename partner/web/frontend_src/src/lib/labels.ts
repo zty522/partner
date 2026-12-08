@@ -97,6 +97,15 @@ export function truncate(text: string | null | undefined, max = 60): string {
   return value.length > max ? value.slice(0, max) + "…" : value;
 }
 
+export function formatElapsed(seconds: number | null | undefined): string {
+  const total = Math.max(0, Math.round(Number(seconds) || 0));
+  if (total < 60) return `${total} 秒`;
+  const minutes = Math.floor(total / 60);
+  if (minutes < 60) return `${minutes} 分 ${String(total % 60).padStart(2, "0")} 秒`;
+  const hours = Math.floor(minutes / 60);
+  return `${hours} 小时 ${String(minutes % 60).padStart(2, "0")} 分`;
+}
+
 export function modeLabel(mode: string | null | undefined): string {
   const key = String(mode || "").trim();
   if (!key) return "—";

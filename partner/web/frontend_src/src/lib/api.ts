@@ -226,6 +226,86 @@ export interface JobMessage {
   text: string;
 }
 
+// --- Auto-routed turn surface (/api/turn + /api/chat/<conv>) ---------------
+// One message in, either a direct answer or a bounded work job.  The same
+// conversation endpoint is the only polling entry point for both.
+export interface ModelOption {
+  id: string;
+  model: string;
+  provider: string;
+  label: string;
+  default?: boolean;
+}
+
+export interface ModelCatalog {
+  models: ModelOption[];
+  default: string;
+}
+
+export interface TurnArtifactRef {
+  artifact_id: string;
+  name: string;
+  kind?: string;
+  path?: string;
+  size_bytes?: number;
+  download_url: string;
+}
+
+export interface TurnProgress {
+  status?: string;
+  current_event_id?: string | null;
+  elapsed_seconds?: number | null;
+}
+
+export interface TurnMessage {
+  message_id: string;
+  role: string;
+  text: string;
+  ts?: string | number | null;
+  status?: string | null;
+  // Present only on work bubbles.
+  kind?: string | null;
+  job_id?: string | null;
+  artifacts?: TurnArtifactRef[] | null;
+  progress?: TurnProgress | null;
+}
+
+export interface TurnConversation {
+  conversation_id: string;
+  title?: string;
+  created_at?: string | number | null;
+  updated_at?: string | number | null;
+  messages: TurnMessage[];
+}
+
+export interface TurnResult {
+  conversation_id: string;
+  message_id: string;
+  status: string;
+  model?: string;
+}
+
+export interface WorkResultArtifact {
+  artifact_id: string;
+  name: string;
+  kind?: string;
+  path?: string;
+  size_bytes?: number;
+  download_url: string;
+}
+
+export interface WorkResult {
+  job_id: string;
+  status: string;
+  title?: string;
+  request?: string;
+  error?: string;
+  current_event_id?: string;
+  elapsed_seconds?: number;
+  summary?: string;
+  artifacts: WorkResultArtifact[];
+}
+
 async function request<T = any>(path: string, init: RequestInit = {}): Promise<T> {
   const resp = await fetch(path, {
     credentials: "include",
@@ -346,5 +426,38 @@ export const api = {
   },
   async getChat(conversation_id: string): Promise<{ conversation_id: string; messages: ChatMessage[] }> {
     return request("/api/chat/" + encodeURIComponent(conversation_id));
+  },
+  // --- Auto-routed turn surface --------------------------------------------
+  async models(): Promise<ModelCatalog> {
+    return request("/api/models");
+  },
+  async postTurn(
+    body: { message: string; conversation_id?: string; model?: string },
+    csrf: string,
+  ): Promise<TurnResult> {
+    return request("/api/turn", {
+      method: "POST",
+      headers: { "X-CSRF": csrf },
+      body: JSON.stringify(body),
+    });
+  },
+  async getTurnConversation(conversation_id: string): Promise<TurnConversation> {
+    return request("/api/chat/" + encodeURIComponent(conversation_id));
+  },
+  // Fallback finalize for a bubble that is stuck on running while its job is
+  // already terminal (e.g. the in-process monitor thread died with a restart).
+  async finalizeTurn(
+    conversation_id: string,
+    message_id: string,
+    csrf: string,
+  ): Promise<{ status: string; message?: TurnMessage }> {
+    return request("/api/turn/finalize", {
+      method: "POST",
+      headers: { "X-CSRF": csrf },
+      body: JSON.stringify({ conversation_id, message_id }),
+    });
+  },
+  async workResult(job_id: string): Promise<WorkResult> {
+    return request("/api/work/" + encodeURIComponent(job_id) + "/result");
   },
 };

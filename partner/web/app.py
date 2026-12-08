@@ -31,12 +31,18 @@ def create_app(*, workspace_root: str | None = None) -> Any:
     from partner.web.auth import install_auth
     from partner.web.api import register_api_routes
     from partner.web.job_views import register_job_views
+    from partner.web.turn import register_turn_routes
     install_auth(app)
     register_api_routes(app)
     register_job_views(app)
+    register_turn_routes(app)
 
     @app.get("/")
     def root():
+        return app.send_static_file("index.html")
+
+    @app.get("/work")
+    def work_page():
         return app.send_static_file("index.html")
 
     @app.get("/healthz")
