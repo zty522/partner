@@ -1,0 +1,72 @@
+{
+  "name": "flow_catalog_runner",
+  "version": "1.0.0",
+  "kind": "flow",
+  "summary": "Event Flow 目录组件：列出/描述真实 flow 定义并生成干跑执行计划，直接真跑会被拒绝。",
+  "api_version": 1,
+  "entrypoint": "component.py:build",
+  "docs": "README.md",
+  "provides": {
+    "flow": "flow_catalog_runner@1"
+  },
+  "requires": {
+    "flow": "^1"
+  },
+  "inputs": {
+    "type": "object",
+    "description": "list/describe/run 的输入",
+    "properties": {
+      "name": {
+        "type": "string",
+        "description": "flow 名称，例如 project_iteration"
+      },
+      "dry_run": {
+        "type": "boolean",
+        "description": "是否只生成执行计划（必须为 true）"
+      }
+    },
+    "additionalProperties": false
+  },
+  "outputs": {
+    "type": "object",
+    "description": "flow 目录信息或干跑计划",
+    "properties": {
+      "ok": {
+        "type": "boolean"
+      },
+      "name": {
+        "type": "string"
+      },
+      "version": {
+        "type": "string"
+      },
+      "node_count": {
+        "type": "integer"
+      },
+      "entry_nodes": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "node_sequence": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "estimated_events": {
+        "type": "integer"
+      },
+      "reason": {
+        "type": "string"
+      }
+    },
+    "required": ["ok"],
+    "additionalProperties": true
+  },
+  "emits": ["component/flow_catalog_runner/planned"],
+  "tags": ["component", "sample", "flow", "dry-run"],
+  "owner": "partner",
+  "enabled": true
+}

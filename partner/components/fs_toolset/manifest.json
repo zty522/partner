@@ -1,0 +1,62 @@
+{
+  "name": "fs_toolset",
+  "version": "1.0.0",
+  "kind": "tool",
+  "summary": "只读文件工具集组件：暴露 fs_read/fs_list，写类工具一律拒绝并说明理由。",
+  "api_version": 1,
+  "entrypoint": "component.py:build",
+  "docs": "README.md",
+  "provides": {
+    "tool": "fs_toolset@1"
+  },
+  "requires": {
+    "fs": "^1",
+    "shell": "^1"
+  },
+  "inputs": {
+    "type": "object",
+    "description": "execute(name, arguments) 的参数",
+    "properties": {
+      "name": {
+        "type": "string",
+        "description": "工具名，仅允许 fs_read / fs_list"
+      },
+      "arguments": {
+        "type": "object",
+        "description": "工具参数，例如 {\"path\": \".\"}"
+      }
+    },
+    "required": ["name"],
+    "additionalProperties": false
+  },
+  "outputs": {
+    "type": "object",
+    "description": "工具执行结果",
+    "properties": {
+      "ok": {
+        "type": "boolean"
+      },
+      "tool": {
+        "type": "string"
+      },
+      "call_id": {
+        "type": "string"
+      },
+      "text": {
+        "type": "string"
+      },
+      "meta": {
+        "type": "object"
+      },
+      "error": {
+        "type": "string"
+      }
+    },
+    "required": ["ok", "tool"],
+    "additionalProperties": true
+  },
+  "emits": ["component/fs_toolset/executed"],
+  "tags": ["component", "sample", "tool", "fs", "read-only"],
+  "owner": "partner",
+  "enabled": true
+}
