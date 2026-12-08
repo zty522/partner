@@ -1,0 +1,30 @@
+{
+  "name": "memory_store",
+  "version": "1.0.0",
+  "kind": "capability",
+  "summary": "记忆能力组件：包装 EventMemory，提供按项目/查询召回记忆、追加语义笔记与记忆使用效果回写。",
+  "api_version": 1,
+  "entrypoint": "component.py:build",
+  "docs": "README.md",
+  "provides": {
+    "memory": "event-memory@1"
+  },
+  "requires": {},
+  "inputs": {
+    "type": "object",
+    "properties": {
+      "query": {"type": "string"},
+      "limit": {"type": "integer"}
+    }
+  },
+  "outputs": {
+    "type": "object",
+    "properties": {
+      "notes": {"type": "array"}
+    }
+  },
+  "emits": ["memory/recall", "memory/append"],
+  "tags": ["memory", "capability"],
+  "owner": "partner",
+  "enabled": true
+}

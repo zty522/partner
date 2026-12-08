@@ -1,0 +1,29 @@
+{
+  "name": "storage_index",
+  "version": "1.0.0",
+  "kind": "storage",
+  "summary": "存储能力组件：把 SQLite 索引层的 job/产物查询包装成只读组件接口，供 kernel 与自进化按需查询。",
+  "api_version": 1,
+  "entrypoint": "component.py:build",
+  "docs": "README.md",
+  "provides": {
+    "storage": "indexed@1"
+  },
+  "requires": {},
+  "inputs": {
+    "type": "object",
+    "properties": {
+      "limit": {"type": "integer"}
+    }
+  },
+  "outputs": {
+    "type": "object",
+    "properties": {
+      "jobs": {"type": "array"}
+    }
+  },
+  "emits": ["storage/query"],
+  "tags": ["storage", "index", "capability"],
+  "owner": "partner",
+  "enabled": true
+}
