@@ -1,7 +1,7 @@
 {
-  "kernel_share": 0.1207,
-  "kernel_upward": 29,
-  "kernel_upward_deferred": 30,
+  "kernel_share": 0.1208,
+  "kernel_upward": 25,
+  "kernel_upward_deferred": 26,
   "kernel_upward_module_level": 0,
   "legacy_edges_total": 65,
   "violations": {
@@ -10,7 +10,6 @@
     "event_fabric->event_flows": 1,
     "event_fabric->events": 2,
     "event_fabric->governance": 1,
-    "event_fabric->index": 4,
     "event_fabric->memory": 1,
     "events->event_flows": 4,
     "events->web": 1,
@@ -28,5 +27,5 @@
     "runtime->messaging": 2,
     "runtime->projects": 2
   },
-  "violations_total": 41
+  "violations_total": 37
 }
