@@ -1,0 +1,6 @@
+{
+  "schema_version": 1,
+  "note": "Frozen projection of existing project metrics; source paths and hashes are recorded by the v5 corpus audit.",
+  "lctsc_unet": {"patient_macro_dice": 0.7906601708569979, "source": "/mnt/e/work/projects/lung_digital_twin/results/u-net_study/lctsc/evaluation_test/metrics.json"},
+  "echonet_unet": {"patient_macro_dice": 0.9240155810458563, "source": "/mnt/e/work/projects/lung_digital_twin/results/u-net_study/echonet/evaluation_test/metrics.json"}
+}

@@ -1,0 +1,89 @@
+{
+  "schema_version": "2.0",
+  "status": "design_baseline",
+  "root": "~/partner/benchmark/studies/expected_runs/v2",
+  "file_count": 16,
+  "total_bytes": 2452838,
+  "files": [
+    {
+      "path": "ACCEPTANCE_MATRIX.md",
+      "bytes": 1612,
+      "sha256": "188f5840b9f7e8aa99c2c1acb5578f2d4d3d924cbd8dafb3023df07afe271311"
+    },
+    {
+      "path": "CHANGELOG.md",
+      "bytes": 565,
+      "sha256": "1280db85b236917b44c217794318a36763b75e3a76008f96922f3a9a0de83b03"
+    },
+    {
+      "path": "EXPECTED_EFFECT_SPEC.md",
+      "bytes": 5233,
+      "sha256": "1546c78667bc832d74049a7b7784cdeac5cbc2fa21634779b79a7e1c514ba9a7"
+    },
+    {
+      "path": "README.md",
+      "bytes": 1888,
+      "sha256": "9818b8ad7d8ff95dc25977e5cbb13dbb87c4c9a6ac5eb091f5a263c39f6dc1b8"
+    },
+    {
+      "path": "acceptance_checklist.json",
+      "bytes": 694,
+      "sha256": "9a628fd5677bb3f5a0978029d02c19c540b69b384d40dec74c324679fd993df5"
+    },
+    {
+      "path": "assets/dynamic_event_flow.png",
+      "bytes": 696057,
+      "sha256": "fc9d15fdfee9e95ca4e5edd10669a2d655e2abbb459ca852219eb6f6f36f6e25"
+    },
+    {
+      "path": "assets/dynamic_event_flow.svg",
+      "bytes": 262209,
+      "sha256": "065b9a61c3a4a85f0c3803f9ff500df562043e6e95d9cdd2e8b8a6e3960a52b6"
+    },
+    {
+      "path": "assets/pdf_preview_montage.jpg",
+      "bytes": 293838,
+      "sha256": "9173189f61ee4bf00b473cd26b51cf8ee7791e4a22e54279e8a7671471313ed9"
+    },
+    {
+      "path": "assets/research_iteration.png",
+      "bytes": 120640,
+      "sha256": "22b25c5930fd7119c5647b01e4b269efa00d6306a13c6d95256f14d2438f1580"
+    },
+    {
+      "path": "assets/target_group_effect.png",
+      "bytes": 60190,
+      "sha256": "442bb96740622587a2462c5d1ebeb3f244656c0207de1a199b51194d0f7be163"
+    },
+    {
+      "path": "build_assets.py",
+      "bytes": 7459,
+      "sha256": "28623b4f0033202f42c494b28b689a88957c3c9aeac096173d210cd997edd422"
+    },
+    {
+      "path": "expected_message_log.jsonl",
+      "bytes": 3093,
+      "sha256": "aebd712e34395a9a726a4d255c69423f6f6cfd115e82378356fc4cadbf7aac20"
+    },
+    {
+      "path": "expected_message_log.md",
+      "bytes": 2890,
+      "sha256": "c1a3f18c9e993cf2cbe5bc586fd72bf8ac9b8dd3c7e4264e5326239acad2852d"
+    },
+    {
+      "path": "expected_report.pdf",
+      "bytes": 972409,
+      "sha256": "9e6a232799d475743ea29cde0fca8faff0866e0dfb2c90845e0f89dea25fcf06"
+    },
+    {
+      "path": "expected_report_source.html",
+      "bytes": 12648,
+      "sha256": "edbfaba62740a9585bfb58dc1671ee85e2ddc50634a724a6b2fde4719c8619bd"
+    },
+    {
+      "path": "web/index.html",
+      "bytes": 11413,
+      "sha256": "ebbdb753ab3168a1fab48ae6683221763a4fa9cfe2da57ddda38b353cdbcd448"
+    }
+  ]
+}

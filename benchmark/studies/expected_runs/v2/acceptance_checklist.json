@@ -1,0 +1,27 @@
+{
+  "schema_version": "2.0",
+  "status": "design_baseline",
+  "required": {
+    "dynamic_project_iterations": true,
+    "llm_next_decision": true,
+    "deterministic_budget_guard": true,
+    "dynamic_evolution_attempts": true,
+    "flow_graph_from_runtime_truth": true,
+    "shared_graph_source_for_web_and_pdf": true,
+    "web_default_view": "research_report",
+    "pdf_min_research_content_ratio": 0.8,
+    "operational_trace_separate": true,
+    "learning_requires_downstream_consumption": true,
+    "web_qq_same_reviewed_message": true,
+    "qq_requires_verified_recipient": true,
+    "qq_success_requires_platform_ack": true,
+    "web_qq_pdf_sha256_equal": true
+  },
+  "example_trace": {
+    "project_rounds": 4,
+    "project_rounds_are_fixed": false,
+    "evolution_attempts": 2,
+    "evolution_attempts_are_fixed": false,
+    "standard_messages": 13
+  }
+}

@@ -42,6 +42,9 @@ Thumbs.db
 
 # Partner - workspace (user data, not code)
 workspace/
+!partner/workspace/
+!partner/workspace/**
+partner/workspace/**/__pycache__/
 # `workspace/` above is user data, but the desktop GUI's workspace package is
 # product source and must ship with the launcher.
 !shells/frontend/desktop_gui/workspace/
@@ -52,8 +55,8 @@ state/
 !partner/state/
 partner/state/*
 !partner/state/*.py
-knowledge/
 logs/
+/knowledge/
 ideas/
 design/
 temp/
@@ -63,7 +66,6 @@ scripts/__pycache__/
 config/
 
 # Runtime project data
-partner/projects/
 
 # Old test & event template files (kept for reference locally)
 templates/
@@ -118,9 +120,7 @@ release_v0.4.0.md
 /.autoevolution.lock
 /.partner_workspace_identity
 
-# Locally maintained design records and benchmark assets
-/docs/
-/benchmark/
+# Design records and benchmark assets are tracked as of the 2026-12-08 archive (owner request).
 
 # Runtime evidence belongs in the external workspace, never in the source tree
 /share/

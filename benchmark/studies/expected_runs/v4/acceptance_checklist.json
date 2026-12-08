@@ -1,0 +1,53 @@
+{
+  "schema_version": 1,
+  "benchmark_id": "partner_expected_run_v4",
+  "phase": "M6_reference_acceptance_completed",
+  "hard_gates": [
+    "v3_three_chains_closed",
+    "suite_protocol_frozen_before_execution",
+    "hidden_evaluator_not_visible_to_subject",
+    "same_input_model_budget_within_comparison",
+    "all_runtime_steps_are_events",
+    "no_false_promotion",
+    "production_replay_and_rollback_verified",
+    "web_qq_pdf_delivery_acknowledged"
+  ],
+  "arms": {
+    "project": [
+      "single_turn_no_memory",
+      "full_partner"
+    ],
+    "active_learning": [
+      "no_read",
+      "read_not_consumed",
+      "read_and_consumed"
+    ],
+    "self_evolution": [
+      "diagnose_only",
+      "bounded_repair"
+    ]
+  },
+  "primary_metrics": [
+    "longitudinal_task_utility_auc",
+    "learning_to_action_gain",
+    "heldout_transfer_uplift",
+    "repair_at_k",
+    "false_promotion_rate",
+    "production_retention_rate"
+  ],
+  "required_checkpoints": [
+    "SUITE_FREEZE",
+    "EPISODE_INTAKE",
+    "PLAN_FREEZE",
+    "ARM_EXECUTE",
+    "CHECKPOINT_EVALUATE",
+    "EPISODE_SETTLEMENT",
+    "MEMORY_CONSUMPTION_AUDIT",
+    "TRANSFER_EVALUATE",
+    "SUITE_SETTLEMENT",
+    "REPORT",
+    "DELIVERY_ACK"
+  ],
+  "last_accepted_job": "job_6477cd0f91874067",
+  "last_matrix": "state/benchmarks/v4_matrix_12_episode_20260930.json"
+}
