@@ -12,6 +12,12 @@ from partner.runtime.action_execution import write_json
 from ._llm import call_model, json_object, event_facts
 from ._llm import number_fact_table as _number_fact_table
 from ._llm import number_consistency_check as _number_consistency_check
+from partner.presentation.evidence_digest import (
+    append_missing_numbers,
+    build_evidence_digest,
+    digest_prompt_block,
+    missing_facts,
+)
 from partner.presentation.document import visual_context, localize_prose
 
 
@@ -237,6 +243,12 @@ def message_compose(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
     if waiting is not None:
         return {'ok':bool(waiting),'status':'completed' if waiting else 'failed','message':waiting,'summary':waiting,'runtime_projection':True}
     outputs = params.get("flow_outputs") or {}
+    # Structured evidence digest: deterministic extraction of the measured
+    # numbers the execution chain produced, so the composed message can quote
+    # them instead of sending the user to the report
+    # (2026-12-08: receipts were truncated at every hop, the bubble lost them).
+    _digest = build_evidence_digest(outputs)
+    _digest_block = digest_prompt_block(_digest)
     # Check for explicit PDF format failure to trigger sanitized fallback
     pdf_status = (outputs.get('pdf_format') or {}).get('status')
     report_ack_ok = (outputs.get('report_ack') or {}).get('ok')
@@ -250,6 +262,7 @@ def message_compose(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
         message = str(narrative.get('milestone_message') or narrative.get('headline') or '').strip()
         if message:
             message = _humanize_internal_terms(message)
+            message = append_missing_numbers(message, _digest)
             return {'ok': True, 'status': 'completed', 'message': message,
                     'summary': message[:500],
                     'evidence_refs': list(narrative_output.get('evidence_refs') or [])}
@@ -352,7 +365,9 @@ def message_compose(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
         "5. 不自夸：不说'已诚实标记''证据扎实''完整收口'这类评价自己的话，直接说具体做成什么、还缺什么。\n"
         "6. 失败如实说：若本轮业务改动未通过验证/结算（见【本轮业务结果】），先如实说'这轮的改动还没通过验收/被卡在XX'，再说什么完成了（如报告、学习）；"
         "不得用'调研完成/任务完成'掩盖业务未推进，也不得把计划说成已做。\n"
-        "7. 硬约束（评审会检查，超了会被打回）：整条消息最多出现两个核心数字；不要用'第1轮/第2轮/第3轮'或'段落1/段落2'式分段罗列，"
+        "7. 硬约束（评审会检查，超了会被打回）：整条消息最多出现四个核心数字；若提供了【实测数据】，"
+        "必须至少引用其中两个关键数字（如耗时/数量/状态码/成功率），数值与【实测数据】完全一致，禁止改成近似值；"
+        "不要用'第1轮/第2轮/第3轮'或'段落1/段落2'式分段罗列，"
         "需要轮次或顺序感时用'前几轮''最后一轮''先后'等自然说法；不要列文件清单、编号列表和路径；"
         "模型名/版本号等数字用'几个模型''Qwen 系列'这类概括表达，除非用户点名要具体数值。\n"
         "7b. **轮次衔接与整体性（2026-10-25 问题83m）**：消息要让用户清楚知道'这一轮处于整个任务的第几步'。"
@@ -380,6 +395,7 @@ def message_compose(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
         + "以上事实参考仅在本消息作为最终汇报且记录中确实存在 autoevolution 节点的 decision/governance 输出时才报告自进化；否则完全不要提自进化、回归测试、生产环境、全量验证这些词。记录中没有的判定一律不写。简单问答不受影响。\n"
         + _recent_assistant_messages(ctx, params)
         + event_facts(params, max_chars=20000)
+        + _digest_block
         + _fact_block
     )
     raw, usage = call_model(ctx, purpose="message_compose", prompt=prompt_text)
@@ -451,8 +467,15 @@ def message_compose(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
         _dod["number_consistency"] = _num_check
         if not _num_check.get("ok"):
             _dod.setdefault("issues", []).append("数字/组名一致性未闭合（详见 number_consistency）")
+    # Numeric guard: the composed prose dropped the measured numbers -> append
+    # the deterministic 「实测数据」 line so the user bubble keeps the facts.
+    _digest_missing = missing_facts(raw, _digest)
+    if _digest_missing:
+        raw = append_missing_numbers(raw, _digest)
+        _dod["evidence_digest_appended"] = [f.get("label") for f in _digest_missing[:4]]
     return {"ok": True, "status": "completed", "message": raw,
             "summary": raw[:500], "token_usage": usage,
+            "evidence_digest": _digest,
             "quality_audit": _dod}
 
 
