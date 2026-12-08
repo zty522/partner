@@ -18,8 +18,10 @@ import time
 from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, List, Optional, Protocol, Sequence
 
+from partner.kernel.errors import LLMError as _KernelLLMError
 
-class LLMError(RuntimeError):
+
+class LLMError(_KernelLLMError):
     """模型调用失败。``code`` 用于上层决定是否重试。"""
 
     def __init__(self, message: str, *, code: str = "ERR_LLM", status: int = 0, retriable: bool = False):

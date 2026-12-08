@@ -1,0 +1,19 @@
+{
+  "name": "kernel",
+  "version": "0.1.0",
+  "kind": "capability",
+  "summary": "Kernel layer (L0): capability protocols, dependency-injection context and error taxonomy that keep runtime/event_fabric/session/agent free of concrete capability imports.",
+  "api_version": 1,
+  "entrypoint": "__init__.py:create_context",
+  "docs": "README.md",
+  "provides": {
+    "kernel.context": "0.1",
+    "kernel.interfaces": "0.1",
+    "kernel.errors": "0.1"
+  },
+  "requires": {},
+  "emits": [],
+  "tags": ["kernel", "seam", "di"],
+  "owner": "partner",
+  "enabled": true
+}

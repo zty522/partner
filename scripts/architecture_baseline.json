@@ -1,9 +1,8 @@
 {
-  "kernel_share": 0.1169,
+  "kernel_share": 0.1193,
+  "kernel_upward": 39,
   "legacy_edges_total": 65,
   "violations": {
-    "agent->llm": 1,
-    "agent->tools": 1,
     "application->event_flows": 2,
     "components->event_flows": 1,
     "event_fabric->event_flows": 1,
@@ -25,8 +24,7 @@
     "runtime->governance": 2,
     "runtime->index": 9,
     "runtime->messaging": 2,
-    "runtime->projects": 2,
-    "workspace->projects": 1
+    "runtime->projects": 2
   },
-  "violations_total": 54
+  "violations_total": 51
 }

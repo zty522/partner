@@ -122,8 +122,9 @@ def project_dir(instance_workspace: str, project_name: str) -> str:
 
     All projects live in a single shared pool. No per-instance hash suffix.
     """
-    from ..projects.project_registry import shared_projects_base  # avoid circular import
-    base = shared_projects_base(instance_workspace)
+    # Phase 1: kernel must not import the product layer. share/projects is the
+    # canonical location; keep the path math local to this module.
+    base = Path(workspace_root_from_instance(instance_workspace)) / "share" / "projects"
     safe = safe_name(project_name, "project")
     return _ensure(str(base), safe)
 

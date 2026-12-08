@@ -10,9 +10,11 @@
     "web": 5
   },
   "kernel_share_budget": 0.2,
+  "kernel_upward_budget": 47,
   "packages": {
     "kernel": [
       "(root)",
+      "kernel",
       "event_fabric",
       "runtime",
       "session",
