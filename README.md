@@ -8,66 +8,82 @@
 
 ---
 
-> **2026-12-07 基线说明**：Partner 现在是**单入口、单用户、网页工作台驱动**的本地系统。仓库按 `AGENTS.md`
-> 的闭源规则只保留本地提交，不推送任何远端。本文档描述的入口与服务就是当前产品形态，历史文档见 `docs/archive/`。
+> **2026-12-08 基线说明**：Partner 现在是**单进程、单入口、单用户、网页聊天式工作台**。
+> 网页进程同时提供聊天界面和事件执行（进程内 worker），不再需要单独启动 runtime。
+> 仓库是公开仓库（`zty522/partner`），push 前必须运行 `scripts/security/prepush_check.sh`；
+> `docs/` 与 `benchmark/` 保持本地、不入库。历史文档见本地 `docs/archive/`。
 
-## 快速开始（当前生产环境：CPU-3）
+## 快速开始（当前生产环境：CPU-3，端口 8765）
 
 ```bash
-# 1) 启动网页工作台（127.0.0.1:8765）
-cd ~/partner
-export PYTHONPATH=~/partner
-unset PARTNER_OLLAMA_BASE_URL PARTNER_OLLAMA_MODEL PARTNER_OLLAMA_TIMEOUT PARTNER_OLLAMA_ENABLED
-nohup ~/miniconda3/envs/partner/bin/python \
-  scripts/runtime/run_partner_web.py --workspace ~/partner_workspace \
-  > ~/partner_workspace/logs/web_console.log 2>&1 &
+# 启动（幂等；已健康时直接退出）
+bash ~/partner/scripts/runtime/partner_start.sh
 
-# 2) 启动执行 runtime（3 个 shared worker 槽位）
-nohup ~/miniconda3/envs/partner/bin/python \
-  scripts/runtime/run_instance_native_runtime.py \
-  --workspace ~/partner_workspace --bounded-acceptance \
-  > ~/partner_workspace/logs/runtime_01.log 2>&1 &
+# 状态 / 停止
+bash ~/partner/scripts/runtime/partner_status.sh
+bash ~/partner/scripts/runtime/partner_stop.sh
 ```
 
-浏览器打开 `http://127.0.0.1:8765/`（远程机器用 `ssh -L 8765:127.0.0.1:8765 -p 22223 …` 转发）。
-完整运维步骤见 `docs/operations/runbook_current.md`。
+浏览器打开 `http://127.0.0.1:8765/`；远程机器用
+`ssh -L 8765:127.0.0.1:8765 -p 22223 <user>@<cluster-host>` 转发后访问本机地址。
+开机自启（CPU-3 无 systemd 用户实例，用 crontab）：
 
-## 产品边界（2026-12-07 定稿）
+```cron
+@reboot    bash $HOME/partner/scripts/runtime/partner_boot.sh >> $HOME/partner_workspace/logs/boot.log 2>&1
+*/2 * * * * bash $HOME/partner/scripts/runtime/partner_boot.sh >> $HOME/partner_workspace/logs/boot.log 2>&1
+```
 
-**唯一用户入口**：网页工作台。
+完整运维步骤见本地 `docs/operations/runbook_current.md`。
 
-- 在页面里输入一条消息 → `POST /api/submit` 建一个 Job → runtime 执行 Event Flow → 页面实时显示
-  timeline / 事件 / 回执 / 产物。
-- 没有 CLI、TUI、桌面端；没有 QQ/微信等外部消息通道；没有多实例切换（只有固定的通道 `01` 与 3 个
-  worker 槽位）。
-- 已删除的历史能力：潜空间世界模型（latent_forecast）与 JEV shadow、社交视频学习/小红书发布、
-  Campaign / shadow / Sprint18 旧脚本族、多实例身份/绑定体系。
+## 怎么用
+
+- **聊天（默认）**：底部输入框发消息即问即答。`POST /api/chat` 立即返回，回答由后台线程生成，
+  页面 1s 轮询增量显示；不建 Job、不跑事件流程。
+- **深度任务**：打开输入框旁的「深度任务」开关再发送。`POST /api/submit` 建一个 Job，
+  由 web 进程内 worker 执行 Event Flow（研究/自进化循环），页面显示 job 状态与最终产物。
+
+## 产品边界（2026-12-08 定稿）
+
+- **唯一用户入口**：网页工作台（聊天气泡 + 任务）。没有 CLI、TUI、桌面端，没有 QQ/微信通道，
+  没有用户可见的多实例切换（固定通道 `01`，并发由进程内 worker 数控制）。
+- 已删除：潜空间世界模型（latent_forecast）与 JEV shadow、社交视频/小红书、QQ 投递通道、
+  Campaign/shadow/Sprint18 旧脚本族、多实例身份绑定、`benchmark/` 旧测试套、死代码与 .bak 垃圾。
 
 ## 架构一句话
 
 ```text
-网页输入 → Application Service（Job 入库/幂等/身份）
-        → Runtime Event Worker（claim 租约、事件状态机、超时与 fencing）
-        → Event Flow（研究循环 / 自进化循环等）
-        → Adapters（模型调用走 workspace/config/api.json 的 provider）
-        → Delivery（web 回执 + run_trace 投影 + 产物索引）
+浏览器（聊天 / 深度任务）
+  → Flask web（partner/web/：CSRF、会话、/api/chat、/api/submit、任务视图）
+  → 进程内 worker 线程（EventWorker，claim 租约 + 事件状态机）
+  → Event Flow（direct_answer / self_improvement_cycle / project_research_cycle …）
+  → Adapters（workspace/config/api.json 里的 provider，当前 adream / deepseek-flash）
+  → 网页回执 + run trace + 产物索引
 ```
 
-模型调用统一读 `partner_workspace/config/api.json`：当前 `default_provider=adream`，
-`apis.adream.base_url=http://<adream-host>:8087/v1`，模型 `deepseek-flash`（OpenAI 兼容网关）。
+模型调用统一读 `~/partner_workspace/config/api.json`：`default_provider=adream`、
+`apis.adream.base_url=http://<adream-host>:8087/v1`、模型 `deepseek-flash`（OpenAI 兼容网关）。
 
 ## 目录速查
 
 | 路径 | 说明 |
 | --- | --- |
-| `partner/` | 产品源码包（549 个模块，约 16 万行） |
-| `partner/web/` | 网页工作台后端 + `frontend_src/` 前端源码与预构建 bundle |
-| `scripts/runtime/` | 启动脚本（web console、native runtime） |
-| `partner_workspace/`（仓库外） | 运行数据：config/、state/、logs/ |
-| `docs/` | 本地知识库（被 .gitignore 排除，不随 Git 提交） |
-| `benchmark/` | 本地测试套件（被 .gitignore 排除，不随 Git 提交） |
+| `partner/` | 产品源码包（约 400 个模块 / 12.7 万行） |
+| `partner/web/` | 网页后端（聊天 + 任务 API）+ `frontend_src/` 前端源码 + 预构建 bundle |
+| `partner/runtime/` | EventWorker / 事件运行时 |
+| `scripts/runtime/` | `partner_start.sh` / `partner_stop.sh` / `partner_status.sh` / `partner_boot.sh` |
+| `tests/` | 进 git 的契约冒烟测试（`pytest tests -q`） |
+| `docs/` | 本地知识库（被 `.gitignore` 排除，不随 Git 提交） |
+| `benchmark/` | 本地旧测试套（同样是 `.gitignore` 排除） |
 
-## 版本与来源
+## 已知问题
+
+- 聊天回答、深度任务都依赖模型网关（`adream`）可用；网关不可达时聊天会显示错误气泡。
+- 前端 bundle 需在有 node/pnpm 的机器上构建（CPU-3 无 node），构建步骤见
+  `partner/web/frontend_src/README`（或本地运行记录）。
+- 仓库历史里仍保留 2026-12-08 之前推送的旧 docs/benchmark 内容（HEAD 已干净）。
+
+## 版本与来源控制
 
 - 包版本：`1.1.0`（`partner/__init__.py` 与 `pyproject.toml` 保持一致）。
-- 来源控制：只本地 tag/commit，不 push；详见 `AGENTS.md` → Source control。
+- 仓库：公开 `zty522/partner`；**每次 push 前必须** `scripts/security/prepush_check.sh` 通过；
+  永不提交 `.env`、密钥、内部主机名/路径、第三方用户名。详见 `AGENTS.md`。

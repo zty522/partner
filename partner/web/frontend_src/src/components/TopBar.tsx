@@ -4,7 +4,12 @@ import { api, Subject } from "../lib/api";
 export function TopBar({
   auth,
   onLogin,
-}: { auth: { csrf?: string; subject?: Subject } | null; onLogin: (a: any) => void }) {
+  children,
+}: {
+  auth: { csrf?: string; subject?: Subject } | null;
+  onLogin: (a: any) => void;
+  children?: React.ReactNode;
+}) {
   const [token, setToken] = useState("");
   const [err, setErr] = useState<string | null>(null);
 
@@ -19,21 +24,29 @@ export function TopBar({
     }
   }
 
+  const brand = (
+    <a className="topbar-brand" href="/" onClick={(event) => event.preventDefault()}>
+      <div className="brand-mark">P</div>
+      <span className="topbar-name">Partner Observatory</span>
+    </a>
+  );
+
   if (auth?.subject) {
     return (
       <header className="topbar">
-        <div className="brand-mark">P</div>
-        <strong>Partner Observatory</strong>
-        <span className="subject">
-          已登录：{auth.subject.display_name}（{auth.subject.subject_id}）
-        </span>
+        {brand}
+        <div className="topbar-right">
+          {children}
+          <span className="subject">
+            已登录：{auth.subject.display_name}（{auth.subject.subject_id}）
+          </span>
+        </div>
       </header>
     );
   }
   return (
-      <header className="topbar">
-      <div className="brand-mark">P</div>
-      <strong>Partner Observatory</strong>
+    <header className="topbar">
+      {brand}
       <form onSubmit={submitLogin} className="login-form">
         <input
           placeholder="粘贴启动时显示的访问令牌"

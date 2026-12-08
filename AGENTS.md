@@ -8,8 +8,13 @@ Every human or coding agent working here must follow this file.
 - The web console (`http://<host>:8765/`, served by `partner/web/`) is the only user entry. CLI, QQ bot,
   desktop/TUI shells, social-video publishing and user-visible multi-instance selectors were removed;
   do not add new entry points.
-- One fixed instance (`01`) runs under one workspace; `docs/operations/runbook_current.md` is the
-  start/verify/update runbook for the CPU-3 deployment.
+- Since 2026-12-08 the product is **one process**: the web process serves the chat UI, answers chat
+  messages in background threads (`POST /api/chat`) and hosts the EventFlow workers in-process
+  (deep tasks via `POST /api/submit`). Do not reintroduce a separate runtime process as the default;
+  `scripts/runtime/run_instance_native_runtime.py` is an optional fallback only.
+- Start/stop/status with `scripts/runtime/partner_start.sh`, `partner_stop.sh`, `partner_status.sh`;
+  boot persistence is crontab `@reboot` + `*/2` health check via `partner_boot.sh` (CPU-3 has no
+  working `systemctl --user`). One fixed instance (`01`) runs under one workspace.
 
 ## Required reading order
 
@@ -70,13 +75,21 @@ non-deprecated document with the highest authority and newest `updated_at` in `d
 - At the end of a long project round, produce a final report through the web console and record
   delivery failure honestly.
 
-## Source control (closed source)
+## Source control (public repository)
 
-- The partner repository is closed-source. Do not commit or push code, docs, tests, or credentials to
-  the GitHub remote or any other remote unless the owner explicitly asks in the current turn.
-- Keep all work local. If a commit is made, it stays on the local machine; never create new remotes,
-  mirrors, or backup pushes.
-- `docs/` and `benchmark/` remain local-only as already excluded by `.gitignore`.
+- `zty522/partner` is a **public** repository. Push only when the owner explicitly asks in the
+  current turn; a push without that ask is a contract violation.
+- Before **every** push run `scripts/security/prepush_check.sh`. Its pattern list lives in
+  `~/.partner_private_patterns` (never committed); it scans the trees, commit messages and ref
+  names of the outgoing commits only, and a non-zero exit blocks the push. The tracked
+  `.githooks/pre-push` hook invokes it (`git config core.hooksPath .githooks`).
+- Never commit `.env`, API keys/tokens, internal hostnames or absolute cluster paths, or
+  third-party usernames. Sanitize public snapshots with
+  `scripts/security/sanitize_public_snapshot.py`.
+- `docs/` and `benchmark/` remain local-only (`.gitignore`) and are never pushed as part of a
+  snapshot.
+- Keep commits small and scoped to one concern; never `git add -A` while another agent has
+  in-progress edits in the same tree.
 
 ## Required records
 
@@ -119,9 +132,5 @@ limits.
 
 ## Public-release hygiene (2026-12-08)
 
-This repository is public. Before **every** push run
-`scripts/security/prepush_check.sh`; it uses the pattern list in
-`~/.partner_private_patterns` (never committed) and fails on leaks in the tree,
-commit messages or ref names. Sanitize snapshots with
-`scripts/security/sanitize_public_snapshot.py`. Never commit secrets, internal
-hostnames, absolute cluster paths or third-party usernames.
+See "Source control" above: public repository, mandatory `scripts/security/prepush_check.sh`
+before every push, secrets/internal paths/third-party names never committed.

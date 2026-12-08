@@ -54,12 +54,53 @@ def _authorised_job(workspace: Path, job_id: str) -> dict:
     return record
 
 
+def _intent_contract_for_mode(mode: str, message: str) -> dict | None:
+    """Build the minimal intent contract for an explicit ``mode`` submission.
+
+    Passing a contract makes ``PartnerApplicationService.submit`` skip its
+    three intent LLM calls (the reason ``/api/submit`` used to take 1-2
+    minutes).  ``benchmark`` is the exception: it has its own structured
+    fast path inside the service and must NOT receive a contract.
+    """
+    mode = str(mode or "").strip()
+    if not mode or mode == "benchmark":
+        return None
+    improvement = "improvement" in mode
+    improvement_flow = {
+        "self_improvement": "self_improvement_cycle",
+        "learning_improvement": "learning_improvement_cycle",
+    }.get(mode)
+    contract = {
+        "route": improvement_flow or "project_iteration",
+        "dispatch_target": f"partner_{mode}" if improvement else "project_iteration",
+        "workstream_type": "self_improvement" if improvement else "project_research",
+        "warm_reply": "已收到，开始执行。",
+        "goal": [str(message or "")[:500]],
+        "mode": mode,
+    }
+    if improvement:
+        # A web submission is a single bounded improvement run: keep the
+        # deterministic self_improvement_cycle root flow, but do NOT let the
+        # post-run self-evolution child (autonomous_evolution) take over the
+        # job.  That child runs design/tests/regression for 10+ minutes, which
+        # is fine as an operator-triggered experiment but not for a request
+        # that must reach a terminal status in minutes.  ``evolution_cycle``
+        # must travel as an explicit execution constraint because the service
+        # only reads that key from the transport-supplied constraints.
+        contract["execution_constraints"] = {
+            "evolution_cycle": False,
+            "suppress_user_delivery": False,
+        }
+    return contract
+
+
 def register_api_routes(app: Any) -> None:
     if not _HAVE_FLASK:
         return
 
     @app.post("/api/submit")
     def submit() -> Any:
+        started_at = time.perf_counter()
         body = request.get_json(silent=True) or {}
         sub = _resolve_caller_subject()
         # Single-instance product: the caller no longer has to pick an
@@ -69,10 +110,20 @@ def register_api_routes(app: Any) -> None:
         instance = str(body.get("instance") or "01")
         if instance not in {"01", "02", "03", "04", "05"}:
             abort(400, description="instance must be one of 01..05")
-        if not (body.get("project_id") or body.get("mode") or body.get("direct_answer")):
-            abort(400, description="one of project_id / mode / direct_answer is required")
-        if body.get("project_id") and body.get("mode"):
+        mode = str(body.get("mode") or "").strip()
+        if not mode:
+            abort(400, description=(
+                "mode is required for /api/submit; "
+                "use POST /api/chat for conversational turns"))
+        if body.get("project_id"):
             abort(400, description="project_id and mode are mutually exclusive")
+        message = str(body.get("message") or "").strip()
+        if not message:
+            abort(400, description="message is required")
+        # Explicit mode => hand the service a minimal contract so it never
+        # calls the intent LLM.  This is what keeps /api/submit in the
+        # sub-second range instead of the old 1-2 minute synchronous path.
+        intent_contract = _intent_contract_for_mode(mode, message)
 
         from partner.application.orchestrator import (
             orchestrate_submit,
@@ -82,30 +133,35 @@ def register_api_routes(app: Any) -> None:
         )
         from partner.application.orchestrator import _IdempotencyInProgress
 
-        direct = bool(body.get("direct_answer"))
-        # direct_answer has no reservation: keep request_id None so the
-        # orchestrator takes its direct path (accepted=True, job_id="")
-        # instead of the idempotent path (which requires a job_id).
-        request_id = None if direct else body.get("request_id")
-        if request_id and len(request_id) < 8:
+        request_id = body.get("request_id")
+        if request_id and len(str(request_id)) < 8:
             abort(400, description="request_id must be >= 8 chars")
 
         # The web console is the only product entry: submissions are always
         # routed to the browser-visible run trace, never to an external bot.
         submit_channel = str(body.get("channel") or "web")
         constraints = dict(body.get("execution_constraints") or {})
+        if intent_contract:
+            # The service only honours a few constraint keys from the contract
+            # (max_rounds / durations); evolution_cycle must arrive through the
+            # explicit transport constraints to override the rollout default
+            # that would otherwise attach the long autonomous_evolution child.
+            constraints = {
+                **dict(intent_contract.get("execution_constraints") or {}),
+                **constraints,
+            }
         try:
             result = orchestrate_submit(
                 workspace_root=str(_workspace_root()),
-                text=str(body.get("message") or ""),
+                text=message,
                 channel=submit_channel,
                 sender_id=str(body.get("sender_id") or
                               f"web:{sub.get('subject_id', 'anon')}:{instance}"),
                 sender_name=str(body.get("sender_name") or
                                 sub.get("display_name") or "WebUser"),
                 persona_hint=instance,
-                project_id=str(body.get("project_id") or ""),
-                mode=str(body.get("mode") or ""),
+                project_id="",
+                mode=mode,
                 scope=str(body.get("scope") or ""),
                 execution_constraints=constraints,
                 attachments=body.get("attachments"),
@@ -114,6 +170,7 @@ def register_api_routes(app: Any) -> None:
                 subject_allowed_instances=sub.get("allowed_instances") or [],
                 subject_id=str(sub.get("subject_id") or ""),
                 attachments_signature=body.get("attachments_signature"),
+                intent_contract=intent_contract,
             )
         except IdempotencyConflict as exc:
             return jsonify({
@@ -137,6 +194,7 @@ def register_api_routes(app: Any) -> None:
 
         return jsonify({
             "status": "queued" if not result.was_idempotent_hit else "idempotent_replay",
+            "elapsed_ms": round((time.perf_counter() - started_at) * 1000.0, 1),
             "accepted": True,
             "queued": not result.was_idempotent_hit,
             "job_id": result.job_id,
@@ -151,6 +209,57 @@ def register_api_routes(app: Any) -> None:
             "was_idempotent_hit": result.was_idempotent_hit,
             "live_status": result.status,
         })
+
+    # -- conversational chat -------------------------------------------------
+    @app.post("/api/chat")
+    def chat_post() -> Any:
+        """Accept one chat turn and answer it in a background thread.
+
+        Returns immediately (``status="thinking"``); the assistant reply is
+        written into the conversation file by ``partner.web.chat``.
+        """
+        _resolve_caller_subject()
+        body = request.get_json(silent=True) or {}
+        message = str(body.get("message") or "").strip()
+        if not message:
+            return jsonify({"error": "message is required"}), 400
+        conversation_id = str(body.get("conversation_id") or "").strip()
+        from partner.web import chat as chat_store
+        try:
+            value = chat_store.post_message(
+                workspace=_workspace_root(),
+                conversation_id=conversation_id,
+                text=message,
+            )
+        except ValueError as exc:
+            return jsonify({"error": str(exc)}), 400
+        except OSError as exc:
+            logger.exception("chat: conversation storage failed")
+            return jsonify({"error": f"conversation storage unavailable: {exc}"}), 503
+        return jsonify(value)
+
+    @app.get("/api/chat/<conversation_id>")
+    def chat_get(conversation_id: str) -> Any:
+        _resolve_caller_subject()
+        from partner.web import chat as chat_store
+        conversation = chat_store.get_conversation(_workspace_root(), conversation_id)
+        if conversation is None:
+            return jsonify({"error": "conversation not found"}), 404
+        return jsonify(chat_store.public_conversation(conversation))
+
+    @app.get("/api/conversations")
+    def conversations_list() -> Any:
+        _resolve_caller_subject()
+        try:
+            limit = max(1, min(int(request.args.get("limit", 50)), 200))
+        except (TypeError, ValueError):
+            limit = 50
+        from partner.web import chat as chat_store
+        try:
+            rows = chat_store.list_conversations(_workspace_root(), limit=limit)
+        except OSError as exc:
+            return jsonify({"conversations": [], "error": str(exc)}), 503
+        return jsonify({"conversations": rows})
 
     @app.post("/api/cancel/<job_id>")
     def cancel(job_id: str) -> Any:
@@ -233,6 +342,7 @@ def register_api_routes(app: Any) -> None:
     def list_projects() -> Any:
         _resolve_caller_subject()
         workspace = _workspace_root()
+        projects: list[dict[str, Any]] = []
         try:
             from partner.projects.dynamic_project_registry import DynamicProjectRegistry
             reg = DynamicProjectRegistry(workspace)
@@ -241,8 +351,22 @@ def register_api_routes(app: Any) -> None:
                          "summary": r.summary}
                         for r in reg.list_projects(include_archived=False)]
         except Exception as exc:
-            return jsonify({"error": f"project registry unavailable: {exc}",
-                            "projects": []}), 503
+            logger.warning("project registry unavailable, falling back to disk: %s", exc)
+        if not projects:
+            root = workspace / "projects"
+            if root.is_dir():
+                for entry in sorted(root.iterdir()):
+                    if not entry.is_dir() or entry.name.startswith("."):
+                        continue
+                    summary = ""
+                    brief = entry / "project_brief.md"
+                    if brief.is_file():
+                        try:
+                            summary = brief.read_text(encoding="utf-8", errors="replace")[:360].strip()
+                        except OSError:
+                            summary = ""
+                    projects.append({"project_id": entry.name, "status": "active",
+                                     "owner_instance": "01", "summary": summary})
         return jsonify({"projects": projects})
 
     @app.get("/api/capability_matrix")
@@ -280,6 +404,38 @@ def register_api_routes(app: Any) -> None:
                     })
                 except Exception:
                     continue
+        if not runs:
+            # The single-instance runtime records regression rounds under
+            # state/evolution_regression/<job>/; surface them so the console is
+            # not empty just because the legacy workspace/runs tree is unused.
+            reg_root = workspace / "state" / "evolution_regression"
+            if reg_root.is_dir():
+                for job_dir in sorted(reg_root.glob("job_*")):
+                    job_json = job_dir / "regression_job.json"
+                    if not job_json.is_file():
+                        try:
+                            mtime = job_dir.stat().st_mtime
+                        except OSError:
+                            continue
+                        payload = {}
+                    else:
+                        try:
+                            payload = json.loads(job_json.read_text(encoding="utf-8"))
+                            mtime = job_json.stat().st_mtime
+                        except Exception:
+                            continue
+                    state = str(payload.get("status") or payload.get("reason") or "recorded")
+                    import datetime as _dt
+                    runs.append({
+                        "run_id": job_dir.name,
+                        "protocol_id": "evolution_regression",
+                        "parent_run_id": payload.get("job_id"),
+                        "code_sha": "", "code_dirty": None, "model": "",
+                        "state": state, "score_count": 0, "issue_count": 0,
+                        "fixture": "",
+                        "started_at": _dt.datetime.utcfromtimestamp(mtime).isoformat() + "Z",
+                        "finished_at": "",
+                    })
         return jsonify({"runs": runs[:min(int(request.args.get("limit", 100)), 500)]})
 
     @app.get("/api/evolution/<run_id>/compare")
@@ -319,7 +475,13 @@ def register_api_routes(app: Any) -> None:
             elif kind:
                 artifacts = repo.by_kind(kind, limit=limit)
             else:
-                artifacts = []
+                artifacts = repo.recent(limit)
+                if not artifacts:
+                    for root in (workspace / "state" / "event_runtime" / "work",
+                                 workspace / "state" / "run_logs"):
+                        if root.is_dir():
+                            repo.discover_bounded(root, max_files=150)
+                    artifacts = repo.recent(limit)
         except Exception as exc:
             return jsonify({"error": str(exc), "artifacts": []}), 503
         projected = []
@@ -385,7 +547,11 @@ def register_api_routes(app: Any) -> None:
         workspace = _workspace_root()
         try:
             import yaml
-            path = workspace / "docs/dependencies/external_sources.yaml"
+            candidates = [
+                workspace / "docs/dependencies/external_sources.yaml",
+                Path(__file__).resolve().parents[2] / "docs/dependencies/external_sources.yaml",
+            ]
+            path = next((p for p in candidates if p.exists()), candidates[0])
             data = yaml.safe_load(path.read_text(encoding="utf-8")) if path.exists() else {}
         except Exception as exc:
             return jsonify({"error": f"manifest unreadable: {exc}",
@@ -404,29 +570,33 @@ def register_api_routes(app: Any) -> None:
     def config_view() -> Any:
         _resolve_caller_subject()
         workspace = _workspace_root()
-        out = {"instances": [], "model": "unknown", "budget": {}}
+        out = {"instances": [], "model": "unknown", "budget": {}, "mode": "single-process"}
         try:
             from partner.governance.instance_native import PROJECTS
         except Exception:
             PROJECTS = {}
         cfg_path = workspace / "config" / "partner_config.json"
-        instances_cfg = {}
+        instances_cfg: dict = {}
         if cfg_path.exists():
             try:
                 cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
                 instances_cfg = ((cfg.get("instances") or {}) if isinstance(cfg, dict) else {})
             except Exception:
                 instances_cfg = {}
-        for instance_id, (project_id, _title) in PROJECTS.items():
-            inst_cfg = instances_cfg.get(instance_id) or {}
-            out["instances"].append({
-                "instance_id": instance_id,
-                "project_id": project_id,
-                "persona_hint": instance_id,
-                "bot_id": (inst_cfg.get("bot_aliases") or [""])[0]
-                    if inst_cfg.get("bot_aliases") else "",
-                "bot_name": inst_cfg.get("bot_name", ""),
-            })
+        # The product runs one fixed instance; the legacy 01-05 selector was removed.
+        project_id = ""
+        try:
+            project_id = PROJECTS.get("01", ("", ""))[0] if PROJECTS else ""
+        except Exception:
+            project_id = ""
+        inst_cfg = instances_cfg.get("01") or {}
+        out["instances"].append({
+            "instance_id": "01",
+            "project_id": project_id,
+            "persona_hint": "01",
+            "bot_id": "",
+            "bot_name": inst_cfg.get("bot_name", ""),
+        })
         api_path = workspace / "config" / "api.json"
         if api_path.exists():
             try:
