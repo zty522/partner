@@ -865,4 +865,168 @@ label { display: grid; gap: 6px; color: var(--muted); font-size: 12px; }
 
 @media (max-width: 480px) {
   .composer-hint { display: none; }
+  .mode-tip { display: none; }
 }
+
+/* ==========================================================================
+   Console v2: 对话 / 工作 mode switch, work cards, 管理 page
+   ========================================================================== */
+.composer-modes { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 0 2px 8px; }
+.mode-switch {
+  display: inline-flex;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-soft);
+}
+.mode-option {
+  padding: 5px 16px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12.5px;
+  font-weight: 600;
+  transition: background 0.15s, color 0.15s, box-shadow 0.15s;
+}
+.mode-option:hover { color: var(--text); }
+.mode-option.active { background: var(--surface); color: var(--accent-strong); box-shadow: var(--shadow-sm); }
+.mode-tip { font-size: 11.5px; color: var(--faint); line-height: 1.5; }
+.chat-composer-box.work { border-color: var(--accent-border); background: #fdfdff; }
+
+.work-avatar {
+  background: var(--accent-soft) !important;
+  border: 1px solid var(--accent-border);
+  color: var(--accent-strong) !important;
+  font-weight: 700;
+}
+.work-card {
+  width: min(560px, 100%);
+  display: grid;
+  gap: 8px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--accent);
+  border-radius: 14px;
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+}
+.work-card.failed { border-left-color: #ef4444; background: #fffafa; }
+.work-card-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.work-tag {
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+}
+.work-job-id { font: 11px ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--muted); }
+.work-card-body { display: grid; gap: 6px; font-size: 12.5px; color: var(--text-2); line-height: 1.6; }
+.work-card-body p { margin: 0; }
+.work-step-raw {
+  margin-left: 8px;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: var(--surface-soft);
+  color: var(--faint);
+  font: 11px ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+.work-error { color: #b91c1c; }
+.work-steps { border-top: 1px dashed var(--border); padding-top: 10px; }
+.link-btn {
+  justify-self: start;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--accent);
+  font-size: 12.5px;
+  font-weight: 600;
+  text-decoration: none;
+}
+.link-btn:hover { text-decoration: underline; }
+a.link-btn { color: var(--accent); }
+
+.bubble-note {
+  margin-bottom: 8px;
+  padding-bottom: 7px;
+  border-bottom: 1px dashed var(--border);
+  color: var(--muted);
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+.example-card { position: relative; }
+.example-badge {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  padding: 1px 7px;
+  border: 1px solid var(--accent-border);
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+  font-size: 10.5px;
+  font-style: normal;
+}
+
+.timeline-list { margin: 0; padding: 0; list-style: none; display: grid; gap: 6px; max-height: 320px; overflow: auto; }
+.timeline-list li {
+  display: grid;
+  grid-template-columns: 132px 64px minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: baseline;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: var(--surface-soft);
+  color: var(--text-2);
+  font-size: 12px;
+}
+.timeline-list time { color: var(--faint); font-size: 11.5px; font-variant-numeric: tabular-nums; }
+.tl-kind { color: var(--accent-strong); font-size: 11.5px; font-weight: 600; }
+.tl-move { overflow-wrap: anywhere; }
+.tl-actor {
+  max-width: 170px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--faint);
+  font-size: 11px;
+}
+.timeline-empty { color: var(--muted); font-size: 12.5px; }
+
+.manage-page { display: flex; flex-direction: column; gap: 16px; }
+.manage-page .page-card + .page-card { margin-top: 0; }
+.manage-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; }
+.manage-head > :first-child { min-width: 0; }
+.mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; font-weight: 500; overflow-wrap: anywhere; }
+.job-table .job-row { cursor: pointer; }
+.job-row.open td { background: #f8faff; }
+.job-time { display: grid; gap: 2px; white-space: nowrap; }
+.job-id { color: var(--faint); font: 10.5px ui-monospace, SFMono-Regular, Menlo, monospace; }
+.job-error { color: #b91c1c; }
+.timeline-row td { padding: 4px 12px 12px; background: #fcfdff; }
+.artifact-name { color: var(--text); font-size: 12.5px; font-weight: 600; }
+.artifact-path { margin-top: 2px; color: var(--faint); font: 10.5px ui-monospace, SFMono-Regular, Menlo, monospace; overflow-wrap: anywhere; }
+.project-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px; }
+.project-card {
+  display: grid;
+  gap: 8px;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: #fcfdff;
+}
+.project-card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.project-card-head strong { font-size: 13.5px; overflow-wrap: anywhere; }
+.project-card p { color: var(--muted); font-size: 12.5px; line-height: 1.6; }
+.project-card small { color: var(--faint); font-size: 11.5px; }
+
+@media (max-width: 760px) {
+  .timeline-list li { grid-template-columns: 1fr; gap: 2px; }
+  .tl-actor { max-width: none; }
+  .manage-head { flex-direction: column; }
+  .job-table th:nth-child(2), .job-table td:nth-child(2) { display: none; }
+  .work-card { width: 100%; }
+}
+

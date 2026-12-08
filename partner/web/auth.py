@@ -91,7 +91,7 @@ def install_auth(app: Any) -> None:
         if local_auto and request.remote_addr in {"127.0.0.1", "::1"} and not session.get("subject"):
             session["subject"] = {
                 "subject_id": "local-operator", "display_name": "本机管理员",
-                "allowed_instances": ["01", "02", "03", "04", "05"],
+                "allowed_instances": ["01"],
             }
             session["csrf_token"] = secrets.token_urlsafe(16)
         origin = request.headers.get("Origin", "")

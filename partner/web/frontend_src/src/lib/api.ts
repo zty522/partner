@@ -25,8 +25,35 @@ export interface Job {
   flow_id: string | null;
   error: string | null;
   priority: number;
+  // Fields exposed by /api/jobs (list) and /api/jobs/<id>; the old pages
+  // never relied on them, the new console shows progress from them.
+  mode?: string;
+  title?: string;
+  created_at?: string | number | null;
+  updated_at?: string | number | null;
+  current_event_id?: string | null;
+  origin_instance?: string | null;
   // request_fingerprint / intent_contract_json / metadata_json /
   // attachments_json are intentionally NOT exposed by the API.
+}
+
+// One entry of /api/jobs/<id>/timeline (events and history share the shape).
+export interface JobTimelineEvent {
+  actor?: string;
+  at?: number | string | null;
+  detail?: Record<string, unknown>;
+  kind?: string;
+  seq?: number;
+  from_status?: string | null;
+  to_status?: string | null;
+  job_id?: string;
+}
+
+export interface JobTimeline {
+  job_id: string;
+  current_status: string;
+  events?: JobTimelineEvent[];
+  history?: JobTimelineEvent[];
 }
 
 export interface TraceEvent {
@@ -121,11 +148,15 @@ export interface Artifact {
   artifact_id: string;
   job_id: string;
   type: string;
+  kind?: string;
   purpose?: string;
   path: string;
   size_bytes: number;
+  byte_size?: number;
   sha256: string;
-  produced_at: string;
+  produced_at: string | number;
+  created_at?: number | string;
+  media_type?: string;
   download_url: string;
   preview_url: string;
   previewable: boolean;
@@ -142,6 +173,7 @@ export interface ConfigView {
   }>;
   model: string;
   budget: Record<string, unknown>;
+  workspace?: string;
 }
 
 export interface ExternalSource {
@@ -209,7 +241,9 @@ async function request<T = any>(path: string, init: RequestInit = {}): Promise<T
 }
 
 export const api = {
-  async healthz() { return request("/healthz"); },
+  async healthz(): Promise<{ ok: boolean; workspace?: string }> {
+    return request("/healthz");
+  },
   async session() {
     return request("/api/session");
   },
@@ -222,7 +256,7 @@ export const api = {
   async listProjects(): Promise<{ projects: Project[] }> {
     return request("/api/projects");
   },
-  async listJobs(opts: { project_id?: string; instance_id?: string; limit?: number }) {
+  async listJobs(opts: { project_id?: string; instance_id?: string; limit?: number }): Promise<{ jobs: Job[] }> {
     const qs = new URLSearchParams();
     if (opts.project_id) qs.set("project_id", opts.project_id);
     if (opts.instance_id) qs.set("instance_id", opts.instance_id);
@@ -238,8 +272,8 @@ export const api = {
   async jobMessages(job_id: string): Promise<{ messages: JobMessage[] }> {
     return request("/api/jobs/" + encodeURIComponent(job_id) + "/messages");
   },
-  async jobTimeline(job_id: string) {
-    return request("/api/jobs/" + job_id + "/timeline");
+  async jobTimeline(job_id: string): Promise<JobTimeline> {
+    return request("/api/jobs/" + encodeURIComponent(job_id) + "/timeline");
   },
   async runTrace(job_id: string, opts: { after?: number; limit?: number; view?: "business" | "all" } = {}): Promise<RunTrace> {
     const qs = new URLSearchParams();
