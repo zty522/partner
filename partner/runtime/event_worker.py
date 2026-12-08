@@ -1779,11 +1779,16 @@ class EventWorker:
             return
         from partner.index.resource_catalog import related_jobs
         count = len(related_jobs(self.root,job.root_event_id))
+        # Bounded iteration: one round is usually enough for a bounded task;
+        # continuation rounds are for genuinely unfinished multi-step work.
+        # Default was 12 (2026-12-08: one status-check question fanned out into
+        # up to 12 round-jobs plus a report job).  Config can raise it for long
+        # research projects; the request budget can lower it further.
         try:
             runtime = json.loads((self.root/'config/partner_config.json').read_text()).get('runtime') or {}
-            max_rounds = max(1, min(50, int(runtime.get('project_iteration_max_rounds', 12))))
+            max_rounds = max(1, min(50, int(runtime.get('project_iteration_max_rounds', 3))))
         except (OSError, ValueError, TypeError):
-            max_rounds = 12
+            max_rounds = 3
         from partner.runtime.request_budget import round_limit, expired
         max_rounds = round_limit(job.intent_contract, max_rounds)
         if count >= max_rounds or expired(job.intent_contract):

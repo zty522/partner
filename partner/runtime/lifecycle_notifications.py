@@ -185,18 +185,10 @@ def publish_lifecycle(*, workspace, ctx, lifecycle_phase: str,
                           flow_id=flow_id, node_id="compose", root_event_id=root_event_id)
     if not composed.get("ok"):
         return {"ok": False, "stage": "compose", "flow_id": flow_id, "output": composed}
-    # LLM publish gate: grounded in the real chat history, decide whether to
-    # actually send (dedupe / too-long-silent / too-frequent) and rewrite the
-    # candidate into plain user-facing Chinese.  Fails open (send).
-    # Acceptance receipts are mandatory user-facing acks: a user who just sent
-    # a message must see "已收到你的任务" exactly once per task.  The gate only
-    # rewrites their wording (rewrite_only) — the duplicate/too-frequent rules
-    # target proactive milestone chatter, not the ack that answers the user's
-    # own message.  Silently dropping the receipt reads as "没反应".
-    # (2026-10-22, 问题54-2) accepted 回执必须零 LLM 必达：publish_gate 与 critic
-    # 都是 LLM 调用，27b 忙时让路/失败 → 本函数返回 not ok → 回执 silent drop
-    # （outbound 无记录、无异常，用户收不到"已收到"）。accepted 回执是受理快路径，
-    # 去重由"每个任务只 intake 一次"保证，compose 模板直发即可。
+    # Proactive lifecycle updates (milestone / failed) still pass an LLM
+    # send/no-send gate so the user is not spammed, but the gate never rewrites
+    # the message: the composed text is the authoritative wording (same rule as
+    # the delivery Event).  Fails open (send).
     if lifecycle_phase == "accepted":
         gated = {"send": True, "message": composed.get("message") or "",
                  "reason": "accepted_fast_path", "gate": "bypass"}
@@ -205,14 +197,10 @@ def publish_lifecycle(*, workspace, ctx, lifecycle_phase: str,
         from partner.messaging.publish_gate import publish_gate
         gated = publish_gate(workspace=workspace, ctx=ctx,
                              candidate=composed.get("message") or "",
-                             facts=base,
-                             rewrite_only=(lifecycle_phase == "accepted"))
+                             facts=base)
         if not gated.get("send"):
             return {"ok": True, "suppressed": True, "mode": mode, "stage": "gate",
                     "reason": f"llm publish gate: {gated.get('reason') or 'duplicate/too-frequent'}"}
-        if gated.get("message"):
-            composed["message"] = gated["message"]
-            composed["summary"] = gated["message"][:300]
         reviewed = _run_event(
             workspace=workspace, ctx=ctx, event_type="notification.lifecycle_critic",
             params={**base, "previous": composed, "message": composed.get("message")},
