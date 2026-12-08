@@ -2,21 +2,34 @@
 
 Every tool is a synchronous implementation wrapped in a thin ``async def
 execute`` so the pipeline can await it uniformly.  The bodies never enforce
-policy (approval, timeouts, truncation live in the pipeline); they *do*
-repeat the workspace containment check on paths -- belt and braces on top of
-:class:`partner.tools.hooks.PathGuard`.
+policy (approval, timeouts, truncation live in the pipeline); they delegate
+filesystem and shell work to the capability seams (:mod:`partner.fs`,
+:mod:`partner.shell`) so a deployment can swap providers without touching the
+tools.
 """
 
 from __future__ import annotations
 
 import json
-import subprocess
 import urllib.error
 import urllib.parse
 import urllib.request
-from datetime import datetime, timezone
-from pathlib import Path
-from typing import Any, Iterable
+from typing import Any
+
+from partner.fs import (
+    ERR_FS_DENIED,
+    ERR_FS_NOT_FOUND,
+    FileSystem,
+    FsError,
+    WorkspaceFS,
+)
+from partner.shell import (
+    ERR_SHELL_DENIED,
+    NullShell,
+    Shell,
+    ShellError,
+    SubprocessShell,
+)
 
 from .descriptor import ToolDescriptor
 from .errors import (
@@ -85,42 +98,37 @@ def _error_result(call: ToolCall, code: str, message: str) -> ToolResult:
     )
 
 
-def _workspace_root(workspace: str | Path) -> Path:
-    return Path(workspace).resolve()
-
-
-def resolve_in_workspace(workspace: str | Path, raw_path: Any) -> Path:
-    """Resolve a tool argument path and require it to stay inside workspace.
-
-    Raises ``ToolError(ERR_TOOL_DENIED)`` on containment violations and
-    ``ToolError(ERR_TOOL_INTERNAL)`` on unusable path values.
-    """
-    if not isinstance(raw_path, (str, Path)):
-        raise ToolError(ERR_TOOL_DENIED, f"invalid path argument: {raw_path!r}")
-    try:
-        root = _workspace_root(workspace)
-        candidate = Path(str(raw_path))
-        resolved = candidate.resolve() if candidate.is_absolute() else (root / candidate).resolve()
-    except (OSError, RuntimeError, ValueError) as exc:
-        raise ToolError(ERR_TOOL_DENIED, f"invalid path argument: {raw_path!r} ({exc})") from None
-    if resolved != root and not resolved.is_relative_to(root):
-        raise ToolError(ERR_TOOL_DENIED, f"path outside workspace: {raw_path}")
-    return resolved
-
-
-def _relative_label(workspace: str | Path, path: Path) -> str:
-    try:
-        return path.relative_to(_workspace_root(workspace)).as_posix() or "."
-    except ValueError:
-        return str(path)
-
-
 def _as_text(value: Any) -> str:
     if value is None:
         return ""
     if isinstance(value, bytes):
         return value.decode("utf-8", "replace")
     return str(value)
+
+
+def _fs_error(exc: FsError) -> ToolError:
+    """Translate a seam error into a pipeline error (stable tool codes)."""
+    if exc.code == ERR_FS_DENIED:
+        return ToolError(ERR_TOOL_DENIED, exc.message)
+    if exc.code == ERR_FS_NOT_FOUND:
+        return ToolError(ERR_TOOL_INTERNAL, exc.message)
+    return ToolError(ERR_TOOL_INTERNAL, exc.message)
+
+
+def resolve_in_workspace(workspace: str | Any, raw_path: Any) -> "Path":
+    """Resolve a tool argument path and require it to stay inside workspace.
+
+    Kept as a module-level helper for backward compatibility; the containment
+    logic itself lives in :class:`partner.fs.WorkspaceFS`.
+    """
+    from pathlib import Path  # local import keeps module import cheap
+
+    try:
+        return WorkspaceFS(workspace.root if isinstance(workspace, FileSystem) else workspace).resolve(raw_path)
+    except FsError as exc:
+        raise _fs_error(exc) from None
+    except (OSError, RuntimeError, ValueError) as exc:  # pragma: no cover - defensive
+        raise ToolError(ERR_TOOL_INTERNAL, f"invalid path argument: {raw_path!r} ({exc})") from None
 
 
 # ---------------------------------------------------------------------------
@@ -162,19 +170,19 @@ class FsReadTool:
         tags=("fs",),
     )
 
-    def __init__(self, workspace: str | Path) -> None:
-        self.workspace = _workspace_root(workspace)
+    def __init__(self, workspace: str | Any, *, fs: FileSystem | None = None) -> None:
+        self.fs = fs if fs is not None else WorkspaceFS(workspace)
+        self.workspace = self.fs.root
 
     def run(self, call: ToolCall) -> ToolResult:
         arguments = call.arguments
-        path = resolve_in_workspace(self.workspace, arguments["path"])
-        if not path.is_file():
-            raise ToolError(ERR_TOOL_INTERNAL, f"file not found: {arguments['path']}")
-        file_bytes = path.stat().st_size
-        with path.open("rb") as handle:
-            raw = handle.read(FS_READ_MAX_BYTES + 1)
-        clipped = len(raw) > FS_READ_MAX_BYTES
-        text = raw[:FS_READ_MAX_BYTES].decode("utf-8", "replace")
+        try:
+            raw, file_bytes, clipped = self.fs.read_bytes(
+                arguments["path"], max_bytes=FS_READ_MAX_BYTES
+            )
+        except FsError as exc:
+            raise _fs_error(exc) from None
+        text = raw.decode("utf-8", "replace")
         lines = text.splitlines()
         offset = int(arguments.get("offset") or 0)
         limit = int(arguments.get("limit") or 2000)
@@ -228,24 +236,24 @@ class FsWriteTool:
         tags=("fs",),
     )
 
-    def __init__(self, workspace: str | Path) -> None:
-        self.workspace = _workspace_root(workspace)
+    def __init__(self, workspace: str | Any, *, fs: FileSystem | None = None) -> None:
+        self.fs = fs if fs is not None else WorkspaceFS(workspace)
+        self.workspace = self.fs.root
 
     def run(self, call: ToolCall) -> ToolResult:
         arguments = call.arguments
-        path = resolve_in_workspace(self.workspace, arguments["path"])
         content = arguments["content"]
         if not isinstance(content, str):
             raise ToolError(ERR_TOOL_INTERNAL, "content must be a string")
-        path.parent.mkdir(parents=True, exist_ok=True)
-        with path.open("w", encoding="utf-8", newline="") as handle:
-            handle.write(content)
-        payload = content.encode("utf-8")
-        label = _relative_label(self.workspace, path)
+        try:
+            written = self.fs.write_text(arguments["path"], content)
+        except FsError as exc:
+            raise _fs_error(exc) from None
+        label = self.fs.label(self.fs.resolve(arguments["path"]))
         return _text_result(
             call,
-            f"wrote {len(payload)} bytes to {label}",
-            meta={"bytes_written": len(payload), "path": label},
+            f"wrote {written} bytes to {label}",
+            meta={"bytes_written": written, "path": label},
         )
 
     async def execute(self, call: ToolCall, ctx: dict[str, Any] | None = None) -> ToolResult:
@@ -283,40 +291,21 @@ class FsListTool:
         tags=("fs",),
     )
 
-    def __init__(self, workspace: str | Path) -> None:
-        self.workspace = _workspace_root(workspace)
+    def __init__(self, workspace: str | Any, *, fs: FileSystem | None = None) -> None:
+        self.fs = fs if fs is not None else WorkspaceFS(workspace)
+        self.workspace = self.fs.root
 
     def run(self, call: ToolCall) -> ToolResult:
-        arguments = call.arguments
-        directory = resolve_in_workspace(self.workspace, arguments.get("path") or ".")
-        if not directory.is_dir():
-            raise ToolError(ERR_TOOL_INTERNAL, f"not a directory: {arguments.get('path', '.')}")
-        entries: list[dict[str, Any]] = []
-        for child in sorted(directory.iterdir(), key=lambda item: item.name):
-            try:
-                stat = child.stat(follow_symlinks=False)
-            except OSError:
-                continue
-            if child.is_dir():
-                entry_type, size = "dir", 0
-            elif child.is_file():
-                entry_type, size = "file", int(stat.st_size)
-            else:
-                entry_type, size = "other", int(getattr(stat, "st_size", 0) or 0)
-            entries.append(
-                {
-                    "name": child.name,
-                    "type": entry_type,
-                    "size": size,
-                    "mtime": datetime.fromtimestamp(
-                        stat.st_mtime, tz=timezone.utc
-                    ).isoformat(timespec="seconds"),
-                }
-            )
+        raw_path = call.arguments.get("path") or "."
+        try:
+            entries = self.fs.list_dir(raw_path)
+            directory = self.fs.resolve(raw_path)
+        except FsError as exc:
+            raise _fs_error(exc) from None
         return _text_result(
             call,
             json.dumps(entries, ensure_ascii=False),
-            meta={"entries": len(entries), "path": _relative_label(self.workspace, directory)},
+            meta={"entries": len(entries), "path": self.fs.label(directory)},
         )
 
     async def execute(self, call: ToolCall, ctx: dict[str, Any] | None = None) -> ToolResult:
@@ -363,36 +352,32 @@ class ShellExecTool:
         tags=("shell",),
     )
 
-    def __init__(self, workspace: str | Path) -> None:
-        self.workspace = _workspace_root(workspace)
+    def __init__(
+        self,
+        workspace: str | Any,
+        *,
+        shell: Shell | None = None,
+        fs: FileSystem | None = None,
+    ) -> None:
+        self.fs = fs if fs is not None else WorkspaceFS(workspace)
+        self.workspace = self.fs.root
+        self.shell = shell if shell is not None else SubprocessShell(self.workspace)
 
     def run(self, call: ToolCall) -> ToolResult:
         arguments = call.arguments
         command = arguments["command"]
         timeout_seconds = float(arguments.get("timeout") or 120)
         cwd_argument = arguments.get("cwd")
-        cwd = (
-            resolve_in_workspace(self.workspace, cwd_argument)
-            if cwd_argument
-            else self.workspace
-        )
-        if not cwd.is_dir():
-            raise ToolError(ERR_TOOL_INTERNAL, f"cwd is not a directory: {cwd_argument}")
         try:
-            completed = subprocess.run(
-                command,
-                shell=True,
-                cwd=str(cwd),
-                capture_output=True,
-                text=True,
-                errors="replace",
-                timeout=timeout_seconds,
-            )
-        except subprocess.TimeoutExpired as exc:
+            result = self.shell.run(command, cwd=cwd_argument, timeout=timeout_seconds)
+        except ShellError as exc:
+            code = ERR_TOOL_DENIED if exc.code == ERR_SHELL_DENIED else ERR_TOOL_INTERNAL
+            raise ToolError(code, exc.message) from None
+        if result.timed_out:
             payload = {
                 "returncode": None,
-                "stdout": _clip_text(_as_text(exc.stdout)),
-                "stderr": _clip_text(_as_text(exc.stderr)),
+                "stdout": _clip_text(result.stdout),
+                "stderr": _clip_text(result.stderr),
             }
             return ToolResult(
                 call_id=call.call_id,
@@ -403,18 +388,18 @@ class ShellExecTool:
                 meta={"returncode": None, "timed_out": True},
             )
         payload = {
-            "returncode": int(completed.returncode),
-            "stdout": _clip_text(completed.stdout or ""),
-            "stderr": _clip_text(completed.stderr or ""),
+            "returncode": int(result.returncode),
+            "stdout": _clip_text(result.stdout),
+            "stderr": _clip_text(result.stderr),
         }
-        ok = completed.returncode == 0
+        ok = result.returncode == 0
         return ToolResult(
             call_id=call.call_id,
             name=call.name,
             ok=ok,
             content=[{"type": "text", "text": json.dumps(payload, ensure_ascii=False)}],
-            error=None if ok else f"command exited with code {completed.returncode}",
-            meta={"returncode": int(completed.returncode), "timed_out": False},
+            error=None if ok else f"command exited with code {result.returncode}",
+            meta={"returncode": int(result.returncode), "timed_out": False},
         )
 
     async def execute(self, call: ToolCall, ctx: dict[str, Any] | None = None) -> ToolResult:
@@ -455,8 +440,8 @@ class HttpGetTool:
         tags=("network",),
     )
 
-    def __init__(self, workspace: str | Path | None = None) -> None:
-        self.workspace = None if workspace is None else _workspace_root(workspace)
+    def __init__(self, workspace: str | Any | None = None) -> None:
+        self.workspace = None if workspace is None else WorkspaceFS(workspace).root
 
     def run(self, call: ToolCall) -> ToolResult:
         arguments = call.arguments
@@ -521,20 +506,37 @@ class HttpGetTool:
 # ---------------------------------------------------------------------------
 
 
-def builtin_tools(workspace: str | Path) -> list[Any]:
-    """Instantiate the first batch of built-in tools for ``workspace``."""
+def builtin_tools(
+    workspace: str | Any,
+    *,
+    fs: FileSystem | None = None,
+    shell: Shell | None = None,
+) -> list[Any]:
+    """Instantiate the first batch of built-in tools for ``workspace``.
+
+    ``fs`` and ``shell`` let a deployment inject alternative providers; both
+    default to the local workspace implementations.
+    """
+    shared_fs = fs if fs is not None else WorkspaceFS(workspace)
+    shared_shell = shell if shell is not None else SubprocessShell(shared_fs.root)
     return [
-        FsReadTool(workspace),
-        FsWriteTool(workspace),
-        FsListTool(workspace),
-        ShellExecTool(workspace),
-        HttpGetTool(workspace),
+        FsReadTool(shared_fs.root, fs=shared_fs),
+        FsWriteTool(shared_fs.root, fs=shared_fs),
+        FsListTool(shared_fs.root, fs=shared_fs),
+        ShellExecTool(shared_fs.root, shell=shared_shell, fs=shared_fs),
+        HttpGetTool(shared_fs.root),
     ]
 
 
-def register_builtin_tools(registry: Any, workspace: str | Path) -> list[Any]:
+def register_builtin_tools(
+    registry: Any,
+    workspace: str | Any,
+    *,
+    fs: FileSystem | None = None,
+    shell: Shell | None = None,
+) -> list[Any]:
     """Register all built-in tools into ``registry`` and return them."""
-    tools = builtin_tools(workspace)
+    tools = builtin_tools(workspace, fs=fs, shell=shell)
     for tool in tools:
         registry.register(tool)
     return tools
@@ -549,6 +551,7 @@ __all__ = [
     "FsReadTool",
     "FsWriteTool",
     "HttpGetTool",
+    "NullShell",
     "ShellExecTool",
     "builtin_tools",
     "register_builtin_tools",
