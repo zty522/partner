@@ -8,7 +8,7 @@ import os
 import re
 
 from partner.event_fabric.catalog import EventDefinition
-from ._llm import call_model, json_object
+from partner.events._llm import call_model, json_object
 from partner.runtime.action_execution import write_json
 
 
@@ -174,7 +174,7 @@ def _refine_search_queries(ctx: Any, request: str) -> list[str]:
         + str(request)[:1500]
     )
     try:
-        from ._llm import call_model, json_object
+        from partner.events._llm import call_model, json_object
         raw, _usage = call_model(ctx, purpose="source_retrieve.query_refine", prompt=prompt)
         value = json_object(raw)
         rows = value.get("queries") or []
@@ -1370,7 +1370,7 @@ def source_retrieve(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
     deep_read = {}
     if downloaded:
         try:
-            from .local_learning import _deep_read_full_text
+            from partner.events.research.local_learning import _deep_read_full_text
             _stub = [{'path': str(r.get('text_path') or ''),
                       'text': 'x' * max(12000, int(r.get('text_chars') or 0))}
                      for r in downloaded

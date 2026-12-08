@@ -10,9 +10,7 @@ import re
 
 from partner.event_fabric.catalog import EventDefinition
 from partner.governance.project_cognition import build_project_cognition_context
-from ._llm import call_model, json_object, event_facts
-
-
+from partner.events._llm import call_model, json_object, event_facts
 def _file_sha256(handle) -> str:
     """SHA-256 of an open binary stream; hashlib.file_digest is 3.11+."""
     if hasattr(hashlib, "file_digest"):

@@ -16,9 +16,8 @@ import builtins
 from partner.event_fabric.catalog import EventDefinition
 from partner.runtime.action_execution import write_json
 from partner.runtime import evolution_experiment as experiment
-from ._llm import call_model, json_object
-from .cycle import read, result
-
+from partner.events._llm import call_model, json_object
+from partner.events.cycle import read, result
 ASPECTS = ('intent','planning','execution','iteration','project_progress',
            'event_flow','message_content','delivery','pdf_report','experience','growth','habit','efficiency')
 
@@ -1634,7 +1633,7 @@ def candidate(ctx, params):
         # Adapter wiring failure is NOT silent — we record it in the
         # audit log path so the runner surfaces it.
         import logging as _lg
-        _lg.getLogger("partner.events.autonomous_evolution").warning(
+        _lg.getLogger("partner.events.improvement.autonomous_evolution").warning(
             "gepa wiring failed: %s", exc)
     frozen=saved(ctx,'freeze')
     hard_gated = _hard_gated_candidate(ctx, params, frozen)
@@ -1819,7 +1818,7 @@ def compare(ctx, params):
                 reg.record_fitness(target, score=score)
     except Exception as exc:
         import logging as _lg
-        _lg.getLogger("partner.events.autonomous_evolution").warning(
+        _lg.getLogger("partner.events.improvement.autonomous_evolution").warning(
             "gepa record_fitness failed: %s", exc)
 
     skipped=skip(ctx,params)
@@ -2074,7 +2073,7 @@ def decision(ctx, params):
         # Non-fatal: the decision value is the primary signal; the
         # DGM archive is observation metadata.
         import logging as _lg
-        _lg.getLogger("partner.events.autonomous_evolution").warning(
+        _lg.getLogger("partner.events.improvement.autonomous_evolution").warning(
             "dgm wiring failed: %s", exc)
 
     return persist(ctx,params,value)

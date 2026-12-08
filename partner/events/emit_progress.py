@@ -202,7 +202,7 @@ def lifecycle_compose(_ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
             message = None
             try:
                 import json as _json
-                from ._llm import call_model
+                from partner.events._llm import call_model
                 facts_view = {
                     'round': number, 'goal': hypothesis or round_goal,
                     'action': facts.get('execution_summary'),

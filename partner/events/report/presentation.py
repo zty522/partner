@@ -9,9 +9,9 @@ import time as _time
 from datetime import datetime as _datetime
 from partner.event_fabric.catalog import EventDefinition
 from partner.runtime.action_execution import write_json
-from ._llm import call_model, json_object, event_facts
-from ._llm import number_fact_table as _number_fact_table
-from ._llm import number_consistency_check as _number_consistency_check
+from partner.events._llm import call_model, json_object, event_facts
+from partner.events._llm import number_fact_table as _number_fact_table
+from partner.events._llm import number_consistency_check as _number_consistency_check
 from partner.presentation.evidence_digest import (
     append_missing_numbers,
     build_evidence_digest,

@@ -5,9 +5,7 @@ import re
 from typing import Any, Mapping
 
 from partner.event_fabric.catalog import EventDefinition
-from .project import hypothesis_propose, hypothesis_critic, action_select
-
-
+from partner.events.project import hypothesis_propose, hypothesis_critic, action_select
 # ---------------------------------------------------------------------------
 # E1 deterministic evidence gate (LLMs Cannot Self-Correct Reasoning Yet,
 # arXiv 2310.01798; On the Self-Verification Limitations, ICLR 2025)

@@ -7,9 +7,7 @@ import re
 from pathlib import Path
 
 from partner.event_fabric.catalog import EventDefinition
-from ._llm import call_model, json_object
-
-
+from partner.events._llm import call_model, json_object
 def _conditional_support_clause(request: str) -> bool:
     """Return true when learning/evolution is only a contingent project branch.
 

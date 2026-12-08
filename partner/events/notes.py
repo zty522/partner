@@ -12,9 +12,7 @@ import json
 
 from partner.event_fabric.catalog import EventDefinition
 from partner.mind_lab.notes import NOTE_TYPES, NoteStore, notes_injection
-from ._llm import call_model, json_object
-
-
+from partner.events._llm import call_model, json_object
 class SimpleNamespace:
     """Minimal namespace for rendering injection text in fallbacks/tests."""
     def __init__(self, run_context: dict[str, Any] | None = None):

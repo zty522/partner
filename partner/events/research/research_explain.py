@@ -13,9 +13,7 @@ import json
 from pathlib import Path
 
 from partner.event_fabric.catalog import EventDefinition
-from ._llm import call_model, json_object
-
-
+from partner.events._llm import call_model, json_object
 def _semantic(flow_outputs: dict, node: str) -> dict:
     row = flow_outputs.get(node)
     return (row.get("semantic_output") if isinstance(row, dict)

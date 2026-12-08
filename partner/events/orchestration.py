@@ -16,9 +16,7 @@ import os
 import re
 
 from partner.event_fabric.catalog import EventDefinition
-from ._llm import call_model, json_object
-
-
+from partner.events._llm import call_model, json_object
 def _whitelist(ctx: Any) -> list[dict[str, str]]:
     """Event pool whitelist = registered event types + one-line descriptions."""
     catalog = getattr(ctx, "catalog", None)

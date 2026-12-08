@@ -494,7 +494,7 @@ def _supervision_gap_opportunity(ctx, params) -> OpportunityRecord | None:
     note = next(iter(candidates_gap))
     dim = candidates_gap[note]
     import time as _time
-    from partner.events.improvement import OpportunityRecord as _Opp
+    from partner.events.improvement.improvement import OpportunityRecord as _Opp
     return _Opp(
         opportunity_id=f"opp-sgap-{int(_time.time())}-{hash(note)&0xffff:04x}",
         origin="supervision_gap",
@@ -583,7 +583,7 @@ def _requester_selfcheck_opportunity(ctx, params):
         return None
     note, source = issues[0]
     import time as _time
-    from partner.events.improvement import OpportunityRecord as _Opp
+    from partner.events.improvement.improvement import OpportunityRecord as _Opp
     return _Opp(
         opportunity_id=f"opp-selfcheck-{int(_time.time())}-{hash(note)&0xffff:04x}",
         origin="requester_selfcheck",

@@ -22,13 +22,11 @@ import time
 from typing import Any
 
 from partner.event_fabric.catalog import EventDefinition
-from .cross_cutting import (
+from partner.events.cross_cutting import (
     aspect_emit,
     _load_history, _output, _workspace,
 )
-from ._llm import call_model, json_object
-
-
+from partner.events._llm import call_model, json_object
 def _improvement_focus_from_synth(synth_sem: dict[str, Any]) -> str:
     """Extract a short, plain-language hint from synthesize's candidates.
 

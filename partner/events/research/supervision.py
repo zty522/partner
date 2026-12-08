@@ -24,8 +24,7 @@ from typing import Any
 
 from partner.event_fabric.catalog import EventDefinition
 from partner.runtime.action_execution import write_json
-from ._llm import call_model, json_object
-
+from partner.events._llm import call_model, json_object
 SUPERVISION_DIR = "state/supervision"
 DEFAULT_EXPECTATIONS = "docs/expectations/system_quality.md"
 

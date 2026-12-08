@@ -5,9 +5,7 @@ from typing import Any
 import json
 from partner.event_fabric.catalog import EventDefinition
 from partner.memory import EventMemory
-from ._llm import call_model, json_object
-
-
+from partner.events._llm import call_model, json_object
 def _workspace(ctx: Any) -> str:
     return str(getattr(ctx, "workspace", "") or getattr(ctx, "workspace_root", ""))
 

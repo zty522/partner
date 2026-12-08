@@ -6,9 +6,7 @@ import re
 import time
 from partner.event_fabric.catalog import EventDefinition
 from partner.runtime.action_execution import write_json
-from ._llm import call_model, json_object
-
-
+from partner.events._llm import call_model, json_object
 def folder(ctx):
     return Path(ctx.workspace) / 'state/cycles' / ctx.job_id
 

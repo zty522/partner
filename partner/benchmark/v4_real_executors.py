@@ -1,6 +1,6 @@
 """Real, bounded arm executors for the v4 longitudinal benchmark.
 
-The reference corpus in :mod:`partner.events.v4_benchmark` deliberately uses
+The reference corpus in :mod:`partner.events.research.v4_benchmark` deliberately uses
 small deterministic policies.  This module is the separate evidence layer for
 real data, real local sources and natural historical defects.  Every executor
 returns one JSON-serialisable receipt; it never sees the sealed evaluator.
@@ -437,7 +437,7 @@ def _run_incident_guard(arm: str, inputs: Mapping[str, Any], output_dir: Path) -
             code = (
                 "from pathlib import Path\n"
                 "from tempfile import TemporaryDirectory\n"
-                "from partner.events.v4_benchmark import suite_close\n"
+                "from partner.events.research.v4_benchmark import suite_close\n"
                 "with TemporaryDirectory() as d:\n"
                 " class C: workspace=Path(d)\n"
                 " r=suite_close(C(), {'suite_id':'guard_probe','flow_outputs':{"
