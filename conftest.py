@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import os
 
+import pytest
+
 _MARKERS = (
     "slow: long-running test (deselect with -m 'not slow')",
     "integration: exercises external services or the full event runtime",
@@ -22,6 +24,15 @@ _MARKERS = (
 def pytest_configure(config) -> None:
     for marker in _MARKERS:
         config.addinivalue_line("markers", marker)
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _install_composition_root():
+    """Bind kernel ports once: the kernel no longer imports the assembly layer."""
+    from partner.boot.composer import ensure_installed
+
+    ensure_installed()
+    yield
 
 
 def pytest_ignore_collect(collection_path, config):

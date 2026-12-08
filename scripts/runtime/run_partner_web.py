@@ -20,6 +20,9 @@ from pathlib import Path
 
 
 def main() -> None:
+    from partner.boot.composer import ensure_installed as _ensure_composition_root
+
+    _ensure_composition_root()
     parser = argparse.ArgumentParser(description="Partner web console")
     parser.add_argument("--workspace", default=os.environ.get(
         "PARTNER_WORKSPACE", "~/partner_workspace"))

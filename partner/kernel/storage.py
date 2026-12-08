@@ -47,11 +47,10 @@ def _defaults() -> "dict[str, Any]":
     global _DEFAULTS
     if _DEFAULTS is not None:
         return _DEFAULTS
-    # The composition root is the kernel's only documented upward edge.
-    from partner.boot.composer import storage_providers
-
-    _DEFAULTS = dict(storage_providers())
-    return _DEFAULTS
+    raise RuntimeError(
+        "kernel storage providers are not installed; the process entry point "
+        "must call partner.boot.composer.install() before Jobs run"
+    )
 
 
 def _provider(name: str) -> Any:

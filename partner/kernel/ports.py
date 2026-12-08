@@ -38,9 +38,8 @@ def _ensure_defaults() -> None:
     if BINDINGS or _INSTALL_ATTEMPTED:
         return
     _INSTALL_ATTEMPTED = True
-    from partner.boot.composer import ensure_installed
-
-    ensure_installed()
+    # The composition root installs bindings from the process entry point;
+    # the kernel never imports it (see docs/spec/kernel.md).
 
 
 def provider(name: str) -> "dict[str, Any]":

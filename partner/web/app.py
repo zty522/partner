@@ -15,6 +15,10 @@ _log = logging.getLogger("partner.web.app")
 
 
 def create_app(*, workspace_root: str | None = None) -> Any:
+    # Installation belongs to the process entry point, not to the kernel.
+    from partner.boot.composer import ensure_installed as _ensure_composition_root
+
+    _ensure_composition_root()
     try:
         from flask import Flask, redirect
     except ImportError:
