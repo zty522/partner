@@ -10,7 +10,7 @@ import { ModelSelect } from "../components/ModelSelect";
 import type { ModelPickerState } from "../components/ModelSelect";
 import { WorkBubble } from "../components/WorkBubble";
 import { api } from "../lib/api";
-import type { ConversationSummary, RawConversation, Subject } from "../lib/api";
+import type { ApprovalRecord, ConversationSummary, RawConversation, Subject } from "../lib/api";
 import { fmtClock, fmtStamp, truncate } from "../lib/labels";
 import { useModelCatalog } from "../lib/model";
 import { RichText } from "../lib/rich";
@@ -25,6 +25,64 @@ const EXAMPLES = [
 
 function errText(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
+}
+
+function fmtRemaining(seconds: number): string {
+  if (seconds <= 0) return "已超时";
+  if (seconds < 60) return `${seconds} 秒后自动拒绝`;
+  const minutes = Math.floor(seconds / 60);
+  const rest = seconds % 60;
+  return `${minutes} 分 ${rest} 秒后自动拒绝`;
+}
+
+// One confirmation card per pending write/execute tool call.  The turn request
+// is blocked on the server until 允许 / 拒绝 is clicked here (or it times out).
+function ApprovalCard({
+  record,
+  remaining,
+  busy,
+  onDecide,
+}: {
+  record: ApprovalRecord;
+  remaining: number;
+  busy: boolean;
+  onDecide: (approvalId: string, allow: boolean) => void;
+}) {
+  return (
+    <div className={"approval-card" + (remaining <= 15 ? " urgent" : "")} role="alert">
+      <div className="approval-head">
+        <span className="approval-badge">待审批工具调用</span>
+        <strong className="approval-tool">{record.tool}</strong>
+        <span className="approval-time">{fmtRemaining(remaining)}</span>
+      </div>
+      <div className="approval-preview" title={record.preview || ""}>
+        <code>{record.preview || "（没有参数）"}</code>
+      </div>
+      <div className="approval-foot">
+        <span className="approval-note">
+          该工具会写文件或执行命令，允许后这一轮才会继续。
+        </span>
+        <div className="approval-actions">
+          <button
+            type="button"
+            className="btn-primary approval-allow"
+            disabled={busy}
+            onClick={() => onDecide(record.approval_id, true)}
+          >
+            {busy ? "处理中…" : "允许"}
+          </button>
+          <button
+            type="button"
+            className="approval-deny"
+            disabled={busy}
+            onClick={() => onDecide(record.approval_id, false)}
+          >
+            拒绝
+          </button>
+        </div>
+      </div>
+    </div>
+  );
 }
 
 function MessageRow({ item, onRetry }: { item: ChatItem; onRetry: () => void }) {
@@ -126,6 +184,10 @@ export function Chat({ csrf, subject }: { csrf: string; subject?: Subject }) {
   const [expectReply, setExpectReply] = useState(false);
   const [healthOk, setHealthOk] = useState<boolean | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [approvals, setApprovals] = useState<ApprovalRecord[]>([]);
+  const [approvalsError, setApprovalsError] = useState("");
+  const [deciding, setDeciding] = useState<Record<string, boolean>>({});
+  const serverOffset = useRef(0); // server clock - local clock, in ms
 
   const { models, selected, defaultModel, loading: modelsLoading, error: modelsError, setSelected } =
     useModelCatalog();
@@ -154,6 +216,41 @@ export function Chat({ csrf, subject }: { csrf: string; subject?: Subject }) {
       setConversationsError(errText(err));
     }
   }, []);
+
+  // Pending tool-call approvals.  GET /api/agent/turn blocks server-side while
+  // one is pending, so this poll is independent of the conversation poll below.
+  const refreshApprovals = useCallback(async () => {
+    try {
+      const result = await api.listApprovals();
+      if (typeof result.server_time === "number") {
+        serverOffset.current = result.server_time * 1000 - Date.now();
+      }
+      setApprovals(Array.isArray(result.approvals) ? result.approvals : []);
+      setApprovalsError("");
+    } catch (err) {
+      setApprovalsError(errText(err));
+    }
+  }, []);
+
+  const decideApproval = useCallback(
+    async (approvalId: string, allow: boolean) => {
+      setDeciding((prev) => ({ ...prev, [approvalId]: true }));
+      try {
+        await api.decideApproval(approvalId, allow, csrf);
+        setApprovals((prev) => prev.filter((row) => row.approval_id !== approvalId));
+        setApprovalsError("");
+      } catch (err) {
+        setApprovalsError(errText(err));
+      } finally {
+        setDeciding((prev) => {
+          const next = { ...prev };
+          delete next[approvalId];
+          return next;
+        });
+      }
+    },
+    [csrf],
+  );
 
   const refreshConversation = useCallback(async (conversationId: string) => {
     const raw = await api.getConversation(conversationId);
@@ -336,6 +433,27 @@ export function Chat({ csrf, subject }: { csrf: string; subject?: Subject }) {
     };
   }, [activeId, csrf, loadConversations, needsPoll]);
 
+  // Poll the approval queue every second, but only while the tab is visible
+  // (no point asking a hidden tab to confirm a tool call).
+  useEffect(() => {
+    const sync = async () => {
+      if (document.visibilityState !== "visible") return;
+      await refreshApprovals();
+    };
+    void sync();
+    const timer = window.setInterval(() => {
+      void sync();
+    }, 1000);
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") void sync();
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [refreshApprovals]);
+
   useEffect(() => {
     const element = threadRef.current;
     if (element && stickToBottom.current) element.scrollTop = element.scrollHeight;
@@ -441,6 +559,30 @@ export function Chat({ csrf, subject }: { csrf: string; subject?: Subject }) {
               </small>
             </div>
           </div>
+
+          {approvals.length > 0 || approvalsError ? (
+            <div className="approval-stack">
+              {approvalsError ? (
+                <div className="approval-error">审批队列读取失败：{approvalsError}</div>
+              ) : null}
+              {approvals.map((row) => {
+                const serverNow = Date.now() + serverOffset.current;
+                const remaining = Math.max(
+                  0,
+                  Math.ceil((row.expires_at * 1000 - serverNow) / 1000),
+                );
+                return (
+                  <ApprovalCard
+                    key={row.approval_id}
+                    record={row}
+                    remaining={remaining}
+                    busy={!!deciding[row.approval_id]}
+                    onDecide={(approvalId, allow) => void decideApproval(approvalId, allow)}
+                  />
+                );
+              })}
+            </div>
+          ) : null}
 
           <div
             className="chat-thread"

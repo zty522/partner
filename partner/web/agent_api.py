@@ -13,9 +13,10 @@ The pre-existing chat/work API (``/api/turn``) is untouched; this surface is
 additive and is meant to prove the base works end to end before the legacy
 chat path is migrated onto it.
 
-Safety: only read-only tools are usable here for now (`fs_write` and
-`shell_exec` require an approval provider, which a plain HTTP request does not
-have, so the pipeline denies them).
+Safety: write / execute tools (`fs_write`, `shell_exec`) are gated by the web
+approval cards in ``partner.web.approvals``.  ``POST /api/agent/turn`` builds an
+``ApprovalStore``-backed provider; when the pipeline reaches such a tool the turn
+request blocks until a human clicks 允许/拒绝 on ``GET|POST /api/agent/approvals``.
 """
 from __future__ import annotations
 
@@ -47,7 +48,7 @@ def _session(workspace: Path, session_id: str = ""):
     return SessionLog.create(workspace, title="", model="")
 
 
-def _pipeline(workspace: Path, session_log):
+def _pipeline(workspace: Path, session_log, approval=None):
     from partner.tools import ToolPipeline, ToolRegistry, register_builtin_tools
     from partner.tools.hooks import PathGuard, ReadOnlyGuard
 
@@ -57,8 +58,15 @@ def _pipeline(workspace: Path, session_log):
         registry,
         session_log=session_log,
         hooks=[PathGuard(workspace), ReadOnlyGuard()],
-        approval=None,
+        approval=approval,
     )
+
+
+def _approval_store(workspace: Path):
+    """Process-wide approval queue for ``workspace`` (see partner.web.approvals)."""
+    from partner.web.approvals import ApprovalStore
+
+    return ApprovalStore(workspace)
 
 
 def register_agent_routes(app: Any) -> None:
@@ -110,6 +118,7 @@ def register_agent_routes(app: Any) -> None:
     def agent_turn():
         from partner.agent.loop import AgentLoop
         from partner.llm.seam import LLMError, build_provider
+        from partner.web.approvals import ApprovalStore, make_approval_provider
 
         payload = request.get_json(silent=True) or {}
         message = str(payload.get("message") or "").strip()
@@ -126,7 +135,13 @@ def register_agent_routes(app: Any) -> None:
             provider = build_provider(str(ws), "", model=model)
         except LLMError as exc:
             return {"error": f"{exc.code}: {exc}"}, 500
-        pipeline = _pipeline(ws, session)
+        # Approval provider: write/execute tools surface as cards in the web UI.
+        # NOT thread-safe by design here, but acceptable: this handler blocks
+        # inside ``asyncio.run`` while a human decides, and Flask serves the
+        # poll/decide requests on other threads meanwhile.  The store is shared
+        # process-wide for this workspace, so a decision made by a *different*
+        # request thread wakes this one through a threading.Event.
+        pipeline = _pipeline(ws, session, approval=make_approval_provider(ApprovalStore(ws)))
         loop = AgentLoop(provider, pipeline, session, workspace=str(ws), max_steps=max_steps)
         import asyncio
 
@@ -145,6 +160,40 @@ def register_agent_routes(app: Any) -> None:
             "elapsed_seconds": result.elapsed_seconds,
             "error": result.error,
         }
+
+    # -- approval cards (see partner.web.approvals) --------------------------
+    #
+    # CSRF: ``install_auth``'s before_request rejects every non-GET request
+    # without a matching ``X-CSRF`` header, so the POST below inherits CSRF
+    # protection; the browser client sends it explicitly (see lib/api.ts).
+
+    @app.get("/api/agent/approvals")
+    def agent_approvals():
+        import time
+
+        store = _approval_store(_workspace())
+        # ``server_time`` lets the UI count down against the server clock even
+        # when the browser's clock is off.
+        return {"approvals": store.list_pending(), "server_time": time.time()}
+
+    @app.get("/api/agent/approvals/<approval_id>")
+    def agent_approval(approval_id: str):
+        record = _approval_store(_workspace()).get(approval_id)
+        if record is None:
+            return {"error": "approval not found"}, 404
+        return record
+
+    @app.post("/api/agent/approvals/<approval_id>")
+    def agent_approval_decide(approval_id: str):
+        payload = request.get_json(silent=True) or {}
+        allow = payload.get("allow")
+        if not isinstance(allow, bool):
+            return {"error": "allow must be a boolean"}, 400
+        try:
+            record = _approval_store(_workspace()).decide(approval_id, allow)
+        except KeyError:
+            return {"error": "approval not found"}, 404
+        return record
 
     @app.get("/api/agent/session/<session_id>")
     def agent_session(session_id: str):
