@@ -152,6 +152,7 @@ def orchestrate_submit(
     subject_allowed_instances: list[str] | None = None,
     subject_id: str = "",
     attachments_signature: list[dict] | None = None,
+    intent_contract: dict | None = None,
 ) -> SubmissionResult:
     from partner.identity.partners import resolve_partner
     try:
@@ -191,6 +192,7 @@ def orchestrate_submit(
             execution_constraints=execution_constraints,
             attachments=attachments, report_policy=report_policy,
             fingerprint=fp,
+            intent_contract=intent_contract,
         )
         # Direct answers may legitimately return accepted=True with
         # job_id="" — that is NOT a failure.
@@ -320,6 +322,7 @@ def orchestrate_submit(
                 attachments=attachments, report_policy=report_policy,
                 fingerprint=fp,
                 preallocated_job_id=preallocated_job_id,
+                intent_contract=intent_contract,
             )
         except Exception:
             try:
@@ -414,6 +417,7 @@ def orchestrate_submit(
             attachments=attachments, report_policy=report_policy,
             fingerprint=fp,
             preallocated_job_id=preallocated_job_id,
+            intent_contract=intent_contract,
         )
     except Exception:
         try:
@@ -512,7 +516,8 @@ def _replay_submitted(*, workspace_root, reservation, fingerprint,
 def _direct_submit(*, workspace_root, text, channel, sender_id, sender_name,
                     persona_hint, project_id, mode, scope,
                     execution_constraints, attachments, report_policy,
-                    fingerprint, preallocated_job_id="") -> "Submission":
+                    fingerprint, preallocated_job_id="",
+                    intent_contract=None) -> "Submission":
     from partner.application.service import PartnerApplicationService
     svc = PartnerApplicationService(workspace_root)
     sub = svc.submit(
@@ -523,6 +528,7 @@ def _direct_submit(*, workspace_root, text, channel, sender_id, sender_name,
         execution_constraints=execution_constraints,
         mode=mode, scope=scope,
         preallocated_job_id=preallocated_job_id,
+        intent_contract=intent_contract,
     )
     if not sub.accepted:
         raise RuntimeError(
@@ -536,7 +542,8 @@ def _direct_submit(*, workspace_root, text, channel, sender_id, sender_name,
 def _execute_job(*, workspace_root, text, channel, sender_id, sender_name,
                   persona_hint, project_id, mode, scope,
                   execution_constraints, attachments, report_policy,
-                  fingerprint, preallocated_job_id="") -> "Submission":
+                  fingerprint, preallocated_job_id="",
+                  intent_contract=None) -> "Submission":
     """Wrapper around ``PartnerApplicationService.submit`` for the
     idempotent path.  Returns the real Submission dataclass."""
     return _direct_submit(
@@ -547,6 +554,7 @@ def _execute_job(*, workspace_root, text, channel, sender_id, sender_name,
         attachments=attachments, report_policy=report_policy,
         fingerprint=fingerprint,
         preallocated_job_id=preallocated_job_id,
+        intent_contract=intent_contract,
     )
 
 

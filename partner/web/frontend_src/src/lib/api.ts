@@ -167,6 +167,33 @@ export interface SubmitResult {
   error?: string;
 }
 
+// Chat surface (chat-first home page).  The server may return ts as an ISO
+// string or an epoch number, so it is typed loosely and normalised in the UI.
+export interface ChatMessage {
+  role: string;
+  text: string;
+  ts?: string | number | null;
+  status?: string | null;
+}
+
+export interface ConversationSummary {
+  conversation_id: string;
+  title: string;
+  updated_at?: string | number | null;
+  last_message: string;
+}
+
+export interface ChatTurnResult {
+  conversation_id: string;
+  message_id: string;
+  status: string;
+}
+
+export interface JobMessage {
+  role: string;
+  text: string;
+}
+
 async function request<T = any>(path: string, init: RequestInit = {}): Promise<T> {
   const resp = await fetch(path, {
     credentials: "include",
@@ -203,8 +230,13 @@ export const api = {
     return request("/api/jobs?" + qs.toString());
   },
   async getJob(job_id: string): Promise<Job> {
-    const value = await request<{ job: Job }>("/api/jobs/" + job_id);
-    return value.job;
+    // Older backend routes wrap the record as {"job": ...}; newer socket
+    // routes may return the record directly.  Accept both.
+    const value = await request<{ job?: Job }>("/api/jobs/" + encodeURIComponent(job_id));
+    return (value.job ?? (value as unknown as Job));
+  },
+  async jobMessages(job_id: string): Promise<{ messages: JobMessage[] }> {
+    return request("/api/jobs/" + encodeURIComponent(job_id) + "/messages");
   },
   async jobTimeline(job_id: string) {
     return request("/api/jobs/" + job_id + "/timeline");
@@ -266,5 +298,19 @@ export const api = {
   },
   async config(): Promise<ConfigView> {
     return request("/api/config");
+  },
+  // --- Chat-first home page -------------------------------------------------
+  async listConversations(): Promise<{ conversations: ConversationSummary[] }> {
+    return request("/api/conversations");
+  },
+  async sendChat(body: { message: string; conversation_id: string }, csrf: string): Promise<ChatTurnResult> {
+    return request("/api/chat", {
+      method: "POST",
+      headers: { "X-CSRF": csrf },
+      body: JSON.stringify(body),
+    });
+  },
+  async getChat(conversation_id: string): Promise<{ conversation_id: string; messages: ChatMessage[] }> {
+    return request("/api/chat/" + encodeURIComponent(conversation_id));
   },
 };

@@ -1445,9 +1445,10 @@ class PartnerApplicationService:
             ctx_for_llm.project_id = dispatch_target
             ctx_for_llm.instance_id = assigned
             accepted_notice = {}
-            try:
+
+            def _publish_lifecycle_notices() -> dict:
                 from partner.runtime.lifecycle_notifications import publish_lifecycle
-                accepted_notice = publish_lifecycle(
+                notice = publish_lifecycle(
                     workspace=self.root, ctx=ctx_for_llm, lifecycle_phase="accepted",
                     root_event_id=received.event_id, request=clean, flow_name=flow_name,
                     intent_contract=intent_contract)
@@ -1459,9 +1460,31 @@ class PartnerApplicationService:
                     workspace=self.root, ctx=ctx_for_llm, lifecycle_phase="flow_planned",
                     root_event_id=received.event_id, flow_name=flow_name,
                     planned_events=planned, intent_contract=intent_contract)
-            except Exception as exc:  # lifecycle projection cannot invalidate intake
-                logging.getLogger(__name__).warning(
-                    "lifecycle intake notification failed for %s: %s", job.job_id, exc)
+                return notice
+
+            if intent_contract is not None:
+                # Web/API fast path: composing the notice, the LLM publish gate
+                # and the critic can each block on the model (observed 10-80s),
+                # which must never sit inside POST /api/submit.  The caller
+                # already receives ``warm_reply`` as the acceptance receipt, so
+                # publish the lifecycle Events off the request thread.
+                import threading as _threading
+
+                def _background_notices() -> None:
+                    try:
+                        _publish_lifecycle_notices()
+                    except Exception as exc:  # noqa: BLE001 - lifecycle cannot invalidate intake
+                        logging.getLogger(__name__).warning(
+                            "lifecycle intake notification failed for %s: %s", job.job_id, exc)
+
+                _threading.Thread(target=_background_notices,
+                                  name=f"lifecycle-{job.job_id}", daemon=True).start()
+            else:
+                try:
+                    accepted_notice = _publish_lifecycle_notices()
+                except Exception as exc:  # lifecycle projection cannot invalidate intake
+                    logging.getLogger(__name__).warning(
+                        "lifecycle intake notification failed for %s: %s", job.job_id, exc)
             reply = str(accepted_notice.get("message") or warm_reply
                         or f"已派发到 {flow_name}。")
             return Submission(True, job.job_id, dispatch_target, assigned,

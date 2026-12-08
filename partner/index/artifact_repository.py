@@ -184,6 +184,67 @@ class ArtifactRepository:
         ).fetchall()
         return [dict(r) for r in rows]
 
+    def recent(self, limit: int = 200) -> list[dict[str, Any]]:
+        """Most recently registered artifacts, newest first."""
+        self._ensure_schema()
+        rows = get_connection(self.db_path).execute(
+            """SELECT artifact_id, producer_event, job_id, flow_id, kind, purpose,
+            path, byte_size, sha256, media_type, state, created_at, source_uri
+            FROM artifacts ORDER BY created_at DESC LIMIT ?""",
+            (int(limit),),
+        ).fetchall()
+        return [dict(r) for r in rows]
+
+    def register_if_new(self, *, path: str, kind: str = "", purpose: str = "",
+                        job_id: str = "", flow_id: str = "") -> str:
+        """Register ``path`` only when it is not already indexed."""
+        existing = self.by_path(str(path))
+        if existing:
+            return str(existing.get("artifact_id") or "")
+        return self.register(path=str(path), kind=kind, purpose=purpose,
+                             job_id=job_id, flow_id=flow_id)
+
+    def discover_bounded(self, root: Path, *, max_files: int = 200,
+                         max_bytes: int = 50_000_000) -> int:
+        """Bounded, idempotent discovery for the read-only console.
+
+        Unlike :meth:`bounded_incremental_discover` this labels each file by
+        its suffix and skips paths that are already indexed, so repeated
+        console reads do not create duplicate rows.
+        """
+        self._ensure_schema()
+        if not root.exists():
+            return 0
+        kind_by_suffix = {
+            ".pdf": "report_pdf", ".md": "report_markdown", ".json": "event_artifact",
+            ".png": "figure", ".jpg": "figure", ".jpeg": "figure", ".gif": "figure",
+            ".svg": "figure", ".txt": "run_summary", ".csv": "event_artifact",
+        }
+        registered = 0
+        bytes_seen = 0
+        for path in sorted(root.rglob("*")):
+            if registered >= max_files or bytes_seen >= max_bytes:
+                break
+            if not path.is_file():
+                continue
+            if any(part.startswith(".") for part in path.parts):
+                continue
+            try:
+                size = path.stat().st_size
+            except OSError:
+                continue
+            if size > max_bytes - bytes_seen:
+                continue
+            if self.by_path(str(path)):
+                bytes_seen += size
+                continue
+            bytes_seen += size
+            self.register(path=str(path),
+                          kind=kind_by_suffix.get(path.suffix.lower(), "event_artifact"),
+                          purpose="console discovery")
+            registered += 1
+        return registered
+
     def bounded_incremental_discover(self, root: Path, *, max_files: int = 200,
                                      max_bytes: int = 50_000_000,
                                      kind: str = "runtime_discovery") -> int:
