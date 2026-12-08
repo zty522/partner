@@ -8,7 +8,9 @@ receive their dependencies' results in the prompt.
 
 The run record is durable at
 ``<workspace>/state/web/teams/<team_id>.json`` and is updated after every task,
-so a caller can poll it while the team runs.
+so a caller can poll it while the team runs.  When the web process dies mid-run,
+``resume_interrupted_teams`` re-runs the unfinished (read-only, idempotent)
+tasks on the next start and keeps the results that already finished.
 
 Scope limits (deliberate, for the first slice): at most 12 tasks, read-only
 tools, no nested teams, no cancellation yet.
@@ -20,7 +22,7 @@ import logging
 import threading
 import uuid
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, fields
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, Iterable, List
@@ -32,6 +34,7 @@ DEFAULT_MAX_PARALLEL = 2
 DEP_RESULT_CLIP = 1500
 TERMINAL_STATUSES = {"done", "failed", "skipped"}
 _WRITE_LOCK = threading.Lock()
+_RESUME_LOCK = threading.Lock()
 
 
 class TeamError(ValueError):
@@ -142,6 +145,15 @@ def _assert_acyclic(by_id: Dict[str, TeamTask]) -> None:
         visit(task_id)
 
 
+def _task_from_row(row: Dict[str, Any]) -> TeamTask:
+    names = {field.name for field in fields(TeamTask)}
+    payload = {key: value for key, value in row.items() if key in names}
+    deps = payload.get("depends_on") or ()
+    if isinstance(deps, list):
+        payload["depends_on"] = tuple(deps)
+    return TeamTask(**payload)
+
+
 def load_team(workspace: Path | str, team_id: str) -> Dict[str, Any] | None:
     path = _team_path(workspace, team_id)
     if not path.is_file():
@@ -238,29 +250,17 @@ class TeamRunner:
     def _store_task(self, record: Dict[str, Any], task: TeamTask) -> None:
         record["tasks"] = [row for row in record["tasks"] if row["task_id"] != task.task_id]
         record["tasks"].append(task.to_dict())
+        record["tasks"].sort(key=lambda row: str(row["task_id"]))
 
-    def run(self, raw_tasks: Iterable[Any], *, team_id: str = "") -> Dict[str, Any]:
-        tasks = validate_tasks(raw_tasks)
-        team_id = team_id or f"team_{uuid.uuid4().hex[:12]}"
-        record: Dict[str, Any] = {
-            "team_id": team_id,
-            "status": "running",
-            "created_at": _now(),
-            "finished_at": "",
-            "model": self.model,
-            "max_parallel": self.max_parallel,
-            "tasks": [task.to_dict() for task in tasks],
-            "_workspace": str(self.workspace),
-        }
-        _write_record(record)
+    def _execute(self, record: Dict[str, Any], tasks: List[TeamTask]) -> Dict[str, Any]:
         by_id = {task.task_id: task for task in tasks}
-        status: Dict[str, str] = {task.task_id: "pending" for task in tasks}
-        pending: Dict[str, TeamTask] = dict(by_id)
+        status: Dict[str, str] = {task.task_id: (task.status if task.status in TERMINAL_STATUSES else "pending") for task in tasks}
+        pending: Dict[str, TeamTask] = {task.task_id: task for task in tasks if status[task.task_id] == "pending"}
         inflight: Dict[Any, TeamTask] = {}
+        team_id = record["team_id"]
         pool = ThreadPoolExecutor(max_workers=self.max_parallel, thread_name_prefix=f"team-{team_id}")
         try:
             while pending or inflight:
-                # 1) dependents of a failed/skipped task are skipped, not run.
                 for task in list(pending.values()):
                     broken = [dep for dep in task.depends_on if status.get(dep) in ("failed", "skipped")]
                     if broken:
@@ -271,7 +271,6 @@ class TeamRunner:
                         status[task.task_id] = "skipped"
                         self._store_task(record, task)
                         _write_record(record)
-                # 2) submit tasks whose dependencies all succeeded.
                 for task in list(pending.values()):
                     if len(inflight) >= self.max_parallel:
                         break
@@ -286,16 +285,14 @@ class TeamRunner:
                 if not inflight:
                     if not pending:
                         break
-                    if all(status.get(by_id[tid].__hash__(), "pending") == "pending" for tid in pending):
-                        # Nothing runnable and nothing running: treat as blocked.
-                        for task in list(pending.values()):
-                            pending.pop(task.task_id, None)
-                            task.status = "skipped"
-                            task.error = "unresolved dependency"
-                            task.finished_at = _now()
-                            status[task.task_id] = "skipped"
-                            self._store_task(record, task)
-                        _write_record(record)
+                    for task in list(pending.values()):
+                        pending.pop(task.task_id, None)
+                        task.status = "skipped"
+                        task.error = "unresolved dependency"
+                        task.finished_at = _now()
+                        status[task.task_id] = "skipped"
+                        self._store_task(record, task)
+                    _write_record(record)
                     continue
                 finished, _ = wait(list(inflight), return_when=FIRST_COMPLETED)
                 for future in finished:
@@ -320,7 +317,80 @@ class TeamRunner:
         _write_record(record)
         return {key: value for key, value in record.items() if not key.startswith("_")}
 
+    def run(self, raw_tasks: Iterable[Any], *, team_id: str = "") -> Dict[str, Any]:
+        tasks = validate_tasks(raw_tasks)
+        team_id = team_id or f"team_{uuid.uuid4().hex[:12]}"
+        record: Dict[str, Any] = {
+            "team_id": team_id,
+            "status": "running",
+            "created_at": _now(),
+            "finished_at": "",
+            "model": self.model,
+            "max_parallel": self.max_parallel,
+            "tasks": [task.to_dict() for task in tasks],
+            "_workspace": str(self.workspace),
+        }
+        _write_record(record)
+        return self._execute(record, tasks)
+
+    def resume(self, record: Dict[str, Any]) -> Dict[str, Any]:
+        """Resume a durable record: finished tasks keep results, unfinished re-run."""
+        record = dict(record)
+        record["_workspace"] = str(self.workspace)
+        tasks = [_task_from_row(row) for row in record.get("tasks") or []]
+        if not tasks:
+            raise TeamError("team record has no tasks")
+        validate_tasks([task.to_dict() for task in tasks])
+        record["status"] = "running"
+        record["finished_at"] = ""
+        _write_record(record)
+        return self._execute(record, tasks)
+
 
 def run_team(workspace: Path | str, raw_tasks: Iterable[Any], *, team_id: str = "", **kwargs: Any) -> Dict[str, Any]:
     """Convenience: validate, run and return the durable record."""
     return TeamRunner(workspace, **kwargs).run(raw_tasks, team_id=team_id)
+
+
+def resume_interrupted_teams(
+    workspace: Path | str,
+    *,
+    limit: int = 5,
+    model: str = "",
+    llm: Any = None,
+) -> List[str]:
+    """Re-run teams left ``running`` by a previous process (read-only tasks are idempotent)."""
+    if not _RESUME_LOCK.acquire(blocking=False):
+        return []
+    resumed: List[str] = []
+    try:
+        runner = TeamRunner(workspace, model=model, llm=llm)
+        for record in list_teams(workspace, limit=100):
+            if len(resumed) >= limit:
+                break
+            if record.get("status") != "running":
+                continue
+            try:
+                runner.resume(record)
+                resumed.append(str(record.get("team_id")))
+            except Exception:  # noqa: BLE001 - one broken record must not block the rest
+                _log.exception("cannot resume team %s", record.get("team_id"))
+    finally:
+        _RESUME_LOCK.release()
+    return resumed
+
+
+def recover_teams_async(workspace: Path | str, *, model: str = "") -> threading.Thread:
+    """Start the resume sweep in a daemon thread (called from web startup)."""
+
+    def _run() -> None:
+        try:
+            resumed = resume_interrupted_teams(workspace, model=model)
+            if resumed:
+                _log.info("resumed interrupted teams: %s", ", ".join(resumed))
+        except Exception:  # noqa: BLE001
+            _log.exception("team resume sweep failed")
+
+    thread = threading.Thread(target=_run, name="team-resume", daemon=True)
+    thread.start()
+    return thread

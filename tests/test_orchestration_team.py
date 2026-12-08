@@ -1,11 +1,14 @@
 from __future__ import annotations
 
+import json
+
 import pytest
 
 from partner.orchestration.team import (
     TeamError,
     list_teams,
     load_team,
+    resume_interrupted_teams,
     run_team,
     validate_tasks,
 )
@@ -109,3 +112,58 @@ def test_validation_rejects_broken_graphs():
 def test_unknown_team_is_none(tmp_path):
     assert load_team(tmp_path, "team_missing") is None
     assert list_teams(tmp_path) == []
+
+
+def test_interrupted_team_is_resumed_without_rerunning_finished_tasks(tmp_path):
+    team_id = "team_test_resume"
+    record = {
+        "team_id": team_id,
+        "status": "running",
+        "created_at": "2026-12-09T00:00:00+00:00",
+        "finished_at": "",
+        "model": "stub",
+        "max_parallel": 2,
+        "tasks": [
+            {
+                "task_id": "a",
+                "prompt": "任务 A：已完成",
+                "depends_on": [],
+                "status": "done",
+                "result": "finished result of A",
+                "session_id": "sess_a",
+            },
+            {
+                "task_id": "b",
+                "prompt": "任务 B：被打断",
+                "depends_on": ["a"],
+                "status": "running",
+                "result": "",
+                "session_id": "sess_b",
+            },
+        ],
+    }
+    path = tmp_path / "state" / "web" / "teams" / f"{team_id}.json"
+    path.parent.mkdir(parents=True)
+    path.write_text(json.dumps(record, ensure_ascii=False), encoding="utf-8")
+
+    llm = StubLLM()
+    resumed = resume_interrupted_teams(tmp_path, llm=llm)
+
+    assert resumed == [team_id]
+    loaded = load_team(tmp_path, team_id)
+    assert loaded is not None
+    assert loaded["status"] == "done"
+    rows = {row["task_id"]: row for row in loaded["tasks"]}
+    assert rows["a"]["status"] == "done"
+    assert rows["a"]["result"] == "finished result of A"
+    assert rows["b"]["status"] == "done"
+    assert "stub answer for" in rows["b"]["result"]
+    # Only the interrupted task ran again, and it saw the finished dependency's result.
+    assert len(llm.calls) == 1
+    assert "依赖任务 a 的结果" in llm.calls[0]
+    assert "finished result of A" in llm.calls[0]
+
+
+def test_resume_ignores_a_finished_team(tmp_path):
+    run_team(tmp_path, [{"task_id": "x", "prompt": "done"}], llm=StubLLM(), team_id="team_done")
+    assert resume_interrupted_teams(tmp_path, llm=StubLLM()) == []

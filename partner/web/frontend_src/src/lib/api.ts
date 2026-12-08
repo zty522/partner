@@ -108,6 +108,94 @@ export interface TurnResult {
   model?: string;
 }
 
+// GET /api/arch — the architecture self-inspection snapshot.  Layers hold the
+// six ordered code layers plus budgets, the frozen-contract section pins the
+// flow/event registry, and components/flows/tools/counts describe the runtime.
+export interface ArchLayers {
+  layers: Record<string, number>;
+  packages: Record<string, string[]>;
+  budgets: Record<string, number>;
+  target_layout: Record<string, string>;
+}
+
+export interface ArchBaseline {
+  kernel_share?: number;
+  kernel_upward?: number;
+  kernel_upward_deferred?: number;
+  kernel_upward_module_level?: number;
+  import_time_cycles?: number;
+  package_cycles?: number;
+  legacy_edges_total?: number;
+  violations_total?: number;
+  violations?: Record<string, number>;
+  [key: string]: unknown;
+}
+
+export interface ArchFrozen {
+  flow_count: number;
+  flows: string[];
+  event_count: number;
+  flow_registry_version: string;
+  event_catalog_version: string;
+  allowed_routes: string[];
+  web_delivery_channels: string[];
+}
+
+export interface ArchComponent {
+  name: string;
+  kind: string;
+  version: string;
+  summary: string;
+  provides: string[];
+}
+
+export interface ArchSnapshot {
+  layers: ArchLayers;
+  baseline: ArchBaseline;
+  frozen: ArchFrozen;
+  components: ArchComponent[];
+  flows: string[];
+  tools: string[];
+  counts: { sessions: number; teams: number };
+}
+
+// GET /api/arch/check — one on-demand architecture check run (up to 60s).
+export interface ArchCheck {
+  ok: boolean;
+  returncode: number | null;
+  output: string;
+  stderr: string;
+}
+
+// GET /api/agent/teams — recent agent-team DAG runs and their tasks.
+export interface TeamTask {
+  task_id: string;
+  status: string;
+  result?: string | null;
+  error?: string | null;
+  session_id?: string | null;
+  role?: string | null;
+  prompt?: string | null;
+  depends_on?: string[];
+  started_at?: string | null;
+  finished_at?: string | null;
+}
+
+export interface TeamRecord {
+  team_id: string;
+  status: string;
+  created_at?: string | null;
+  finished_at?: string | null;
+  model?: string | null;
+  max_parallel?: number | null;
+  tasks: TeamTask[];
+}
+
+export interface TeamList {
+  count?: number;
+  teams: TeamRecord[];
+}
+
 // One pending tool-call approval (POST /api/agent/turn blocks on these while a
 // write/execute tool needs a human decision on this page).
 export interface ApprovalRecord {
@@ -223,5 +311,15 @@ export const api = {
       headers: { "X-CSRF": csrf },
       body: JSON.stringify({ allow }),
     });
+  },
+  // System panel: architecture snapshot, on-demand check, recent teams.
+  arch(): Promise<ArchSnapshot> {
+    return request("/api/arch");
+  },
+  archCheck(): Promise<ArchCheck> {
+    return request("/api/arch/check");
+  },
+  teams(limit = 20): Promise<TeamList> {
+    return request("/api/agent/teams?limit=" + encodeURIComponent(String(limit)));
   },
 };
