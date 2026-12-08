@@ -55,7 +55,7 @@ def _spawn_worker(root: Path, slot_index: int) -> subprocess.Popen:
     log_dir.mkdir(parents=True, exist_ok=True)
     output = (log_dir / f"worker_{slot_index}.out.log").open("ab", buffering=0)
     return subprocess.Popen(
-        [sys.executable, "-m", "partner.runtime.shared_worker",
+        [sys.executable, str(Path(__file__).resolve().parent / "run_shared_worker.py"),
          "--workspace", str(root), "--slot-index", str(slot_index)],
         cwd=str(Path(__file__).resolve().parents[2]),
         stdout=output, stderr=subprocess.STDOUT, start_new_session=True,
@@ -99,6 +99,9 @@ def _spawn_readmission(root: Path) -> subprocess.Popen:
 
 
 def main() -> int:
+    from partner.boot.composer import ensure_installed as _ensure_composition_root
+
+    _ensure_composition_root()
     parser = argparse.ArgumentParser()
     parser.add_argument("--workspace", default="~/partner_workspace")
     parser.add_argument("--watchdog-seconds", type=float, default=5)

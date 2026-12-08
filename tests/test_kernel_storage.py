@@ -90,9 +90,14 @@ def test_kernel_runtime_modules_no_longer_import_partner_index():
     assert offenders == [], offenders
 
 
-def test_defaults_are_cached(monkeypatch):
+def test_defaults_require_composition_root_install(monkeypatch):
+    from partner.boot.composer import install
+
     storage.unbind()
     storage._DEFAULTS = None
+    with pytest.raises(RuntimeError):
+        storage._defaults()
+    install(force=True)
     first = storage._defaults()
     second = storage._defaults()
     assert first is second

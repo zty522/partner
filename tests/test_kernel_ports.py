@@ -60,8 +60,8 @@ def test_semantic_helpers_forward_to_bound_provider():
         ports.unbind("adapters")
 
 
-def test_kernel_has_a_single_upward_layer_edge():
-    """Only the composition root may be imported by the kernel (deferred)."""
+def test_kernel_has_no_upward_layer_edge():
+    """The kernel must not import the assembly layer; entry points install ports."""
     targets = set()
     for path in KERNEL_DIR.glob("*.py"):
         tree = ast.parse(path.read_text(encoding="utf-8"))
@@ -73,4 +73,4 @@ def test_kernel_has_a_single_upward_layer_edge():
                 for alias in node.names:
                     if alias.name.startswith("partner"):
                         targets.add(alias.name)
-    assert targets == {"partner.boot.composer"}, targets
+    assert targets == set(), targets

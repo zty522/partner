@@ -45,9 +45,8 @@ def _import_targets(node):
 def test_kernel_imports_are_dependency_free():
     """Kernel modules must not import a partner package at module level.
 
-    The single documented exception is the deferred provider import inside
-    ``partner/kernel/storage.py``: the storage facade asks the capability layer
-    for its provider only when first used, via ``partner.index.kernel_bridge``.
+    The kernel is import-time dependency-free: provider bindings are installed
+    by the process entry point (``partner/boot/composer.py``), never imported here.
     """
     module_level = []
     deferred = set()
@@ -64,7 +63,7 @@ def test_kernel_imports_are_dependency_free():
                 if target == "partner" or target.startswith("partner."):
                     deferred.add((path.name, target))
     assert not module_level, "kernel modules must stay dependency-free: " + "; ".join(module_level)
-    assert deferred == {("ports.py", "partner.boot.composer"), ("storage.py", "partner.boot.composer")}, deferred
+    assert deferred == set(), deferred
 
 
 def test_kernel_context_register_get_require():

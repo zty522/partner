@@ -1,11 +1,9 @@
 {
-  "kernel_share": 0.1221,
-  "kernel_upward": 2,
-  "kernel_upward_deferred": 2,
+  "kernel_share": 0.1214,
+  "kernel_upward": 0,
+  "kernel_upward_deferred": 0,
   "kernel_upward_module_level": 0,
   "legacy_edges_total": 65,
-  "violations": {
-    "kernel->boot": 2
-  },
-  "violations_total": 2
+  "violations": {},
+  "violations_total": 0
 }
