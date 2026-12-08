@@ -361,7 +361,7 @@ def execute(adapter, prompt: str, *, seconds: float = 480, max_turns: int | None
         # 会把 execute 拖到 1-2h。上限 24→12，普通动作 6-8 轮足够：
         # 截断恢复存档/正文直出都会立即结束循环，不需要 19 轮空转。
         max_turns = max(8, min(16, 4 + int(float(seconds) // 90)))
-    from partner.adapters import direct_api
+    from partner.kernel import ports as _ports
     match = re.search(r'工作目录\s*[=:：]\s*([^\n]+)', prompt)
     work = Path(match.group(1) if match else adapter.workspace).resolve()
     work.mkdir(parents=True, exist_ok=True)
@@ -507,11 +507,11 @@ def execute(adapter, prompt: str, *, seconds: float = 480, max_turns: int | None
             live_budget = (f'\n运行器实际剩余预算：约{int(remaining)}秒，本动作尚余{max_turns-turn}次模型交互。'
                 '已完成的步骤不要重做，优先完成已选动作的最小真实结果；时间不足则保留进度并如实说明未完成。')
             _ctx_for_call = _compact_conversation(conversation + live_budget)
-            raw = direct_api.chat(_ctx_for_call, max_tokens=4000, purpose='action',
+            raw = _ports.direct_api().chat(_ctx_for_call, max_tokens=4000, purpose='action',
                 timeout=min(300, remaining), workspace=adapter.workspace,
                 task_id=getattr(adapter,"task_id",""), project_id=getattr(adapter,"project_id",""),
                 event_type="project.action_execute")
-            usage = direct_api.get_last_usage()
+            usage = _ports.direct_api().get_last_usage()
             text = re.sub(r'<(think|analysis)>.*?</\1>', '', raw or '', flags=re.S | re.I).strip()
             if text and not re.search(r'</?(think|analysis)>', text, re.I) and usage.get('finish_reason') != 'length':
                 raw = text
@@ -553,7 +553,7 @@ def execute(adapter, prompt: str, *, seconds: float = 480, max_turns: int | None
                     remaining = deadline - time.monotonic() - 3
                     if remaining <= 5:
                         break
-                    rescue = direct_api.chat(_compact_conversation(compact, cap=30000),
+                    rescue = _ports.direct_api().chat(_compact_conversation(compact, cap=30000),
                         max_tokens=4000, purpose='action',
                         timeout=min(300, remaining), workspace=adapter.workspace,
                         task_id=getattr(adapter,"task_id",""), project_id=getattr(adapter,"project_id",""),

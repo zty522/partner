@@ -36,16 +36,21 @@ def unbind(name: "str | None" = None) -> None:
         BINDINGS.pop(str(name), None)
 
 
+def bind_defaults(providers: "dict[str, Any]") -> None:
+    """Install the default provider bundle (the composition root calls this)."""
+    global _DEFAULTS
+    _DEFAULTS = dict(providers)
+
+
 def _defaults() -> "dict[str, Any]":
-    """Lazily import the capability-layer provider bundle and cache it."""
+    """Lazily ask the composition root for the storage provider bundle."""
     global _DEFAULTS
     if _DEFAULTS is not None:
         return _DEFAULTS
-    # The only partner import in the kernel, deferred until first use, and
-    # routed through one aggregation module so the layer edge stays singular.
-    from partner.index.kernel_bridge import PROVIDERS
+    # The composition root is the kernel's only documented upward edge.
+    from partner.boot.composer import storage_providers
 
-    _DEFAULTS = dict(PROVIDERS)
+    _DEFAULTS = dict(storage_providers())
     return _DEFAULTS
 
 
@@ -114,6 +119,7 @@ __all__ = [
     "BINDINGS",
     "bind",
     "unbind",
+    "bind_defaults",
     "job_repository",
     "connect_existing_jobs",
     "job_records",

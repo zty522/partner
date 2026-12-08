@@ -711,7 +711,7 @@ def _make_ctx(ws: Path, args) -> Any:
     exists."""
     from types import SimpleNamespace
     import json as _json
-    from partner.adapters.adapter import create_adapter
+    from partner.kernel import ports as _ports
 
     def _agent_cfg():
         p = Path(str(ws)).expanduser().resolve()
@@ -736,9 +736,9 @@ def _make_ctx(ws: Path, args) -> Any:
     model = os.environ.get("PARTNER_OLLAMA_SUPERVISOR_MODEL") or agent.get("model")
     provider = agent.get("provider")
     try:
-        adapter = create_adapter(backend, str(ws), model=model, provider=provider)
+        adapter = _ports.create_adapter(backend, str(ws), model=model, provider=provider)
     except TypeError:
-        adapter = create_adapter(backend, str(ws))
+        adapter = _ports.create_adapter(backend, str(ws))
 
     ctx = SimpleNamespace()
     ctx.workspace = str(ws)
@@ -794,7 +794,8 @@ def _dispatch(ws: Path, value: dict[str, Any], args) -> dict[str, Any]:
                 continue
         if auto:
             try:
-                from partner.application.submit_client import SubmitPayload, submit
+                from partner.kernel import ports as _ports
+                SubmitPayload, submit = _ports.submit_client()
                 instance = str(args.instance or "01")
                 rid = "sup" + str(int(time.time() * 1000))
                 payload = SubmitPayload(

@@ -158,11 +158,11 @@ def publish_lifecycle(*, workspace, ctx, lifecycle_phase: str,
         # Deterministic throttle for routine event chatter: non-milestone
         # event_completed updates publish at most once per PUSH_INTERVAL.
         # Semantic milestones, failures and acceptance always pass.
-        from partner.messaging.publish_gate import last_push_ts
+        from partner.kernel import ports as _ports
         from datetime import datetime as _dt, timezone as _tz
         if (lifecycle_phase == "event_completed"
                 and str(facts.get("node_id") or "") not in _STANDARD_MILESTONE_NODES
-                and (_dt.now(_tz.utc).timestamp() - last_push_ts(workspace)) <= PUSH_INTERVAL):
+                and (_dt.now(_tz.utc).timestamp() - _ports.last_push_ts(workspace)) <= PUSH_INTERVAL):
             return {"ok": True, "suppressed": True, "mode": mode,
                     "reason": f"routine event chatter throttled (PUSH_INTERVAL={PUSH_INTERVAL:.0f}s)"}
         # Heartbeat removed: the auto catch-up note re-produced the same
@@ -194,8 +194,8 @@ def publish_lifecycle(*, workspace, ctx, lifecycle_phase: str,
                  "reason": "accepted_fast_path", "gate": "bypass"}
         reviewed = {"ok": True, "message": gated["message"], "previous": composed}
     else:
-        from partner.messaging.publish_gate import publish_gate
-        gated = publish_gate(workspace=workspace, ctx=ctx,
+        from partner.kernel import ports as _ports
+        gated = _ports.publish_gate(workspace=workspace, ctx=ctx,
                              candidate=composed.get("message") or "",
                              facts=base)
         if not gated.get("send"):

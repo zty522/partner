@@ -1,7 +1,7 @@
 {
-  "kernel_share": 0.1208,
-  "kernel_upward": 25,
-  "kernel_upward_deferred": 26,
+  "kernel_share": 0.1217,
+  "kernel_upward": 13,
+  "kernel_upward_deferred": 13,
   "kernel_upward_module_level": 0,
   "legacy_edges_total": 65,
   "violations": {
@@ -9,23 +9,16 @@
     "components->event_flows": 1,
     "event_fabric->event_flows": 1,
     "event_fabric->events": 2,
-    "event_fabric->governance": 1,
-    "event_fabric->memory": 1,
     "events->event_flows": 4,
     "events->web": 1,
     "index->application": 1,
-    "kernel->index": 1,
+    "kernel->boot": 2,
     "knowledge->projects": 1,
     "messaging->application": 1,
     "messaging->events": 1,
-    "runtime->adapters": 4,
-    "runtime->application": 1,
     "runtime->event_flows": 3,
     "runtime->events": 3,
-    "runtime->evolution": 2,
-    "runtime->governance": 2,
-    "runtime->messaging": 2,
-    "runtime->projects": 2
+    "runtime->evolution": 2
   },
-  "violations_total": 37
+  "violations_total": 25
 }

@@ -67,8 +67,8 @@ def extension_definitions(workspace: str | Path | None = None) -> list[EventDefi
     definitions.extend(_manifest_definitions(
         root / "config/event_extensions", source="operator_extension"))
     try:
-        from partner.governance.candidate_skills import load_candidate_skills
-        for row in load_candidate_skills(str(root)):
+        from partner.kernel import ports as _ports
+        for row in _ports.load_candidate_skills(str(root)):
             if row.get("status") != "promoted" or not row.get("production_effective"):
                 continue
             contract = dict(row.get("execution_contract") or {})
