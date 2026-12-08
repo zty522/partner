@@ -31,9 +31,6 @@ class EventFlowRegistry:
                 raise ValueError(f"unknown dependency in {definition.name}: {sorted(missing)}")
         # Reject cycles and unreachable nodes so a flow can never be
         # created with no legal start point (empty ready_node_ids).
-        roots = [n for n in node_ids if not any(d == n for node in definition.nodes for d in node.depends_on)]
-        # Actually roots = nodes with no dependents... compute as nodes
-        # with no incoming edges is wrong; roots = nodes with no depends_on.
         roots = [n for n in node_ids if not dict((x.node_id, x.depends_on) for x in definition.nodes)[n]]
         if not roots:
             raise ValueError(f"cyclic or sourceless Event Flow: {definition.name} (no root node)")
@@ -74,7 +71,15 @@ class EventFlowRegistry:
         return sha256(body.encode("utf-8")).hexdigest()[:16]
 
 
-def build_flow_registry(workspace: str | None = None) -> EventFlowRegistry:
+def _builder_registry() -> "EventFlowRegistry":
+    """Registry assembled from the historical Python builders.
+
+    Phase 4 keeps the builders as the authoring source: every definition they
+    register is exported to ``partner/event_flows/definitions/*.json`` and the
+    default registry loads that data instead.  Set
+    ``PARTNER_FLOWS_FROM_PYTHON=1`` to bypass the data form (used by the export
+    tool and by the parity test).
+    """
     from .builtins import DEFINITIONS, LEGACY_PRESENTATION_FLOWS
     registry = EventFlowRegistry(DEFINITIONS)
     from .research_explain import DEFINITIONS as explain_definitions
@@ -133,21 +138,52 @@ def build_flow_registry(workspace: str | None = None) -> EventFlowRegistry:
     registry._versions[(old.name, old.version)] = old
     for historical in LEGACY_PRESENTATION_FLOWS:
         registry._versions[(historical.name,historical.version)] = historical
+    return registry
+
+
+def _data_registry() -> EventFlowRegistry:
+    from .loader import load_flow_definitions
+
+    active, versions = load_flow_definitions()
+    registry = EventFlowRegistry()
+    for name in sorted(active):
+        registry.register(active[name])
+    for key, definition in versions.items():
+        registry._versions.setdefault(key, definition)
+    return registry
+
+
+def _load_orchestrated(registry: EventFlowRegistry, workspace: str | None) -> None:
     # Durable soft-orchestration output: definitions written by a running
     # orchestrator (state/event_flows/orchestrated/*.json) are loaded back so a
     # restarted worker or a later job can reuse the LLM-designed graph.
     # A brand-new flow name becomes a first-class flow; an orchestrated version
     # of a known flow is pinned under its explicit version.
     _workspace = workspace or os.environ.get("PARTNER_WORKSPACE") or ""
-    if _workspace:
-        try:
-            from partner.event_fabric.flows import EventFlowStore
-            store = EventFlowStore(_workspace)
-            for definition in store.load_orchestrated():
-                if definition.name in registry._flows:
-                    registry._versions[(definition.name, definition.version)] = definition
-                else:
-                    registry.register(definition)
-        except Exception:  # noqa: BLE001
-            pass
+    if not _workspace:
+        return
+    try:
+        from partner.event_fabric.flows import EventFlowStore
+        store = EventFlowStore(_workspace)
+        for definition in store.load_orchestrated():
+            if definition.name in registry._flows:
+                registry._versions[(definition.name, definition.version)] = definition
+            else:
+                registry.register(definition)
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def build_flow_registry(workspace: str | None = None) -> EventFlowRegistry:
+    """Build the flow registry.
+
+    Default: load the data form under ``partner/event_flows/definitions/``.
+    ``PARTNER_FLOWS_FROM_PYTHON=1`` keeps the legacy builder path available for
+    authoring and for ``tools/export_flow_definitions.py``.
+    """
+    if os.environ.get("PARTNER_FLOWS_FROM_PYTHON") == "1":
+        registry = _builder_registry()
+    else:
+        registry = _data_registry()
+    _load_orchestrated(registry, workspace)
     return registry

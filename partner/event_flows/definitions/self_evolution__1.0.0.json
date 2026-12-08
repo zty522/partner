@@ -1,0 +1,160 @@
+{
+  "description": "Partner-internal mechanism improvement with isolated matched evidence and rollback.",
+  "name": "self_evolution",
+  "nodes": [
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [],
+      "event_type": "self_evolution.issue_observe",
+      "node_id": "observe",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "observe"
+      ],
+      "event_type": "self_evolution.issue_diagnose",
+      "node_id": "diagnose",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "diagnose"
+      ],
+      "event_type": "self_evolution.candidate_propose",
+      "node_id": "candidate",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "candidate"
+      ],
+      "event_type": "self_evolution.candidate_critic",
+      "node_id": "critic",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "critic"
+      ],
+      "event_type": "self_evolution.candidate_isolate",
+      "node_id": "isolate",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "isolate"
+      ],
+      "event_type": "self_evolution.baseline_execute",
+      "node_id": "baseline",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "baseline"
+      ],
+      "event_type": "self_evolution.candidate_execute",
+      "node_id": "candidate_run",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "candidate_run"
+      ],
+      "event_type": "self_evolution.matched_compare",
+      "node_id": "compare",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "compare"
+      ],
+      "event_type": "self_evolution.promotion_decide",
+      "node_id": "decision",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "decision"
+      ],
+      "event_type": "memory.habit_propose",
+      "node_id": "habit",
+      "optional": true,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "habit"
+      ],
+      "event_type": "selector.assess_next",
+      "node_id": "resume",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    }
+  ],
+  "soft_orchestrated": false,
+  "version": "1.0.0"
+}

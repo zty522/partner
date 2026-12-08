@@ -1,0 +1,248 @@
+{
+  "description": "One project iteration with corpus eligibility, a frozen Event blueprint and run-level problem-portfolio continuation.",
+  "name": "project_cycle_round",
+  "nodes": [
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [],
+      "event_type": "cycle.input_resolve",
+      "node_id": "input_resolve",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "input_resolve"
+      ],
+      "event_type": "cycle.input_eligibility",
+      "node_id": "input_eligibility",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "input_eligibility"
+      ],
+      "event_type": "cycle.round_design",
+      "node_id": "design",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "design"
+      ],
+      "event_type": "cycle.round_blueprint_critic",
+      "node_id": "design_critic",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "design_critic"
+      ],
+      "event_type": "memory.context_recall",
+      "node_id": "recall",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "recall"
+      ],
+      "event_type": "project.state_inspect",
+      "node_id": "inspect",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "inspect"
+      ],
+      "event_type": "project.plan_propose",
+      "node_id": "plan",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "plan"
+      ],
+      "event_type": "core.state_build",
+      "node_id": "core_state",
+      "optional": false,
+      "parameters": {
+        "domain": "project"
+      },
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "core_state"
+      ],
+      "event_type": "core.commitment_freeze",
+      "node_id": "core_commit",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": true,
+      "depends_on": [
+        "core_commit"
+      ],
+      "event_type": "project.action_execute",
+      "node_id": "execute",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": true,
+      "depends_on": [
+        "execute"
+      ],
+      "event_type": "project.outcome_verify",
+      "node_id": "verify",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": true,
+      "depends_on": [
+        "verify"
+      ],
+      "event_type": "project.outcome_reflect",
+      "node_id": "reflect",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "reflect"
+      ],
+      "event_type": "core.settlement",
+      "node_id": "core_settlement",
+      "optional": false,
+      "parameters": {
+        "evaluated_node": "verify"
+      },
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "core_settlement"
+      ],
+      "event_type": "cycle.iteration_learning_effect",
+      "node_id": "learning_effect",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "learning_effect"
+      ],
+      "event_type": "cycle.iteration_next_decide",
+      "node_id": "next_decide",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "next_decide"
+      ],
+      "event_type": "cycle.problem_portfolio_update",
+      "node_id": "problem_update",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "problem_update"
+      ],
+      "event_type": "cycle.iteration_budget_guard",
+      "node_id": "budget_guard",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    }
+  ],
+  "soft_orchestrated": false,
+  "version": "3.3.0"
+}

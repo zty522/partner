@@ -1,0 +1,174 @@
+{
+  "description": "Longitudinal multi-episode controller; each episode is a child Event Flow.",
+  "name": "v4_benchmark_suite",
+  "nodes": [
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [],
+      "event_type": "v4.suite_protocol_freeze",
+      "node_id": "protocol_freeze",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "protocol_freeze"
+      ],
+      "event_type": "v4.suite_start_compose",
+      "node_id": "start_compose",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "start_compose"
+      ],
+      "event_type": "v4.suite_start_send",
+      "node_id": "start_send",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "start_send"
+      ],
+      "event_type": "v4.suite_schedule",
+      "node_id": "schedule",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "schedule"
+      ],
+      "event_type": "v4.episode_controller",
+      "node_id": "episode_loop",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "episode_loop"
+      ],
+      "event_type": "v4.transfer_evaluate",
+      "node_id": "transfer",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "transfer"
+      ],
+      "event_type": "v4.suite_settle",
+      "node_id": "settle",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "settle"
+      ],
+      "event_type": "v4.suite_report",
+      "node_id": "report",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "report"
+      ],
+      "event_type": "v4.suite_final_message_compose",
+      "node_id": "final_compose",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "final_compose"
+      ],
+      "event_type": "v4.suite_delivery",
+      "node_id": "delivery",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "delivery"
+      ],
+      "event_type": "v4.suite_delivery_ack",
+      "node_id": "delivery_ack",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "delivery_ack"
+      ],
+      "event_type": "v4.suite_close",
+      "node_id": "close",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    }
+  ],
+  "soft_orchestrated": false,
+  "version": "0.2.0"
+}

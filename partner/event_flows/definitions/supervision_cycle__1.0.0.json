@@ -1,0 +1,76 @@
+{
+  "description": "Shared supervision brick: load expectations, full-text LLM snapshot, gap synthesis, expectation doc update, objective plan. Invoked by the LLM-assembled route (supervise.route_dispatch).",
+  "name": "supervision_cycle",
+  "nodes": [
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [],
+      "event_type": "supervise.expectations_load",
+      "node_id": "expectations_load",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "expectations_load"
+      ],
+      "event_type": "supervise.snapshot",
+      "node_id": "snapshot",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "snapshot"
+      ],
+      "event_type": "supervise.synthesize",
+      "node_id": "synthesize",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "synthesize"
+      ],
+      "event_type": "supervise.expectations_update",
+      "node_id": "expectations_update",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "expectations_update"
+      ],
+      "event_type": "supervise.objective_plan",
+      "node_id": "objective_plan",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    }
+  ],
+  "soft_orchestrated": false,
+  "version": "1.0.0"
+}

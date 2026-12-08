@@ -1,0 +1,160 @@
+{
+  "description": "Answer plus a recorded and machine-settled commitment bet for the message. v1.3.0: understand_1/2/3 三遍 LLM 审议合并为单节点（intent_contract 直接采用，0 LLM）。",
+  "name": "direct_answer",
+  "nodes": [
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [],
+      "event_type": "interaction.intent_synthesize",
+      "node_id": "understand",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "understand"
+      ],
+      "event_type": "commitment.prior_recall",
+      "node_id": "experience_prior",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "experience_prior"
+      ],
+      "event_type": "commitment.bet_record",
+      "node_id": "commitment",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "commitment"
+      ],
+      "event_type": "commitment.bet_execute",
+      "node_id": "commitment_execute",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "understand"
+      ],
+      "event_type": "interaction.direct_answer",
+      "node_id": "answer",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "answer"
+      ],
+      "event_type": "presentation.message_compose",
+      "node_id": "compose",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "compose"
+      ],
+      "event_type": "presentation.message_critic",
+      "node_id": "critic",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "critic"
+      ],
+      "event_type": "presentation.message_deduplicate",
+      "node_id": "deduplicate",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "deduplicate"
+      ],
+      "event_type": "commitment.reply_reconcile",
+      "node_id": "commitment_reconcile",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "commitment_reconcile"
+      ],
+      "event_type": "delivery.send_text",
+      "node_id": "send",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "send"
+      ],
+      "event_type": "delivery.verify",
+      "node_id": "verify",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    }
+  ],
+  "soft_orchestrated": false,
+  "version": "1.3.0"
+}

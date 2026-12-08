@@ -1,0 +1,488 @@
+{
+  "description": "External benchmark controller with isolated subject child flows and independent settlement.",
+  "name": "benchmark_experiment",
+  "nodes": [
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [],
+      "event_type": "benchmark.signal_validate",
+      "node_id": "signal",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "signal"
+      ],
+      "event_type": "benchmark.protocol_resolve",
+      "node_id": "protocol",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "protocol"
+      ],
+      "event_type": "benchmark.environment_preflight",
+      "node_id": "preflight",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "preflight"
+      ],
+      "event_type": "benchmark.run_freeze",
+      "node_id": "freeze",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "freeze"
+      ],
+      "event_type": "benchmark.variant_plan",
+      "node_id": "variant_plan",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "variant_plan"
+      ],
+      "event_type": "benchmark.variant_parity_check",
+      "node_id": "variant_parity",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "variant_parity",
+        "variant_plan"
+      ],
+      "event_type": "benchmark.variant_submit",
+      "node_id": "baseline_submit",
+      "optional": false,
+      "parameters": {
+        "arm_id": "baseline"
+      },
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "baseline_submit"
+      ],
+      "event_type": "benchmark.arm_collect",
+      "node_id": "baseline_collect",
+      "optional": false,
+      "parameters": {
+        "arm_id": "baseline"
+      },
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "baseline_collect"
+      ],
+      "event_type": "benchmark.deterministic_evaluate",
+      "node_id": "baseline_integrity",
+      "optional": false,
+      "parameters": {
+        "arm_id": "baseline"
+      },
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "baseline_collect"
+      ],
+      "event_type": "benchmark.domain_metric_evaluate",
+      "node_id": "baseline_metric",
+      "optional": false,
+      "parameters": {
+        "arm_id": "baseline"
+      },
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "baseline_integrity",
+        "baseline_metric"
+      ],
+      "event_type": "benchmark.variant_submit",
+      "node_id": "candidate_submit",
+      "optional": false,
+      "parameters": {
+        "arm_id": "candidate"
+      },
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "candidate_submit"
+      ],
+      "event_type": "benchmark.arm_collect",
+      "node_id": "candidate_collect",
+      "optional": false,
+      "parameters": {
+        "arm_id": "candidate"
+      },
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "candidate_collect"
+      ],
+      "event_type": "benchmark.deterministic_evaluate",
+      "node_id": "candidate_integrity",
+      "optional": false,
+      "parameters": {
+        "arm_id": "candidate"
+      },
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "candidate_collect"
+      ],
+      "event_type": "benchmark.domain_metric_evaluate",
+      "node_id": "candidate_metric",
+      "optional": false,
+      "parameters": {
+        "arm_id": "candidate"
+      },
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "baseline_collect",
+        "candidate_collect"
+      ],
+      "event_type": "benchmark.execution_parity_evaluate",
+      "node_id": "execution_parity",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "baseline_metric",
+        "candidate_metric",
+        "execution_parity"
+      ],
+      "event_type": "benchmark.paired_compare",
+      "node_id": "paired_compare",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "paired_compare"
+      ],
+      "event_type": "benchmark.expectation_compare",
+      "node_id": "expectation_compare",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "baseline_integrity",
+        "candidate_integrity"
+      ],
+      "event_type": "benchmark.guardrail_evaluate",
+      "node_id": "guardrail_evaluate",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": true,
+      "depends_on": [
+        "paired_compare",
+        "expectation_compare",
+        "guardrail_evaluate"
+      ],
+      "event_type": "benchmark.llm_judge",
+      "node_id": "llm_judge",
+      "optional": true,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "baseline_integrity",
+        "candidate_integrity",
+        "paired_compare",
+        "expectation_compare",
+        "guardrail_evaluate",
+        "execution_parity",
+        "llm_judge"
+      ],
+      "event_type": "benchmark.aggregate",
+      "node_id": "aggregate",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "aggregate"
+      ],
+      "event_type": "benchmark.settlement",
+      "node_id": "benchmark_settlement",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "benchmark_settlement",
+        "aggregate"
+      ],
+      "event_type": "benchmark.effect_record",
+      "node_id": "effect_record",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "benchmark_settlement",
+        "effect_record"
+      ],
+      "event_type": "benchmark.route_next",
+      "node_id": "benchmark_route",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "benchmark_route",
+        "aggregate"
+      ],
+      "event_type": "benchmark.report_compose",
+      "node_id": "benchmark_report",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "benchmark_report"
+      ],
+      "event_type": "benchmark.report_verify",
+      "node_id": "benchmark_report_verify",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "benchmark_report_verify"
+      ],
+      "event_type": "presentation.message_compose",
+      "node_id": "compose",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "compose"
+      ],
+      "event_type": "presentation.message_critic",
+      "node_id": "message_critic",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "message_critic"
+      ],
+      "event_type": "presentation.message_deduplicate",
+      "node_id": "deduplicate",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "deduplicate"
+      ],
+      "event_type": "delivery.channel_route",
+      "node_id": "channel",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "channel"
+      ],
+      "event_type": "delivery.send_text",
+      "node_id": "send",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "send"
+      ],
+      "event_type": "delivery.verify",
+      "node_id": "delivery_verify",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "delivery_verify",
+        "benchmark_settlement"
+      ],
+      "event_type": "benchmark.run_close",
+      "node_id": "close",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    }
+  ],
+  "soft_orchestrated": false,
+  "version": "1.1.0"
+}

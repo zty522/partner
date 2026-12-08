@@ -1,0 +1,426 @@
+{
+  "description": "Core v1 project spine: propose, forecast, typed judgment, freeze, execute, settle and route. v3.1.0: round_plan。v3.2.0: report_decision。v3.3.0: understand 单节点。v3.4.0: execute 前强制串行 source_retrieve（调研类任务必带真实检索，否则 execute 无输入源被守卫拦截；非调研任务快速短路不空跑）。Soft-orchestrated: the LLM may adjust the remaining graph at runtime against the shared Event pool.",
+  "name": "project_iteration",
+  "nodes": [
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [],
+      "event_type": "interaction.intent_synthesize",
+      "node_id": "understand",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "understand"
+      ],
+      "event_type": "supervise.round_plan",
+      "node_id": "round_plan",
+      "optional": false,
+      "parameters": {
+        "inject": true
+      },
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "understand"
+      ],
+      "event_type": "commitment.prior_recall",
+      "node_id": "experience_prior",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "experience_prior"
+      ],
+      "event_type": "commitment.bet_record",
+      "node_id": "commitment",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "commitment"
+      ],
+      "event_type": "commitment.bet_execute",
+      "node_id": "commitment_execute",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "understand"
+      ],
+      "event_type": "memory.context_recall",
+      "node_id": "recall",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "understand"
+      ],
+      "event_type": "notes.recall",
+      "node_id": "notes_recall",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "recall",
+        "notes_recall"
+      ],
+      "event_type": "project.state_inspect",
+      "node_id": "inspect",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "inspect"
+      ],
+      "event_type": "project.plan_propose",
+      "node_id": "plan",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "plan"
+      ],
+      "event_type": "core.state_build",
+      "node_id": "core_state",
+      "optional": false,
+      "parameters": {
+        "domain": "project"
+      },
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "core_state"
+      ],
+      "event_type": "core.commitment_freeze",
+      "node_id": "core_commit",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": true,
+      "depends_on": [
+        "core_commit"
+      ],
+      "event_type": "active_learning.source_retrieve",
+      "node_id": "source_retrieve",
+      "optional": true,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": true,
+      "depends_on": [
+        "source_retrieve"
+      ],
+      "event_type": "project.action_execute",
+      "node_id": "execute",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "execute"
+      ],
+      "event_type": "project.outcome_verify",
+      "node_id": "verify",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "verify"
+      ],
+      "event_type": "project.outcome_reflect",
+      "node_id": "reflect",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "reflect"
+      ],
+      "event_type": "core.settlement",
+      "node_id": "core_settlement",
+      "optional": false,
+      "parameters": {
+        "evaluated_node": "verify"
+      },
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "reflect"
+      ],
+      "event_type": "evolution.reflect_to_evolve",
+      "node_id": "reflect_to_evolve",
+      "optional": true,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "reflect"
+      ],
+      "event_type": "memory.lesson_extract",
+      "node_id": "remember",
+      "optional": true,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "remember",
+        "core_settlement"
+      ],
+      "event_type": "core.route_next",
+      "node_id": "route",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "route"
+      ],
+      "event_type": "cycle.report_decision",
+      "node_id": "report_decision",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "route"
+      ],
+      "event_type": "presentation.notification_decide",
+      "node_id": "notify",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "notify"
+      ],
+      "event_type": "presentation.message_compose",
+      "node_id": "compose",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": true,
+      "depends_on": [
+        "compose"
+      ],
+      "event_type": "presentation.message_critic",
+      "node_id": "message_critic",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "message_critic"
+      ],
+      "event_type": "presentation.message_deduplicate",
+      "node_id": "deduplicate",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "deduplicate"
+      ],
+      "event_type": "commitment.reply_reconcile",
+      "node_id": "commitment_reconcile",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "commitment_reconcile"
+      ],
+      "event_type": "delivery.channel_route",
+      "node_id": "channel",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "channel"
+      ],
+      "event_type": "delivery.send_text",
+      "node_id": "send",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "send"
+      ],
+      "event_type": "delivery.verify",
+      "node_id": "delivery_verify",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "delivery_verify"
+      ],
+      "event_type": "notes.promote",
+      "node_id": "promote",
+      "optional": true,
+      "parameters": {
+        "evidence_sources": [
+          "verify",
+          "reflect",
+          "core_settlement"
+        ]
+      },
+      "when_output": "",
+      "when_route": ""
+    }
+  ],
+  "soft_orchestrated": true,
+  "version": "3.4.0"
+}
