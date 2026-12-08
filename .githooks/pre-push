@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# Tracked pre-push hook: run the leak scan before every push.
+# Enable per clone with: git config core.hooksPath .githooks
+exec bash scripts/security/prepush_check.sh
