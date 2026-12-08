@@ -15,7 +15,7 @@ import uuid
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Sequence
 
-from partner.llm.seam import LLMError, LLMProvider
+from partner.kernel import LLMError, LLMProvider, ToolCall
 
 DEFAULT_SYSTEM_PROMPT = (
     "你是 Partner 的研究助手。你诚实、直接，先给结论再给证据。"
@@ -24,23 +24,9 @@ DEFAULT_SYSTEM_PROMPT = (
 )
 
 
-@dataclass(frozen=True)
-class _FallbackToolCall:
-    """当 ``partner.tools.pipeline`` 尚未可用时的鸭子类型替身（字段与 ToolCall 一致）。"""
-
-    call_id: str
-    name: str
-    arguments: Dict[str, Any]
-    turn_id: str = ""
-
-
-def _make_tool_call(call_id: str, name: str, arguments: Dict[str, Any], turn_id: str):
-    try:
-        from partner.tools.pipeline import ToolCall as _ToolCall
-
-        return _ToolCall(call_id=call_id, name=name, arguments=dict(arguments or {}), turn_id=turn_id)
-    except Exception:  # noqa: BLE001 - 流水线未安装时退化
-        return _FallbackToolCall(call_id=call_id, name=name, arguments=dict(arguments or {}), turn_id=turn_id)
+def _make_tool_call(call_id: str, name: str, arguments: Dict[str, Any], turn_id: str) -> ToolCall:
+    """Build the kernel-owned tool call value type (no capability import)."""
+    return ToolCall(call_id=call_id, name=name, arguments=dict(arguments or {}), turn_id=turn_id)
 
 
 @dataclass

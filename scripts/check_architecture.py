@@ -139,6 +139,7 @@ def main(argv: list[str]) -> int:
         if layers_cfg[s_layer] < layers_cfg[d_layer]:
             violations[(src, dst)] += n
 
+    kernel_upward = sum(n for (src, _dst), n in violations.items() if package_layer.get(src) == "kernel")
     kernel_lines = sum(m["lines"] for m in modules.values() if package_layer.get(m["pkg"]) == "kernel")
     total_lines = sum(m["lines"] for m in modules.values())
     kernel_share = kernel_lines / total_lines if total_lines else 0.0
@@ -177,6 +178,8 @@ def main(argv: list[str]) -> int:
         "parse_errors": [{"module": m, "error": e} for m, e in parse_errors],
         "unmapped_packages": unmapped,
         "violations_total": sum(violations.values()),
+        "kernel_upward": kernel_upward,
+        "kernel_upward_budget": cfg.get("kernel_upward_budget"),
         "violations": [{"from": s, "to": d, "n": n} for (s, d), n in violations.most_common()],
         "legacy_edges_total": sum(legacy_edges.values()),
         "legacy_edges": [{"from": s, "to": d, "n": n} for (s, d), n in legacy_edges.most_common(30)],
@@ -195,6 +198,7 @@ def main(argv: list[str]) -> int:
     if update or not baseline:
         new_baseline = {
             "violations_total": result["violations_total"],
+            "kernel_upward": kernel_upward,
             "violations": {f"{v['from']}->{v['to']}": v["n"] for v in result["violations"]},
             "legacy_edges_total": result["legacy_edges_total"],
             "kernel_share": result["kernel_share"],
@@ -202,8 +206,8 @@ def main(argv: list[str]) -> int:
         if update:
             with open(BASELINE_PATH, "w", encoding="utf-8") as f:
                 json.dump(new_baseline, f, ensure_ascii=False, indent=2, sort_keys=True)
-            print("baseline updated: violations=%s legacy=%s kernel_share=%s"
-                  % (new_baseline["violations_total"], new_baseline["legacy_edges_total"], new_baseline["kernel_share"]))
+            print("baseline updated: violations=%s kernel_upward=%s legacy=%s kernel_share=%s"
+                  % (new_baseline["violations_total"], kernel_upward, new_baseline["legacy_edges_total"], new_baseline["kernel_share"]))
     else:
         base_by_edge = baseline.get("violations", {})
         regressions = []
@@ -214,6 +218,13 @@ def main(argv: list[str]) -> int:
         if result["violations_total"] > baseline.get("violations_total", 0):
             errors.append("upward-import violations increased: %s -> %s"
                           % (baseline.get("violations_total", 0), result["violations_total"]))
+        kernel_budget = cfg.get("kernel_upward_budget")
+        if kernel_budget is not None and kernel_upward > int(kernel_budget):
+            errors.append("kernel upward imports %s over budget %s (Phase 1 must ratchet down)"
+                          % (kernel_upward, kernel_budget))
+        if "kernel_upward" in baseline and kernel_upward > baseline.get("kernel_upward", 0):
+            errors.append("kernel upward imports increased: %s -> %s"
+                          % (baseline.get("kernel_upward", 0), kernel_upward))
         if regressions:
             errors.append("new/regressed upward edges: %s" % "; ".join(regressions[:10]))
         if result["legacy_edges_total"] > baseline.get("legacy_edges_total", 0):
@@ -232,6 +243,7 @@ def main(argv: list[str]) -> int:
         print(f"modules={result['modules']} lines={result['lines']}")
         print(f"kernel: {kernel_lines} lines ({kernel_share*100:.1f}%, budget {budget*100:.0f}%)")
         print(f"upward violations: {result['violations_total']} (baseline {baseline.get('violations_total', 'n/a')})")
+        print(f"kernel upward: {result['kernel_upward']} (budget {result['kernel_upward_budget']})")
         for v in result["violations"][:20]:
             print(f"  - {v['from']} -> {v['to']} ({v['n']})")
         print(f"legacy edges: {result['legacy_edges_total']} (baseline {baseline.get('legacy_edges_total', 'n/a')})")
