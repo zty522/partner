@@ -1,0 +1,258 @@
+"""最小智能体循环（Agent Loop v1）。
+
+设计目标（2026-12-08 基础架构）：
+- 只依赖三个能力缝：``llm``（对话/工具调用）、``tools``（工具流水线）、``session``（会话日志）；
+- 循环本身不直接触碰网络、文件或进程 —— 全部经能力缝注入，便于替换与测试；
+- 每一步都可从会话日志重放，模型可见的历史由 ``projection.model_messages`` 投影得到；
+- 工具执行、审批、超时、审计都在 ``partner.tools.pipeline`` 里，loop 只负责编排。
+"""
+
+from __future__ import annotations
+
+import asyncio
+import time
+import uuid
+from dataclasses import dataclass, field
+from typing import Any, Dict, List, Optional, Sequence
+
+from partner.llm.seam import LLMError, LLMProvider
+
+DEFAULT_SYSTEM_PROMPT = (
+    "你是 Partner 的研究助手。你诚实、直接，先给结论再给证据。"
+    "需要核实事实时调用工具（读文件、列目录、执行只读命令）；"
+    "不要编造你无法验证的数字或文件名。回答使用中文。"
+)
+
+
+@dataclass(frozen=True)
+class _FallbackToolCall:
+    """当 ``partner.tools.pipeline`` 尚未可用时的鸭子类型替身（字段与 ToolCall 一致）。"""
+
+    call_id: str
+    name: str
+    arguments: Dict[str, Any]
+    turn_id: str = ""
+
+
+def _make_tool_call(call_id: str, name: str, arguments: Dict[str, Any], turn_id: str):
+    try:
+        from partner.tools.pipeline import ToolCall as _ToolCall
+
+        return _ToolCall(call_id=call_id, name=name, arguments=dict(arguments or {}), turn_id=turn_id)
+    except Exception:  # noqa: BLE001 - 流水线未安装时退化
+        return _FallbackToolCall(call_id=call_id, name=name, arguments=dict(arguments or {}), turn_id=turn_id)
+
+
+@dataclass
+class TurnResult:
+    text: str
+    status: str = "done"  # done | error | max_steps
+    steps: List[Dict[str, Any]] = field(default_factory=list)
+    tool_calls: List[Dict[str, Any]] = field(default_factory=list)
+    usage: Dict[str, Any] = field(default_factory=dict)
+    elapsed_seconds: float = 0.0
+    turn_id: str = ""
+    error: str = ""
+
+
+class AgentLoop:
+    """一个 turn = 用户输入 → （工具调用循环）→ 最终回答。"""
+
+    def __init__(
+        self,
+        llm: LLMProvider,
+        tools,
+        session_log,
+        *,
+        workspace: str = "",
+        system_prompt: str = DEFAULT_SYSTEM_PROMPT,
+        max_steps: int = 8,
+        max_tokens: int = 2048,
+        temperature: float = 0.0,
+        timeout: float = 180.0,
+    ) -> None:
+        self.llm = llm
+        self.tools = tools
+        self.session = session_log
+        self.workspace = workspace
+        self.system_prompt = system_prompt
+        self.max_steps = max(1, int(max_steps))
+        self.max_tokens = int(max_tokens)
+        self.temperature = float(temperature)
+        self.timeout = float(timeout)
+
+    # ---- 内部辅助 -----------------------------------------------------
+    def _append(self, event_type: str, data: Dict[str, Any], *, actor: str = "assistant", turn_id: str = "") -> Any:
+        if self.session is None:
+            return None
+        try:
+            return self.session.append(event_type, data, actor=actor, turn_id=turn_id or None)
+        except Exception:  # noqa: BLE001 - 日志失败不应该打断对话
+            return None
+
+    def _model_messages(self) -> List[Dict[str, Any]]:
+        if self.session is None:
+            return []
+        try:
+            from partner.session.projection import model_messages
+
+            return list(model_messages(self.session.events()))
+        except Exception:  # noqa: BLE001 - 投影不可用时退化为空历史
+            return []
+
+    def _tool_descriptors(self) -> List[Dict[str, Any]]:
+        if self.tools is None:
+            return []
+        try:
+            return list(self.tools.describe())
+        except Exception:  # noqa: BLE001
+            return []
+
+    # ---- 主循环 -------------------------------------------------------
+    async def run_turn(self, user_text: str, *, model: str = "") -> TurnResult:
+        started = time.monotonic()
+        turn_id = "turn_" + uuid.uuid4().hex[:12]
+        message_id = "msg_" + uuid.uuid4().hex[:12]
+        answer_id = "msg_" + uuid.uuid4().hex[:12]
+        steps: List[Dict[str, Any]] = []
+        executed: List[Dict[str, Any]] = []
+        usage: Dict[str, Any] = {}
+
+        self._append("turn/started", {"message_id": message_id, "text": user_text, "model": model}, actor="user", turn_id=turn_id)
+        self._append("message/user", {"message_id": message_id, "text": user_text}, actor="user", turn_id=turn_id)
+
+        messages: List[Dict[str, Any]] = []
+        if self.system_prompt:
+            messages.append({"role": "system", "content": self.system_prompt})
+        messages.extend(self._model_messages())
+
+        text = ""
+        status = "done"
+        error = ""
+        try:
+            for step_index in range(1, self.max_steps + 1):
+                response = await self.llm.chat(
+                    messages,
+                    tools=self._tool_descriptors() or None,
+                    max_tokens=self.max_tokens,
+                    temperature=self.temperature,
+                    timeout=self.timeout,
+                    model=model,
+                    purpose="agent_turn",
+                )
+                if response.usage:
+                    for k, v in response.usage.items():
+                        if isinstance(v, (int, float)):
+                            usage[k] = usage.get(k, 0) + v
+                if not response.tool_calls:
+                    text = response.content or ""
+                    break
+
+                messages.append(
+                    {
+                        "role": "assistant",
+                        "content": response.content or "",
+                        "tool_calls": [
+                            {"id": tc.call_id, "name": tc.name, "arguments": tc.arguments}
+                            for tc in response.tool_calls
+                        ],
+                    }
+                )
+                for tc in response.tool_calls:
+                    step = {
+                        "step": step_index,
+                        "tool": tc.name,
+                        "call_id": tc.call_id,
+                        "arguments": tc.arguments,
+                        "ts": time.strftime("%Y-%m-%dT%H:%M:%S"),
+                    }
+                    if self.tools is not None:
+                        try:
+                            result = await self.tools.call(
+                                _make_tool_call(tc.call_id, tc.name, tc.arguments, turn_id)
+                            )
+                            step["ok"] = bool(result.ok)
+                            step["error"] = result.error
+                            step["detail"] = self._tool_detail(result)
+                        except Exception as exc:  # noqa: BLE001
+                            step["ok"] = False
+                            step["error"] = f"ERR_TOOL_DISPATCH: {type(exc).__name__}: {exc}"
+                            result = None
+                    else:
+                        result = None
+                        step["ok"] = False
+                        step["error"] = "ERR_TOOL_NOT_AVAILABLE"
+                    steps.append(step)
+                    executed.append(step)
+                    self._append(
+                        "work/step",
+                        {
+                            "message_id": answer_id,
+                            "job_id": turn_id,
+                            "step": step_index,
+                            "label": f"工具 {tc.name}",
+                            "detail": step.get("detail") or step.get("error") or "",
+                        },
+                        actor="assistant",
+                        turn_id=turn_id,
+                    )
+                    tool_content = step.get("detail") or step.get("error") or ""
+                    messages.append({"role": "tool", "tool_call_id": tc.call_id, "content": tool_content})
+            else:
+                status = "max_steps"
+                text = f"已达到工具调用上限（{self.max_steps} 步），先给出当前能确认的结论。"
+        except LLMError as exc:
+            status = "error"
+            error = f"{exc.code}: {exc}"
+            text = ""
+            self._append("error", {"code": exc.code, "message": str(exc)}, actor="system", turn_id=turn_id)
+        except Exception as exc:  # noqa: BLE001
+            status = "error"
+            error = f"ERR_AGENT_LOOP: {type(exc).__name__}: {exc}"
+            self._append("error", {"code": "ERR_AGENT_LOOP", "message": error}, actor="system", turn_id=turn_id)
+
+        if status == "done" and not text:
+            status = "error"
+            error = error or "模型返回了空内容"
+        elapsed = round(time.monotonic() - started, 3)
+        self._append(
+            "message/assistant",
+            {"message_id": answer_id, "text": text, "status": "done" if status == "done" else "error", "model": model, "usage": usage, "elapsed_seconds": elapsed},
+            actor="assistant",
+            turn_id=turn_id,
+        )
+        self._append(
+            "turn/ended",
+            {"reason": "answered" if status == "done" else "error"},
+            actor="user",
+            turn_id=turn_id,
+        )
+        return TurnResult(
+            text=text,
+            status=status,
+            steps=steps,
+            tool_calls=executed,
+            usage=usage,
+            elapsed_seconds=elapsed,
+            turn_id=turn_id,
+            error=error,
+        )
+
+    @staticmethod
+    def _tool_detail(result) -> str:
+        if result is None:
+            return ""
+        parts: List[str] = []
+        for item in getattr(result, "content", []) or []:
+            if isinstance(item, dict):
+                if item.get("type") == "text":
+                    parts.append(str(item.get("text") or ""))
+                else:
+                    parts.append(f"[{item.get('type')}]")
+        return "\n".join(parts)[:4000]
+
+
+def run_turn_sync(loop: AgentLoop, user_text: str, *, model: str = "") -> TurnResult:
+    """同步调用包装（给 web 的后台线程用）。"""
+
+    return asyncio.run(loop.run_turn(user_text, model=model))

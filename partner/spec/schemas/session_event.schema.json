@@ -1,0 +1,38 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "partner://spec/session_event.schema.json",
+  "title": "Partner Session Event (v1)",
+  "description": "会话日志是唯一事实来源：每条会话事件追加写入 sessions/<session_id>/session.v1.jsonl 一行。模型可见的历史、前端气泡、运行轨迹全部由事件投影得到，不另行存储。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["v", "seq", "ts", "session_id", "type", "data"],
+  "properties": {
+    "v": { "type": "integer", "const": 1 },
+    "seq": { "type": "integer", "minimum": 1, "description": "会话内单调递增序号，从 1 开始，不允许跳号或回退" },
+    "ts": { "type": "string", "description": "ISO-8601 UTC 时间，例如 2026-12-08T14:03:11.123Z" },
+    "session_id": { "type": "string", "pattern": "^sess_[a-z0-9]{6,32}$" },
+    "turn_id": { "type": "string", "pattern": "^turn_[a-z0-9]{6,32}$" },
+    "type": {
+      "type": "string",
+      "enum": [
+        "session/created",
+        "session/title",
+        "turn/started",
+        "turn/ended",
+        "message/user",
+        "message/assistant",
+        "work/started",
+        "work/step",
+        "work/result",
+        "tool/call",
+        "tool/result",
+        "component/registered",
+        "component/error",
+        "error"
+      ]
+    },
+    "actor": { "type": "string", "enum": ["user", "assistant", "worker", "system", "component"] },
+    "parent_seq": { "type": "integer", "minimum": 0, "description": "触发本事件的前一事件序号（因果链），0 表示会话首条" },
+    "data": { "type": "object", "description": "按 type 约定字段，见 docs/spec/session_log.md" }
+  }
+}
