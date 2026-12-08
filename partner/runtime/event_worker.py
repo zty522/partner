@@ -128,10 +128,10 @@ class EventWorker:
         # Lazy imports keep the kernel import graph acyclic: adapters are a
         # capability provider and event_flows is a data/flow layer above this
         # runtime.  Both are resolved at worker start, never at module import.
-        from partner.adapters.adapter import create_adapter as _create_adapter
+        from partner.kernel import ports as _ports
         from partner.event_flows import build_flow_registry as _build_flow_registry
 
-        self.adapter = _create_adapter(
+        self.adapter = _ports.create_adapter(
             str(config.get("backend") or "hermes"), str(self.instance_workspace),
             model=config.get("model"), provider=config.get("provider"),
         )
@@ -1042,11 +1042,10 @@ class EventWorker:
                 self.store.save(result.flow_state)
         if (node_id in {'understand_3', 'init'} and result.output.get('ok')
                 and job.channel and job.sender_id and job.project_id):
-            from partner.projects.session_context import SessionContext
-            from partner.projects.dynamic_project_registry import DynamicProjectRegistry
-            if DynamicProjectRegistry(workspace_root=self.root).get_brief_summary(job.project_id):
+            from partner.kernel import ports as _ports
+            if _ports.project_registry(self.root).get_brief_summary(job.project_id):
                 origin = job.intake_instance_id or job.origin_instance or job.persona_hint
-                SessionContext(workspace_root=self.root).bind(
+                _ports.session_context(self.root).bind(
                     f'{job.channel}:{origin}:{job.sender_id}', job.project_id)
         job.current_event_id = ""
         job.ready_event_ids = list(result.flow_state.ready_node_ids)
@@ -1264,13 +1263,13 @@ class EventWorker:
         back to global controls (user-level stop/pause).
         """
         try:
-            from partner.messaging.control import active_controls
+            from partner.kernel import ports as _ports
             persona = ""
             if job is not None:
                 persona = str(getattr(job, "assigned_instance", "") or getattr(job, "origin_instance", "") or "")
-            controls = active_controls(self.root, persona_hint=persona or None)
+            _ports.active_controls(self.root, persona_hint=persona or None)
             if not controls and persona:
-                controls = active_controls(self.root)
+                _ports.active_controls(self.root)
         except Exception:  # noqa: BLE001
             return None
         for control in controls:

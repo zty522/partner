@@ -64,7 +64,7 @@ def test_kernel_imports_are_dependency_free():
                 if target == "partner" or target.startswith("partner."):
                     deferred.add((path.name, target))
     assert not module_level, "kernel modules must stay dependency-free: " + "; ".join(module_level)
-    assert deferred == {("storage.py", "partner.index.kernel_bridge")}, deferred
+    assert deferred == {("ports.py", "partner.boot.composer"), ("storage.py", "partner.boot.composer")}, deferred
 
 
 def test_kernel_context_register_get_require():

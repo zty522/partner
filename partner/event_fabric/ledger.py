@@ -177,8 +177,8 @@ class EventLedger:
         # Memory is a projection of Event truth, not a second writer of truth.
         # Projection failure must not rewrite or invalidate the completed Event.
         try:
-            from partner.memory import MemoryProjector
-            MemoryProjector(self.root).project_terminal(envelope, summary.to_dict())
+            from partner.kernel import ports as _ports
+            _ports.memory_projector(self.root).project_terminal(envelope, summary.to_dict())
         except Exception:
             pass
 

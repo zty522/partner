@@ -131,9 +131,9 @@ class BackgroundActions:
             fcntl.flock(lock, fcntl.LOCK_EX)
             if (folder/'task.json').exists():
                 return self.inspect(task_id)
-            from partner.governance.scheduler import effective_max_active
+            from partner.kernel import ports as _ports
             active = [self.inspect(p.parent.name) for p in self.directory.glob('*/task.json')]
-            if sum(r['status'] not in TERMINAL for r in active) >= effective_max_active(str(self.root)):
+            if sum(r['status'] not in TERMINAL for r in active) >= _ports.effective_max_active(str(self.root)):
                 return {'status':'capacity_wait', 'task_id':task_id}
             folder.mkdir(exist_ok=True)
             payload = {'ctx':ctx, 'params':params, 'seconds':seconds}
@@ -155,7 +155,7 @@ class BackgroundActions:
 
 def run(folder):
     from types import SimpleNamespace
-    from partner.adapters.adapter import DirectAdapter
+    from partner.kernel import ports as _ports
     from partner.events.project import action_execute_inline
     folder = Path(folder)
     data = json.loads((folder/'input.json').read_text())
@@ -163,7 +163,7 @@ def run(folder):
         fcntl.flock(lock, fcntl.LOCK_EX)
         row = json.loads((folder/'task.json').read_text())
     ctx = SimpleNamespace(**data['ctx'])
-    ctx.adapter = DirectAdapter(ctx.workspace)
+    ctx.adapter = _ports.direct_adapter_class()(ctx.workspace)
     ctx.adapter.task_id = ctx.job_id
     ctx.adapter.project_id = ctx.project_id
     ctx.action_seconds = data['seconds']

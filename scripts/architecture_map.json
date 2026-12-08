@@ -67,7 +67,8 @@
       "event_flows"
     ],
     "web": [
-      "web"
+      "web",
+      "boot"
     ],
     "legacy": [
       "benchmark",
