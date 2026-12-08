@@ -1,0 +1,49 @@
+{
+  "name": "demo_echo",
+  "version": "1.0.0",
+  "kind": "tool",
+  "summary": "示例工具组件：把输入文本原样回显，用于演示组件协议。",
+  "api_version": 1,
+  "entrypoint": "component.py:build",
+  "docs": "README.md",
+  "provides": {
+    "tool": "demo_echo@1"
+  },
+  "requires": {},
+  "inputs": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "text": {
+        "type": "string",
+        "description": "要回显的文本"
+      }
+    },
+    "required": [
+      "text"
+    ]
+  },
+  "outputs": {
+    "type": "object",
+    "properties": {
+      "text": {
+        "type": "string",
+        "description": "与输入一致的文本"
+      }
+    },
+    "required": [
+      "text"
+    ]
+  },
+  "emits": [
+    "tool/call",
+    "tool/result"
+  ],
+  "tags": [
+    "demo",
+    "tool",
+    "example"
+  ],
+  "owner": "partner",
+  "enabled": true
+}

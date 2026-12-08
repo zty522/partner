@@ -1,0 +1,90 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "partner://spec/component.schema.json",
+  "title": "Partner Component Manifest (api_version 1)",
+  "description": "每个 partner 组件目录下的 manifest.json 必须符合本 schema。组件是自进化可读、可替换、可测试的最小单元。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "name",
+    "version",
+    "kind",
+    "summary",
+    "api_version",
+    "entrypoint",
+    "docs"
+  ],
+  "properties": {
+    "name": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_.-]{1,63}$",
+      "description": "全局唯一组件名（小写字母开头，允许 a-z0-9_.-）"
+    },
+    "version": {
+      "type": "string",
+      "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+([-+][A-Za-z0-9.-]+)?$",
+      "description": "语义化版本号"
+    },
+    "kind": {
+      "type": "string",
+      "enum": ["tool", "llm", "flow", "projection", "capability", "policy", "storage"],
+      "description": "组件类型：tool=模型可调用工具；llm=模型提供方；flow=事件流程；projection=会话日志投影；capability=能力缝提供方；policy=流水线策略钩子；storage=持久化后端"
+    },
+    "summary": {
+      "type": "string",
+      "minLength": 4,
+      "maxLength": 200,
+      "description": "一句话说明（中文或英文），面向模型与自进化阅读"
+    },
+    "api_version": {
+      "type": "integer",
+      "const": 1,
+      "description": "组件协议版本，当前只接受 1"
+    },
+    "entrypoint": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_./-]+\\.py:[A-Za-z_][A-Za-z0-9_]*$",
+      "description": "相对于组件目录的 Python 文件与工厂函数，例如 component.py:build"
+    },
+    "provides": {
+      "type": "object",
+      "additionalProperties": { "type": "string" },
+      "description": "提供给系统其他部分的能力，例如 {\"tool\": \"web_fetch@1\", \"capability\": \"fs@1\"}"
+    },
+    "requires": {
+      "type": "object",
+      "additionalProperties": { "type": "string" },
+      "description": "依赖的能力与最低版本，例如 {\"llm\": \"^1\", \"session\": \"^1\"}"
+    },
+    "inputs": {
+      "type": "object",
+      "description": "inputs 为 JSON Schema（draft 2020-12 子集：type/properties/required/additionalProperties/items/enum/const/description）"
+    },
+    "outputs": {
+      "type": "object",
+      "description": "输出 JSON Schema（同上）"
+    },
+    "emits": {
+      "type": "array",
+      "items": { "type": "string" },
+      "description": "本组件可能写入会话日志的事件类型，例如 tool/call、tool/result"
+    },
+    "docs": {
+      "type": "string",
+      "description": "组件目录内的说明文档相对路径（通常 README.md）"
+    },
+    "tags": {
+      "type": "array",
+      "items": { "type": "string" },
+      "description": "检索标签"
+    },
+    "owner": {
+      "type": "string",
+      "description": "维护者/生成者，例如 partner 或 evolution"
+    },
+    "enabled": {
+      "type": "boolean",
+      "description": "默认是否启用；组件注册表仍以 profile 配置为准"
+    }
+  }
+}

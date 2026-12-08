@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "partner://spec/tool.schema.json",
+  "title": "Partner Tool Descriptor (v1)",
+  "description": "工具描述符是模型可调用工具的机器可读契约（随 component manifest 的 inputs/outputs 一起暴露）。工具本体只负责执行；权限、审批、超时、审计全部在流水线里完成。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["name", "description", "inputs", "side_effects"],
+  "properties": {
+    "name": { "type": "string", "pattern": "^[a-z][a-z0-9_]{1,63}$" },
+    "description": { "type": "string", "minLength": 8, "maxLength": 400 },
+    "inputs": {
+      "type": "object",
+      "description": "JSON Schema（draft 2020-12 子集：type=object、properties、required、additionalProperties=false、items、enum、const、description）"
+    },
+    "timeout_seconds": { "type": "number", "minimum": 1, "maximum": 600, "default": 60 },
+    "side_effects": {
+      "type": "string",
+      "enum": ["none", "read", "write", "network", "execute"],
+      "default": "none",
+      "description": "none=纯计算；read=读文件/数据库；write=改文件或状态；network=访问网络；execute=启动子进程"
+    },
+    "requires_approval": { "type": "boolean", "default": false, "description": "true 时流水线必须获得一次性审批，否则拒绝执行" },
+    "tags": { "type": "array", "items": { "type": "string" } }
+  }
+}
