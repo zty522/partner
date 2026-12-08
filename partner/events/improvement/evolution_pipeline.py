@@ -15,8 +15,8 @@ from pathlib import Path
 from typing import Any
 
 from partner.event_fabric.catalog import EventDefinition
-from ._llm import call_model, json_object
-from .cross_cutting import (
+from partner.events._llm import call_model, json_object
+from partner.events.cross_cutting import (
     aspect_observe, aspect_counter_read, aspect_synthesize, aspect_emit,
     _workspace, _aspect,
 )

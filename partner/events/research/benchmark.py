@@ -721,7 +721,7 @@ def llm_judge(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
     record: dict[str, Any] = {"mode": mode, "status": "abstained", "authoritative": False,
                               "reason": "external LLM judge not enabled for this run"}
     if mode != "disabled" and config.get("allow_external_judges") is True:
-        from ._llm import call_model, json_object
+        from partner.events._llm import call_model, json_object
         def blind_view(arm: str) -> dict[str, Any]:
             source = _semantic(params, f"{arm}_collect")
             return {"child_status": source.get("child_status"),

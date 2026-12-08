@@ -174,7 +174,7 @@ def _live_supervise_round(ctx: Any, job_id: str, instance: str,
     running (运行过程实时监督).  The round record is read in full and the LLM
     judges it item-by-item against the expectation document; verdicts land in
     the supervision folder of the parent Job."""
-    from partner.events.supervision import snapshot
+    from partner.events.research.supervision import snapshot
     folder = _regression_folder(ctx)
     messages = sorted(set(seen_messages) | set(
         glob.glob(str(Path(str(getattr(ctx, "workspace", ""))) / "state/application/outbound" / instance /

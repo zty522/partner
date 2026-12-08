@@ -15,9 +15,7 @@ import subprocess
 import sys
 
 from partner.event_fabric.catalog import EventDefinition
-from ._llm import call_model, json_object
-
-
+from partner.events._llm import call_model, json_object
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 

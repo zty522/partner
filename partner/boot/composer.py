@@ -65,7 +65,7 @@ def _providers() -> "dict[str, Any]":
     from partner.events.cycle import enrich as cycle_enrich
     from partner.events.orchestration import orchestration_assess
     from partner.events.project import action_execute_inline
-    from partner.events.supervision import monitor_compose, monitor_judge
+    from partner.events.research.supervision import monitor_compose, monitor_judge
     from partner.evolution.code_invention_lab import (
         _apply_exact_unified_diff,
         _patch_paths,

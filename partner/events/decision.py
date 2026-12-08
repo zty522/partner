@@ -10,8 +10,7 @@ from typing import Any
 import json
 import os
 from partner.event_fabric.catalog import EventDefinition
-from ._llm import call_model, json_object, event_facts
-
+from partner.events._llm import call_model, json_object, event_facts
 ALLOWED_ROUTES = frozenset({"continue", "complete"})
 
 

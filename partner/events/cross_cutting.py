@@ -25,9 +25,7 @@ from pathlib import Path
 from typing import Any
 
 from partner.event_fabric.catalog import EventDefinition
-from ._llm import call_model, json_object
-
-
+from partner.events._llm import call_model, json_object
 VALID_ASPECTS = ("iteration", "intent", "message", "pdf_report", "event_flow", "pre_iteration")
 
 

@@ -213,7 +213,7 @@ def test_no_flow_declares_a_continuation_node(tmp_path):
 # (f) outbound message tail dedupe (single closing summary)
 # ---------------------------------------------------------------------------
 def test_message_tail_dedupe_keeps_single_summary_line():
-    from partner.events.presentation import _dedupe_message_tail
+    from partner.events.report.presentation import _dedupe_message_tail
 
     text = "结论一。\n一句话总结：整体进展顺利。\n一句话总结：整体进展顺利。"
     out = _dedupe_message_tail(text)
@@ -221,7 +221,7 @@ def test_message_tail_dedupe_keeps_single_summary_line():
 
 
 def test_message_tail_dedupe_drops_identical_last_sentence():
-    from partner.events.presentation import _dedupe_message_tail
+    from partner.events.report.presentation import _dedupe_message_tail
 
     out = _dedupe_message_tail("A 完成。B 完成。B 完成。")
     assert out.count("B 完成。") == 1

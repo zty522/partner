@@ -10,7 +10,7 @@ import json
 
 from partner.event_fabric.catalog import EventDefinition
 from partner.governance.evolution_loop import record_issue, start_experiment, decide_experiment
-from ._llm import call_model, json_object
+from partner.events._llm import call_model, json_object
 try:
     from partner.governance.evolution_events import append_evolution_event
 except Exception:  # noqa: BLE001

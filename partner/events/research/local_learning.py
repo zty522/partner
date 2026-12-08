@@ -7,9 +7,7 @@ from pathlib import Path
 from partner.event_fabric.catalog import EventDefinition
 from partner.index.resource_catalog import ResourceCatalog
 from partner.runtime.action_execution import write_json
-from ._llm import call_model, json_object
-
-
+from partner.events._llm import call_model, json_object
 def _file_sha256(handle) -> str:
     """SHA-256 of an open binary stream.
 
@@ -52,7 +50,7 @@ def _arxiv_topup(ctx, params, requested: Path, catalog) -> list[Path]:
     to the pre-existing selectable set with the 'local pool exhausted' truth
     stated in its prompt."""
     try:
-        from .active_learning import _arxiv_search
+        from partner.events.research.active_learning import _arxiv_search
     except Exception:
         return []
     root = (Path(ctx.workspace) / 'external' / 'literature' / 'discovered').resolve()
@@ -272,7 +270,7 @@ def read_local(ctx,params):
     # (2026-10-18) 本轮 source_retrieve 实际下载的用户必读来源（如用户点名
     # 的 arXiv 论文）必须并入候选并优先选读：它们不在 discovered 目录，若
     # 不并入，LLM 永远读不到其正文，也无法产生基于它的想法。
-    from .improvement import saved_hop
+    from partner.events.improvement.improvement import saved_hop
     try:
         _retrieved = saved_hop(ctx, params, 'source_retrieve') or {}
         for _s in (_retrieved.get('sources') or []):
@@ -416,7 +414,7 @@ def read_local(ctx,params):
 
 
 def compare_local(ctx,params):
-    from .improvement import saved_hop
+    from partner.events.improvement.improvement import saved_hop
     evidence=saved_hop(ctx,params,'local_read')
     data=json.loads(Path(evidence['path']).read_text())
     catalog=ResourceCatalog(ctx.workspace)
@@ -501,7 +499,7 @@ def compare_local(ctx,params):
 
 def record_local_ideas(ctx, params):
     """Turn source-bound readings into durable, user-readable research ideas."""
-    from .improvement import saved_hop
+    from partner.events.improvement.improvement import saved_hop
     adaptation = saved_hop(ctx, params, 'local_compare') or {}
     reading_path = Path(str(adaptation.get('reading_path') or ''))
     if not reading_path.is_file():
