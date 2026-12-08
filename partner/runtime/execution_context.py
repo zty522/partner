@@ -17,8 +17,8 @@ def _file_sha256(handle) -> str:
 def recent_execution_context(workspace, project_id, current_job_id):
     root=Path(workspace)
     rows=[]
-    from partner.index.resource_catalog import ResourceCatalog
-    catalog = ResourceCatalog(root)
+    from partner.kernel import storage as _storage
+    catalog = _storage.resource_catalog(root)
     indexed = catalog.query('background',limit=100)
     if not indexed:
         background = root / 'state/event_runtime/background'
@@ -37,8 +37,8 @@ def recent_execution_context(workspace, project_id, current_job_id):
             # job 的历史记录，LLM 会把它误当成自己任务的执行证据）。
             if task['status'] not in ('completed','failed','cancelled','timed_out'):
                 continue
-            from partner.index.job_repository import init
-            job=init(root).get_record(task['job_id']) or {}
+            from partner.kernel import storage as _storage
+            job=_storage.job_repository(root).get_record(task['job_id']) or {}
             if not job:
                 job=json.loads((root/'state/application/jobs'/f"{task['job_id']}.json").read_text())
             if job['project_id']!=project_id:continue
@@ -66,7 +66,7 @@ def recent_execution_context(workspace, project_id, current_job_id):
             'result_receipt':str(folder/'result.json'),
             'work':str(work),'checkpoint':str(checkpoint),'receipt':str(folder/'task.json'),
             'error':task.get('error',''), 'command_count':len(commands),
-            'artifacts':[r['path'] for r in ResourceCatalog(root).query('artifact',scope=task['job_id'],limit=15)],
+            'artifacts':[r['path'] for r in _storage.resource_catalog(root).query('artifact',scope=task['job_id'],limit=15)],
             'command_results':[{'index':c.get('index',i),'exit_code':c.get('exit_code'),
                 'command':c.get('command','')[:130], 'output_tail':c.get('output','')[-160:]}
                 for i,c in enumerate(commands[-12:])],
@@ -81,8 +81,8 @@ def verified_project_artifacts(workspace, project_id, current_job_id, input_path
     belongs to the requested experiment. Preserve the full index on disk.
     """
     root=Path(workspace);rows=[];seen=set()
-    from partner.index.resource_catalog import job_records
-    for job in job_records(root,limit=200):
+    from partner.kernel import storage as _storage
+    for job in _storage.job_records(root,limit=200):
         try:
             request=str((job.get('intent_contract') or {}).get('original_request') or job.get('request') or '')
             same_input=any(str(p) in request for p in input_paths)

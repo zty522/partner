@@ -151,10 +151,8 @@ class EventWorker:
             self._cleanup_stale_locks()
         # Install index fast-paths (idempotent, safe to call per worker).
         try:
-            from partner.index.ledger_patch import install_at_event_worker_init
-            from partner.index.worker_patch import install_job_repository_path_on_event_worker
-            install_at_event_worker_init()
-            install_job_repository_path_on_event_worker()
+            from partner.kernel import storage as _storage
+            _storage.install_worker_patches()
         except Exception:
             pass  # fall back to legacy readers if index DB is not yet built
 
@@ -310,8 +308,8 @@ class EventWorker:
             job.error = reason
             from datetime import datetime, timezone
             job.updated_at = datetime.now(timezone.utc).isoformat()
-            from partner.index.job_repository import init as _init_jobs
-            repo = _init_jobs(self.root)
+            from partner.kernel import storage as _storage
+            repo = _storage.job_repository(self.root)
             repo.upsert_from_record(
                 job.to_dict(), actor=f"EventWorker.{self.instance_id}",
                 projection_path=self.jobs_dir / f"{job.job_id}.json",
@@ -330,8 +328,8 @@ class EventWorker:
             raise RuntimeError("_next_scoped_job requires root_job_id")
         allowed_flow = ""
         try:
-            from partner.index.job_repository import init as _init_jobs
-            record = _init_jobs(self.root).get_record(self.root_job_id) or {}
+            from partner.kernel import storage as _storage
+            record = _storage.job_repository(self.root).get_record(self.root_job_id) or {}
             allowed_flow = str(record.get("flow_id") or "")
         except Exception:
             allowed_flow = ""
@@ -1402,8 +1400,8 @@ class EventWorker:
         # job（queued/running/dispatched/pending）时不再重复创建——保证最终轮
         # 只产出一份 PDF，杜绝"PDF 乱序/重复投递"（手动重放曾创建两个同型 job）。
         try:
-            from partner.index.resource_catalog import related_jobs
-            for prev in related_jobs(self.root, job.root_event_id):
+            from partner.kernel import storage as _storage
+            for prev in _storage.related_jobs(self.root, job.root_event_id):
                 if prev.get('flow_type') == 'pdf_report' and prev.get('status') in (
                         'queued', 'running', 'dispatched', 'pending'):
                     return None
@@ -1481,10 +1479,9 @@ class EventWorker:
         # experiments remain indexed, but must not crowd or silently redefine it.
         primary_paths = set(evidence)
         prior_verified = []
-        from partner.index.resource_catalog import related_jobs
-        from partner.index.worker_patch import _build_jobrecord
-        for previous_record in related_jobs(self.root,job.root_event_id):
-            previous_job = _build_jobrecord(previous_record)
+        from partner.kernel import storage as _storage
+        for previous_record in _storage.related_jobs(self.root,job.root_event_id):
+            previous_job = _storage.build_jobrecord(previous_record)
             if (previous_job and previous_job.root_event_id == job.root_event_id
                     and previous_job.flow_type == 'project_iteration' and previous_job.flow_id
                     and previous_job.updated_at and job.updated_at
@@ -1593,8 +1590,8 @@ class EventWorker:
 
     def _enqueue_followup(self, job):
         # New work has no lease; it must be claimed independently by a worker.
-        from partner.index.job_repository import init
-        repo=init(self.root)
+        from partner.kernel import storage as _storage
+        repo=_storage.job_repository(self.root)
         if repo.get_record(job.job_id):raise RuntimeError('followup already exists')
         # (2026-10-26 问题83p) 风暴熔断：同一根请求（root_event_id）下已有
         # >=2 个 failed flow 时，禁止继续排队续轮/跟进 job——failed→新job→
@@ -1712,8 +1709,8 @@ class EventWorker:
             if explicit_pdf:
                 self._maybe_start_report(job)
             return
-        from partner.index.resource_catalog import related_jobs
-        count = len(related_jobs(self.root, job.root_event_id))
+        from partner.kernel import storage as _storage
+        count = len(_storage.related_jobs(self.root, job.root_event_id))
         # Bounded iteration: default 3 rounds (tightened), config may raise it for
         # long research projects; the request budget can lower it further.
         try:
@@ -1742,8 +1739,8 @@ class EventWorker:
             pass
         # cancel 断链：同 root 下已有 cancelled job 时不再续轮（避免幽灵复活）。
         try:
-            from partner.index.job_repository import connect_existing
-            _jrepo = connect_existing(self.root)
+            from partner.kernel import storage as _storage
+            _jrepo = _storage.connect_existing_jobs(self.root)
             _cancelled = int(_jrepo.db_path and 0) or 0
             _conn = _jrepo.db_path and __import__('sqlite3').connect(str(_jrepo.db_path))
             if _conn is not None:

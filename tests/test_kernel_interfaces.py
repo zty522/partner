@@ -34,23 +34,37 @@ def test_kernel_package_exists_with_manifest():
     assert manifest["api_version"] == 1
 
 
+def _import_targets(node):
+    if isinstance(node, ast.Import):
+        return [alias.name for alias in node.names]
+    if isinstance(node, ast.ImportFrom):
+        return [node.module] if (node.level == 0 and node.module) else []
+    return []
+
+
 def test_kernel_imports_are_dependency_free():
-    """No kernel module may import another partner package (relative imports inside
-    the kernel are fine)."""
-    offenders = []
+    """Kernel modules must not import a partner package at module level.
+
+    The single documented exception is the deferred provider import inside
+    ``partner/kernel/storage.py``: the storage facade asks the capability layer
+    for its provider only when first used, via ``partner.index.kernel_bridge``.
+    """
+    module_level = []
+    deferred = set()
     for path in _kernel_sources():
         tree = ast.parse(path.read_text(encoding="utf-8"))
+        for node in tree.body:
+            for target in _import_targets(node):
+                if target == "partner" or target.startswith("partner."):
+                    module_level.append(f"{path.name}:{node.lineno} {target}")
         for node in ast.walk(tree):
-            if isinstance(node, ast.Import):
-                for alias in node.names:
-                    if alias.name.startswith("partner"):
-                        offenders.append(f"{path.name}:{node.lineno} import {alias.name}")
-            elif isinstance(node, ast.ImportFrom):
-                if node.module and node.module.startswith("partner"):
-                    offenders.append(f"{path.name}:{node.lineno} from {node.module}")
-                if node.level and (node.module or "") and (node.module or "").startswith("partner"):
-                    offenders.append(f"{path.name}:{node.lineno} relative into {node.module}")
-    assert not offenders, "kernel modules must stay dependency-free: " + "; ".join(offenders)
+            if node in tree.body:
+                continue
+            for target in _import_targets(node):
+                if target == "partner" or target.startswith("partner."):
+                    deferred.add((path.name, target))
+    assert not module_level, "kernel modules must stay dependency-free: " + "; ".join(module_level)
+    assert deferred == {("storage.py", "partner.index.kernel_bridge")}, deferred
 
 
 def test_kernel_context_register_get_require():
