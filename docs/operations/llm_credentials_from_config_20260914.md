@@ -59,7 +59,7 @@ LLM 请求都发到 api.deepseek.com 而非 config 里的 minimax。
     "provider": "minimax",
     "model": "MiniMax-M3",
     "base_url": "https://api.minimax.chat/v1",
-    "api_key": "sk-cp-..."
+    "api_key": "<redacted>"
   }
 }
 ```
@@ -163,7 +163,7 @@ production_effective=false。这正是"自进化从来没真改 partner 代码"�
 | 测试 | 结果 |
 |---|---|
 | `_resolve_llm_endpoint()` 返回 provider=minimax, model=MiniMax-M3, url=api.minimax.chat | OK |
-| `_resolve_api_key()` 返回 minimax key (sk-cp-...) | OK |
+| `_resolve_api_key()` 返回 minimax key (<redacted>) | OK |
 | 遗留 `api.deepseek.com` / `deepseek-chat` 硬编码 | 仅剩 docstring 注释，无实际 URL/model |
 | 33 unit test | 全部 pass |
 | 3 worker 重启 | PID 212711/12/13 alive |
@@ -176,7 +176,7 @@ production_effective=false。这正是"自进化从来没真改 partner 代码"�
 ### 触发
 
 minimax（MiniMax-M3）Token Plan 用尽，实测 4/4 请求返回 429「已达到 Token Plan
-用量上限」。api.json 里的 deepseek key（sk-535a9241...）实测 4/4 返回 200 OK。
+用量上限」。api.json 里的 deepseek key（<redacted>）实测 4/4 返回 200 OK。
 用户指示：切到 config 里的 deepseek。
 
 > 重要纠正：之前 worker log 反复出现的 `[DirectAPI] ... HTTP 429 "Token Plan
@@ -194,7 +194,7 @@ minimax（MiniMax-M3）Token Plan 用尽，实测 4/4 请求返回 429「已达�
    ```
    优先级：调用方显式 provider > config.default_provider > PARTNER_DEFAULT_PROVIDER env > 模块常量 "minimax"。
 3. **`config/agent_api_config.json`** hermes block → deepseek：
-   `provider=deepseek, model=deepseek-v4-pro, base_url=api.deepseek.com/v1, api_key=sk-535a9241...`
+   `provider=deepseek, model=deepseek-v4-pro, base_url=api.deepseek.com/v1, api_key=<redacted>`
 
 ### 验证
 
