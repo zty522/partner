@@ -1,47 +1,13 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Chat } from "./pages/Chat";
-import { ProjectList } from "./pages/ProjectList";
-import { RunConsole } from "./pages/RunConsole";
-import { LearningLibrary } from "./pages/LearningLibrary";
-import { EvolutionCompare } from "./pages/EvolutionCompare";
-import { CapabilityMatrix } from "./pages/CapabilityMatrix";
-import { ArtifactList } from "./pages/ArtifactList";
-import { ConfigViewPage } from "./pages/ConfigView";
+import { Manage } from "./pages/Manage";
 import { AuthState, LoginScreen, TopBar } from "./components/TopBar";
-import { MoreMenu } from "./components/MoreMenu";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { api } from "./lib/api";
-import { View, viewLabel } from "./lib/views";
-
-function PageBody({ view, csrf, subject, initialJobId }: {
-  view: View;
-  csrf?: string;
-  subject?: AuthState["subject"];
-  initialJobId: string;
-}) {
-  switch (view) {
-    case "projects":
-      return <ProjectList />;
-    case "run":
-      return <RunConsole csrf={csrf} subject={subject} initialJobId={initialJobId} />;
-    case "learning":
-      return <LearningLibrary />;
-    case "evolution":
-      return <EvolutionCompare />;
-    case "artifacts":
-      return <ArtifactList />;
-    case "capability":
-      return <CapabilityMatrix />;
-    case "config":
-      return <ConfigViewPage />;
-    default:
-      return null;
-  }
-}
+import type { View } from "./lib/views";
 
 export function App() {
-  const deepLinkJob = useMemo(() => new URLSearchParams(window.location.search).get("job") || "", []);
-  const [view, setView] = useState<View>(deepLinkJob ? "run" : "chat");
+  const [view, setView] = useState<View>("chat");
   const [auth, setAuth] = useState<AuthState | null>(null);
 
   useEffect(() => {
@@ -61,12 +27,6 @@ export function App() {
 
   const navigate = useCallback((next: View) => {
     setView(next);
-    if (next === "run") return;
-    const url = new URL(window.location.href);
-    if (url.searchParams.has("job")) {
-      url.searchParams.delete("job");
-      window.history.replaceState({}, "", url.toString());
-    }
   }, []);
 
   if (!auth) {
@@ -91,16 +51,16 @@ export function App() {
     <ErrorBoundary>
       <div className="page-shell">
         <TopBar auth={auth}>
-          <MoreMenu current={view} onSelect={navigate} />
+          <button type="button" className="ghost" onClick={() => navigate("chat")}>
+            ← 返回对话
+          </button>
         </TopBar>
         <main className="page-main">
           <div className="page-head">
-            <button type="button" className="btn-back" onClick={() => navigate("chat")}>
-              ← 返回聊天
-            </button>
-            <h1>{viewLabel(view)}</h1>
+            <h1>管理</h1>
+            <span className="muted">服务状态 / 最近工作 / 产物 / 项目</span>
           </div>
-          <PageBody view={view} csrf={auth.csrf} subject={auth.subject} initialJobId={deepLinkJob} />
+          <Manage />
         </main>
       </div>
     </ErrorBoundary>
