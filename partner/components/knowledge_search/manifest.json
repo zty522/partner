@@ -1,0 +1,31 @@
+{
+  "name": "knowledge_search",
+  "version": "1.0.0",
+  "kind": "capability",
+  "summary": "知识检索能力组件：包装 knowledge searcher，提供主题检索、结果格式化与检索式生成三个接口。",
+  "api_version": 1,
+  "entrypoint": "component.py:build",
+  "docs": "README.md",
+  "provides": {
+    "knowledge": "search@1"
+  },
+  "requires": {},
+  "inputs": {
+    "type": "object",
+    "properties": {
+      "topic": {"type": "string"},
+      "max_results": {"type": "integer"}
+    },
+    "required": ["topic"]
+  },
+  "outputs": {
+    "type": "object",
+    "properties": {
+      "results": {"type": "array"}
+    }
+  },
+  "emits": ["knowledge/search"],
+  "tags": ["knowledge", "search", "capability"],
+  "owner": "partner",
+  "enabled": true
+}

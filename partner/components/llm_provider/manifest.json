@@ -1,0 +1,34 @@
+{
+  "name": "llm_provider",
+  "version": "1.0.0",
+  "kind": "llm",
+  "summary": "LLM 能力组件：读取 workspace 的 api.json 解析 OpenAI 兼容端点，对外提供 chat 调用与工具调用。",
+  "api_version": 1,
+  "entrypoint": "component.py:build",
+  "docs": "README.md",
+  "provides": {
+    "llm": "openai-compat@1"
+  },
+  "requires": {},
+  "inputs": {
+    "type": "object",
+    "properties": {
+      "messages": {"type": "array"},
+      "tools": {"type": "array"},
+      "model": {"type": "string"}
+    },
+    "required": ["messages"]
+  },
+  "outputs": {
+    "type": "object",
+    "properties": {
+      "content": {"type": "string"},
+      "model": {"type": "string"},
+      "provider": {"type": "string"}
+    }
+  },
+  "emits": ["llm/request", "llm/response"],
+  "tags": ["llm", "capability"],
+  "owner": "partner",
+  "enabled": true
+}
