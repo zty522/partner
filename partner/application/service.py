@@ -25,7 +25,7 @@ from partner.projects.dynamic_project_registry import DynamicProjectRegistry
 from partner.projects.session_context import SessionContext
 from partner.event_fabric import EventLedger, EventSummary, NextEventSelector
 from partner.event_fabric import EventFlowController, EventFlowStore, build_catalog
-from partner.event_flows import build_flow_registry
+from partner.kernel.ports import flow_registry as build_flow_registry
 from partner.runtime.request_budget import validate_constraints
 
 from .models import JobRecord, Submission
@@ -457,7 +457,7 @@ class PartnerApplicationService:
                           persona_hint="02"):
         """Test-only entry point: bypass synth_sem, route to acceptance_minimal_chain."""
         from partner.event_fabric.flows import EventFlowController, EventFlowStore
-        from partner.event_flows.registry import build_flow_registry
+        from partner.kernel.ports import flow_registry as build_flow_registry
         from partner.event_fabric.catalog import build_catalog
         from partner.index.job_repository import init as _init_jobs
         from partner.application.models import Submission

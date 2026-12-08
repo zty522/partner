@@ -156,7 +156,7 @@ class BackgroundActions:
 def run(folder):
     from types import SimpleNamespace
     from partner.kernel import ports as _ports
-    from partner.events.project import action_execute_inline
+    from partner.kernel.ports import runtime_action_execute_inline as action_execute_inline
     folder = Path(folder)
     data = json.loads((folder/'input.json').read_text())
     with (folder.parent/'admission.lock').open('a') as lock:

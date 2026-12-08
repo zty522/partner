@@ -1016,7 +1016,8 @@ def main() -> int:
     parser.add_argument("--expectations-hint", default="", help="optional short baseline summary")
     args = parser.parse_args()
     ws = _ws(args)
-    from partner.events.supervision import monitor_judge, monitor_compose
+    from partner.kernel.ports import supervision_monitors
+    monitor_judge, monitor_compose = supervision_monitors()
     ctx = _make_ctx(ws, args)
 
     # (问题50/143) 外层动态资源治理：每轮 scan 开头识别本地资源（CPU/内存/

@@ -16,7 +16,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional
 
-from partner.event_flows.registry import build_flow_registry
+from partner.kernel.ports import flow_registry as build_flow_registry
 
 COMPONENT_NAME = "flow_catalog_runner"
 COMPONENT_VERSION = "1.0.0"

@@ -34,7 +34,7 @@ def _gepa_get_or_create(run_id, budget=None, workspace=None):
 
 
 def runtime_contract():
-    from partner.event_flows import build_flow_registry
+    from partner.kernel.ports import flow_registry as build_flow_registry
     registry = build_flow_registry()
     return {
         'active_evolution_flow': 'autonomous_evolution',

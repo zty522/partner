@@ -342,8 +342,8 @@ class EventFlowRunner:
         # LLM 调用留给真正执行，超时风险也随评估次数减半而降低。
         if not triggered:
             return state
-        from partner.events.orchestration import orchestration_assess
-        from partner.event_flows.registry import build_flow_registry
+        from partner.kernel.ports import event_orchestration_assess as orchestration_assess
+        from partner.kernel.ports import flow_registry as build_flow_registry
         whitelist: list[dict[str, str]] = []
         try:
             names = self.catalog.names() if self.catalog else []

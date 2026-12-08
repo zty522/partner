@@ -38,7 +38,8 @@ def inside(base, relative):
 
 
 def isolate(workspace, candidate, repo=None):
-    from partner.evolution.code_invention_lab import _apply_exact_unified_diff, _patch_paths
+    from partner.kernel.ports import code_patch_helpers
+    _apply_exact_unified_diff, _patch_paths = code_patch_helpers()
     repo = Path(repo or Path(__file__).resolve().parents[2]).resolve()
     patch = str(candidate.get('unified_diff') or '')
     targets = sorted(_patch_paths(patch))

@@ -65,7 +65,7 @@ def worker_alive() -> bool:
 
 def registry_names(workspace: str = "") -> set[str]:
     try:
-        from partner.event_flows.registry import build_flow_registry
+        from partner.kernel.ports import flow_registry as build_flow_registry
         return set(build_flow_registry(workspace or None).names())
     except Exception:  # noqa: BLE001 - attribution must not fail closed
         return set()

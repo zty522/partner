@@ -1458,7 +1458,7 @@ def run_summary_collect(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
         return {"ok": True, "status": "completed", "files": [],
                 "semantic_output": {"source_job_id": "", "generated": False},
                 "summary": "本报告没有绑定源 Job，不生成运行总结"}
-    from partner.web.run_trace import trace_overview, event_detail
+    from partner.presentation.run_trace import trace_overview, event_detail
     trace = trace_overview(ctx.workspace, source_job_id, limit=500)
     if not trace.get("available"):
         return {"ok": False, "status": "failed", "error": "source Job run trace unavailable"}
@@ -1803,7 +1803,7 @@ def flow_graph_build(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
     if not source_job_id:
         return {'ok':True,'status':'completed','semantic_output':{'generated':False},
                 'summary':'无源 Job，跳过运行图'}
-    from partner.web.run_trace import trace_overview
+    from partner.presentation.run_trace import trace_overview
     trace = trace_overview(ctx.workspace, source_job_id, limit=1, include_acceptance=False)
     value=dict(trace.get('graph') or {})
     path=Path(ctx.working_dir)/'flow_graph.json'; write_json(path,value)

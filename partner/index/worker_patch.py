@@ -14,7 +14,7 @@ import uuid
 from pathlib import Path
 from typing import Any
 
-from partner.application.service import JobRecord
+from partner.kernel.jobs import JobRecord
 
 
 def _row_to_record(row):

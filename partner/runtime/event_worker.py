@@ -129,7 +129,7 @@ class EventWorker:
         # capability provider and event_flows is a data/flow layer above this
         # runtime.  Both are resolved at worker start, never at module import.
         from partner.kernel import ports as _ports
-        from partner.event_flows import build_flow_registry as _build_flow_registry
+        from partner.kernel.ports import flow_registry as _build_flow_registry
 
         self.adapter = _ports.create_adapter(
             str(config.get("backend") or "hermes"), str(self.instance_workspace),
@@ -707,7 +707,7 @@ class EventWorker:
                     # 节点，action_execute 内的 resolve 只在事件被重跑时触发——异步路径不
                     # 重跑事件，故账本永远 pending（#216 实机断链）。在同链路 resolve。
                     try:
-                        from partner.evolution.single_step_foresight import resolve_foresight as _sf_resolve_w
+                        from partner.kernel.ports import resolve_foresight as _sf_resolve_w
                         _sfr = _sf_resolve_w(
                             str(self.root), str(state.waiting_task_id),
                             str(result.get("outcome") or result.get("summary") or "")[:300],
@@ -854,7 +854,7 @@ class EventWorker:
                 "execution_constraints": {},
             }
         if state.flow_type == 'project_cycle':
-            from partner.events.cycle import enrich
+            from partner.kernel.ports import runtime_cycle_enrich as enrich
             initial = enrich(ctx, initial, state.node_outputs)
         from partner.runtime.wait_notifications import dispatch_if_due
         await dispatch_if_due(self,job,state,ctx)
@@ -1141,7 +1141,7 @@ class EventWorker:
                         _names = getattr(self, "_flow_names_cache", None)
                         if _names is None:
                             try:
-                                from partner.event_flows.registry import build_flow_registry as _bfr
+                                from partner.kernel.ports import flow_registry as _bfr
                                 _names = self._flow_names_cache = set(_bfr(str(self.root)).names())
                             except Exception:  # noqa: BLE001
                                 _names = set()
