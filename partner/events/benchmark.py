@@ -256,7 +256,7 @@ def environment_preflight(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
     missing = [key for key in protocol.required_inputs if not supplied.get(key)]
     invalid_paths = [key for key in protocol.required_inputs if key.endswith("_path")
                      and supplied.get(key) and not Path(str(supplied[key])).is_file()]
-    from partner.event_flows.registry import build_flow_registry
+    from partner.kernel.ports import flow_registry as build_flow_registry
     from partner.event_fabric.catalog import build_catalog
     registry = build_flow_registry()
     catalog = build_catalog(workspace=ctx.workspace)

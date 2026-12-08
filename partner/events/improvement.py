@@ -1551,7 +1551,7 @@ def improvement_report(ctx, params):
         flow_record = {}
     completed_nodes = set(flow_record.get('completed_node_ids') or [])
     try:
-        from partner.event_flows import build_flow_registry
+        from partner.kernel.ports import flow_registry as build_flow_registry
         definition = build_flow_registry().get(flow_type)
         node_ids = [node.node_id for node in definition.nodes]
     except (KeyError, AttributeError, TypeError, ValueError):

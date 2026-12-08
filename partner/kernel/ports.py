@@ -1,51 +1,50 @@
-"""Kernel ports: named providers the kernel must not import itself.
+"""Kernel ports: the kernel resolves higher-layer providers through bound ports.
 
-The kernel layer (``runtime``, ``event_fabric``, ``agent`` ...) needs model
-adapters, messaging gates, project registries and a few product records, but it
-must not import those higher layers.  This module is the kernel-side interface:
-every dependency is a named port resolved through :func:`bind` at boot.
-
-* Production: :mod:`partner.boot.composer` binds every port (it is the
-  composition root; the only upward import the kernel has, deferred).
-* Tests / alternative deployments: replace any port with :func:`bind`.
-* Missing wiring fails loudly with :class:`PortUnavailable` instead of an
-  ImportError deep inside a worker.
-
-Keep this module import-time dependency-free: the only partner import is the
-deferred composition-root call inside :func:`_ensure_defaults`.
+The kernel (layer 0) must not import capability/product/flows layers. Every such
+dependency is declared here as a semantic helper, bound at runtime by the
+composition root (``partner/boot/composer.py``). Tests and alternative
+deployments can replace a binding with ``bind(name, {...})``.
 """
 
 from __future__ import annotations
 
 from typing import Any
 
-BINDINGS: "dict[str, Any]" = {}
+BINDINGS: "dict[str, dict[str, Any]]" = {}
+
+_INSTALL_ATTEMPTED = False
 
 
 class PortUnavailable(RuntimeError):
-    """A kernel port was requested before the composition root bound it."""
+    """A kernel port has no bound provider (and no composition root available)."""
 
 
-def bind(name: str, value: Any) -> None:
-    BINDINGS[str(name)] = value
+def bind(name: str, providers: "dict[str, Any]", *, replace: bool = True) -> None:
+    if name in BINDINGS and not replace:
+        raise PortUnavailable(f"kernel port {name!r} is already bound")
+    BINDINGS[name] = dict(providers)
 
 
 def unbind(name: "str | None" = None) -> None:
     if name is None:
         BINDINGS.clear()
     else:
-        BINDINGS.pop(str(name), None)
+        BINDINGS.pop(name, None)
 
 
 def _ensure_defaults() -> None:
-    # The kernel's single documented upward edge: ask the composition root to
-    # install the real providers on first use.
+    """Ask the composition root to bind the real providers (once)."""
+    global _INSTALL_ATTEMPTED
+    if BINDINGS or _INSTALL_ATTEMPTED:
+        return
+    _INSTALL_ATTEMPTED = True
     from partner.boot.composer import ensure_installed
 
     ensure_installed()
 
 
-def provider(name: str) -> Any:
+def provider(name: str) -> "dict[str, Any]":
+    """Return the provider bundle bound to ``name``."""
     if name in BINDINGS:
         return BINDINGS[name]
     _ensure_defaults()
@@ -57,13 +56,13 @@ def provider(name: str) -> Any:
     )
 
 
-# --------------------------------------------------------------------------
-# Semantic helpers (the API kernel modules call).
-# --------------------------------------------------------------------------
-
 def _port(name: str) -> Any:
     return provider(name)
 
+
+# --------------------------------------------------------------------------
+# Semantic helpers (the API kernel modules call).
+# --------------------------------------------------------------------------
 
 def create_adapter(backend: str, workspace_path: str, model: Any = None, provider: Any = None) -> Any:
     return _port("adapters")["create_adapter"](
@@ -121,6 +120,51 @@ def memory_projector(workspace: Any) -> Any:
     return _port("memory")["MemoryProjector"](workspace)
 
 
+def application_service(workspace: Any) -> Any:
+    return _port("app_service")["service_cls"](workspace)
+
+
+def project_dir(workspace: Any, project_name: Any) -> Any:
+    return _port("projects")["project_dir"](workspace, project_name)
+
+
+def flow_registry(workspace: Any = None) -> Any:
+    return _port("flows")["build_flow_registry"](workspace)
+
+
+def event_llm_call_model(ctx: Any, **kwargs: Any) -> Any:
+    return _port("event_llm")["call_model"](ctx, **kwargs)
+
+
+def event_builtin_definitions() -> Any:
+    return _port("events_definitions")["builtin_definitions"]()
+
+
+def event_orchestration_assess(ctx: Any, params: Any) -> Any:
+    return _port("events_definitions")["orchestration_assess"](ctx, params)
+
+
+def runtime_action_execute_inline(ctx: Any, params: Any) -> Any:
+    return _port("runtime_events")["action_execute_inline"](ctx, params)
+
+
+def runtime_cycle_enrich(ctx: Any, initial: Any, outputs: Any) -> Any:
+    return _port("runtime_events")["cycle_enrich"](ctx, initial, outputs)
+
+
+def supervision_monitors() -> tuple:
+    events = _port("runtime_events")
+    return events["monitor_judge"], events["monitor_compose"]
+
+
+def resolve_foresight(*args: Any, **kwargs: Any) -> Any:
+    return _port("evolution_runtime")["resolve_foresight"](*args, **kwargs)
+
+
+def code_patch_helpers() -> tuple:
+    return tuple(_port("evolution_runtime")["code_patch_helpers"])
+
+
 __all__ = [
     "BINDINGS",
     "PortUnavailable",
@@ -140,4 +184,15 @@ __all__ = [
     "load_candidate_skills",
     "submit_client",
     "memory_projector",
+    "application_service",
+    "project_dir",
+    "flow_registry",
+    "event_llm_call_model",
+    "event_builtin_definitions",
+    "event_orchestration_assess",
+    "runtime_action_execute_inline",
+    "runtime_cycle_enrich",
+    "supervision_monitors",
+    "resolve_foresight",
+    "code_patch_helpers",
 ]

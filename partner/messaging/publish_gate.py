@@ -45,7 +45,7 @@ _GATE_PROMPT = """你负责决定一条发给项目负责人的进度消息该�
 
 
 def _call_gate_llm(ctx: Any, prompt: str) -> dict:
-    from partner.events._llm import call_model
+    from partner.kernel.ports import event_llm_call_model as call_model
     raw, _ = call_model(ctx, purpose="lifecycle_publish_gate", prompt=prompt)
     text = str(raw or "").strip()
     start, end = text.find("{"), text.rfind("}")

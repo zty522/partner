@@ -469,7 +469,7 @@ def scan_workspace_changes(workspace: str, project: str = "", max_files: int = 8
     ]
     if project:
         try:
-            from ..projects.project_state import get_project_dir
+            from partner.kernel.ports import project_dir as get_project_dir
             roots.append((project, get_project_dir(workspace, project)))
         except Exception:
             for projects_root in project_roots:
@@ -804,7 +804,7 @@ def maybe_reflection_objective(workspace: str, project: str, step: int) -> tuple
 
     if step <= 0 or step % 8 != 0:
         return "", ""
-    from ..projects.project_state import get_project_dir
+    from partner.kernel.ports import project_dir as get_project_dir
 
     project_dir = get_project_dir(workspace, project)
     path = os.path.join(project_dir, "reflection_note.md")

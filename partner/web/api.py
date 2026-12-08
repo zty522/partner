@@ -312,7 +312,7 @@ def register_api_routes(app: Any) -> None:
         workspace = _workspace_root()
         _authorised_job(workspace, job_id)
         try:
-            from partner.web.run_trace import trace_overview
+            from partner.presentation.run_trace import trace_overview
             value = trace_overview(workspace, job_id,
                                    after=int(request.args.get("after", "0")),
                                    limit=int(request.args.get("limit", "120")),
@@ -326,7 +326,7 @@ def register_api_routes(app: Any) -> None:
         workspace = _workspace_root()
         _authorised_job(workspace, job_id)
         try:
-            from partner.web.run_trace import event_detail
+            from partner.presentation.run_trace import event_detail
             value = event_detail(workspace, job_id, event_id)
         except ValueError as exc:
             abort(400, description=str(exc))

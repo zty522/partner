@@ -121,7 +121,7 @@ class EventCatalog:
 
 
 def build_catalog(*, workspace: str | Path | None = None, **deprecated: Any) -> EventCatalog:
-    from partner.events import builtin_definitions
+    from partner.kernel.ports import event_builtin_definitions as builtin_definitions
     from .extensions import extension_definitions
 
     catalog = EventCatalog()

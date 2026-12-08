@@ -352,8 +352,8 @@ class MessageAgent:
             "original_request": text,
         }
         try:
-            from partner.application.service import PartnerApplicationService
-            service = PartnerApplicationService(self.root)
+            from partner.kernel.ports import application_service as _application_service
+            service = _application_service(self.root)
             submission = service.submit(
                 text=text,
                 channel="web",

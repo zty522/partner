@@ -13,7 +13,7 @@ def main() -> int:
     parser.add_argument("--workspace", default="~/partner_workspace")
     parser.add_argument("--output", default="")
     args = parser.parse_args()
-    from partner.web.run_trace import trace_overview
+    from partner.presentation.run_trace import trace_overview
     projection = trace_overview(args.workspace, args.job_id, limit=1,
                                 view="business", include_acceptance=False)
     from partner.benchmark.run_acceptance import evaluate_run
