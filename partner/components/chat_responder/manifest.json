@@ -1,0 +1,55 @@
+{
+  "name": "chat_responder",
+  "version": "1.0.0",
+  "kind": "llm",
+  "summary": "LLM 应答组件：按 workspace 配置构造 provider，describe 脱敏、respond 单次对话并返回耗时。",
+  "api_version": 1,
+  "entrypoint": "component.py:build",
+  "docs": "README.md",
+  "provides": {
+    "llm": "chat_responder@1"
+  },
+  "requires": {
+    "llm": "^1"
+  },
+  "inputs": {
+    "type": "object",
+    "description": "respond(prompt, max_tokens) 的输入",
+    "properties": {
+      "prompt": {
+        "type": "string",
+        "description": "用户提示词"
+      },
+      "max_tokens": {
+        "type": "integer",
+        "description": "本次回复的 token 上限，默认 512"
+      }
+    },
+    "required": ["prompt"],
+    "additionalProperties": false
+  },
+  "outputs": {
+    "type": "object",
+    "description": "单次对话结果",
+    "properties": {
+      "text": {
+        "type": "string"
+      },
+      "model": {
+        "type": "string"
+      },
+      "provider": {
+        "type": "string"
+      },
+      "elapsed_ms": {
+        "type": "integer"
+      }
+    },
+    "required": ["text", "model", "provider", "elapsed_ms"],
+    "additionalProperties": false
+  },
+  "emits": ["component/chat_responder/responded"],
+  "tags": ["component", "sample", "llm", "chat"],
+  "owner": "partner",
+  "enabled": true
+}

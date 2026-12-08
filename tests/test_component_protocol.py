@@ -460,4 +460,6 @@ def test_default_discovery_includes_demo_echo(tmp_path: Path) -> None:
     assert "demo_echo" in names
     assert registry.get("demo_echo").manifest.kind == "tool"
     assert registry.list(kind="tool")
-    assert registry.list(kind="llm") == []
+    # 2026-12-08: partner/components/ now ships chat_responder (kind=llm); assert
+    # the default-root llm set explicitly instead of assuming it is empty.
+    assert {info.name for info in registry.list(kind="llm")} == {"chat_responder"}
