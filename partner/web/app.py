@@ -55,12 +55,17 @@ def create_app(*, workspace_root: str | None = None) -> Any:
         try:
             from partner.web.executor import recover_stale_jobs
             from partner.web.turn import recover_interrupted_turns
+            from partner.orchestration.team import recover_teams_async
 
             workspace_path = Path(workspace).expanduser().resolve()
             jobs = recover_stale_jobs(workspace_path)
             turns = recover_interrupted_turns(workspace_path)
             if jobs or turns.get("finalized") or turns.get("resumed") or turns.get("interrupted"):
                 _log.warning("startup recovery: jobs=%s turns=%s", jobs, turns)
+            # Teams run read-only agent turns; re-running unfinished tasks after a
+            # crash is safe and keeps finished results.  The sweep runs in a
+            # daemon thread so startup (and /healthz) never blocks on a model call.
+            recover_teams_async(workspace_path)
         except Exception:  # noqa: BLE001 - the console must still start
             _log.exception("startup recovery failed; continuing without it")
 

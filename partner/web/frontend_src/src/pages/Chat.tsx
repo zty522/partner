@@ -8,6 +8,7 @@ import type { KeyboardEvent } from "react";
 import { AppTopBar } from "../components/AppTopBar";
 import { ModelSelect } from "../components/ModelSelect";
 import type { ModelPickerState } from "../components/ModelSelect";
+import { SystemPanel } from "../components/SystemPanel";
 import { WorkBubble } from "../components/WorkBubble";
 import { api } from "../lib/api";
 import type { ApprovalRecord, ConversationSummary, RawConversation, Subject } from "../lib/api";
@@ -184,6 +185,7 @@ export function Chat({ csrf, subject }: { csrf: string; subject?: Subject }) {
   const [expectReply, setExpectReply] = useState(false);
   const [healthOk, setHealthOk] = useState<boolean | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [systemOpen, setSystemOpen] = useState(false);
   const [approvals, setApprovals] = useState<ApprovalRecord[]>([]);
   const [approvalsError, setApprovalsError] = useState("");
   const [deciding, setDeciding] = useState<Record<string, boolean>>({});
@@ -490,6 +492,7 @@ export function Chat({ csrf, subject }: { csrf: string; subject?: Subject }) {
         model={modelPicker}
         onNewChat={newChat}
         onOpenSidebar={() => setSidebarOpen(true)}
+        onOpenSystem={() => setSystemOpen(true)}
       />
       <div className="app-body">
         <aside className={"sidebar" + (sidebarOpen ? " open" : "")}>
@@ -717,6 +720,7 @@ export function Chat({ csrf, subject }: { csrf: string; subject?: Subject }) {
           </div>
         </main>
       </div>
+      <SystemPanel open={systemOpen} onClose={() => setSystemOpen(false)} />
     </div>
   );
 }

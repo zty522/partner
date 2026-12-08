@@ -7,10 +7,12 @@ export function AppTopBar({
   model,
   onNewChat,
   onOpenSidebar,
+  onOpenSystem,
 }: {
   model: ModelPickerState;
   onNewChat: () => void;
   onOpenSidebar: () => void;
+  onOpenSystem: () => void;
 }) {
   return (
     <header className="app-topbar">
@@ -31,6 +33,15 @@ export function AppTopBar({
       </div>
       <div className="topbar-right">
         <ModelSelect state={model} compact />
+        <button
+          type="button"
+          className="ghost topbar-system"
+          onClick={onOpenSystem}
+          aria-label="打开系统面板"
+          title="系统面板：架构 / 组件 / 契约 / 运行时"
+        >
+          <span aria-hidden="true">⚙</span> 系统
+        </button>
         <button type="button" className="btn-primary" onClick={onNewChat}>
           ＋ 新对话
         </button>
