@@ -89,6 +89,21 @@ def build_jobrecord(record: dict) -> Any:
     return _provider("build_jobrecord")(record)
 
 
+def stream_projection(workspace: Any) -> Any:
+    """Incremental projection over the append-only event/summary streams."""
+    return _provider("StreamProjection")(workspace)
+
+
+def sqlite_connection(db: Any) -> Any:
+    """Open the sqlite connection backing a stream projection."""
+    return _provider("get_connection")(db)
+
+
+def artifact_repository(workspace: Any) -> Any:
+    """Open the artifact index (registration and lookup)."""
+    return _provider("artifact_repository_init")(workspace)
+
+
 def install_worker_patches() -> None:
     """Install the index fast-path patches on the shared Event worker."""
     _provider("install_ledger_patch")()
@@ -106,5 +121,8 @@ __all__ = [
     "resource_catalog",
     "register_runtime",
     "build_jobrecord",
+    "stream_projection",
+    "sqlite_connection",
+    "artifact_repository",
     "install_worker_patches",
 ]

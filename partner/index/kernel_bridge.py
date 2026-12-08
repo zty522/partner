@@ -10,9 +10,12 @@ time, so tests can monkeypatch ``partner.index.resource_catalog.related_jobs``
 exactly as before while the kernel keeps a layer-clean import graph.
 """
 
+from partner.index import artifact_repository as _artifact_repository
 from partner.index import job_repository as _job_repository
 from partner.index import ledger_patch as _ledger_patch
 from partner.index import resource_catalog as _resource_catalog
+from partner.index import sqlite_base as _sqlite_base
+from partner.index import stream_projection as _stream_projection
 from partner.index import worker_patch as _worker_patch
 
 PROVIDERS = {
@@ -27,6 +30,9 @@ PROVIDERS = {
     "build_jobrecord": lambda record: _worker_patch._build_jobrecord(record),
     "install_ledger_patch": lambda: _ledger_patch.install_at_event_worker_init(),
     "install_worker_patch": lambda: _worker_patch.install_job_repository_path_on_event_worker(),
+    "StreamProjection": lambda workspace: _stream_projection.StreamProjection(workspace),
+    "get_connection": lambda db: _sqlite_base.get_connection(db),
+    "artifact_repository_init": lambda workspace: _artifact_repository.init(workspace),
 }
 
 __all__ = ["PROVIDERS"]

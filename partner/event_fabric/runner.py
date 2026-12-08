@@ -230,8 +230,8 @@ class EventFlowRunner:
         files = [str(value) for value in output.get("files") or []]
         try:
             from pathlib import Path
-            from partner.index.artifact_repository import init as _init_artifacts
-            artifacts = _init_artifacts(self.ledger.root)
+            from partner.kernel import storage as _storage
+            artifacts = _storage.artifact_repository(self.ledger.root)
             for file_path in files:
                 path = Path(file_path)
                 if not path.is_file() or artifacts.by_path(str(path)):

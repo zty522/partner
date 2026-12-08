@@ -193,8 +193,8 @@ class EventLedger:
             self._append(self.selections_path, {"record_kind": "event_selection", **selection.to_dict()})
 
     def _projection(self):
-        from partner.index.stream_projection import StreamProjection
-        return StreamProjection(self.root)
+        from partner.kernel import storage as _storage
+        return _storage.stream_projection(self.root)
 
     def recent_summaries(self, *, limit=100, series='', project_id='', include_audit=False):
         return self._projection().summaries(self.events_path,self.summaries_path,
@@ -211,9 +211,9 @@ class EventLedger:
 
     def event_index(self):
         # Compatibility maintenance API, without silently dropping older IDs.
-        from partner.index.sqlite_base import get_connection
+        from partner.kernel import storage as _storage
         projection=self._projection();projection.sync(self.events_path)
-        rows=get_connection(projection.db).execute('SELECT payload FROM records WHERE path=? ORDER BY offset', (str(self.events_path.resolve()),))
+        rows=_storage.sqlite_connection(projection.db).execute('SELECT payload FROM records WHERE path=? ORDER BY offset', (str(self.events_path.resolve()),))
         result={}
         for row in rows:
             value=json.loads(row[0]);eid=value.get('event_id')
