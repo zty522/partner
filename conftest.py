@@ -1,38 +1,33 @@
-"""Repository-level pytest configuration.
+"""Project-wide pytest configuration for the tracked test gate.
 
-The tracked contract suite lives in ``tests/`` and is the default gate
-(``pyproject.toml`` -> ``[tool.pytest.ini_options] testpaths``).
-
-The legacy ``benchmark/`` suite is excluded from git (see ``.gitignore``) and is
-slow/red by design; it stays opt-in:
-
-    PARTNER_BENCHMARK=1 pytest benchmark -q
+Only ``tests/`` is tracked in git; the historical ``benchmark/`` suite and the
+local ``docs/`` knowledge base are excluded via ``.gitignore`` and are not part
+of the repository contract. Heavy or environment-dependent suites are opt-in
+through the markers below.
 """
 
 from __future__ import annotations
 
 import os
 
-MARKERS = (
-    "slow: takes longer than ~30s",
-    "integration: exercises the runtime/event loop end to end",
+_MARKERS = (
+    "slow: long-running test (deselect with -m 'not slow')",
+    "integration: exercises external services or the full event runtime",
     "requires_torch: needs the optional torch dependency",
     "requires_sklearn: needs the optional scikit-learn dependency",
-    "requires_node: needs the optional node/npm toolchain",
+    "requires_node: needs Node.js for frontend asset checks",
 )
 
 
-def pytest_configure(config):
-    for marker in MARKERS:
+def pytest_configure(config) -> None:
+    for marker in _MARKERS:
         config.addinivalue_line("markers", marker)
 
 
 def pytest_ignore_collect(collection_path, config):
-    """Ignore the gitignored legacy benchmark tree unless explicitly requested."""
-    if os.environ.get("PARTNER_BENCHMARK") == "1":
+    """Keep optional local suites out of default runs when present on disk."""
+    path = str(collection_path)
+    if os.environ.get("PARTNER_LOCAL_SUITES") == "1":
         return False
-    try:
-        parts = collection_path.parts
-    except AttributeError:  # pragma: no cover - very old pytest
-        return False
-    return "benchmark" in parts
+    parts = path.replace(os.sep, "/").split("/")
+    return "benchmark" in parts or "docs" in parts
