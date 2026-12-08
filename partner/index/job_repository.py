@@ -133,6 +133,9 @@ def _now() -> float:
     return time.time()
 
 
+_INIT_CACHE: dict[str, "JobRepository"] = {}
+
+
 def init(project_root):
     from .runtime_storage import _check_native, workspace_dir
     legacy = Path(project_root) / "jobs.db"
@@ -165,8 +168,12 @@ def init(project_root):
     else:
         ws_dir = workspace_dir(project_root)
         db_path = ws_dir / "jobs.db"
+    cached = _INIT_CACHE.get(str(db_path))
+    if cached is not None:
+        return cached
     repo = JobRepository(db_path, project_root=Path(project_root))
     repo._ensure_schema()
+    _INIT_CACHE[str(db_path)] = repo
     return repo
 
 
