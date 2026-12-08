@@ -1,0 +1,101 @@
+{
+  "schema_version": 1,
+  "_comment": "Phase 0 layer assignment. Lower = more central. Rule: a package may import the same layer or a lower layer; importing a higher layer is an upward-import violation. Legacy packages are quarantined: no new importers allowed (baseline enforced).",
+  "layers": {
+    "kernel": 0,
+    "capability": 1,
+    "domain": 2,
+    "product": 3,
+    "flows": 4,
+    "web": 5
+  },
+  "kernel_share_budget": 0.2,
+  "packages": {
+    "kernel": [
+      "(root)",
+      "event_fabric",
+      "runtime",
+      "session",
+      "agent",
+      "spec",
+      "state",
+      "utils",
+      "monitoring",
+      "journal",
+      "api_log",
+      "workspace",
+      "operations"
+    ],
+    "capability": [
+      "adapters",
+      "llm",
+      "tools",
+      "fs",
+      "shell",
+      "index",
+      "knowledge",
+      "memory",
+      "messaging",
+      "sandbox",
+      "ollama_pool",
+      "components"
+    ],
+    "domain": [
+      "domain",
+      "bioinformatics",
+      "bioscience"
+    ],
+    "product": [
+      "events",
+      "evolution",
+      "governance",
+      "application",
+      "commitment",
+      "projects",
+      "presentation",
+      "meta",
+      "improvement",
+      "observe",
+      "research",
+      "quality"
+    ],
+    "flows": [
+      "event_flows"
+    ],
+    "web": [
+      "web"
+    ],
+    "legacy": [
+      "benchmark",
+      "agents",
+      "skills",
+      "mind",
+      "mind_lab",
+      "core",
+      "core_v1",
+      "curation",
+      "learn",
+      "evaluation",
+      "cognition",
+      "msg_queue",
+      "evolution_core",
+      "dialogue",
+      "showcase",
+      "stage_report",
+      "tasks",
+      "rules",
+      "identity",
+      "interfaces"
+    ]
+  },
+  "target_layout": {
+    "_comment": "Phase 1-4 target. Current packages are mapped onto these homes one phase at a time; nothing moves in Phase 0.",
+    "kernel": "partner/kernel/{session,events,flows_runtime,jobs,registry,spec}",
+    "capabilities": "partner/capabilities/{llm,models,fs,shell,sandbox,index,knowledge,memory,messaging}",
+    "product": "partner/product/{application,commitment,evidence,governance,evolution,projects,quality,research}",
+    "domains": "partner/domains/{bioinformatics,bioscience}",
+    "flows": "partner/flows/ (declarative event/flow definitions + registry)",
+    "web": "partner/web/{api,ui_panels}",
+    "components": "partner/components/ (installable capability plugins)"
+  }
+}

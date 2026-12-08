@@ -1,0 +1,32 @@
+{
+  "kernel_share": 0.1169,
+  "legacy_edges_total": 65,
+  "violations": {
+    "agent->llm": 1,
+    "agent->tools": 1,
+    "application->event_flows": 2,
+    "components->event_flows": 1,
+    "event_fabric->event_flows": 1,
+    "event_fabric->events": 2,
+    "event_fabric->governance": 1,
+    "event_fabric->index": 4,
+    "event_fabric->memory": 1,
+    "events->event_flows": 4,
+    "events->web": 1,
+    "index->application": 1,
+    "knowledge->projects": 1,
+    "messaging->application": 1,
+    "messaging->events": 1,
+    "runtime->adapters": 4,
+    "runtime->application": 3,
+    "runtime->event_flows": 3,
+    "runtime->events": 3,
+    "runtime->evolution": 2,
+    "runtime->governance": 2,
+    "runtime->index": 9,
+    "runtime->messaging": 2,
+    "runtime->projects": 2,
+    "workspace->projects": 1
+  },
+  "violations_total": 54
+}
