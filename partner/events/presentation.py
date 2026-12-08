@@ -119,7 +119,7 @@ def notification_decide(_ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
             ) else "final",
         }
     route=(outputs.get('route') or outputs.get('resume') or {}).get('semantic_output') or {}
-    if route.get('primary_route')=='continue_project' and summary.get('notification_kind')=='final':
+    if route.get('primary_route') in {'continue', 'continue_project'} and summary.get('notification_kind')=='final':
         summary['notification_kind']='progress'
     # (2026-10-30 P1a 机制门/用户验收实证) R17 静默根因：continue_project 时
     # kind=progress 不在 notify 集合 → notify=false → compose..send 全 skipped，
@@ -3429,6 +3429,82 @@ def pdf_quality_review(_ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
             "semantic_output":{"path":str(path), **checks},
             "summary":"PDF 已通过解析、正文提取与页面边界检查" if accepted else "PDF 正文或页面检查失败"}
 
+
+
+# ---------------------------------------------------------------------------
+# 出站消息尾部去重（单入口设计 2026-12-08）
+#
+# composer / critic / summary composer 都可能把同一句收束语重复放在结尾
+# （实证：「一句话总结：…」出现两次，或最后一句与倒数第二句完全相同）。
+# 所有最终出站文本（message / candidate_message）在离开本模块前统一去重，
+# 只保留一次结尾总结。
+# ---------------------------------------------------------------------------
+def _tail_norm(sentence: str) -> str:
+    cleaned = re.sub(r'^\s*一句话总结\s*[：:]\s*', '', sentence or '')
+    return re.sub(r'[\s。！？!?；;，,、：:]+', '', cleaned)
+
+
+def _dedupe_message_tail(text: str) -> str:
+    """Drop a duplicated closing summary from an outbound message."""
+    if not isinstance(text, str) or len(text.strip()) < 4:
+        return text
+    # 1) 「一句话总结：…」重复出现：只保留最后一次（最完整、最靠近结尾）。
+    while True:
+        hits = list(re.finditer(r'一句话总结\s*[：:]', text))
+        if len(hits) <= 1:
+            break
+        first = hits[0]
+        end = first.end()
+        while end < len(text) and text[end] not in '。！？!?\n':
+            end += 1
+        if end < len(text) and text[end] in '。！？!?':
+            end += 1
+        start = first.start()
+        while start > 0 and text[start - 1] in '\r\n ':
+            start -= 1
+        text = text[:start] + text[end:]
+    # 2) 结尾两段完全相同：只保留一段。
+    paragraphs = text.rstrip().split('\n\n')
+    if len(paragraphs) >= 2 and _tail_norm(paragraphs[-1]) and \
+            _tail_norm(paragraphs[-1]) == _tail_norm(paragraphs[-2]):
+        text = '\n\n'.join(paragraphs[:-1])
+    # 3) 最后一句与倒数第二句完全相同：只保留一句。
+    spans = [m.span() for m in re.finditer(r'[^。！？!?；;\n]+[。！？!?；;]?', text)
+             if m.group(0).strip()]
+    if len(spans) >= 2:
+        last, prev = spans[-1], spans[-2]
+        if _tail_norm(text[last[0]:last[1]]) == _tail_norm(text[prev[0]:prev[1]]):
+            text = (text[:prev[0]] + text[last[0]:]).rstrip()
+    return text
+
+
+def _dedupe_outbound(out: Any) -> Any:
+    if isinstance(out, dict):
+        for key in ("message", "candidate_message"):
+            value = out.get(key)
+            if isinstance(value, str) and value:
+                cleaned = _dedupe_message_tail(value)
+                if cleaned != value:
+                    out[key] = cleaned
+    return out
+
+
+# Wrap the final-message producers so every outbound text gets tail dedupe.
+_message_compose_impl = message_compose
+_message_critic_impl = message_critic
+_summary_message_compose_impl = summary_message_compose
+
+
+def message_compose(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
+    return _dedupe_outbound(_message_compose_impl(ctx, params))
+
+
+def message_critic(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
+    return _dedupe_outbound(_message_critic_impl(ctx, params))
+
+
+def summary_message_compose(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
+    return _dedupe_outbound(_summary_message_compose_impl(ctx, params))
 
 
 DEFINITIONS = [

@@ -23,11 +23,68 @@ _log = logging.getLogger("partner.web.auth")
 
 
 DEFAULT_ALLOWED_ORIGINS: tuple[str, ...] = (
-    "http://127.0.0.1:8765",
-    "http://localhost:8765",
-    "http://127.0.0.1:5173",
-    "http://localhost:5173",
+    # Loopback is allowed on any port (the console port can be configured,
+    # and the Vite dev server uses 5173).  Wildcards only ever widen the port,
+    # never the host.
+    "http://127.0.0.1:*",
+    "http://localhost:*",
+    "http://[::1]:*",
 )
+
+
+def _split_origin(value: str) -> tuple[str, str] | None:
+    """``http://host:port`` / ``host:port`` -> ``(host, port)``.
+
+    A missing scheme/port is normalized (80/443 by scheme, ``""`` when the
+    origin did not name a scheme); ``*`` is kept as a wildcard port.
+    """
+    raw = str(value or "").strip().lower().rstrip("/")
+    if not raw:
+        return None
+    scheme = ""
+    if "://" in raw:
+        scheme, _, raw = raw.partition("://")
+    if raw.startswith("["):  # IPv6 literal: [::1]:8765
+        host, _, rest = raw.partition("]")
+        host = host + "]"
+        port = rest.lstrip(":")
+    else:
+        host, sep, port = raw.partition(":")
+        if not sep:
+            port = "80" if scheme in ("http", "ws") else (
+                "443" if scheme in ("https", "wss") else "")
+    host = host.strip()
+    if not host:
+        return None
+    return host, port.strip()
+
+
+def configured_allowed_origins() -> tuple[str, ...]:
+    """Origins from ``PARTNER_WEB_ALLOWED_ORIGINS`` (comma separated) or default."""
+    raw = os.environ.get("PARTNER_WEB_ALLOWED_ORIGINS", "").strip()
+    if not raw:
+        return DEFAULT_ALLOWED_ORIGINS
+    values = tuple(value.strip() for value in raw.split(",") if value.strip())
+    return values or DEFAULT_ALLOWED_ORIGINS
+
+
+def origin_allowed(origin: str, allowed: tuple[str, ...] | None = None) -> bool:
+    """True when a browser ``Origin`` header matches one allowed entry."""
+    parsed = _split_origin(origin)
+    if parsed is None:
+        return False
+    host, port = parsed
+    candidates = configured_allowed_origins() if allowed is None else tuple(allowed)
+    for item in candidates:
+        other = _split_origin(item)
+        if other is None:
+            continue
+        allowed_host, allowed_port = other
+        if host != allowed_host:
+            continue
+        if allowed_port in {"", "*"} or port in {"", allowed_port}:
+            return True
+    return False
 
 
 _SECRET_CACHE: str | None = None
@@ -95,10 +152,7 @@ def install_auth(app: Any) -> None:
             }
             session["csrf_token"] = secrets.token_urlsafe(16)
         origin = request.headers.get("Origin", "")
-        allowed = tuple(value.strip() for value in os.environ.get(
-            "PARTNER_WEB_ALLOWED_ORIGINS", ",".join(DEFAULT_ALLOWED_ORIGINS)).split(",")
-                        if value.strip())
-        if origin and origin not in allowed:
+        if origin and not origin_allowed(origin):
             abort(403, description="origin not allowed")
         # CSRF: only non-GET requests must carry a custom header that
         # browser forms cannot forge.

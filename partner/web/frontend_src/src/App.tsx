@@ -1,72 +1,73 @@
-import { useCallback, useEffect, useState } from "react";
-import { Chat } from "./pages/Chat";
-import { Work } from "./pages/Work";
-import { AuthState, LoginScreen } from "./components/TopBar";
+// Single entry point. There is no router any more: the whole app is one page
+// (conversation). Auth is a session cookie + CSRF token; when the session is
+// missing we show the token form instead of navigating anywhere.
+import { useEffect, useState } from "react";
 import { ErrorBoundary } from "./components/ErrorBoundary";
+import { LoginScreen } from "./components/LoginScreen";
+import type { AuthState } from "./components/LoginScreen";
+import { Chat } from "./pages/Chat";
 import { api } from "./lib/api";
-import { pageFromPath, pathForPage } from "./lib/views";
-import type { Page } from "./lib/views";
 
-const BASE_TITLE = "Partner 研究工作台";
+const DOC_TITLE = "Partner · 研究工作台";
 
 export function App() {
-  // Two real pages: "/" is the chat surface, "/work" is the workbench.  The
-  // server serves the same index.html for both, so navigation only needs
-  // history.pushState + a popstate listener.
-  const [page, setPage] = useState<Page>(() => pageFromPath(window.location.pathname));
   const [auth, setAuth] = useState<AuthState | null>(null);
+  const [bootError, setBootError] = useState("");
 
   useEffect(() => {
+    document.title = DOC_TITLE;
     let cancelled = false;
     api
       .session()
-      .then((result) => {
-        if (!cancelled) setAuth({ csrf: result.csrf_token, subject: result.subject });
+      .then((session) => {
+        if (cancelled) return;
+        setAuth({ csrf: session.csrf_token, subject: session.subject });
       })
-      .catch(() => {
-        if (!cancelled) setAuth({});
+      .catch((err: unknown) => {
+        if (cancelled) return;
+        setBootError(err instanceof Error ? err.message : String(err));
       });
     return () => {
       cancelled = true;
     };
   }, []);
 
-  useEffect(() => {
-    const onPopState = () => setPage(pageFromPath(window.location.pathname));
-    window.addEventListener("popstate", onPopState);
-    return () => window.removeEventListener("popstate", onPopState);
-  }, []);
-
-  useEffect(() => {
-    document.title = page === "work" ? `工作台 · ${BASE_TITLE}` : BASE_TITLE;
-  }, [page]);
-
-  const navigate = useCallback((next: Page) => {
-    const path = pathForPage(next);
-    if (window.location.pathname !== path) {
-      window.history.pushState({ page: next }, "", path);
-    }
-    setPage(next);
-    window.scrollTo({ top: 0 });
-  }, []);
-
-  if (!auth) {
+  if (bootError) {
     return (
-      <div className="auth-screen">
-        <p className="muted">正在连接 Partner…</p>
+      <div className="boot">
+        <div className="boot-card">
+          <h1>无法连接 Partner</h1>
+          <p>读取会话失败：{bootError}</p>
+          <button type="button" className="btn-primary" onClick={() => window.location.reload()}>
+            重新加载
+          </button>
+        </div>
       </div>
     );
   }
 
-  if (!auth.csrf) return <LoginScreen onLogin={setAuth} />;
+  if (!auth) {
+    return (
+      <div className="boot">
+        <div className="boot-card boot-loading">
+          <div className="brand-mark">P</div>
+          <p>正在连接 Partner…</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (!auth.csrf) {
+    return (
+      <LoginScreen
+        onLogin={(next) => setAuth(next)}
+      />
+    );
+  }
 
   return (
     <ErrorBoundary>
-      {page === "work" ? (
-        <Work auth={auth} page={page} onNavigate={navigate} />
-      ) : (
-        <Chat csrf={auth.csrf} page={page} onNavigate={navigate} />
-      )}
+      <Chat csrf={auth.csrf} subject={auth.subject} />
     </ErrorBoundary>
   );
 }

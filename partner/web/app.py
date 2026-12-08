@@ -16,7 +16,7 @@ _log = logging.getLogger("partner.web.app")
 
 def create_app(*, workspace_root: str | None = None) -> Any:
     try:
-        from flask import Flask
+        from flask import Flask, redirect
     except ImportError:
         raise RuntimeError("Flask not installed; run `pip install flask`")
     app = Flask(
@@ -37,13 +37,31 @@ def create_app(*, workspace_root: str | None = None) -> Any:
     register_job_views(app)
     register_turn_routes(app)
 
+    # Startup recovery runs before the app serves its first request: jobs whose
+    # worker/lease vanished are finalized as failed, and bubbles left
+    # ``running`` by the previous process get their result appended (or their
+    # monitor resumed).  A failure here must not prevent the console starting.
+    if workspace:
+        try:
+            from partner.web.executor import recover_stale_jobs
+            from partner.web.turn import recover_interrupted_turns
+
+            workspace_path = Path(workspace).expanduser().resolve()
+            jobs = recover_stale_jobs(workspace_path)
+            turns = recover_interrupted_turns(workspace_path)
+            if jobs or turns.get("finalized") or turns.get("resumed") or turns.get("interrupted"):
+                _log.warning("startup recovery: jobs=%s turns=%s", jobs, turns)
+        except Exception:  # noqa: BLE001 - the console must still start
+            _log.exception("startup recovery failed; continuing without it")
+
     @app.get("/")
     def root():
         return app.send_static_file("index.html")
 
     @app.get("/work")
     def work_page():
-        return app.send_static_file("index.html")
+        # Single entry point: the old /work page is now just the landing page.
+        return redirect("/", code=302)
 
     @app.get("/healthz")
     def healthz():

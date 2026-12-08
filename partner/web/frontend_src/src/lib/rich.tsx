@@ -1,47 +1,174 @@
-// Renders backend text that may contain markdown-style links such as
-// "- [report.pdf](/api/artifacts/xxx/download)".  The work bubble and the
-// workbench result summary both use it, so artifact links stay clickable.
+// Markdown-lite renderer for backend text: paragraphs, headings, lists,
+// quotes, fenced code and links such as "- [report.pdf](/api/artifacts/x/download)".
+// Deliberately small: no HTML injection, only http(s)/root-relative hrefs.
 import type { ReactNode } from "react";
 
-const LINK_PATTERN = /\[([^\]]+)\]\(([^)\s]+)\)/g;
+const INLINE = /\[([^\]]+)\]\(([^)\s]+)\)|\*\*([^*]+)\*\*|`([^`]+)`/g;
 
 function safeHref(url: string): string {
   const value = String(url || "").trim();
-  if (/^(https?:\/\/|\/)/.test(value)) return value;
-  return "";
+  return /^(https?:\/\/|\/|#)/.test(value) ? value : "";
 }
 
-function renderLine(line: string, index: number): ReactNode {
+function inlineNodes(line: string, keyPrefix: string): ReactNode[] {
   const nodes: ReactNode[] = [];
   let cursor = 0;
-  LINK_PATTERN.lastIndex = 0;
-  let match: RegExpExecArray | null = LINK_PATTERN.exec(line);
+  let index = 0;
+  INLINE.lastIndex = 0;
+  let match: RegExpExecArray | null = INLINE.exec(line);
   while (match !== null) {
     if (match.index > cursor) nodes.push(line.slice(cursor, match.index));
+    const key = `${keyPrefix}-${index++}`;
+    const whole = match[0];
     const label = match[1];
-    const href = safeHref(match[2]);
-    if (href) {
+    const href = match[2];
+    const bold = match[3];
+    const code = match[4];
+    if (label !== undefined && href !== undefined) {
+      const target = safeHref(href);
       nodes.push(
-        <a key={`link-${index}-${nodes.length}`} href={href} target="_blank" rel="noreferrer">
-          {label}
-        </a>,
+        target ? (
+          <a key={key} href={target} target="_blank" rel="noreferrer">
+            {label}
+          </a>
+        ) : (
+          label
+        ),
       );
+    } else if (bold !== undefined) {
+      nodes.push(<strong key={key}>{bold}</strong>);
+    } else if (code !== undefined) {
+      nodes.push(<code key={key}>{code}</code>);
     } else {
-      nodes.push(label);
+      nodes.push(whole);
     }
-    cursor = match.index + match[0].length;
-    match = LINK_PATTERN.exec(line);
+    cursor = match.index + whole.length;
+    match = INLINE.exec(line);
   }
   if (cursor < line.length) nodes.push(line.slice(cursor));
-  if (nodes.length === 0) nodes.push("\u00A0");
-  return <p key={`line-${index}`}>{nodes}</p>;
+  return nodes;
 }
 
+function Heading({ level, children }: { level: number; children: ReactNode }) {
+  if (level <= 1) return <h1 className="rich-heading">{children}</h1>;
+  if (level === 2) return <h2 className="rich-heading">{children}</h2>;
+  if (level === 3) return <h3 className="rich-heading">{children}</h3>;
+  return <h4 className="rich-heading">{children}</h4>;
+}
+
+const BULLET = /^\s*[-*+]\s+/;
+const ORDERED = /^\s*\d+[.)]\s+/;
+const HEADING = /^(#{1,4})\s+(.*)$/;
+const QUOTE = /^\s*>\s?/;
+
 export function RichText({ text, className }: { text: string; className?: string }) {
-  const lines = String(text || "").split("\n");
-  return (
-    <div className={"rich-text" + (className ? " " + className : "")}>
-      {lines.map((line, index) => renderLine(line, index))}
-    </div>
-  );
+  const lines = String(text ?? "").replace(/\r\n/g, "\n").split("\n");
+  const blocks: ReactNode[] = [];
+  let key = 0;
+  let i = 0;
+  while (i < lines.length) {
+    const line = lines[i];
+    if (!line.trim()) {
+      i += 1;
+      continue;
+    }
+    if (/^\s*```/.test(line)) {
+      const code: string[] = [];
+      i += 1;
+      while (i < lines.length && !/^\s*```/.test(lines[i])) {
+        code.push(lines[i]);
+        i += 1;
+      }
+      i += 1;
+      blocks.push(
+        <pre key={`b-${key++}`} className="rich-pre">
+          <code>{code.join("\n")}</code>
+        </pre>,
+      );
+      continue;
+    }
+    const heading = HEADING.exec(line);
+    if (heading) {
+      const level = heading[1].length;
+      blocks.push(
+        <Heading key={`b-${key++}`} level={level}>
+          {inlineNodes(heading[2], `h-${key}`)}
+        </Heading>,
+      );
+      i += 1;
+      continue;
+    }
+    if (BULLET.test(line)) {
+      const items: ReactNode[] = [];
+      while (i < lines.length && BULLET.test(lines[i])) {
+        const content = lines[i].replace(BULLET, "");
+        items.push(
+          <li key={`li-${key}-${items.length}`}>
+            {inlineNodes(content, `li-${key}-${items.length}`)}
+          </li>,
+        );
+        i += 1;
+      }
+      blocks.push(
+        <ul key={`b-${key++}`} className="rich-list">
+          {items}
+        </ul>,
+      );
+      continue;
+    }
+    if (ORDERED.test(line)) {
+      const items: ReactNode[] = [];
+      while (i < lines.length && ORDERED.test(lines[i])) {
+        const content = lines[i].replace(ORDERED, "");
+        items.push(
+          <li key={`oli-${key}-${items.length}`}>
+            {inlineNodes(content, `oli-${key}-${items.length}`)}
+          </li>,
+        );
+        i += 1;
+      }
+      blocks.push(
+        <ol key={`b-${key++}`} className="rich-list">
+          {items}
+        </ol>,
+      );
+      continue;
+    }
+    if (QUOTE.test(line)) {
+      const quoted: string[] = [];
+      while (i < lines.length && QUOTE.test(lines[i])) {
+        quoted.push(lines[i].replace(QUOTE, ""));
+        i += 1;
+      }
+      blocks.push(
+        <blockquote key={`b-${key++}`} className="rich-quote">
+          {inlineNodes(quoted.join("\n"), `q-${key}`)}
+        </blockquote>,
+      );
+      continue;
+    }
+    const paragraph: string[] = [];
+    while (
+      i < lines.length &&
+      lines[i].trim() &&
+      !/^\s*```/.test(lines[i]) &&
+      !HEADING.test(lines[i]) &&
+      !BULLET.test(lines[i]) &&
+      !ORDERED.test(lines[i]) &&
+      !QUOTE.test(lines[i])
+    ) {
+      paragraph.push(lines[i]);
+      i += 1;
+    }
+    if (paragraph.length === 0) {
+      i += 1;
+      continue;
+    }
+    blocks.push(
+      <p key={`b-${key++}`} className="rich-p">
+        {inlineNodes(paragraph.join("\n"), `p-${key}`)}
+      </p>,
+    );
+  }
+  return <div className={"rich-text" + (className ? " " + className : "")}>{blocks}</div>;
 }

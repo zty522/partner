@@ -1,0 +1,210 @@
+// Normalisation of GET /api/chat/<conv> messages into the single bubble model.
+//
+// The documented contract nests the work payload under `extra`:
+//   {id, role, ts, text, status, extra:{kind, job_id, model, elapsed_seconds,
+//    steps, artifacts, progress:{current_event_id, completed_events}}}
+// The deployed backend still answers with a flattened shape:
+//   {message_id, role, ts, text, status, kind, job_id, artifacts, progress}
+// Both are accepted here so the UI never depends on which deploy is live.
+
+import type { RawArtifact, RawProgress, RawStep, RawTurnMessage } from "./api";
+
+export type WorkState = "running" | "completed" | "failed" | "cancelled";
+
+export interface FlowStep {
+  ts: string;
+  label: string;
+  detail: string;
+  status: string;
+}
+
+export interface ArtifactRow {
+  artifact_id: string;
+  name: string;
+  kind: string;
+  size_bytes: number;
+  download_url: string;
+}
+
+export interface WorkInfo {
+  job_id: string;
+  model: string;
+  elapsed_seconds: number | null;
+  steps: FlowStep[];
+  artifacts: ArtifactRow[];
+  progress: RawProgress | null;
+  state: WorkState;
+  current_event: string;
+  completed_events: number | null;
+}
+
+export interface ChatItem {
+  key: string;
+  id: string;
+  role: "user" | "assistant";
+  text: string;
+  ts: string;
+  status: string;
+  kind: "chat" | "work";
+  model: string;
+  work: WorkInfo | null;
+}
+
+export const TERMINAL_WORK = new Set([
+  "completed",
+  "complete",
+  "succeeded",
+  "success",
+  "failed",
+  "blocked",
+  "expired",
+  "cancelled",
+  "canceled",
+]);
+
+const DONE_STATUS = new Set(["completed", "complete", "succeeded", "success"]);
+const FAILED_STATUS = new Set(["failed", "blocked", "expired", "error"]);
+const CANCELLED_STATUS = new Set(["cancelled", "canceled", "canceling", "cancelling"]);
+const RUNNING_JOB_STATUS = new Set([
+  "queued",
+  "waiting",
+  "assigned",
+  "dispatched",
+  "running",
+  "in_progress",
+  "pending",
+  "started",
+]);
+
+function text(value: unknown): string {
+  return value === null || value === undefined ? "" : String(value);
+}
+
+function numberOrNull(value: unknown): number | null {
+  if (value === null || value === undefined || value === "") return null;
+  const numeric = Number(value);
+  return Number.isFinite(numeric) ? numeric : null;
+}
+
+function firstOf<T>(...values: Array<T | null | undefined>): T | undefined {
+  for (const value of values) {
+    if (value !== null && value !== undefined) return value as T;
+  }
+  return undefined;
+}
+
+function stepsFrom(raw: Array<RawStep | string> | null | undefined): FlowStep[] {
+  if (!Array.isArray(raw)) return [];
+  const rows: FlowStep[] = [];
+  for (const entry of raw) {
+    if (typeof entry === "string") {
+      const label = entry.trim();
+      if (label) rows.push({ ts: "", label, detail: "", status: "" });
+      continue;
+    }
+    if (!entry || typeof entry !== "object") continue;
+    rows.push({
+      ts: text(firstOf(entry.ts)),
+      label: text(firstOf(entry.label, entry.name, entry.event_id)),
+      detail: text(firstOf(entry.detail, entry.message)),
+      status: text(firstOf(entry.status)).toLowerCase(),
+    });
+  }
+  return rows;
+}
+
+function artifactsFrom(raw: RawArtifact[] | null | undefined): ArtifactRow[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .filter((entry): entry is RawArtifact => !!entry && typeof entry === "object")
+    .map((entry) => ({
+      artifact_id: text(entry.artifact_id),
+      name: text(firstOf(entry.name, entry.path)) || "产物",
+      kind: text(entry.kind),
+      size_bytes: numberOrNull(firstOf(entry.size_bytes, entry.byte_size)) ?? 0,
+      download_url: text(entry.download_url),
+    }));
+}
+
+function resolveState(messageStatus: string, progressStatus: string): WorkState {
+  const ps = progressStatus.trim().toLowerCase();
+  const ms = messageStatus.trim().toLowerCase();
+  if (CANCELLED_STATUS.has(ps)) return "cancelled";
+  if (DONE_STATUS.has(ps)) return "completed";
+  if (FAILED_STATUS.has(ps)) return "failed";
+  if (RUNNING_JOB_STATUS.has(ps)) return "running";
+  if (CANCELLED_STATUS.has(ms)) return "cancelled";
+  if (FAILED_STATUS.has(ms)) return "failed";
+  if (DONE_STATUS.has(ms) || ms === "done") return "completed";
+  return "running";
+}
+
+function completedEventCount(value: RawProgress["completed_events"]): number | null {
+  if (Array.isArray(value)) return value.length;
+  return numberOrNull(value);
+}
+
+export function normalizeMessage(raw: RawTurnMessage, index: number): ChatItem {
+  const extra =
+    raw.extra && typeof raw.extra === "object" ? (raw.extra as Record<string, unknown>) : {};
+  const id = text(firstOf(raw.id, raw.message_id)) || `msg-${index}`;
+  const role: "user" | "assistant" = raw.role === "user" ? "user" : "assistant";
+  const status = text(raw.status) || "done";
+  const kindText = text(firstOf(raw.kind, extra.kind)).trim();
+  const progress = (firstOf(raw.progress, extra.progress as RawProgress | undefined) ||
+    null) as RawProgress | null;
+  const jobId = text(firstOf(raw.job_id, extra.job_id));
+  const artifacts = artifactsFrom(
+    firstOf(raw.artifacts, extra.artifacts as RawArtifact[] | undefined),
+  );
+  const isWork = kindText === "work" || (!kindText && (!!jobId || artifacts.length > 0));
+  if (!isWork) {
+    return {
+      key: id,
+      id,
+      role,
+      text: text(raw.text),
+      ts: text(raw.ts),
+      status,
+      kind: "chat",
+      model: text(firstOf(raw.model, extra.model)),
+      work: null,
+    };
+  }
+  const state = resolveState(status, text(progress?.status));
+  return {
+    key: id,
+    id,
+    role,
+    text: text(raw.text),
+    ts: text(raw.ts),
+    status,
+    kind: "work",
+    model: text(firstOf(raw.model, extra.model)),
+    work: {
+      job_id: jobId,
+      model: text(firstOf(raw.model, extra.model)),
+      elapsed_seconds: numberOrNull(
+        firstOf(raw.elapsed_seconds, extra.elapsed_seconds, progress?.elapsed_seconds),
+      ),
+      steps: stepsFrom(firstOf(raw.steps, extra.steps as Array<RawStep | string> | undefined)),
+      artifacts,
+      progress,
+      state,
+      current_event: text(progress?.current_event_id).trim(),
+      completed_events: completedEventCount(progress?.completed_events),
+    },
+  };
+}
+
+export function normalizeConversation(raw: {
+  messages?: RawTurnMessage[] | null;
+}): ChatItem[] {
+  const rows = Array.isArray(raw.messages) ? raw.messages : [];
+  return rows.map((message, index) => normalizeMessage(message || {}, index));
+}
+
+export function isPending(item: ChatItem): boolean {
+  if (item.status === "thinking" || item.status === "running") return true;
+  return !!item.work && item.work.state === "running";
+}
