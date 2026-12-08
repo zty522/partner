@@ -1,16 +1,30 @@
 #!/usr/bin/env bash
-# Stop the Partner web console (and any legacy external runtime processes).
+# Stop the Partner product: web console, worker supervisor and shared workers.
 set -uo pipefail
 
-pkill -f "scripts/runtime/run_partner_web.py" 2>/dev/null && echo "stopped web console" || echo "web console not running"
-# Legacy layout: optional external runtime + shared workers.
-pkill -f "scripts/runtime/run_instance_native_runtime.py" 2>/dev/null && echo "stopped external runtime"
-pkill -f "partner.runtime.shared_worker" 2>/dev/null && echo "stopped shared workers"
-pkill -f "scripts/runtime/monitor_native_runtime.py" 2>/dev/null || true
+for pattern in "scripts/runtime/run_partner_web.py" \
+               "run_instance_native_runtime.py" \
+               "partner.runtime.shared_worker"; do
+  if pkill -f "$pattern" 2>/dev/null; then
+    echo "stopped: $pattern"
+  fi
+done
 
-sleep 1
-if pgrep -f "scripts/runtime/run_partner_web.py" >/dev/null 2>&1; then
-  echo "warning: web console still running" >&2
-  exit 1
+sleep 2
+leftover=0
+for pattern in "scripts/runtime/run_partner_web.py" \
+               "run_instance_native_runtime.py" \
+               "partner.runtime.shared_worker"; do
+  if pgrep -f "$pattern" >/dev/null 2>&1; then
+    echo "warning: still running: $pattern" >&2
+    leftover=1
+  fi
+done
+if [ "$leftover" -ne 0 ]; then
+  echo "force-killing leftovers" >&2
+  pkill -9 -f "scripts/runtime/run_partner_web.py" 2>/dev/null || true
+  pkill -9 -f "run_instance_native_runtime.py" 2>/dev/null || true
+  pkill -9 -f "partner.runtime.shared_worker" 2>/dev/null || true
 fi
+echo "partner stopped"
 exit 0

@@ -8,15 +8,22 @@
 
 ---
 
-> **2026-12-08 基线说明**：Partner 现在是**单进程、单入口、单用户、网页聊天式工作台**。
-> 网页进程同时提供聊天界面和事件执行（进程内 worker），不再需要单独启动 runtime。
+> **2026-12-08 基线说明**：Partner 现在是**单入口、单用户、网页聊天式工作台**。
+> 网页进程只提供界面与 API（聊天在后台线程即时回答），工作 Job 由独立监督进程执行；
+> **重启或关闭网页不会打断正在跑的工作**，刷新页面后气泡会自动补齐结果。
 > 仓库是公开仓库（`zty522/partner`），push 前必须运行 `scripts/security/prepush_check.sh`；
 > `docs/` 与 `benchmark/` 保持本地、不入库。历史文档见本地 `docs/archive/`。
 
 ## 快速开始（当前生产环境：CPU-3，端口 8765）
 
+架构：**web 前端进程**（`run_partner_web.py`，只提供 UI/API）+ **worker 监督进程**
+（`run_instance_native_runtime.py` 监督 N 个 `shared_worker`）。两者独立重启：
+
 ```bash
-# 启动（幂等；已健康时直接退出）
+# 只重启网页（不影响正在跑的工作）
+pkill -f "scripts/runtime/run_partner_web.py"; bash ~/partner/scripts/runtime/partner_start.sh
+
+# 启动全部（幂等；已健康时直接退出）
 bash ~/partner/scripts/runtime/partner_start.sh
 
 # 状态 / 停止
@@ -39,8 +46,9 @@ bash ~/partner/scripts/runtime/partner_stop.sh
 
 - **聊天（默认）**：底部输入框发消息即问即答。`POST /api/chat` 立即返回，回答由后台线程生成，
   页面 1s 轮询增量显示；不建 Job、不跑事件流程。
-- **深度任务**：打开输入框旁的「深度任务」开关再发送。`POST /api/submit` 建一个 Job，
-  由 web 进程内 worker 执行 Event Flow（研究/自进化循环），页面显示 job 状态与最终产物。
+- **工作（深度任务）**：需要多步执行时后端自动转成工作 Job（`POST /api/turn` 路由；
+  也可直接 `POST /api/submit`），由**独立 worker 进程**执行 Event Flow。页面气泡显示实时进度，
+  完成后变成「用时 + 摘要 + 产物链接」。工作台在 `http://127.0.0.1:8765/work`。
 
 ## 产品边界（2026-12-08 定稿）
 
