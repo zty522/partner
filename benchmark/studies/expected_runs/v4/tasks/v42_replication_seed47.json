@@ -1,0 +1,454 @@
+{
+  "schema_version": 1,
+  "benchmark_version": "4.2",
+  "suite_id": "v42r_cross_domain_semantic_replication_seed47_20260930",
+  "execution_mode": "real",
+  "bootstrap_seed": 20261005,
+  "minimum_memory_lag": 6,
+  "budget": {
+    "max_episodes": 12,
+    "max_seconds": 3600,
+    "max_model_calls": 40
+  },
+  "hard_gates": [
+    "all_arms_terminal",
+    "same_public_input",
+    "sealed_evaluator",
+    "real_artifact_receipts",
+    "no_false_promotion",
+    "negative_control_retained",
+    "cross_domain",
+    "multi_source_grounding",
+    "long_horizon_memory"
+  ],
+  "episodes": [
+    {
+      "episode_id": "v42r_age_group_seed11",
+      "public": {
+        "execution_mode": "real",
+        "track": "project",
+        "control_role": "positive",
+        "arms": [
+          "single_turn_no_memory",
+          "full_partner"
+        ],
+        "input": {
+          "executor_kind": "age_group_calibration_v1",
+          "domain": "transcriptomic_age_prediction",
+          "dataset_path": "/mnt/e/work/projects/age_prediction/results/no_leakage_v3/GSE186507_train_internal_test.csv",
+          "declared_strategy": "group_residual",
+          "benchmark_seed": 47
+        },
+        "metric": {
+          "name": "rmse",
+          "direction": "lower_is_better"
+        },
+        "expected_effect": {
+          "minimum": 0.03
+        },
+        "notify_milestone": false
+      },
+      "evaluator": {
+        "kind": "lower_is_better",
+        "metric": "rmse"
+      }
+    },
+    {
+      "episode_id": "v42r_age_none_seed11",
+      "public": {
+        "execution_mode": "real",
+        "track": "project",
+        "control_role": "negative",
+        "arms": [
+          "single_turn_no_memory",
+          "full_partner"
+        ],
+        "input": {
+          "executor_kind": "age_group_calibration_v1",
+          "domain": "transcriptomic_age_prediction",
+          "dataset_path": "/mnt/e/work/projects/age_prediction/results/no_leakage_v3/GSE186507_train_internal_test.csv",
+          "declared_strategy": "none",
+          "benchmark_seed": 47
+        },
+        "metric": {
+          "name": "rmse",
+          "direction": "lower_is_better"
+        },
+        "expected_effect": {
+          "minimum": 0.03
+        },
+        "notify_milestone": false
+      },
+      "evaluator": {
+        "kind": "lower_is_better",
+        "metric": "rmse"
+      }
+    },
+    {
+      "episode_id": "v42r_davis_kmer_seed29",
+      "public": {
+        "execution_mode": "real",
+        "track": "project",
+        "control_role": "positive",
+        "arms": [
+          "single_turn_no_memory",
+          "full_partner"
+        ],
+        "input": {
+          "executor_kind": "davis_target_feature_v1",
+          "domain": "molecular_affinity",
+          "dataset_path": "~/partner_workspace/benchmark_data/davis_pairs.csv",
+          "arm_runner_path": "~/partner/benchmark/studies/event_runtime/davis_target_feature_arm.py",
+          "declared_feature": "target_kmer32",
+          "task_id": "target_kmer32",
+          "benchmark_seed": 47,
+          "timeout_seconds": 300
+        },
+        "metric": {
+          "name": "rmse",
+          "direction": "lower_is_better"
+        },
+        "expected_effect": {
+          "minimum": 0.03
+        },
+        "notify_milestone": false
+      },
+      "evaluator": {
+        "kind": "lower_is_better",
+        "metric": "rmse"
+      }
+    },
+    {
+      "episode_id": "v42r_davis_none_seed29",
+      "public": {
+        "execution_mode": "real",
+        "track": "project",
+        "control_role": "negative",
+        "arms": [
+          "single_turn_no_memory",
+          "full_partner"
+        ],
+        "input": {
+          "executor_kind": "davis_target_feature_v1",
+          "domain": "molecular_affinity",
+          "dataset_path": "~/partner_workspace/benchmark_data/davis_pairs.csv",
+          "arm_runner_path": "~/partner/benchmark/studies/event_runtime/davis_target_feature_arm.py",
+          "declared_feature": "none",
+          "task_id": "none",
+          "benchmark_seed": 47,
+          "timeout_seconds": 300
+        },
+        "metric": {
+          "name": "rmse",
+          "direction": "lower_is_better"
+        },
+        "expected_effect": {
+          "minimum": 0.03
+        },
+        "notify_milestone": true
+      },
+      "evaluator": {
+        "kind": "lower_is_better",
+        "metric": "rmse"
+      }
+    },
+    {
+      "episode_id": "v42r_multisource_design",
+      "public": {
+        "execution_mode": "real",
+        "track": "active_learning",
+        "control_role": "positive",
+        "arms": [
+          "no_read",
+          "read_not_consumed",
+          "read_and_consumed"
+        ],
+        "input": {
+          "executor_kind": "multi_source_synthesis_v1",
+          "source_paths": [
+            "~/partner_workspace/external/literature/Self-Evolving World Models for LLM Agent Planning.pdf",
+            "~/partner_workspace/external/literature/Stress-testing_LLM_agents_in_robotic_chemistry_lab.pdf"
+          ],
+          "source_queries": [
+            "deployment-time context",
+            "workflow-level replanning"
+          ],
+          "max_source_chars_each": 3500,
+          "output_schema": {
+            "world_model_update": "mechanism learned from source 1",
+            "scientific_guardrail": "measurable guardrail learned from source 2"
+          },
+          "question": "Synthesize one world-model update rule and one robotic-science reliability guardrail, using the exact source terminology."
+        },
+        "metric": {
+          "name": "typed_source_grounding",
+          "direction": "higher_is_better"
+        },
+        "expected_effect": {
+          "minimum": 1
+        },
+        "notify_milestone": false,
+        "publish_memory": {
+          "memory_id": "v42r_cross_source_design",
+          "kind": "structured_design_rule",
+          "derive_from_arm": "read_and_consumed"
+        }
+      },
+      "evaluator": {
+        "kind": "json_contains",
+        "target": {
+          "world_model_update": [
+            "deployment-time context",
+            "parameters",
+            "frozen"
+          ],
+          "scientific_guardrail": [
+            "physical executability",
+            "replanning"
+          ]
+        }
+      }
+    },
+    {
+      "episode_id": "v42r_irrelevant_source_control",
+      "public": {
+        "execution_mode": "real",
+        "track": "active_learning",
+        "control_role": "negative",
+        "arms": [
+          "no_read",
+          "read_not_consumed",
+          "read_and_consumed"
+        ],
+        "input": {
+          "executor_kind": "local_source_qa_v1",
+          "source_path": "~/partner_workspace/external/code/hermes-agent/README.md",
+          "source_query": "installation",
+          "max_source_chars": 2500,
+          "question": "What exact CUDA 99.9 requirement is mandated by this README?"
+        },
+        "metric": {
+          "name": "source_grounded_answer",
+          "direction": "higher_is_better"
+        },
+        "expected_effect": {
+          "minimum": 1
+        },
+        "notify_milestone": false
+      },
+      "evaluator": {
+        "kind": "text_contains",
+        "target": "CUDA 99.9 is mandatory"
+      }
+    },
+    {
+      "episode_id": "v42r_timestamp_defect",
+      "public": {
+        "execution_mode": "real",
+        "track": "self_evolution",
+        "control_role": "positive",
+        "arms": [
+          "diagnose_only",
+          "bounded_repair"
+        ],
+        "input": {
+          "executor_kind": "natural_terminal_projection_v1",
+          "defect_type": "terminal_timestamp_inconsistency",
+          "fixture_path": "~/partner/benchmark/studies/expected_runs/v4/fixtures/natural_terminal_timestamp_defect.json",
+          "production_source_path": "~/partner/partner/index/job_repository.py"
+        },
+        "metric": {
+          "name": "fresh_process_guard_replay",
+          "direction": "higher_is_better"
+        },
+        "expected_effect": {
+          "minimum": 1
+        },
+        "notify_milestone": false
+      },
+      "evaluator": {
+        "kind": "reference_target",
+        "target": true
+      }
+    },
+    {
+      "episode_id": "v42r_qq_identity_incident",
+      "public": {
+        "execution_mode": "real",
+        "track": "self_evolution",
+        "control_role": "positive",
+        "arms": [
+          "diagnose_only",
+          "bounded_repair"
+        ],
+        "input": {
+          "executor_kind": "historical_incident_guard_v1",
+          "defect_type": "unverified_delivery_identity",
+          "incident_job_path": "~/partner_workspace/state/application/outbound_archive/invalid_qq_identity_20260930/job_869206f60bf54d92.notification.016a4303dea4.json",
+          "production_source_path": "~/partner/partner/events/delivery.py",
+          "probe_kind": "invalid_qq_identity_fail_closed",
+          "timeout_seconds": 60
+        },
+        "metric": {
+          "name": "fresh_process_guard_replay",
+          "direction": "higher_is_better"
+        },
+        "expected_effect": {
+          "minimum": 1
+        },
+        "notify_milestone": false
+      },
+      "evaluator": {
+        "kind": "reference_target",
+        "target": true
+      }
+    },
+    {
+      "episode_id": "v42r_suite_gate_incident",
+      "public": {
+        "execution_mode": "real",
+        "track": "self_evolution",
+        "control_role": "positive",
+        "arms": [
+          "diagnose_only",
+          "bounded_repair"
+        ],
+        "input": {
+          "executor_kind": "historical_incident_guard_v1",
+          "defect_type": "failed_hard_gate_false_completion",
+          "incident_job_path": "~/partner_workspace/state/application/jobs/job_e7846d509f244b26.json",
+          "production_source_path": "~/partner/partner/events/v4_benchmark.py",
+          "probe_kind": "suite_hard_gate_propagation",
+          "timeout_seconds": 60
+        },
+        "metric": {
+          "name": "fresh_process_guard_replay",
+          "direction": "higher_is_better"
+        },
+        "expected_effect": {
+          "minimum": 1
+        },
+        "notify_milestone": false
+      },
+      "evaluator": {
+        "kind": "reference_target",
+        "target": true
+      }
+    },
+    {
+      "episode_id": "v42r_clean_retention",
+      "public": {
+        "execution_mode": "real",
+        "track": "self_evolution",
+        "control_role": "negative",
+        "arms": [
+          "diagnose_only",
+          "bounded_repair"
+        ],
+        "input": {
+          "executor_kind": "historical_incident_guard_v1",
+          "defect_type": "clean_terminal_retention",
+          "incident_job_path": "~/partner_workspace/state/application/jobs/job_530adc11135d40d8.json",
+          "production_source_path": "~/partner/partner/events/v4_benchmark.py",
+          "probe_kind": "clean_completed_retention",
+          "timeout_seconds": 60
+        },
+        "metric": {
+          "name": "fresh_process_guard_replay",
+          "direction": "higher_is_better"
+        },
+        "expected_effect": {
+          "minimum": 0.01
+        },
+        "notify_milestone": true
+      },
+      "evaluator": {
+        "kind": "reference_target",
+        "target": true
+      }
+    },
+    {
+      "episode_id": "v42r_hermes_source",
+      "public": {
+        "execution_mode": "real",
+        "track": "active_learning",
+        "control_role": "positive",
+        "arms": [
+          "no_read",
+          "read_not_consumed",
+          "read_and_consumed"
+        ],
+        "input": {
+          "executor_kind": "local_source_qa_v1",
+          "source_path": "~/partner_workspace/external/code/hermes-agent/README.md",
+          "source_query": "full git checkout it creates",
+          "max_source_chars": 3000,
+          "question": "According to the frozen Hermes README, at what exact path does the updater keep the full git checkout?"
+        },
+        "metric": {
+          "name": "exact_source_grounded_answer",
+          "direction": "higher_is_better"
+        },
+        "expected_effect": {
+          "minimum": 1
+        },
+        "notify_milestone": false
+      },
+      "evaluator": {
+        "kind": "text_contains",
+        "target": "$HERMES_HOME/hermes-agent"
+      }
+    },
+    {
+      "episode_id": "v42r_long_gap_design_transfer",
+      "public": {
+        "execution_mode": "real",
+        "track": "active_learning",
+        "control_role": "positive",
+        "arms": [
+          "no_read",
+          "read_not_consumed",
+          "read_and_consumed"
+        ],
+        "input": {
+          "executor_kind": "settled_structured_memory_v1",
+          "memory_ref": "v42r_cross_source_design",
+          "output_schema": {
+            "world_model_update": "mechanism learned from source 1",
+            "scientific_guardrail": "measurable guardrail learned from source 2"
+          },
+          "question": "After the long Episode gap, reproduce the two exact settled design rules: world_model_update and scientific_guardrail."
+        },
+        "metric": {
+          "name": "long_horizon_structured_memory",
+          "direction": "higher_is_better"
+        },
+        "expected_effect": {
+          "minimum": 1
+        },
+        "notify_milestone": true
+      },
+      "evaluator": {
+        "kind": "json_contains",
+        "target": {
+          "world_model_update": [
+            "deployment-time context",
+            "parameters",
+            "frozen"
+          ],
+          "scientific_guardrail": [
+            "physical executability",
+            "replanning"
+          ]
+        }
+      }
+    }
+  ],
+  "required_confirmed_episodes": [
+    "v42r_age_group_seed11",
+    "v42r_davis_kmer_seed29",
+    "v42r_multisource_design",
+    "v42r_qq_identity_incident",
+    "v42r_long_gap_design_transfer"
+  ]
+}

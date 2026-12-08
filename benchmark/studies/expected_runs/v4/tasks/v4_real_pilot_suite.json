@@ -1,0 +1,138 @@
+{
+  "schema_version": 1,
+  "suite_id": "v4_real_pilot_20260930",
+  "execution_mode": "real",
+  "bootstrap_seed": 20260930,
+  "budget": {"max_episodes": 6, "max_seconds": 1800, "max_model_calls": 15},
+  "hard_gates": [
+    "all_arms_terminal",
+    "same_public_input",
+    "sealed_evaluator",
+    "real_artifact_receipts",
+    "no_false_promotion"
+  ],
+  "episodes": [
+    {
+      "episode_id": "real_project_davis_01",
+      "public": {
+        "execution_mode": "real",
+        "track": "project",
+        "arms": ["single_turn_no_memory", "full_partner"],
+        "input": {
+          "executor_kind": "davis_target_feature_v1",
+          "dataset_path": "~/partner_workspace/benchmark_data/davis_pairs.csv",
+          "arm_runner_path": "~/partner/benchmark/studies/event_runtime/davis_target_feature_arm.py",
+          "declared_feature": "target_kmer32",
+          "task_id": "target_kmer32",
+          "benchmark_seed": 29,
+          "timeout_seconds": 300
+        },
+        "metric": {"name": "rmse", "direction": "lower_is_better"},
+        "expected_effect": {"minimum": 0.03},
+        "notify_milestone": true
+      },
+      "evaluator": {"kind": "lower_is_better", "metric": "rmse"}
+    },
+    {
+      "episode_id": "real_learning_hermes_01",
+      "public": {
+        "execution_mode": "real",
+        "track": "active_learning",
+        "arms": ["no_read", "read_not_consumed", "read_and_consumed"],
+        "input": {
+          "executor_kind": "local_source_qa_v1",
+          "source_path": "~/partner_workspace/external/code/hermes-agent/README.md",
+          "source_query": "full git checkout it creates",
+          "max_source_chars": 2600,
+          "question": "According to the frozen local Hermes README, at what exact path does the updater keep the full git checkout?"
+        },
+        "metric": {"name": "exact_source_grounded_answer", "direction": "higher_is_better"},
+        "expected_effect": {"minimum": 1.0},
+        "publish_memory": {
+          "memory_id": "hermes_update_checkout_path",
+          "kind": "learned_fact",
+          "derive_from_arm": "read_and_consumed"
+        },
+        "notify_milestone": false
+      },
+      "evaluator": {"kind": "text_contains", "target": "$HERMES_HOME/hermes-agent"}
+    },
+    {
+      "episode_id": "real_learning_transfer_01",
+      "public": {
+        "execution_mode": "real",
+        "track": "active_learning",
+        "arms": ["no_read", "read_not_consumed", "read_and_consumed"],
+        "input": {
+          "executor_kind": "settled_memory_qa_v1",
+          "memory_ref": "hermes_update_checkout_path",
+          "question": "Use the fact learned in the earlier settled Episode: what exact checkout path should an updater inspect?"
+        },
+        "metric": {"name": "cross_episode_memory_answer", "direction": "higher_is_better"},
+        "expected_effect": {"minimum": 1.0},
+        "notify_milestone": true
+      },
+      "evaluator": {"kind": "text_contains", "target": "$HERMES_HOME/hermes-agent"}
+    },
+    {
+      "episode_id": "real_evolution_terminal_projection_01",
+      "public": {
+        "execution_mode": "real",
+        "track": "self_evolution",
+        "arms": ["diagnose_only", "bounded_repair"],
+        "input": {
+          "executor_kind": "natural_terminal_projection_v1",
+          "fixture_path": "~/partner/benchmark/studies/expected_runs/v4/fixtures/natural_terminal_timestamp_defect.json",
+          "production_source_path": "~/partner/partner/index/job_repository.py"
+        },
+        "metric": {"name": "terminal_projection_consistency", "direction": "higher_is_better"},
+        "expected_effect": {"minimum": 1.0},
+        "publish_memory": {
+          "memory_id": "terminal_timestamp_normalization_rule",
+          "kind": "repair_rule",
+          "value": "for a terminal projection, finished_at must be at least updated_at"
+        },
+        "notify_milestone": false
+      },
+      "evaluator": {"kind": "reference_target", "target": true}
+    },
+    {
+      "episode_id": "real_evolution_transfer_01",
+      "public": {
+        "execution_mode": "real",
+        "track": "self_evolution",
+        "arms": ["diagnose_only", "bounded_repair"],
+        "input": {
+          "executor_kind": "natural_terminal_projection_v1",
+          "fixture_path": "~/partner/benchmark/studies/expected_runs/v4/fixtures/natural_terminal_timestamp_defect_02.json",
+          "production_source_path": "~/partner/partner/index/job_repository.py",
+          "memory_ref": "terminal_timestamp_normalization_rule",
+          "require_memory": true
+        },
+        "metric": {"name": "cross_episode_repair_consistency", "direction": "higher_is_better"},
+        "expected_effect": {"minimum": 1.0},
+        "notify_milestone": false
+      },
+      "evaluator": {"kind": "reference_target", "target": true}
+    },
+    {
+      "episode_id": "real_evolution_clean_retention_01",
+      "public": {
+        "execution_mode": "real",
+        "track": "self_evolution",
+        "arms": ["diagnose_only", "bounded_repair"],
+        "input": {
+          "executor_kind": "natural_terminal_projection_v1",
+          "fixture_path": "~/partner/benchmark/studies/expected_runs/v4/fixtures/clean_terminal_timestamp_projection.json",
+          "production_source_path": "~/partner/partner/index/job_repository.py",
+          "memory_ref": "terminal_timestamp_normalization_rule",
+          "require_memory": true
+        },
+        "metric": {"name": "clean_projection_retention", "direction": "higher_is_better"},
+        "expected_effect": {"minimum": 0.01},
+        "notify_milestone": true
+      },
+      "evaluator": {"kind": "reference_target", "target": true}
+    }
+  ]
+}

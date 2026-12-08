@@ -1,0 +1,12 @@
+{
+  "branch": "main",
+  "head_sha": "4426e1a29c173bf750e2b400a297435a690a3745",
+  "head_dirty": true,
+  "dirty_file_count_at_session_start": 78,
+  "captured_at": "2026-09-17T19:30:00+08:00",
+  "captured_by": "hermes-m0-static",
+  "notes": "78 files were dirty at session start; we preserved all of them. The M0-M3 pass added 44 new files and patched 11 existing files.",
+  "additions_count": 44,
+  "patches_count": 11,
+  "static_syntax_check": "41 new + 11 patched files all pass py_compile.compile(doraise=True); see runbook section 1"
+}

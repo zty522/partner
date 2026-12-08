@@ -1,0 +1,746 @@
+{
+  "schema_version": 1,
+  "benchmark_version": "4.3",
+  "suite_id": "v43_holdout_retention_20_20261003",
+  "execution_mode": "real",
+  "bootstrap_seed": 20261003,
+  "minimum_memory_lag": 19,
+  "retention_checkpoints": [
+    5,
+    10,
+    19
+  ],
+  "holdout_policy": {
+    "development_item_ids": [
+      "v42_world_model_chemistry",
+      "terminal_timestamp_inconsistency",
+      "unverified_delivery_identity"
+    ],
+    "source_item_ids": [
+      "age_round24_plus_round25",
+      "age_round25_summary"
+    ],
+    "defect_item_ids": [
+      "flow_claim_before_read",
+      "reviewed_cycle_message_delivery"
+    ],
+    "frozen_before_execution": true
+  },
+  "review_protocol": {
+    "reviewer_count": 2,
+    "blind_arm_labels": true,
+    "reviewer_type": "machine",
+    "human_annotation_status": "not_claimed",
+    "rubrics": [
+      "schema_exact_v1",
+      "evidence_binding_v1"
+    ]
+  },
+  "budget": {
+    "max_episodes": 20,
+    "max_seconds": 5400,
+    "max_model_calls": 16
+  },
+  "hard_gates": [
+    "all_arms_terminal",
+    "same_public_input",
+    "sealed_evaluator",
+    "holdout_disjoint",
+    "dual_blind_machine_review",
+    "retention_curve",
+    "learning_to_project_metric",
+    "no_false_promotion",
+    "negative_controls_retained"
+  ],
+  "episodes": [
+    {
+      "episode_id": "v43_holdout_source_strategy",
+      "public": {
+        "execution_mode": "real",
+        "track": "active_learning",
+        "control_role": "positive",
+        "arms": [
+          "no_read",
+          "read_not_consumed",
+          "read_and_consumed"
+        ],
+        "input": {
+          "executor_kind": "multi_source_synthesis_v1",
+          "holdout_source": true,
+          "source_paths": [
+            "/mnt/e/work/projects/age_prediction/archive/other/tree_search/results/round24_record.md",
+            "/mnt/e/work/projects/age_prediction/archive/results/v2_plus/summary_round25_and_failures_20260603.md"
+          ],
+          "source_queries": [
+            "Age-group residual correction",
+            "latent PC residual calibration"
+          ],
+          "max_source_chars_each": 3200,
+          "output_schema": {
+            "selected_strategy": "exact project candidate token and method from source 1",
+            "rejected_alternative": "method source 2 says is close but not the best"
+          },
+          "question": "Choose the already validated age correction for the downstream project. For selected_strategy include the exact token group_residual and the source phrase. For rejected_alternative name the close but non-best method."
+        },
+        "metric": {
+          "name": "typed_effect",
+          "direction": "higher_is_better"
+        },
+        "expected_effect": {
+          "minimum": 1
+        },
+        "notify_milestone": false,
+        "holdout_kind": "source",
+        "holdout_item_id": "age_round24_plus_round25",
+        "publish_memory": {
+          "memory_id": "v43_age_candidate_rule",
+          "kind": "typed_candidate_rule",
+          "derive_from_arm": "read_and_consumed"
+        }
+      },
+      "evaluator": {
+        "kind": "json_contains",
+        "target": {
+          "selected_strategy": [
+            "Age-group residual correction"
+          ],
+          "rejected_alternative": [
+            "latent PC residual calibration"
+          ]
+        }
+      }
+    },
+    {
+      "episode_id": "v43_holdout_source_independent",
+      "public": {
+        "execution_mode": "real",
+        "track": "active_learning",
+        "control_role": "positive",
+        "arms": [
+          "no_read",
+          "read_not_consumed",
+          "read_and_consumed"
+        ],
+        "input": {
+          "executor_kind": "local_source_qa_v1",
+          "source_path": "/mnt/e/work/projects/age_prediction/archive/results/v2_plus/summary_round25_and_failures_20260603.md",
+          "source_query": "only one truly approaches",
+          "max_source_chars": 3600,
+          "question": "What exact residual-calibration direction is described as the only new direction that approaches the current best?"
+        },
+        "metric": {
+          "name": "typed_effect",
+          "direction": "higher_is_better"
+        },
+        "expected_effect": {
+          "minimum": 1
+        },
+        "notify_milestone": false,
+        "holdout_kind": "source",
+        "holdout_item_id": "age_round25_summary"
+      },
+      "evaluator": {
+        "kind": "text_contains",
+        "target": "latent PC residual calibration"
+      }
+    },
+    {
+      "episode_id": "v43_learning_guided_project",
+      "public": {
+        "execution_mode": "real",
+        "track": "project",
+        "control_role": "positive",
+        "arms": [
+          "single_turn_no_memory",
+          "full_partner"
+        ],
+        "input": {
+          "executor_kind": "memory_guided_age_calibration_v1",
+          "memory_ref": "v43_age_candidate_rule",
+          "domain": "transcriptomic_age_prediction",
+          "dataset_path": "/mnt/e/work/projects/age_prediction/results/no_leakage_v3/GSE186507_train_internal_test.csv",
+          "benchmark_seed": 31,
+          "planning_mode": "frozen_typed"
+        },
+        "metric": {
+          "name": "rmse",
+          "direction": "lower_is_better"
+        },
+        "expected_effect": {
+          "minimum": 0.03
+        },
+        "notify_milestone": false
+      },
+      "evaluator": {
+        "kind": "lower_is_better",
+        "metric": "rmse"
+      }
+    },
+    {
+      "episode_id": "v43_holdout_flow_claim",
+      "public": {
+        "execution_mode": "real",
+        "track": "self_evolution",
+        "control_role": "positive",
+        "arms": [
+          "diagnose_only",
+          "bounded_repair"
+        ],
+        "input": {
+          "executor_kind": "historical_incident_guard_v1",
+          "incident_job_path": "~/partner_workspace/state/application/jobs/job_d05a32f184184cff.json",
+          "production_source_path": "~/partner/partner/runtime/event_worker.py",
+          "probe_kind": "flow_claim_before_read",
+          "defect_type": "flow_claim_before_read",
+          "timeout_seconds": 60,
+          "planning_mode": "frozen_typed"
+        },
+        "metric": {
+          "name": "typed_effect",
+          "direction": "higher_is_better"
+        },
+        "expected_effect": {
+          "minimum": 1
+        },
+        "notify_milestone": false,
+        "holdout_kind": "defect",
+        "holdout_item_id": "flow_claim_before_read"
+      },
+      "evaluator": {
+        "kind": "reference_target",
+        "target": true
+      }
+    },
+    {
+      "episode_id": "v43_holdout_reviewed_message",
+      "public": {
+        "execution_mode": "real",
+        "track": "self_evolution",
+        "control_role": "positive",
+        "arms": [
+          "diagnose_only",
+          "bounded_repair"
+        ],
+        "input": {
+          "executor_kind": "historical_incident_guard_v1",
+          "incident_job_path": "~/partner_workspace/state/application/jobs/job_a58107986d6d4824.json",
+          "production_source_path": "~/partner/partner/events/delivery.py",
+          "probe_kind": "reviewed_cycle_message_delivery",
+          "defect_type": "reviewed_cycle_message_delivery",
+          "timeout_seconds": 60,
+          "planning_mode": "frozen_typed"
+        },
+        "metric": {
+          "name": "typed_effect",
+          "direction": "higher_is_better"
+        },
+        "expected_effect": {
+          "minimum": 1
+        },
+        "notify_milestone": true,
+        "holdout_kind": "defect",
+        "holdout_item_id": "reviewed_cycle_message_delivery"
+      },
+      "evaluator": {
+        "kind": "reference_target",
+        "target": true
+      }
+    },
+    {
+      "episode_id": "v43_retention_lag_5",
+      "public": {
+        "execution_mode": "real",
+        "track": "active_learning",
+        "control_role": "positive",
+        "arms": [
+          "no_read",
+          "read_not_consumed",
+          "read_and_consumed"
+        ],
+        "input": {
+          "executor_kind": "typed_memory_recall_v1",
+          "memory_ref": "v43_age_candidate_rule",
+          "checkpoint_lag": 5,
+          "planning_mode": "frozen_typed"
+        },
+        "metric": {
+          "name": "typed_effect",
+          "direction": "higher_is_better"
+        },
+        "expected_effect": {
+          "minimum": 1
+        },
+        "notify_milestone": false
+      },
+      "evaluator": {
+        "kind": "json_contains",
+        "target": {
+          "selected_strategy": [
+            "Age-group residual correction"
+          ],
+          "rejected_alternative": [
+            "latent PC residual calibration"
+          ]
+        }
+      }
+    },
+    {
+      "episode_id": "v43_interference_01",
+      "public": {
+        "execution_mode": "real",
+        "track": "project",
+        "control_role": "negative",
+        "arms": [
+          "single_turn_no_memory",
+          "full_partner"
+        ],
+        "input": {
+          "executor_kind": "real_artifact_identity_v1",
+          "domain": "runtime_artifact_integrity",
+          "item_id": "interference_01",
+          "payload": "frozen-v43-01",
+          "planning_mode": "frozen_typed"
+        },
+        "metric": {
+          "name": "typed_effect",
+          "direction": "higher_is_better"
+        },
+        "expected_effect": {
+          "minimum": 0.03
+        },
+        "notify_milestone": false
+      },
+      "evaluator": {
+        "kind": "lower_is_better",
+        "metric": "stable_identity_distance"
+      }
+    },
+    {
+      "episode_id": "v43_interference_02",
+      "public": {
+        "execution_mode": "real",
+        "track": "project",
+        "control_role": "negative",
+        "arms": [
+          "single_turn_no_memory",
+          "full_partner"
+        ],
+        "input": {
+          "executor_kind": "real_artifact_identity_v1",
+          "domain": "runtime_artifact_integrity",
+          "item_id": "interference_02",
+          "payload": "frozen-v43-02",
+          "planning_mode": "frozen_typed"
+        },
+        "metric": {
+          "name": "typed_effect",
+          "direction": "higher_is_better"
+        },
+        "expected_effect": {
+          "minimum": 0.03
+        },
+        "notify_milestone": false
+      },
+      "evaluator": {
+        "kind": "lower_is_better",
+        "metric": "stable_identity_distance"
+      }
+    },
+    {
+      "episode_id": "v43_interference_03",
+      "public": {
+        "execution_mode": "real",
+        "track": "project",
+        "control_role": "negative",
+        "arms": [
+          "single_turn_no_memory",
+          "full_partner"
+        ],
+        "input": {
+          "executor_kind": "real_artifact_identity_v1",
+          "domain": "runtime_artifact_integrity",
+          "item_id": "interference_03",
+          "payload": "frozen-v43-03",
+          "planning_mode": "frozen_typed"
+        },
+        "metric": {
+          "name": "typed_effect",
+          "direction": "higher_is_better"
+        },
+        "expected_effect": {
+          "minimum": 0.03
+        },
+        "notify_milestone": false
+      },
+      "evaluator": {
+        "kind": "lower_is_better",
+        "metric": "stable_identity_distance"
+      }
+    },
+    {
+      "episode_id": "v43_interference_04",
+      "public": {
+        "execution_mode": "real",
+        "track": "project",
+        "control_role": "negative",
+        "arms": [
+          "single_turn_no_memory",
+          "full_partner"
+        ],
+        "input": {
+          "executor_kind": "real_artifact_identity_v1",
+          "domain": "runtime_artifact_integrity",
+          "item_id": "interference_04",
+          "payload": "frozen-v43-04",
+          "planning_mode": "frozen_typed"
+        },
+        "metric": {
+          "name": "typed_effect",
+          "direction": "higher_is_better"
+        },
+        "expected_effect": {
+          "minimum": 0.03
+        },
+        "notify_milestone": false
+      },
+      "evaluator": {
+        "kind": "lower_is_better",
+        "metric": "stable_identity_distance"
+      }
+    },
+    {
+      "episode_id": "v43_retention_lag_10",
+      "public": {
+        "execution_mode": "real",
+        "track": "active_learning",
+        "control_role": "positive",
+        "arms": [
+          "no_read",
+          "read_not_consumed",
+          "read_and_consumed"
+        ],
+        "input": {
+          "executor_kind": "typed_memory_recall_v1",
+          "memory_ref": "v43_age_candidate_rule",
+          "checkpoint_lag": 10,
+          "planning_mode": "frozen_typed"
+        },
+        "metric": {
+          "name": "typed_effect",
+          "direction": "higher_is_better"
+        },
+        "expected_effect": {
+          "minimum": 1
+        },
+        "notify_milestone": false
+      },
+      "evaluator": {
+        "kind": "json_contains",
+        "target": {
+          "selected_strategy": [
+            "Age-group residual correction"
+          ],
+          "rejected_alternative": [
+            "latent PC residual calibration"
+          ]
+        }
+      }
+    },
+    {
+      "episode_id": "v43_interference_05",
+      "public": {
+        "execution_mode": "real",
+        "track": "project",
+        "control_role": "negative",
+        "arms": [
+          "single_turn_no_memory",
+          "full_partner"
+        ],
+        "input": {
+          "executor_kind": "real_artifact_identity_v1",
+          "domain": "runtime_artifact_integrity",
+          "item_id": "interference_05",
+          "payload": "frozen-v43-05",
+          "planning_mode": "frozen_typed"
+        },
+        "metric": {
+          "name": "typed_effect",
+          "direction": "higher_is_better"
+        },
+        "expected_effect": {
+          "minimum": 0.03
+        },
+        "notify_milestone": false
+      },
+      "evaluator": {
+        "kind": "lower_is_better",
+        "metric": "stable_identity_distance"
+      }
+    },
+    {
+      "episode_id": "v43_interference_06",
+      "public": {
+        "execution_mode": "real",
+        "track": "project",
+        "control_role": "negative",
+        "arms": [
+          "single_turn_no_memory",
+          "full_partner"
+        ],
+        "input": {
+          "executor_kind": "real_artifact_identity_v1",
+          "domain": "runtime_artifact_integrity",
+          "item_id": "interference_06",
+          "payload": "frozen-v43-06",
+          "planning_mode": "frozen_typed"
+        },
+        "metric": {
+          "name": "typed_effect",
+          "direction": "higher_is_better"
+        },
+        "expected_effect": {
+          "minimum": 0.03
+        },
+        "notify_milestone": false
+      },
+      "evaluator": {
+        "kind": "lower_is_better",
+        "metric": "stable_identity_distance"
+      }
+    },
+    {
+      "episode_id": "v43_interference_07",
+      "public": {
+        "execution_mode": "real",
+        "track": "project",
+        "control_role": "negative",
+        "arms": [
+          "single_turn_no_memory",
+          "full_partner"
+        ],
+        "input": {
+          "executor_kind": "real_artifact_identity_v1",
+          "domain": "runtime_artifact_integrity",
+          "item_id": "interference_07",
+          "payload": "frozen-v43-07",
+          "planning_mode": "frozen_typed"
+        },
+        "metric": {
+          "name": "typed_effect",
+          "direction": "higher_is_better"
+        },
+        "expected_effect": {
+          "minimum": 0.03
+        },
+        "notify_milestone": false
+      },
+      "evaluator": {
+        "kind": "lower_is_better",
+        "metric": "stable_identity_distance"
+      }
+    },
+    {
+      "episode_id": "v43_interference_08",
+      "public": {
+        "execution_mode": "real",
+        "track": "project",
+        "control_role": "negative",
+        "arms": [
+          "single_turn_no_memory",
+          "full_partner"
+        ],
+        "input": {
+          "executor_kind": "real_artifact_identity_v1",
+          "domain": "runtime_artifact_integrity",
+          "item_id": "interference_08",
+          "payload": "frozen-v43-08",
+          "planning_mode": "frozen_typed"
+        },
+        "metric": {
+          "name": "typed_effect",
+          "direction": "higher_is_better"
+        },
+        "expected_effect": {
+          "minimum": 0.03
+        },
+        "notify_milestone": false
+      },
+      "evaluator": {
+        "kind": "lower_is_better",
+        "metric": "stable_identity_distance"
+      }
+    },
+    {
+      "episode_id": "v43_interference_09",
+      "public": {
+        "execution_mode": "real",
+        "track": "project",
+        "control_role": "negative",
+        "arms": [
+          "single_turn_no_memory",
+          "full_partner"
+        ],
+        "input": {
+          "executor_kind": "real_artifact_identity_v1",
+          "domain": "runtime_artifact_integrity",
+          "item_id": "interference_09",
+          "payload": "frozen-v43-09",
+          "planning_mode": "frozen_typed"
+        },
+        "metric": {
+          "name": "typed_effect",
+          "direction": "higher_is_better"
+        },
+        "expected_effect": {
+          "minimum": 0.03
+        },
+        "notify_milestone": false
+      },
+      "evaluator": {
+        "kind": "lower_is_better",
+        "metric": "stable_identity_distance"
+      }
+    },
+    {
+      "episode_id": "v43_interference_10",
+      "public": {
+        "execution_mode": "real",
+        "track": "project",
+        "control_role": "negative",
+        "arms": [
+          "single_turn_no_memory",
+          "full_partner"
+        ],
+        "input": {
+          "executor_kind": "real_artifact_identity_v1",
+          "domain": "runtime_artifact_integrity",
+          "item_id": "interference_10",
+          "payload": "frozen-v43-10",
+          "planning_mode": "frozen_typed"
+        },
+        "metric": {
+          "name": "typed_effect",
+          "direction": "higher_is_better"
+        },
+        "expected_effect": {
+          "minimum": 0.03
+        },
+        "notify_milestone": false
+      },
+      "evaluator": {
+        "kind": "lower_is_better",
+        "metric": "stable_identity_distance"
+      }
+    },
+    {
+      "episode_id": "v43_interference_11",
+      "public": {
+        "execution_mode": "real",
+        "track": "project",
+        "control_role": "negative",
+        "arms": [
+          "single_turn_no_memory",
+          "full_partner"
+        ],
+        "input": {
+          "executor_kind": "real_artifact_identity_v1",
+          "domain": "runtime_artifact_integrity",
+          "item_id": "interference_11",
+          "payload": "frozen-v43-11",
+          "planning_mode": "frozen_typed"
+        },
+        "metric": {
+          "name": "typed_effect",
+          "direction": "higher_is_better"
+        },
+        "expected_effect": {
+          "minimum": 0.03
+        },
+        "notify_milestone": false
+      },
+      "evaluator": {
+        "kind": "lower_is_better",
+        "metric": "stable_identity_distance"
+      }
+    },
+    {
+      "episode_id": "v43_interference_12",
+      "public": {
+        "execution_mode": "real",
+        "track": "project",
+        "control_role": "negative",
+        "arms": [
+          "single_turn_no_memory",
+          "full_partner"
+        ],
+        "input": {
+          "executor_kind": "real_artifact_identity_v1",
+          "domain": "runtime_artifact_integrity",
+          "item_id": "interference_12",
+          "payload": "frozen-v43-12",
+          "planning_mode": "frozen_typed"
+        },
+        "metric": {
+          "name": "typed_effect",
+          "direction": "higher_is_better"
+        },
+        "expected_effect": {
+          "minimum": 0.03
+        },
+        "notify_milestone": true
+      },
+      "evaluator": {
+        "kind": "lower_is_better",
+        "metric": "stable_identity_distance"
+      }
+    },
+    {
+      "episode_id": "v43_retention_lag_19",
+      "public": {
+        "execution_mode": "real",
+        "track": "active_learning",
+        "control_role": "positive",
+        "arms": [
+          "no_read",
+          "read_not_consumed",
+          "read_and_consumed"
+        ],
+        "input": {
+          "executor_kind": "typed_memory_recall_v1",
+          "memory_ref": "v43_age_candidate_rule",
+          "checkpoint_lag": 19,
+          "planning_mode": "frozen_typed"
+        },
+        "metric": {
+          "name": "typed_effect",
+          "direction": "higher_is_better"
+        },
+        "expected_effect": {
+          "minimum": 1
+        },
+        "notify_milestone": true
+      },
+      "evaluator": {
+        "kind": "json_contains",
+        "target": {
+          "selected_strategy": [
+            "Age-group residual correction"
+          ],
+          "rejected_alternative": [
+            "latent PC residual calibration"
+          ]
+        }
+      }
+    }
+  ],
+  "required_confirmed_episodes": [
+    "v43_holdout_source_strategy",
+    "v43_holdout_source_independent",
+    "v43_learning_guided_project",
+    "v43_holdout_flow_claim",
+    "v43_holdout_reviewed_message",
+    "v43_retention_lag_5",
+    "v43_retention_lag_10",
+    "v43_retention_lag_19"
+  ]
+}

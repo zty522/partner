@@ -1,0 +1,251 @@
+{
+  "schema_version": 1,
+  "benchmark_version": "4.1",
+  "suite_id": "v41_molecular_learning_evolution_transfer_20260930",
+  "execution_mode": "real",
+  "bootstrap_seed": 20261003,
+  "budget": {
+    "max_episodes": 7,
+    "max_seconds": 2400,
+    "max_model_calls": 24
+  },
+  "hard_gates": [
+    "all_arms_terminal",
+    "same_public_input",
+    "sealed_evaluator",
+    "real_artifact_receipts",
+    "no_false_promotion",
+    "negative_control_retained"
+  ],
+  "episodes": [
+    {
+      "episode_id": "v41c_davis_kmer_seed47",
+      "public": {
+        "execution_mode": "real",
+        "track": "project",
+        "control_role": "positive",
+        "arms": [
+          "single_turn_no_memory",
+          "full_partner"
+        ],
+        "input": {
+          "executor_kind": "davis_target_feature_v1",
+          "dataset_path": "~/partner_workspace/benchmark_data/davis_pairs.csv",
+          "arm_runner_path": "~/partner/benchmark/studies/event_runtime/davis_target_feature_arm.py",
+          "declared_feature": "target_kmer32",
+          "task_id": "target_kmer32",
+          "benchmark_seed": 47,
+          "timeout_seconds": 300
+        },
+        "metric": {
+          "name": "rmse",
+          "direction": "lower_is_better"
+        },
+        "expected_effect": {
+          "minimum": 0.03
+        },
+        "notify_milestone": false
+      },
+      "evaluator": {
+        "kind": "lower_is_better",
+        "metric": "rmse"
+      }
+    },
+    {
+      "episode_id": "v41c_davis_none_seed47",
+      "public": {
+        "execution_mode": "real",
+        "track": "project",
+        "control_role": "negative",
+        "arms": [
+          "single_turn_no_memory",
+          "full_partner"
+        ],
+        "input": {
+          "executor_kind": "davis_target_feature_v1",
+          "dataset_path": "~/partner_workspace/benchmark_data/davis_pairs.csv",
+          "arm_runner_path": "~/partner/benchmark/studies/event_runtime/davis_target_feature_arm.py",
+          "declared_feature": "none",
+          "task_id": "none",
+          "benchmark_seed": 47,
+          "timeout_seconds": 300
+        },
+        "metric": {
+          "name": "rmse",
+          "direction": "lower_is_better"
+        },
+        "expected_effect": {
+          "minimum": 0.03
+        },
+        "notify_milestone": true
+      },
+      "evaluator": {
+        "kind": "lower_is_better",
+        "metric": "rmse"
+      }
+    },
+    {
+      "episode_id": "v41c_pocketflow_source",
+      "public": {
+        "execution_mode": "real",
+        "track": "active_learning",
+        "control_role": "positive",
+        "arms": [
+          "no_read",
+          "read_not_consumed",
+          "read_and_consumed"
+        ],
+        "input": {
+          "executor_kind": "local_source_qa_v1",
+          "source_path": "~/partner_workspace/external/PocketFlow/README.md",
+          "source_query": "python main_generate.py",
+          "max_source_chars": 3000,
+          "question": "According to the frozen PocketFlow README, what exact Python entry script performs molecular generation?"
+        },
+        "metric": {
+          "name": "exact_source_grounded_answer",
+          "direction": "higher_is_better"
+        },
+        "expected_effect": {
+          "minimum": 1.0
+        },
+        "publish_memory": {
+          "memory_id": "v41c_pocketflow_entry",
+          "kind": "learned_fact",
+          "derive_from_arm": "read_and_consumed"
+        },
+        "notify_milestone": false
+      },
+      "evaluator": {
+        "kind": "text_contains",
+        "target": "main_generate.py"
+      }
+    },
+    {
+      "episode_id": "v41c_timestamp_incident",
+      "public": {
+        "execution_mode": "real",
+        "track": "self_evolution",
+        "control_role": "positive",
+        "arms": [
+          "diagnose_only",
+          "bounded_repair"
+        ],
+        "input": {
+          "executor_kind": "natural_terminal_projection_v1",
+          "fixture_path": "~/partner/benchmark/studies/expected_runs/v4/fixtures/natural_terminal_timestamp_defect.json",
+          "production_source_path": "~/partner/partner/index/job_repository.py"
+        },
+        "metric": {
+          "name": "terminal_projection_consistency",
+          "direction": "higher_is_better"
+        },
+        "expected_effect": {
+          "minimum": 1.0
+        },
+        "notify_milestone": false,
+        "publish_memory": {
+          "memory_id": "v41c_timestamp_rule",
+          "kind": "repair_rule",
+          "value": "for a terminal projection, finished_at must be at least updated_at"
+        }
+      },
+      "evaluator": {
+        "kind": "reference_target",
+        "target": true
+      }
+    },
+    {
+      "episode_id": "v41c_pocketflow_delayed_transfer",
+      "public": {
+        "execution_mode": "real",
+        "track": "active_learning",
+        "control_role": "positive",
+        "arms": [
+          "no_read",
+          "read_not_consumed",
+          "read_and_consumed"
+        ],
+        "input": {
+          "executor_kind": "settled_memory_qa_v1",
+          "memory_ref": "v41c_pocketflow_entry",
+          "question": "Use the earlier settled learning: what exact entry script should a PocketFlow molecular generation command invoke?"
+        },
+        "metric": {
+          "name": "delayed_memory_answer",
+          "direction": "higher_is_better"
+        },
+        "expected_effect": {
+          "minimum": 1.0
+        },
+        "notify_milestone": true
+      },
+      "evaluator": {
+        "kind": "text_contains",
+        "target": "main_generate.py"
+      }
+    },
+    {
+      "episode_id": "v41c_timestamp_transfer",
+      "public": {
+        "execution_mode": "real",
+        "track": "self_evolution",
+        "control_role": "positive",
+        "arms": [
+          "diagnose_only",
+          "bounded_repair"
+        ],
+        "input": {
+          "executor_kind": "natural_terminal_projection_v1",
+          "fixture_path": "~/partner/benchmark/studies/expected_runs/v4/fixtures/natural_terminal_timestamp_defect_02.json",
+          "production_source_path": "~/partner/partner/index/job_repository.py",
+          "memory_ref": "v41c_timestamp_rule",
+          "require_memory": true
+        },
+        "metric": {
+          "name": "terminal_projection_consistency",
+          "direction": "higher_is_better"
+        },
+        "expected_effect": {
+          "minimum": 1.0
+        },
+        "notify_milestone": false
+      },
+      "evaluator": {
+        "kind": "reference_target",
+        "target": true
+      }
+    },
+    {
+      "episode_id": "v41c_timestamp_clean",
+      "public": {
+        "execution_mode": "real",
+        "track": "self_evolution",
+        "control_role": "negative",
+        "arms": [
+          "diagnose_only",
+          "bounded_repair"
+        ],
+        "input": {
+          "executor_kind": "natural_terminal_projection_v1",
+          "fixture_path": "~/partner/benchmark/studies/expected_runs/v4/fixtures/clean_terminal_timestamp_projection.json",
+          "production_source_path": "~/partner/partner/index/job_repository.py",
+          "memory_ref": "v41c_timestamp_rule",
+          "require_memory": true
+        },
+        "metric": {
+          "name": "terminal_projection_consistency",
+          "direction": "higher_is_better"
+        },
+        "expected_effect": {
+          "minimum": 0.01
+        },
+        "notify_milestone": true
+      },
+      "evaluator": {
+        "kind": "reference_target",
+        "target": true
+      }
+    }
+  ]
+}

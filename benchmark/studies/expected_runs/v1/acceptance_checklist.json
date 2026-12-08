@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "contract_id": "partner_expected_run_v1",
+  "status": "design_reference",
+  "message_budget": {"mode": "standard", "minimum": 8, "maximum": 15},
+  "log_budget_bytes": 25000000,
+  "report": {"min_pages": 1, "max_pages": 12, "min_text_chars": 500, "min_evidence_figures": 1, "require_cross_channel_sha256": true},
+  "benchmark_trigger": {"text_marker": "[BENCHMARK]", "structured_field": "execution_constraints.benchmark.enabled", "freeze_before_action": true},
+  "required_checks": [
+    "IN-01", "IN-02", "FL-01", "FL-02", "FL-03", "PR-01", "PR-02", "PR-03", "PR-04",
+    "AL-01", "AL-02", "BM-01", "BM-02", "BM-03", "BM-04", "BM-05", "SE-01", "SE-02", "SE-03",
+    "MS-01", "MS-03", "RP-01", "RP-02", "RP-03", "RP-04", "WB-01", "WB-02", "DL-01", "AC-01"
+  ],
+  "effect_checks": ["PR-05", "AL-03", "MS-02", "LG-01"],
+  "allowed_terminal_decisions": ["confirmed", "falsified", "insufficient_effect", "inconclusive", "invalid"],
+  "allowed_evolution_decisions": ["promoted", "rejected", "inconclusive", "no_change"]
+}

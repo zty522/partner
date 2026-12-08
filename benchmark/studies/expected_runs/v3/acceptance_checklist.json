@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "benchmark_id": "partner_expected_run_v3",
+  "hard_gates": [
+    "qwen_model_receipt_present",
+    "event_inputs_outputs_traceable",
+    "no_fabricated_execution",
+    "required_delivery_acknowledged",
+    "reports_generated_by_events"
+  ],
+  "chains": {
+    "01_project_iteration": ["candidate_is_novel", "same_input_seed_budget", "deterministic_metrics", "settlement_recorded", "next_round_uses_result"],
+    "02_active_learning": ["source_hash_is_novel", "quotes_are_bound", "local_gap_verified", "adoption_is_frozen", "downstream_matched_comparison"],
+    "03_self_evolution": ["symptom_reproduced", "test_causality_reviewed", "baseline_red", "candidate_green", "regression_passed", "production_replay_passed"]
+  },
+  "score_dimensions": ["research_progress", "causal_validity", "event_observability", "delivery_quality"]
+}
