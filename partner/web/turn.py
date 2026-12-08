@@ -41,6 +41,37 @@ ARTIFACT_PRIORITY = {
     "chart": 4,
     "table": 5,
 }
+# Work outputs are written by the flow into the job working directory.  The
+# artifact index only tracks runtime JSON receipts by default, so the console
+# registers the deliverables on demand (idempotent) to give the bubble real
+# download links instead of "本次运行没有登记产物".
+WORK_OUTPUT_KINDS = {
+    ".pdf": "report_pdf",
+    ".md": "report_markdown",
+    ".json": "result_summary",
+    ".csv": "table",
+    ".tsv": "table",
+    ".png": "figure",
+    ".jpg": "figure",
+    ".jpeg": "figure",
+    ".gif": "figure",
+    ".svg": "figure",
+    ".txt": "run_summary",
+}
+_WORK_SYSTEM_NAMES = {
+    "execution_contract.json",
+    "input_consumption.json",
+    "verified_project_artifacts.json",
+    "events.jsonl",
+    "manifest.json",
+    "snapshot.json",
+    "reply_reconciliation.json",
+    "bet.json",
+}
+_WORK_SYSTEM_PREFIXES = (
+    "base_bet", "stl_bet", "rcpt_bet", "exp_bet", "experiment_",
+    "job_terminal_state", "token_ledger",
+)
 LOCAL_SUBJECT = {
     "subject_id": "local-operator",
     "display_name": "本机管理员",
@@ -211,10 +242,51 @@ def _summary_from_artifacts(workspace: Path, rows: list[dict]) -> str:
     return ""
 
 
+def _register_work_outputs(workspace: Path, job_id: str) -> int:
+    """Register deliverables produced by the job's flow (idempotent)."""
+    root = workspace / "state" / "event_runtime" / "work" / job_id
+    if not root.exists():
+        return 0
+    try:
+        from partner.index.artifact_repository import init as _init_artifacts
+        repo = _init_artifacts(workspace)
+    except Exception:  # noqa: BLE001
+        logger.exception("cannot open artifact repository for %s", job_id)
+        return 0
+    registered = 0
+    for path in sorted(root.rglob("*")):
+        try:
+            if not path.is_file():
+                continue
+        except OSError:
+            continue
+        if any(part.startswith(".") for part in path.parts):
+            continue
+        kind = WORK_OUTPUT_KINDS.get(path.suffix.lower())
+        if not kind:
+            continue
+        if path.name in _WORK_SYSTEM_NAMES or path.name.startswith(_WORK_SYSTEM_PREFIXES):
+            continue
+        flow_id = path.parent.name if path.parent.name.startswith("flow_") else ""
+        try:
+            artifact_id = repo.register_if_new(
+                path=str(path), kind=kind, purpose="work_output",
+                job_id=job_id, flow_id=flow_id,
+            )
+        except Exception:  # noqa: BLE001
+            logger.exception("cannot register artifact %s", path)
+            continue
+        if artifact_id:
+            registered += 1
+    return registered
+
+
 def work_result(workspace: Path, job_id: str) -> dict:
     """Summary + artifacts for one work job (used by the bubble and the API)."""
     record = _record(workspace, job_id)
     status = str(record.get("status") or "")
+    if status in TERMINAL_STATUSES:
+        _register_work_outputs(workspace, job_id)
     rows = _artifact_rows(workspace, job_id)
     artifacts = _bubble_artifacts(rows)
     from partner.web import job_views

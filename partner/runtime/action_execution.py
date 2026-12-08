@@ -7,6 +7,7 @@ from pathlib import Path
 import re
 import signal
 import subprocess
+import sys
 import time
 
 
@@ -116,9 +117,19 @@ def run_command(command: str, cwd: str, seconds: float, output_path: Path | None
     import tempfile
     start = time.monotonic()
     capture = output_path.open('w+b') if output_path else tempfile.TemporaryFile()
+    # (2026-12-08) Workers are started with an explicit interpreter path, so the
+    # child shell inherited a PATH without ``python3``.  A probe command then
+    # died with exit 127 ("python3: command not found") and burned one of the
+    # few model turns.  Put the interpreter that runs the product first on PATH.
+    env = dict(os.environ)
+    interpreter_dir = str(Path(sys.executable).parent)
+    path_entries = [entry for entry in env.get('PATH', '').split(':') if entry]
+    if interpreter_dir and interpreter_dir not in path_entries:
+        env['PATH'] = ':'.join([interpreter_dir, *path_entries])
     with capture:
         proc = subprocess.Popen('set -o pipefail\n'+command, shell=True, executable='/bin/bash', cwd=cwd,
-                                stdout=capture, stderr=subprocess.STDOUT, start_new_session=True)
+                                stdout=capture, stderr=subprocess.STDOUT, start_new_session=True,
+                                env=env)
         timed_out = False
         try:
             proc.wait(timeout=seconds)
@@ -349,7 +360,7 @@ def execute(adapter, prompt: str, *, seconds: float = 480, max_turns: int | None
         # (2026-10-23) 提速：qwen3.6:27b 本地 CPU 推理单次 4-10min，多轮循环
         # 会把 execute 拖到 1-2h。上限 24→12，普通动作 6-8 轮足够：
         # 截断恢复存档/正文直出都会立即结束循环，不需要 19 轮空转。
-        max_turns = max(6, min(12, 3 + int(float(seconds) // 120)))
+        max_turns = max(8, min(16, 4 + int(float(seconds) // 90)))
     from partner.adapters import direct_api
     match = re.search(r'工作目录\s*[=:：]\s*([^\n]+)', prompt)
     work = Path(match.group(1) if match else adapter.workspace).resolve()
@@ -874,6 +885,34 @@ def execute(adapter, prompt: str, *, seconds: float = 480, max_turns: int | None
             'recovery_reason':'model terminal unavailable after productive commands',
             'verified_artifacts':valid, 'commands':history,
             'conversation':conversation, 'inflight':None})
+        return answer
+    # (2026-12-08) A model turn budget can expire after productive commands have
+    # already printed real data.  The observed failure was "budget exhausted"
+    # with a successful probe receipt in hand, yet the Event raised and the
+    # user received nothing.  Preserve the receipts as an execution terminal so
+    # verify/settlement can judge them, while stating that no structured
+    # business artifact was produced.
+    receipt_rows = [row for row in successful if str(row.get('output') or '').strip()]
+    if receipt_rows:
+        payload = {
+            'state': 'completed_with_receipts',
+            'caveat': 'command receipts only; no structured business artifact was produced',
+            'receipts': [{'index': row.get('index'), 'exit_code': row.get('exit_code'),
+                          'timed_out': row.get('timed_out'),
+                          'output': str(row.get('output') or '')[:4000]}
+                         for row in receipt_rows[-8:]],
+        }
+        write_json(audit / 'receipts.json', payload)
+        blocks = [f"【命令回执 {row.get('index')}】exit={row.get('exit_code')}\n"
+                  f"{(row.get('output') or '')[:1200]}" for row in receipt_rows[-4:]]
+        answer = ('\n\n'.join(blocks)
+                  + '\n\n【执行动作】本动作的模型交互轮次用尽，但已有成功命令回执；'
+                    '运行器保留回执并收尾。\n'
+                    '【未解决】本轮未产生结构化业务产物，回执中的数据仍需下游验证。')
+        write_json(checkpoint, {'state': 'completed_with_receipts', 'commands': history,
+                                'conversation': conversation, 'inflight': None,
+                                'completion_source': 'command_receipt_recovery',
+                                'answer': answer, 'receipts_path': str(audit / 'receipts.json')})
         return answer
     write_json(checkpoint, {'state':'budget_exhausted', 'commands':history,
                            'conversation':conversation, 'inflight':None,

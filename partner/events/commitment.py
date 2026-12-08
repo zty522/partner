@@ -528,8 +528,11 @@ def commitment_prior_recall(ctx, params):
 
 #: Declared draft tokens.  The contradiction check is a literal substring test, not an
 #: LLM judgement: the draft either makes a claim the settlement refutes, or it does not.
-_NEGATIVE_DRAFT_TOKENS = ("未取得进展", "执行失败", "没有留下终态回执", "无法判断", "未完成",
-                          "被证伪", "未通过", "失败")
+#: Only *claim-level* phrases count.  Bare words such as "失败" or "未完成" also
+#: appear in honest descriptions of observed data ("8 个 job 失败"), so they no
+#: longer mark the draft as contradicting the round's own verdict.
+_NEGATIVE_DRAFT_TOKENS = ("未取得进展", "执行失败", "没有留下终态回执", "无法判断",
+                          "被证伪", "未通过")
 _POSITIVE_DRAFT_TOKENS = ("已取得进展", "已通过", "已完成", "成功", "优于基线", "达成")
 #: With a supported verdict that *did* beat its baseline, a draft claiming there was no
 #: improvement contradicts it just as loudly as one claiming outright failure.
@@ -572,29 +575,37 @@ def _abstention_reason(settlement: Mapping[str, Any]) -> tuple[str, list[str]]:
 
 
 def _settlement_block(settlement: Mapping[str, Any]) -> str:
-    """The settlement as the reply's factual header -- every field spelled out."""
-    if str(settlement.get("settlement_class") or "") == "abstained":
-        reason, evidence = _abstention_reason(settlement)
-        blockers = ", ".join(str(b) for b in (settlement.get("publish_blockers") or [])) or "none"
-        lines = [
-            f"[commitment] settlement_class=abstained publish_eligible={settlement.get('publish_eligible')} "
-            f"publish_blockers={blockers}",
-            f"bet={settlement.get('bet_id')} settlement={settlement.get('settlement_id')}",
-            "本次选择不下注，原因如下：" + (reason or "（未记录原因）"),
-        ]
-        lines.extend(f"不下注证据：{line}" for line in evidence)
-        lines.append(
-            "（本次未执行任何动作：未生成补丁、未调用 LLM、未测量；"
-            "expectations_met / improvement_over_baseline 一律不作声明）")
+    """The settlement verdict as *user-readable* Chinese, never machine fields.
+
+    The settlement used to be pasted into the reply verbatim
+    (``settlement_class=supported ... bet=... publish_blockers=...``), which made
+    the delivered message unreadable.  The machine view lives in
+    ``reply_reconciliation.json`` and the timeline; the reply carries the verdict.
+    """
+    cls = str(settlement.get("settlement_class") or "")
+    blockers = [str(b) for b in (settlement.get("publish_blockers") or [])]
+    scope = ""
+    for blocker in blockers:
+        if "isolated" in blocker or "single_episode" in blocker:
+            scope = "适用范围：本轮结论只来自隔离样本和单次运行，尚未对外发布。"
+            break
+    if cls == "abstained":
+        reason, _evidence = _abstention_reason(settlement)
+        lines = ["本轮没有下注：" + (reason or "未记录原因") + "。",
+                 "（本轮未执行动作，因此不对结果做任何声明。）"]
         return "\n".join(lines)
-    blockers = ", ".join(str(b) for b in (settlement.get("publish_blockers") or [])) or "none"
-    return ("[commitment] settlement_class={cls} improvement_over_baseline={imp} "
-            "supported_claim={claim} publish_eligible={pub} publish_blockers={blockers}\n"
-            "bet={bet} settlement={sid} expectations_met={met}").format(
-        cls=settlement.get("settlement_class"), imp=settlement.get("improvement_over_baseline"),
-        claim=settlement.get("supported_claim"), pub=settlement.get("publish_eligible"),
-        blockers=blockers, bet=settlement.get("bet_id"), sid=settlement.get("settlement_id"),
-        met=settlement.get("expectations_met"))
+    if cls == "refuted":
+        verdict = "本轮结论：未通过（与预期不符）。"
+    elif cls == "supported":
+        verdict = "本轮结论：支持。"
+        if settlement.get("improvement_over_baseline"):
+            verdict = "本轮结论：支持，并且优于基线。"
+    else:
+        verdict = f"本轮结论：{cls or '未分类'}。" if cls else "本轮结论：已结算。"
+    lines = [verdict]
+    if scope:
+        lines.append(scope)
+    return "\n".join(lines)
 
 
 def _reconcile_draft(params: Mapping[str, Any]) -> str:
@@ -643,9 +654,9 @@ def commitment_reply_reconcile(ctx, params):
         # not a repetition of what the draft got wrong
         body += "\n\n（回复草稿与本裁决矛盾，已按裁决改写；草稿表述被丢弃，矛盾已记入日志。）"
     elif draft:
-        # The draft is the flow's own prose, not the verdict's: label it so a reader never
-        # mistakes an unvetted narrative for something the settlement endorses.
-        body += "\n\n【流内草稿·未经裁决背书】\n" + draft
+        # The draft is the flow's own prose: keep it in plain language and make the
+        # provenance a sentence instead of an internal bracketed marker.
+        body += "\n\n以下是本轮的执行说明：\n" + draft
     mentions = any(str(settlement.get(field)) in draft
                     for field in ("settlement_class", "supported_claim")) or \
         str(settlement.get("settlement_class")) in draft
