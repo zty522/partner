@@ -305,6 +305,34 @@ def _execution_fact_consistency_fix(ctx: Any, text: str,
 
 
 
+def _numeric_anchors(text: str) -> set[str]:
+    """Digit-bearing tokens a user-facing rewrite must not silently drop."""
+    return set(re.findall(r"[0-9][0-9.,:/-]*[0-9]|[0-9]{2,}", text or ""))
+
+
+def _preserves_facts(candidate: str, rewritten: str) -> bool:
+    """Deterministic fact-preservation guard for LLM rewrites (no prompt rules).
+
+    A rewrite may paraphrase, but it must not replace a substantive message with
+    a shorter, emptier one that drops the numbers the execution measured.  The
+    gate is a second generative pass over already-composed text; when it
+    hallucinates a generic progress line (observed 2026-12-08:
+    job_cc3243593b044ae3 compose carried "39 jobs / 30 completed / 8 failed /
+    93 artifacts" and the delivered message became "当前检查仍在运行…"), this
+    guard rejects the rewrite and keeps the authored text.
+    """
+    if not rewritten:
+        return False
+    if len(candidate) >= 120 and len(rewritten) < max(80, int(len(candidate) * 0.5)):
+        return False
+    anchors = _numeric_anchors(candidate)
+    if len(anchors) >= 2:
+        kept = sum(1 for token in anchors if token in rewritten)
+        if kept * 2 < len(anchors):
+            return False
+    return True
+
+
 def send_text(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
     _ec = (params.get('intent_contract') or {}).get('execution_constraints')
     if (isinstance(_ec, dict) and _ec.get('suppress_user_delivery') is True):
@@ -450,7 +478,15 @@ def send_text(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
     # last-resort cleanup; the LLM gate owns the final wording, including
     # stripping internal markers like [commitment]/settlement_class=.../bet=...
     # Fails open: on any model/parse error the sanitized text is sent as-is.
-    if (text and channel in {"web", "gui", "tui", "local"}
+    # The composed text (compose/final_compose/critic/narrative) is the single
+    # authoritative final message (see the comment above).  Running a second
+    # generative rewrite over it only risks replacing real results with generic
+    # prose, so the LLM gate now only rewrites messages that did not come from a
+    # composing node; rewrites that lose the measured numbers are rejected.
+    if (text and composed_text and channel in {"web", "gui", "tui", "local"}
+            and not (isinstance(_ec, dict) and _ec.get('suppress_user_delivery'))):
+        text = _execution_fact_consistency_fix(ctx, text, flow_outputs)
+    elif (text and channel in {"web", "gui", "tui", "local"}
             and not (isinstance(_ec, dict) and _ec.get('suppress_user_delivery'))):
         try:
             from partner.messaging.publish_gate import publish_gate as _pg
@@ -461,7 +497,7 @@ def send_text(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
                 rewrite_only=True,
             )
             _rewritten = str(_gated.get("message") or "").strip()
-            if _rewritten:
+            if _rewritten and _preserves_facts(text, _rewritten):
                 text = _rewritten
         except Exception:  # noqa: BLE001 - fail open, never drop a message
             pass
