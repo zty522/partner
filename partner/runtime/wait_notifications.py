@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 import time
 from uuid import uuid4
-from partner.application.models import JobRecord
+from partner.kernel.jobs import JobRecord
 from partner.runtime.action_execution import write_json
 
 

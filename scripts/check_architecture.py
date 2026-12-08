@@ -76,6 +76,37 @@ def imports_of(path: str, mod: str, is_pkg: bool) -> set[str]:
     return sorted(out)
 
 
+def import_details(path: str, mod: str, is_pkg: bool) -> list[tuple[str, int, bool]]:
+    """Return ``(target, lineno, is_module_level)`` for every partner import.
+
+    Module-level imports are evaluated when the module is first imported and
+    therefore shape the real import DAG; imports inside functions are deferred
+    (lazy) and are tracked separately so the two can be ratcheted apart.
+    """
+    with open(path, "r", encoding="utf-8", errors="replace") as f:
+        tree = ast.parse(f.read())
+    module_level_nodes = {id(node) for node in tree.body}
+    details: list[tuple[str, int, bool]] = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for a in node.names:
+                if a.name.split(".")[0] == "partner":
+                    details.append((a.name, node.lineno, id(node) in module_level_nodes))
+        elif isinstance(node, ast.ImportFrom):
+            if node.level:
+                base = mod.split(".") if is_pkg else mod.split(".")[:-1]
+                keep = base[: max(0, len(base) - (node.level - 1))]
+                tail = (node.module or "").split(".") if node.module else []
+                target = ".".join(keep + tail)
+            elif node.module and node.module.split(".")[0] == "partner":
+                target = node.module
+            else:
+                continue
+            if target.startswith("partner"):
+                details.append((target, node.lineno, id(node) in module_level_nodes))
+    return details
+
+
 def package_of(mod: str) -> str:
     parts = mod.split(".")
     return parts[1] if len(parts) >= 2 else "(root)"
@@ -110,12 +141,14 @@ def main(argv: list[str]) -> int:
         mod = module_name(path)
         try:
             deps = imports_of(path, mod, is_pkg)
+            details = import_details(path, mod, is_pkg)
         except Exception as exc:  # noqa: BLE001
             parse_errors.append((mod, str(exc)))
             continue
         with open(path, "r", encoding="utf-8", errors="replace") as f:
             lines = f.read().count("\n") + 1
-        modules[mod] = {"pkg": package_of(mod), "deps": deps, "lines": lines}
+        modules[mod] = {"pkg": package_of(mod), "deps": deps, "lines": lines,
+                        "import_details": details}
 
     unmapped = sorted({m["pkg"] for m in modules.values() if m["pkg"] not in package_layer and m["pkg"] not in legacy})
     edges: Counter = Counter()
@@ -140,6 +173,23 @@ def main(argv: list[str]) -> int:
             violations[(src, dst)] += n
 
     kernel_upward = sum(n for (src, _dst), n in violations.items() if package_layer.get(src) == "kernel")
+    kernel_upward_module_level = 0
+    kernel_upward_deferred = 0
+    for mod, info in modules.items():
+        if package_layer.get(info["pkg"]) != "kernel":
+            continue
+        for target, _lineno, is_module_level in info["import_details"]:
+            dpkg = package_of(target)
+            if dpkg == info["pkg"]:
+                continue
+            d_layer = package_layer.get(dpkg)
+            if d_layer is None:
+                continue
+            if layers_cfg["kernel"] < layers_cfg[d_layer]:
+                if is_module_level:
+                    kernel_upward_module_level += 1
+                else:
+                    kernel_upward_deferred += 1
     kernel_lines = sum(m["lines"] for m in modules.values() if package_layer.get(m["pkg"]) == "kernel")
     total_lines = sum(m["lines"] for m in modules.values())
     kernel_share = kernel_lines / total_lines if total_lines else 0.0
@@ -179,7 +229,11 @@ def main(argv: list[str]) -> int:
         "unmapped_packages": unmapped,
         "violations_total": sum(violations.values()),
         "kernel_upward": kernel_upward,
+        "kernel_upward_module_level": kernel_upward_module_level,
+        "kernel_upward_deferred": kernel_upward_deferred,
         "kernel_upward_budget": cfg.get("kernel_upward_budget"),
+        "kernel_upward_module_level_budget": cfg.get("kernel_upward_module_level_budget", 0),
+        "kernel_upward_deferred_budget": cfg.get("kernel_upward_deferred_budget"),
         "violations": [{"from": s, "to": d, "n": n} for (s, d), n in violations.most_common()],
         "legacy_edges_total": sum(legacy_edges.values()),
         "legacy_edges": [{"from": s, "to": d, "n": n} for (s, d), n in legacy_edges.most_common(30)],
@@ -199,6 +253,8 @@ def main(argv: list[str]) -> int:
         new_baseline = {
             "violations_total": result["violations_total"],
             "kernel_upward": kernel_upward,
+            "kernel_upward_module_level": kernel_upward_module_level,
+            "kernel_upward_deferred": kernel_upward_deferred,
             "violations": {f"{v['from']}->{v['to']}": v["n"] for v in result["violations"]},
             "legacy_edges_total": result["legacy_edges_total"],
             "kernel_share": result["kernel_share"],
@@ -206,8 +262,9 @@ def main(argv: list[str]) -> int:
         if update:
             with open(BASELINE_PATH, "w", encoding="utf-8") as f:
                 json.dump(new_baseline, f, ensure_ascii=False, indent=2, sort_keys=True)
-            print("baseline updated: violations=%s kernel_upward=%s legacy=%s kernel_share=%s"
-                  % (new_baseline["violations_total"], kernel_upward, new_baseline["legacy_edges_total"], new_baseline["kernel_share"]))
+            print("baseline updated: violations=%s kernel_upward=%s (module-level=%s deferred=%s) legacy=%s kernel_share=%s"
+                  % (new_baseline["violations_total"], kernel_upward, kernel_upward_module_level,
+                     kernel_upward_deferred, new_baseline["legacy_edges_total"], new_baseline["kernel_share"]))
     else:
         base_by_edge = baseline.get("violations", {})
         regressions = []
@@ -222,6 +279,15 @@ def main(argv: list[str]) -> int:
         if kernel_budget is not None and kernel_upward > int(kernel_budget):
             errors.append("kernel upward imports %s over budget %s (Phase 1 must ratchet down)"
                           % (kernel_upward, kernel_budget))
+        module_budget = cfg.get("kernel_upward_module_level_budget", 0)
+        if kernel_upward_module_level > int(module_budget):
+            errors.append("kernel module-level upward imports %s over budget %s (must be zero: the "
+                          "imported DAG itself is wrong, use lazy imports or dependency inversion)"
+                          % (kernel_upward_module_level, module_budget))
+        deferred_budget = cfg.get("kernel_upward_deferred_budget")
+        if deferred_budget is not None and kernel_upward_deferred > int(deferred_budget):
+            errors.append("kernel deferred (lazy) upward imports %s over budget %s (Phase 1 ratchet)"
+                          % (kernel_upward_deferred, deferred_budget))
         if "kernel_upward" in baseline and kernel_upward > baseline.get("kernel_upward", 0):
             errors.append("kernel upward imports increased: %s -> %s"
                           % (baseline.get("kernel_upward", 0), kernel_upward))
@@ -243,7 +309,11 @@ def main(argv: list[str]) -> int:
         print(f"modules={result['modules']} lines={result['lines']}")
         print(f"kernel: {kernel_lines} lines ({kernel_share*100:.1f}%, budget {budget*100:.0f}%)")
         print(f"upward violations: {result['violations_total']} (baseline {baseline.get('violations_total', 'n/a')})")
-        print(f"kernel upward: {result['kernel_upward']} (budget {result['kernel_upward_budget']})")
+        print(f"kernel upward: {result['kernel_upward']} (budget {result['kernel_upward_budget']}); "
+              f"module-level {result['kernel_upward_module_level']} "
+              f"(budget {result['kernel_upward_module_level_budget']}), "
+              f"deferred {result['kernel_upward_deferred']} "
+              f"(budget {result['kernel_upward_deferred_budget']})")
         for v in result["violations"][:20]:
             print(f"  - {v['from']} -> {v['to']} ({v['n']})")
         print(f"legacy edges: {result['legacy_edges_total']} (baseline {baseline.get('legacy_edges_total', 'n/a')})")

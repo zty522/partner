@@ -1,12 +1,15 @@
 """Typed projections of actual request-chain terminals; never schedules work."""
 from pathlib import Path
 import json
-from partner.governance.models import IterationReceipt, NextAction
 from partner.runtime.action_execution import write_json
 from partner.event_fabric import EventLedger
 
 
 def write_request_receipts(workspace, root_event_id):
+    # Lazy import: governance is a product-layer provider; this runtime module
+    # (kernel layer) must not import it at module load time.
+    from partner.governance.models import IterationReceipt, NextAction
+
     if not root_event_id: return
     root=Path(workspace)
     try:

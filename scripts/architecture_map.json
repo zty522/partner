@@ -10,7 +10,9 @@
     "web": 5
   },
   "kernel_share_budget": 0.2,
-  "kernel_upward_budget": 39,
+  "kernel_upward_budget": 37,
+  "kernel_upward_module_level_budget": 0,
+  "kernel_upward_deferred_budget": 45,
   "packages": {
     "kernel": [
       "(root)",
