@@ -505,7 +505,7 @@
 ### 2026-08-22 第十七轮（minimax 切换 + 登录墙等待决策 v2）
 
 **模型切换（minimax）**：
-- api.json minimax 条目存在（base_url=api.minimax.chat, model=MiniMax-M3, key=sk-cp-...）
+- api.json minimax 条目存在（base_url=api.minimax.chat, model=MiniMax-M3, key=<redacted>）
 - direct_api.py 改回 minimax primary（deepseek fallback）
 - **连通性验证**：api_calls.jsonl 8/8 全用 MiniMax-M3 status=ok
 
