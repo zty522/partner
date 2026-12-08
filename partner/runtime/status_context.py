@@ -15,8 +15,8 @@ def runtime_status(ctx, params):
     except (OSError, ValueError):
         pass
     rows = []
-    from partner.index.resource_catalog import job_records, ResourceCatalog
-    for job in job_records(root, project_id=project if project else None, limit=50):
+    from partner.kernel import storage as _storage
+    for job in _storage.job_records(root, project_id=project if project else None, limit=50):
         # project/instance 过滤只在有明确值时生效：chat_context 的 stub ctx 无
         # project_id（"现在在做什么"这类状态查询），若此处硬比 project 会过滤掉
         # 全部任务，导致 LLM 回答"空闲"——不诚实。

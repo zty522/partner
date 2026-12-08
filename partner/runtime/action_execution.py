@@ -27,8 +27,8 @@ def write_json(path: Path, value: dict) -> None:
         out.flush()
         os.fsync(out.fileno())
     tmp.replace(path)
-    from partner.index.resource_catalog import register_runtime
-    register_runtime(path, value)
+    from partner.kernel import storage as _storage
+    _storage.register_runtime(path, value)
 
 
 def _business_data_checks(checks: list[dict]) -> list[dict]:

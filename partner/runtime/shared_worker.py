@@ -78,8 +78,8 @@ async def _run_bounded(*, workspace: Path, root_job_id: str, instance_id: str,
     stop_reason: list[str] = []
 
     async def watchdog() -> None:
-        from partner.index.job_repository import init as _init_jobs
-        repo = _init_jobs(workspace)
+        from partner.kernel import storage as _storage
+        repo = _storage.job_repository(workspace)
         while not worker._stopping:
             await asyncio.sleep(1.0)
             if deadline_seconds and (_time.time() - started) > deadline_seconds:
