@@ -1,0 +1,37 @@
+{
+  "name": "tool_registry",
+  "version": "1.0.0",
+  "kind": "tool",
+  "summary": "工具注册表能力组件：暴露内置工具的 schema、副作用与审批要求，供自进化读取工具契约。",
+  "api_version": 1,
+  "entrypoint": "component.py:build",
+  "docs": "README.md",
+  "provides": {
+    "tools": "registry@1"
+  },
+  "requires": {},
+  "inputs": {
+    "type": "object",
+    "properties": {
+      "name": {
+        "type": "string"
+      }
+    }
+  },
+  "outputs": {
+    "type": "object",
+    "properties": {
+      "tools": {
+        "type": "array"
+      }
+    }
+  },
+  "emits": [],
+  "tags": [
+    "tool",
+    "registry",
+    "capability"
+  ],
+  "owner": "partner",
+  "enabled": true
+}

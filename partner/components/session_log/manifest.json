@@ -1,0 +1,39 @@
+{
+  "name": "session_log",
+  "version": "1.0.0",
+  "kind": "storage",
+  "summary": "会话日志能力组件：创建/追加/读取 append-only 会话事件，并暴露聊天气泡投影。",
+  "api_version": 1,
+  "entrypoint": "component.py:build",
+  "docs": "README.md",
+  "provides": {
+    "session": "log@1"
+  },
+  "requires": {},
+  "inputs": {
+    "type": "object",
+    "properties": {
+      "session_id": {
+        "type": "string"
+      }
+    }
+  },
+  "outputs": {
+    "type": "object",
+    "properties": {
+      "events": {
+        "type": "array"
+      }
+    }
+  },
+  "emits": [
+    "session/appended"
+  ],
+  "tags": [
+    "session",
+    "log",
+    "capability"
+  ],
+  "owner": "partner",
+  "enabled": true
+}

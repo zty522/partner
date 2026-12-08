@@ -1,0 +1,37 @@
+{
+  "name": "event_catalog",
+  "version": "1.0.0",
+  "kind": "capability",
+  "summary": "事件目录能力组件：暴露 Event catalog 的版本、事件名与单个事件定义，供自进化读取事件契约。",
+  "api_version": 1,
+  "entrypoint": "component.py:build",
+  "docs": "README.md",
+  "provides": {
+    "events": "catalog@1"
+  },
+  "requires": {},
+  "inputs": {
+    "type": "object",
+    "properties": {
+      "name": {
+        "type": "string"
+      }
+    }
+  },
+  "outputs": {
+    "type": "object",
+    "properties": {
+      "events": {
+        "type": "array"
+      }
+    }
+  },
+  "emits": [],
+  "tags": [
+    "events",
+    "catalog",
+    "capability"
+  ],
+  "owner": "partner",
+  "enabled": true
+}

@@ -1,0 +1,37 @@
+{
+  "name": "flow_registry",
+  "version": "1.0.0",
+  "kind": "flow",
+  "summary": "Flow 注册表能力组件：列出全部 Event Flow 及其版本、节点数与依赖，供自进化读取编排结构。",
+  "api_version": 1,
+  "entrypoint": "component.py:build",
+  "docs": "README.md",
+  "provides": {
+    "flows": "registry@1"
+  },
+  "requires": {},
+  "inputs": {
+    "type": "object",
+    "properties": {
+      "name": {
+        "type": "string"
+      }
+    }
+  },
+  "outputs": {
+    "type": "object",
+    "properties": {
+      "flows": {
+        "type": "array"
+      }
+    }
+  },
+  "emits": [],
+  "tags": [
+    "flow",
+    "registry",
+    "capability"
+  ],
+  "owner": "partner",
+  "enabled": true
+}
