@@ -108,6 +108,27 @@ export interface TurnResult {
   model?: string;
 }
 
+// One pending tool-call approval (POST /api/agent/turn blocks on these while a
+// write/execute tool needs a human decision on this page).
+export interface ApprovalRecord {
+  approval_id: string;
+  tool: string;
+  call_id?: string | null;
+  turn_id?: string | null;
+  arguments?: Record<string, unknown>;
+  preview?: string;
+  created_at: number;
+  expires_at: number;
+  timeout_seconds?: number;
+  status: "pending" | "approved" | "denied" | "expired" | string;
+  decided_at?: number | null;
+}
+
+export interface ApprovalList {
+  approvals: ApprovalRecord[];
+  server_time: number;
+}
+
 export interface WorkResult {
   job_id: string;
   status: string;
@@ -184,5 +205,23 @@ export const api = {
   },
   workResult(jobId: string): Promise<WorkResult> {
     return request("/api/work/" + encodeURIComponent(jobId) + "/result");
+  },
+  // Pending tool-call approvals; GET frequency is driven by pages/Chat.tsx.
+  listApprovals(): Promise<ApprovalList> {
+    return request("/api/agent/approvals");
+  },
+  approval(approvalId: string): Promise<ApprovalRecord> {
+    return request("/api/agent/approvals/" + encodeURIComponent(approvalId));
+  },
+  decideApproval(
+    approvalId: string,
+    allow: boolean,
+    csrf: string,
+  ): Promise<ApprovalRecord> {
+    return request("/api/agent/approvals/" + encodeURIComponent(approvalId), {
+      method: "POST",
+      headers: { "X-CSRF": csrf },
+      body: JSON.stringify({ allow }),
+    });
   },
 };
