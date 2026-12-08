@@ -27,7 +27,8 @@
       "messaging",
       "sandbox",
       "ollama_pool",
-      "components"
+      "components",
+      "orchestration"
     ],
     "domain": [
       "domain",
