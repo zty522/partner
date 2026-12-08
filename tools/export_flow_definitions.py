@@ -31,9 +31,9 @@ SCHEMA_VERSION = 1
 
 def snapshot() -> tuple[dict[str, dict], dict[str, str]]:
     """Return ``(files, active)`` where ``files`` is name -> definition dict."""
-    from partner.event_flows.registry import _builder_registry
+    from partner.event_flows.builders import builder_registry
 
-    registry = _builder_registry()
+    registry = builder_registry()
     files: dict[str, dict] = {}
     active: dict[str, str] = {}
     for name in registry.names():
