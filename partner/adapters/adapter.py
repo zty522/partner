@@ -3804,20 +3804,14 @@ def create_adapter(backend: str, workspace_path: str, model: Optional[str] = Non
         "direct": DirectAdapter,
     }
     
-    # Try to import optional adapters
+    # Optional third-party adapters are registered by the composition root:
+    # adapters must not import the agents/other_adapters packages directly
+    # (that would create an adapters <-> agents package cycle).
     try:
-        from ..agents.openclaw_adapter import OpenClawAdapter
-        adapters["openclaw"] = OpenClawAdapter
-    except ImportError:
-        pass
-    
-    try:
-        from ..other_adapters import AutoGPTAdapter, OpenHandsAdapter, CrewAIAdapter, GptmeAdapter
-        adapters["autogpt"] = AutoGPTAdapter
-        adapters["openhands"] = OpenHandsAdapter
-        adapters["crewai"] = CrewAIAdapter
-        adapters["gptme"] = GptmeAdapter
-    except ImportError:
+        from partner.kernel import ports as _kernel_ports
+
+        adapters.update(_kernel_ports.optional_adapters())
+    except Exception:  # noqa: BLE001 - optional capability
         pass
     
     adapter_class = adapters.get(backend, DirectAdapter)

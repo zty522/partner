@@ -8,7 +8,6 @@ import asyncio
 import json
 import time
 
-from partner.application import PartnerApplicationService
 
 
 @dataclass(frozen=True)
@@ -30,7 +29,9 @@ class PartnerBenchmarkWrapper:
 
     def __init__(self, workspace: str | Path):
         self.workspace = Path(workspace).expanduser().resolve()
-        self.service = PartnerApplicationService(self.workspace)
+        from partner.kernel import ports as _kernel_ports
+
+        self.service = _kernel_ports.application_service(self.workspace)
 
     def submit(self, *, protocol_id: str, request: str, instance_id: str,
                project_id: str, inputs: Mapping[str, Any],

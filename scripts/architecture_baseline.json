@@ -1,9 +1,11 @@
 {
-  "kernel_share": 0.1214,
+  "import_time_cycles": 0,
+  "kernel_share": 0.1216,
   "kernel_upward": 0,
   "kernel_upward_deferred": 0,
   "kernel_upward_module_level": 0,
-  "legacy_edges_total": 65,
+  "legacy_edges_total": 63,
+  "package_cycles": 3,
   "violations": {},
   "violations_total": 0
 }

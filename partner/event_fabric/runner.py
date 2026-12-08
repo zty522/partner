@@ -95,8 +95,9 @@ class EventFlowRunner:
                 payload={"flow_node": True, "definition_version": definition.version},
             )
         params["event_id"] = event.event_id
-        from partner.runtime.event_run_log import EventRunLog
-        trace = EventRunLog(self.ledger.root, state.task_id)
+        from partner.kernel import ports as _kernel_ports
+
+        trace = _kernel_ports.event_run_log(self.ledger.root, state.task_id)
         def write_trace(method: str, **values: Any) -> None:
             try:
                 getattr(trace, method)(**values)

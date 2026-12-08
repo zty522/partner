@@ -21,8 +21,41 @@ from partner.kernel import ports, storage
 _INSTALLED = False
 
 
+def _optional_adapters() -> "dict[str, Any]":
+    """Discover optional third-party adapters; never imported by adapters themselves."""
+    out: dict[str, Any] = {}
+    try:
+        from partner.agents.openclaw_adapter import OpenClawAdapter
+
+        out["openclaw"] = OpenClawAdapter
+    except ImportError:
+        pass
+    try:
+        from partner.other_adapters import (
+            AutoGPTAdapter,
+            CrewAIAdapter,
+            GptmeAdapter,
+            OpenHandsAdapter,
+        )
+
+        out.update({"autogpt": AutoGPTAdapter, "openhands": OpenHandsAdapter,
+                    "crewai": CrewAIAdapter, "gptme": GptmeAdapter})
+    except ImportError:
+        pass
+    return out
+
+
+def _benchmark_acceptance(*args: Any, **kwargs: Any) -> Any:
+    """Lazy wrapper: benchmark is a legacy capability, import it on call only."""
+    from partner.benchmark.run_acceptance import evaluate_run
+
+    return evaluate_run(*args, **kwargs)
+
+
 def _providers() -> "dict[str, Any]":
     from partner.adapters import direct_api
+    from partner.events import _llm as _events_llm_utils
+    from partner.events import interaction as _events_interaction
     from partner.adapters.adapter import DirectAdapter, create_adapter
     from partner.application.service import PartnerApplicationService
     from partner.application.submit_client import SubmitPayload, submit
@@ -39,7 +72,19 @@ def _providers() -> "dict[str, Any]":
     )
     from partner.evolution.single_step_foresight import resolve_foresight
     from partner.governance.candidate_skills import load_candidate_skills
-    from partner.governance.models import IterationReceipt, NextAction
+    from partner.governance.evolution_events import append_evolution_event
+    from partner.governance.maturity_gates import assess_sprint24
+    from partner.governance.models import IterationReceipt, NextAction, now_iso
+    from partner.governance.storage import atomic_json, workspace_root
+    from partner.learn.bdk_ocamms_promotion_guard import (
+        _load_candidate,
+        bdk_ocamms_promotion_guard,
+    )
+    from partner.mind.decision_handoff import (
+        dispatch_to_decision_loop,
+        signals_count,
+    )
+    from partner.runtime.event_run_log import EventRunLog
     from partner.governance.scheduler import effective_max_active
     from partner.index import kernel_bridge
     from partner.memory.event_memory import MemoryProjector
@@ -90,6 +135,27 @@ def _providers() -> "dict[str, Any]":
             "resolve_foresight": resolve_foresight,
             "code_patch_helpers": (_apply_exact_unified_diff, _patch_paths),
         },
+        "events_interaction": {"module": _events_interaction},
+        "events_llm_utils": {"module": _events_llm_utils},
+        "run_log": {"cls": EventRunLog},
+        "governance_tools": {
+            "assess_sprint24": assess_sprint24,
+            "now_iso": now_iso,
+            "atomic_json": atomic_json,
+            "workspace_root": workspace_root,
+            "append_evolution_event": append_evolution_event,
+        },
+        "decision_handoff": {
+            "dispatch_to_decision_loop": dispatch_to_decision_loop,
+            "signals_count": signals_count,
+        },
+        "bdk_promotion_guard": {
+            "bdk_ocamms_promotion_guard": bdk_ocamms_promotion_guard,
+            "_load_candidate": _load_candidate,
+        },
+        "api_config": {"resolve": direct_api._resolve_api_json},  # type: ignore[attr-defined]
+        "optional_adapters": _optional_adapters(),
+        "benchmark": {"evaluate_run": _benchmark_acceptance},
         "_storage": dict(kernel_bridge.PROVIDERS),
     }
 

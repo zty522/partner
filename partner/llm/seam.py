@@ -235,9 +235,9 @@ def resolve_config(workspace: str = "", provider: str = "") -> Dict[str, Any]:
     由调用方决定报错还是走默认。
     """
 
-    from partner.adapters import direct_api
+    from partner.kernel import ports as _kernel_ports
 
-    cfg = direct_api._resolve_api_json(provider or "")  # type: ignore[attr-defined]
+    cfg = _kernel_ports.api_config_resolver()(provider or "")
     base_url = str(cfg.get("base_url") or cfg.get("url") or "")
     api_key = str(cfg.get("api_key") or cfg.get("key") or "")
     model = str(cfg.get("model") or cfg.get("default_model") or "")

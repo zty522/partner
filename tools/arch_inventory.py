@@ -43,10 +43,12 @@ def subpackage_of(mod):
     return "(root)"
 
 
-def resolve_relative(mod, level, node_module):
-    base = mod.split(".")
-    # module 'partner.a.b.x', level=1 -> drop last component (module itself)
-    keep = base[: len(base) - level]
+def resolve_relative(mod, level, node_module, is_pkg=False):
+    # Same rule as scripts/check_architecture.py: for a package
+    # __init__.py, level=1 means the package itself; for a regular
+    # module it means the containing package.
+    base = mod.split(".") if is_pkg else mod.split(".")[:-1]
+    keep = base[: max(0, len(base) - (level - 1))]
     if node_module:
         keep += node_module.split(".")
     return ".".join(keep)
@@ -71,6 +73,7 @@ def main():
         except Exception as exc:  # noqa: BLE001
             parse_errors.append({"path": os.path.relpath(path, ROOT), "error": str(exc)})
             continue
+        is_pkg = os.path.basename(path) == "__init__.py"
         imports = set()
         for node in ast.walk(tree):
             if isinstance(node, ast.Import):
@@ -79,7 +82,7 @@ def main():
                         imports.add(a.name)
             elif isinstance(node, ast.ImportFrom):
                 if node.level:
-                    target = resolve_relative(mod, node.level, node.module or "")
+                    target = resolve_relative(mod, node.level, node.module or "", is_pkg)
                 elif node.module and node.module.split(".")[0] == "partner":
                     target = node.module
                 else:

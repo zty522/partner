@@ -200,7 +200,11 @@ def _run_artifact_identity(arm: str, inputs: Mapping[str, Any], output_dir: Path
 
 def _run_multi_source_synthesis(ctx: Any, arm: str, inputs: Mapping[str, Any]) -> dict[str, Any]:
     """Use two or more frozen sources to make one typed downstream decision."""
-    from partner.events._llm import call_model, json_object
+    from partner.kernel import ports as _kernel_ports
+
+    _llm_utils = _kernel_ports.events_llm_utils()
+    call_model = _llm_utils.call_model
+    json_object = _llm_utils.json_object
     paths = [Path(str(value)).expanduser().resolve() for value in inputs.get("source_paths") or []]
     if len(paths) < 2 or any(not path.is_file() for path in paths):
         raise FileNotFoundError("multi-source synthesis requires at least two existing sources")
@@ -237,7 +241,11 @@ def _run_multi_source_synthesis(ctx: Any, arm: str, inputs: Mapping[str, Any]) -
 
 def _run_structured_memory(ctx: Any, arm: str, inputs: Mapping[str, Any],
                            longitudinal_state: Mapping[str, Any]) -> dict[str, Any]:
-    from partner.events._llm import call_model, json_object
+    from partner.kernel import ports as _kernel_ports
+
+    _llm_utils = _kernel_ports.events_llm_utils()
+    call_model = _llm_utils.call_model
+    json_object = _llm_utils.json_object
     memory_ref = str(inputs.get("memory_ref") or "")
     memories = {str(row.get("memory_id") or ""): row
                 for row in longitudinal_state.get("memories") or []}
@@ -262,7 +270,11 @@ def _run_structured_memory(ctx: Any, arm: str, inputs: Mapping[str, Any],
 
 def _run_learning(ctx: Any, arm: str, inputs: Mapping[str, Any],
                   longitudinal_state: Mapping[str, Any]) -> dict[str, Any]:
-    from partner.events._llm import call_model, json_object
+    from partner.kernel import ports as _kernel_ports
+
+    _llm_utils = _kernel_ports.events_llm_utils()
+    call_model = _llm_utils.call_model
+    json_object = _llm_utils.json_object
     source = Path(str(inputs.get("source_path") or "")).expanduser().resolve()
     if not source.is_file():
         raise FileNotFoundError("real learning executor requires source_path")
@@ -306,7 +318,11 @@ def _run_learning(ctx: Any, arm: str, inputs: Mapping[str, Any],
 
 def _run_memory_qa(ctx: Any, arm: str, inputs: Mapping[str, Any],
                    longitudinal_state: Mapping[str, Any]) -> dict[str, Any]:
-    from partner.events._llm import call_model, json_object
+    from partner.kernel import ports as _kernel_ports
+
+    _llm_utils = _kernel_ports.events_llm_utils()
+    call_model = _llm_utils.call_model
+    json_object = _llm_utils.json_object
     memory_ref = str(inputs.get("memory_ref") or "")
     memories = {str(row.get("memory_id") or ""): row
                 for row in longitudinal_state.get("memories") or []}

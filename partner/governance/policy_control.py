@@ -279,9 +279,9 @@ def evaluate_canaries(workspace: str, *, dry_run: bool = False) -> dict[str, Any
         enforce_bdk = False
         if candidate_id and os.environ.get("PARTNER_BDK_OCAMMS_ENFORCE") == "1":
             try:
-                from partner.learn.bdk_ocamms_promotion_guard import (
-                    _load_candidate,
-                )
+                from partner.kernel import ports as _kernel_ports
+
+                _load_candidate = _kernel_ports.bdk_promotion_guard()["_load_candidate"]
                 cand = _load_candidate(workspace, candidate_id)
                 if cand is not None:
                     intervention = cand.get("intervention") or {}

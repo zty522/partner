@@ -865,10 +865,13 @@ class PartnerApplicationService:
         # 1. Intent flow: observe -> counter_read -> synthesize (LLM-driven).
         #    No regex / no hardcoded route / no hardcoded project_id.
         # ---------------------------------------------------------------
-        from partner.events.interaction import (
-            intent_observe, intent_counter_read, intent_synthesize,
-            direct_answer as direct_answer_event,
-        )
+        from partner.kernel import ports as _kernel_ports
+
+        _interaction = _kernel_ports.events_interaction()
+        intent_observe = _interaction.intent_observe
+        intent_counter_read = _interaction.intent_counter_read
+        intent_synthesize = _interaction.intent_synthesize
+        direct_answer_event = _interaction.direct_answer
         from partner.projects.dynamic_project_registry import DynamicProjectRegistry
         from partner.runtime.status_context import runtime_status
 
