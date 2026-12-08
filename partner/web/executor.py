@@ -64,27 +64,42 @@ def resolve_worker_count(workspace: Path | str, override: int | None = None) -> 
 
 
 
-STALE_RUNNING_ERROR = ("interrupted: the web console restarted while this job was running, "
-                       "so no worker is executing it")
+STALE_RUNNING_ERROR = "interrupted: worker lost"
+# A running job whose lease has not been renewed for this long is considered
+# abandoned (workers renew every 60s while they are alive).
+LEASE_STALE_GRACE_SECONDS = 90.0
 
 
-def recover_orphaned_jobs(workspace: Path | str) -> int:
-    """Finalize jobs a previous web process left in ``running``.
+def _stale_running_where(lease_grace_seconds: float) -> tuple[str, list[Any]]:
+    cutoff = time.time() - max(0.0, float(lease_grace_seconds))
+    where = ("status = 'running' AND (lease_owner IS NULL OR lease_expiry IS NULL "
+             "OR lease_expiry < ?)")
+    return where, [cutoff]
 
-    In-process execution means a web restart abandons the job the worker was
-    executing.  The queue keeps that row in ``running`` with a lease nobody
-    renews, and workers only claim ``queued`` rows, so the console would show a
-    job that never finishes.  At startup we truthfully finalize those rows as
-    ``failed`` with an explicit reason instead of leaving a permanent ghost.
+
+def recover_stale_jobs(workspace: Path | str,
+                       lease_grace_seconds: float | None = None) -> int:
+    """Finalize ``running`` jobs whose worker/lease vanished.
+
+    A worker renews its lease every 60s; a job still ``running`` with an
+    expired (or missing) lease and no live owner has no chance of finishing,
+    because workers only claim ``queued`` rows.  At web startup we truthfully
+    mark those rows ``failed`` with ``STALE_RUNNING_ERROR`` instead of leaving
+    a forever-"running" ghost.  ``lease_grace_seconds`` widens the grace window
+    for setups whose workers renew less often; ``recover_orphaned_jobs`` keeps
+    the historical behavior of recovering every running row immediately.
     """
     from partner.index.job_repository import init as _init_jobs
     from partner.index.sqlite_base import get_connection
 
+    grace = LEASE_STALE_GRACE_SECONDS if lease_grace_seconds is None \
+        else float(lease_grace_seconds)
     root = Path(workspace).expanduser().resolve()
     repo = _init_jobs(root)
     conn = get_connection(repo.db_path)
+    where, params = _stale_running_where(grace)
     rows = conn.execute(
-        "SELECT job_id, lease_owner FROM jobs WHERE status = 'running'").fetchall()
+        f"SELECT job_id, lease_owner FROM jobs WHERE {where}", params).fetchall()
     if not rows:
         return 0
     import json as _json
@@ -96,14 +111,19 @@ def recover_orphaned_jobs(workspace: Path | str) -> int:
         try:
             conn.execute("BEGIN")
             cur = conn.execute(
-                """UPDATE jobs SET status = 'failed', error = ?, finished_at = ?,
+                f"""UPDATE jobs SET status = 'failed', error = ?, finished_at = ?,
                 updated_at = ?, lease_owner = NULL, lease_expiry = NULL
-                WHERE job_id = ? AND status = 'running'""",
-                (STALE_RUNNING_ERROR, now, now, job_id),
+                WHERE job_id = ? AND {where}""",
+                [STALE_RUNNING_ERROR, now, now, job_id, *params],
             )
+            conn.execute("COMMIT")
             if cur.rowcount == 0:
-                conn.execute("COMMIT")
                 continue
+        except Exception:
+            conn.execute("ROLLBACK")
+            raise
+        try:
+            conn.execute("BEGIN")
             conn.execute(
                 """INSERT INTO job_history
                 (job_id, at, actor, kind, from_status, to_status, fencing_token, detail_json)
@@ -113,10 +133,10 @@ def recover_orphaned_jobs(workspace: Path | str) -> int:
                                           ensure_ascii=False, sort_keys=True)),
             )
             conn.execute("COMMIT")
-            recovered += 1
         except Exception:
             conn.execute("ROLLBACK")
             raise
+        recovered += 1
         projection = root / "state" / "application" / "jobs" / f"{job_id}.json"
         try:
             if projection.exists():
@@ -133,8 +153,13 @@ def recover_orphaned_jobs(workspace: Path | str) -> int:
             logger.warning("web executor: could not rewrite projection for %s",
                            job_id, exc_info=True)
     if recovered:
-        logger.warning("web executor: finalized %d orphaned running job(s)", recovered)
+        logger.warning("web executor: finalized %d stale running job(s)", recovered)
     return recovered
+
+
+def recover_orphaned_jobs(workspace: Path | str) -> int:
+    """Backwards-compatible alias: recover every running job (no lease grace)."""
+    return recover_stale_jobs(workspace, lease_grace_seconds=0.0)
 
 class WebExecutor:
     """Runs the shared Job queue inside the web process."""
@@ -164,9 +189,9 @@ class WebExecutor:
             self._started = True
         if self.worker_count > 0:
             try:
-                recover_orphaned_jobs(self.workspace)
+                recover_stale_jobs(self.workspace)
             except Exception:  # noqa: BLE001 - recovery must not block serving
-                logger.exception("web executor: orphan recovery failed")
+                logger.exception("web executor: stale job recovery failed")
         with self._lock:
             self._stopping.clear()
             for index in range(self.worker_count):
@@ -235,5 +260,7 @@ class WebExecutor:
             self._stopping.wait(self.restart_delay)
 
 
-__all__ = ["WebExecutor", "recover_orphaned_jobs", "resolve_worker_count", "DEFAULT_WORKER_COUNT",
+__all__ = ["WebExecutor", "recover_orphaned_jobs", "recover_stale_jobs",
+           "STALE_RUNNING_ERROR", "LEASE_STALE_GRACE_SECONDS",
+           "resolve_worker_count", "DEFAULT_WORKER_COUNT",
            "POLL_SECONDS", "RESTART_DELAY_SECONDS"]

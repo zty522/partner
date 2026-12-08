@@ -12,7 +12,15 @@ Storage format::
      "created_at": "<iso8601 utc>", "updated_at": "<iso8601 utc>",
      "messages": [{"message_id": "msg_...", "role": "user"|"assistant",
                    "text": "...", "ts": "<iso8601 utc>",
-                   "status": "done"|"thinking"|"error"}]}
+                   "status": "done"|"thinking"|"error",
+                   "extra": {"kind": "work", "job_id": "job_...",
+                             "steps": [{"ts": ..., "label": "执行",
+                                        "detail": "...", "status": "ok"}]}}]}
+
+Work bubbles are append-only: ``append_step`` only ever appends to
+``extra["steps"]`` (never rewrites ``text``), and ``extra["progress"]`` /
+``extra["elapsed_seconds"]`` are updated in place while the job runs.  The
+final ``text`` is written exactly once when the job reaches a terminal state.
 
 Writes are atomic (temp file + ``os.replace``) so a crash never leaves a
 half-written conversation behind.
@@ -35,6 +43,8 @@ SYSTEM_PROMPT = "你是 Partner 研究助手，直接、诚实地回答，不确
 MAX_REPLY_TOKENS = 2048
 MAX_HISTORY_MESSAGES = 40
 STALE_THINKING_SECONDS = 900.0
+WORK_STEP_LIMIT = 40
+WORK_STEP_DETAIL_LIMIT = 200
 CONVERSATION_ID_RE = re.compile(r"^conv_[0-9a-f]{12}$")
 
 _WRITE_LOCK = threading.RLock()
@@ -195,21 +205,79 @@ def get_conversation(workspace: Path | str, conversation_id: str) -> dict | None
         return conversation
 
 
+def _normalise_steps(raw: object) -> list[dict]:
+    steps: list[dict] = []
+    if not isinstance(raw, list):
+        return steps
+    for item in raw:
+        if not isinstance(item, dict):
+            continue
+        steps.append({
+            "ts": str(item.get("ts") or ""),
+            "label": str(item.get("label") or ""),
+            "detail": str(item.get("detail") or "")[:WORK_STEP_DETAIL_LIMIT],
+            "status": str(item.get("status") or "ok"),
+        })
+    return steps
+
+
+def _normalise_progress(raw: object) -> dict:
+    value = raw if isinstance(raw, dict) else {}
+    try:
+        completed = int(value.get("completed_events") or 0)
+    except (TypeError, ValueError):
+        completed = 0
+    return {
+        "current_event_id": str(value.get("current_event_id") or ""),
+        "completed_events": max(0, completed),
+        "status": str(value.get("status") or ""),
+    }
+
+
+def _normalise_extra(message: dict) -> dict:
+    """Stable shape for the bubble extra, tolerating legacy/partial records."""
+    raw = message.get("extra")
+    raw = raw if isinstance(raw, dict) else {}
+    elapsed = raw.get("elapsed_seconds")
+    if elapsed is None:
+        elapsed_value: float | None = None
+    else:
+        try:
+            elapsed_value = round(float(elapsed), 1)
+        except (TypeError, ValueError):
+            elapsed_value = None
+    artifacts = raw.get("artifacts")
+    return {
+        "kind": str(raw.get("kind") or ""),
+        "job_id": str(raw.get("job_id") or ""),
+        "model": str(raw.get("model") or ""),
+        "elapsed_seconds": elapsed_value,
+        "steps": _normalise_steps(raw.get("steps")),
+        "artifacts": [dict(item) for item in artifacts if isinstance(item, dict)]
+        if isinstance(artifacts, list) else [],
+        "progress": _normalise_progress(raw.get("progress")),
+    }
+
+
 def public_messages(conversation: dict) -> list[dict]:
     out = []
     for message in conversation.get("messages") or []:
+        extra = _normalise_extra(message)
         row = {
             "message_id": str(message.get("message_id") or ""),
             "role": "assistant" if message.get("role") == "assistant" else "user",
             "text": str(message.get("text") or ""),
             "ts": str(message.get("ts") or ""),
             "status": str(message.get("status") or "done"),
+            # Every message carries the bubble fields, so the UI can render old
+            # conversations written before the append-only step model existed.
+            "extra": extra,
         }
-        extra = message.get("extra")
-        if isinstance(extra, dict):
-            for key in ("kind", "job_id", "artifacts", "progress"):
-                if key in extra:
-                    row[key] = extra[key]
+        # Legacy top-level aliases kept for older frontend builds.
+        for key in ("kind", "job_id", "artifacts", "progress"):
+            value = extra.get(key)
+            if value:
+                row[key] = value
         out.append(row)
     return out
 
@@ -500,6 +568,90 @@ def update_message(*, workspace: Path | str, conversation_id: str,
     return public
 
 
+def _mutate_message(workspace: Path | str, conversation_id: str, message_id: str,
+                    mutator) -> dict | None:
+    """Read-modify-write one message atomically; returns its public row."""
+    if not valid_conversation_id(conversation_id):
+        return None
+    path = _conversation_path(workspace, conversation_id)
+    with _WRITE_LOCK:
+        conversation = _read(path)
+        if conversation is None:
+            return None
+        found = None
+        for message in conversation.get("messages") or []:
+            if message.get("message_id") == message_id:
+                found = message
+                break
+        if found is None:
+            return None
+        if mutator(found) is False:
+            return None
+        conversation["updated_at"] = _now()
+        _write(path, conversation)
+    return public_messages({"messages": [found]})[0]
+
+
+def append_step(*, workspace: Path | str, conversation_id: str, message_id: str,
+                label: str, detail: str, status: str = "ok",
+                event_id: str = "", limit: int = WORK_STEP_LIMIT) -> dict | None:
+    """Append one step to a work bubble.  Never touches ``text``.
+
+    ``event_id`` (optional) makes the append idempotent: an event that was
+    already turned into a step is skipped, so restarting the monitor after a
+    web restart does not duplicate steps.
+    """
+    seen_event = str(event_id or "")
+
+    def _mutate(message: dict) -> bool:
+        extra = dict(message.get("extra") or {})
+        steps = list(extra.get("steps") or []) if isinstance(extra.get("steps"), list) else []
+        if seen_event:
+            for existing in steps:
+                if isinstance(existing, dict) and \
+                        str(existing.get("event_id") or "") == seen_event:
+                    return False
+        step = {
+            "ts": _now(),
+            "label": str(label or "")[:24],
+            "detail": str(detail or "")[:WORK_STEP_DETAIL_LIMIT],
+            "status": str(status or "ok"),
+        }
+        if seen_event:
+            step["event_id"] = seen_event
+        steps.append(step)
+        if limit and len(steps) > int(limit):
+            steps = steps[-int(limit):]
+        extra["steps"] = steps
+        message["extra"] = extra
+        return True
+
+    return _mutate_message(workspace, conversation_id, message_id, _mutate)
+
+
+def update_work_progress(*, workspace: Path | str, conversation_id: str,
+                         message_id: str, progress: dict | None = None,
+                         elapsed_seconds: float | None = None) -> dict | None:
+    """Update progress/elapsed on a work bubble in place (text untouched)."""
+
+    def _mutate(message: dict) -> bool:
+        extra = dict(message.get("extra") or {})
+        if isinstance(progress, dict) and progress:
+            merged = dict(extra.get("progress") or {})
+            merged.update({key: value for key, value in progress.items()
+                           if value is not None})
+            extra["progress"] = merged
+        if elapsed_seconds is not None:
+            try:
+                extra["elapsed_seconds"] = round(float(elapsed_seconds), 1)
+            except (TypeError, ValueError):
+                pass
+        message["extra"] = extra
+        return True
+
+    return _mutate_message(workspace, conversation_id, message_id, _mutate)
+
+
 def find_message(workspace: Path | str, conversation_id: str,
                  message_id: str) -> dict | None:
     if not valid_conversation_id(conversation_id):
@@ -530,6 +682,7 @@ __all__ = [
     "new_conversation_id", "valid_conversation_id", "get_conversation",
     "list_conversations", "post_message", "public_conversation",
     "public_messages", "append_exchange", "update_message", "find_message",
+    "append_step", "update_work_progress", "WORK_STEP_LIMIT",
     "set_work_starter", "is_work_marker",
     "join_active_replies", "has_active_reply", "conversations_root",
 ]

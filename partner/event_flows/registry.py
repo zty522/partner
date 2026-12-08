@@ -86,9 +86,8 @@ def build_flow_registry(workspace: str | None = None) -> EventFlowRegistry:
     from .benchmark import DEFINITIONS as benchmark_definitions
     for definition in benchmark_definitions:
         registry.register(definition)
-    from .loop_bench import DEFINITIONS as loop_bench_definitions
-    for definition in loop_bench_definitions:
-        registry.register(definition)
+    # partner_loop_bench_subject 已删除（全仓零引用）：checkpoint/candidate 事件保留，
+    # 但注册表不再暴露这个死 flow。
     from .v4_benchmark import DEFINITIONS as v4_benchmark_definitions
     for definition in v4_benchmark_definitions:
         registry.register(definition)

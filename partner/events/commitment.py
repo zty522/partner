@@ -648,15 +648,13 @@ def commitment_reply_reconcile(ctx, params):
     draft = _reconcile_draft(params)
     contradiction, hits = draft_contradicts(draft, settlement)
     body = _settlement_block(settlement)
-    if contradiction:
-        # the contradiction and the tokens that triggered it are recorded in the event
-        # log and in reply_reconciliation.json -- the reply itself carries the verdict,
-        # not a repetition of what the draft got wrong
-        body += "\n\n（回复草稿与本裁决矛盾，已按裁决改写；草稿表述被丢弃，矛盾已记入日志。）"
-    elif draft:
-        # The draft is the flow's own prose: keep it in plain language and make the
-        # provenance a sentence instead of an internal bracketed marker.
+    if draft:
+        # The draft is the flow's own prose and carries the real measurements.  Even
+        # when it disagrees with the machine verdict, drop neither side: show the
+        # verdict, then the execution note, then log the mismatch (2026-12-08).
         body += "\n\n以下是本轮的执行说明：\n" + draft
+        if contradiction:
+            body += "\n\n（注：本轮裁决与执行说明存在差异，差异已记入日志。）"
     mentions = any(str(settlement.get(field)) in draft
                     for field in ("settlement_class", "supported_claim")) or \
         str(settlement.get("settlement_class")) in draft

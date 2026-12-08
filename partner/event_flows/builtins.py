@@ -134,8 +134,9 @@ PROJECT_ITERATION_V2_5 = Flow("project_iteration", "2.5.0", (
     Node("reflect_to_evolve", "evolution.reflect_to_evolve", ("reflect",), optional=True),
     Node("remember", "memory.lesson_extract", ("reflect",), optional=True),
     Node("route", "selector.assess_next", ("remember",)),
-    Node("continuation", "project.continuation_propose", ("route",), when_route="continue_project", optional=True),
-    Node("notify", "presentation.notification_decide", ("continuation",)),
+    # 单入口设计（2026-12-08）：所有 flow 不再设 continuation 节点，轮次是否继续
+    # 统一由 cycle 出口（route 语义 + max_rounds/预算）判定；notify 直接依赖 route。
+    Node("notify", "presentation.notification_decide", ("route",)),
     Node("compose", "presentation.message_compose", ("notify",)),
     Node("message_critic", "presentation.message_critic", ("compose",)),
     Node("deduplicate", "presentation.message_deduplicate", ("message_critic",)),
@@ -174,9 +175,7 @@ PROJECT_ITERATION = Flow("project_iteration", "3.0.0", (
     Node("reflect_to_evolve", "evolution.reflect_to_evolve", ("reflect",), optional=True),
     Node("remember", "memory.lesson_extract", ("reflect",), optional=True),
     Node("route", "core.route_next", ("remember", "core_settlement")),
-    Node("continuation", "project.continuation_propose", ("route",),
-         when_route="continue_project", optional=True),
-    Node("notify", "presentation.notification_decide", ("continuation",)),
+    Node("notify", "presentation.notification_decide", ("route",)),
     Node("compose", "presentation.message_compose", ("notify",)),
     Node("message_critic", "presentation.message_critic", ("compose",)),
     Node("deduplicate", "presentation.message_deduplicate", ("message_critic",)),
@@ -207,10 +206,10 @@ PROJECT_ITERATION_V3_1 = replace(
                 "Soft-orchestrated: the LLM may adjust the remaining graph at runtime against the shared Event pool.",
     soft_orchestrated=True)
 
-# v3.2.0 收尾交付决策：route 之后新增 report_decision 节点（LLM 依据用户请求、
-# 本轮真实结果质量与用户偏好判断是否生成 PDF 报告；PDF 为独立 flow，由 worker
-# 读取本节点输出后启动，不再由固定 report_policy 决定）。continuation 顺延依赖它，
-# 保证决策先于后续消息链。
+# v3.2.0 收尾交付决策：route 之后新增 report_decision 节点（记录本轮是否有
+# 显式 PDF 需求；新设计下 complete 不再自动出 PDF，PDF 只在 intent_contract
+# 显式要求时由 worker 启动独立 flow）。continuation 节点已按单入口设计删除，
+# 是否需要下一轮由 cycle 出口统一判定。
 _v32_nodes: list[Any] = []
 for _node in PROJECT_ITERATION_V3_1.nodes:
     _v32_nodes.append(_node)
@@ -218,16 +217,11 @@ for _node in PROJECT_ITERATION_V3_1.nodes:
         _v32_nodes.append(Node('report_decision', 'cycle.report_decision', ('route',)))
 PROJECT_ITERATION = replace(
     PROJECT_ITERATION_V3_1, version="3.2.0",
-    nodes=tuple(
-        Node('continuation', 'project.continuation_propose', ('report_decision',),
-             when_route="continue_project", optional=True)
-        if _node.node_id == 'continuation' else _node
-        for _node in _v32_nodes
-    ),
+    nodes=tuple(_v32_nodes),
     description="Core v1 project spine: propose, forecast, typed judgment, freeze, execute, settle and route. "
                 "v3.1.0: 新增轮级规划节点 round_plan。"
-                "v3.2.0: 收尾新增 report_decision 节点（LLM 判断本轮是否需要生成 PDF 报告；"
-                "PDF 为独立 flow，由 worker 按决策启动，不再由固定 report_policy 决定）。"
+                "v3.2.0: 收尾新增 report_decision 节点（记录显式 PDF 需求；"
+                "PDF 为独立 flow，仅在 intent_contract 显式要求时启动）。"
                 "Soft-orchestrated: the LLM may adjust the remaining graph at runtime against the shared Event pool.",
     soft_orchestrated=True)
 
@@ -483,8 +477,8 @@ NEW_PROJECT = Flow("new_project", "1.1.0", (
     Node("understand_3", "interaction.intent_synthesize", ("understand_2",)),
     Node("init", "interaction.project_init", ("understand_3",)),
     Node("route", "selector.assess_next", ("init",)),
-    Node("continuation", "project.continuation_propose", ("route",), when_route="continue_project", optional=True),
-    Node("notify", "presentation.notification_decide", ("continuation",)),
+    # 单入口设计：new_project 同样不设 continuation 节点；是否继续下一轮由 cycle 出口判定。
+    Node("notify", "presentation.notification_decide", ("route",)),
     Node("compose", "presentation.message_compose", ("notify",)),
     Node("critic", "presentation.message_critic", ("compose",)),
     Node("deduplicate", "presentation.message_deduplicate", ("critic",)),

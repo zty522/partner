@@ -86,38 +86,35 @@ def route(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
     next_candidates = []
     if sem.get("next_question"):
         next_candidates.append({"goal": str(sem["next_question"]), "source": "verified_reflection"})
-    # (2026-10-30 v2) 执行证据闭包：execute 已产出真实业务文件且 verify 通过时，
-    # 本轮科学目标已经执行到位，剩余工作只有交付物（图/PDF/报告），强制收敛到
-    # continue_project，覆盖 settlement trigger_evidence 中 LLM 对 epistemic_gap /
-    # external_evidence_can_resolve 的过度触发（实证：本地计算轮被误判
-    # ACTIVE_LEARNING，白开一轮外部检索 flow 拖长整轮）。执行证据优先于软布尔。
-    ex = outputs.get("execute") if isinstance(outputs.get("execute"), dict) else {}
-    ex_ok = bool(ex.get("ok")) or ex.get("status") == "completed"
-    ex_files = [f for f in (ex.get("files") or []) if isinstance(f, str)]
-    v = outputs.get("verify") if isinstance(outputs.get("verify"), dict) else {}
-    vs = v.get("semantic_output") if isinstance(v.get("semantic_output"), dict) else {}
-    if ex_ok and ex_files and (vs.get("verified") is not False):
-        return {"ok": True, "status": "completed",
-                "summary": "execute 已产出真实业务文件且核验通过，收敛到交付物路径",
-                "semantic_output": {"primary_route": "continue_project", "side_routes": [],
-                                    "reason": ("execute 已产出真实业务文件且核验未否定本轮目标；"
-                                               "剩余工作仅为生成图/PDF/报告交付物，外部检索无增益，"
-                                               "收敛到报告路径而非 active_learning（证据驱动确定性闭包）"),
-                                    "next_event_candidates": next_candidates},
-                "next_event_candidates": next_candidates}
-    if not raw:
-        return {"ok": True, "status": "completed", "summary": "missing trigger evidence; waiting",
-                "semantic_output": {"primary_route": "waiting", "side_routes": [],
-                                    "reason": "Core settlement supplied no trigger evidence",
-                                    "next_event_candidates": []}}
-    fields = TriggerEvidence.__dataclass_fields__
-    evidence = TriggerEvidence(**{name: bool(raw.get(name)) for name in fields})
-    decision = route_next(evidence)
-    return {"ok": True, "status": "completed", "summary": decision.reason,
-            "semantic_output": {"primary_route": decision.route.value, "side_routes": [],
-                                "reason": decision.reason,
+    # 单入口设计（2026-12-08）：route 输出只保留 continue / complete 两个语义值。
+    # 旧 policy 的四类触发合同（CONTINUE_PROJECT / SELF_EVOLUTION / ACTIVE_LEARNING
+    # / WAITING）仍作为证据解释保留在 legacy_route 里：凡有具体可执行下一步的
+    # （迭代、学习检索、机制修复）都映射为 continue，由下一轮 cycle 的 plan/flow
+    # 执行；没有可执行下一步的（WAITING）映射为 complete 结束本轮。
+    legacy = "waiting"
+    reason = "Core settlement supplied no trigger evidence"
+    if raw:
+        fields = TriggerEvidence.__dataclass_fields__
+        evidence = TriggerEvidence(**{name: bool(raw.get(name)) for name in fields})
+        decision = route_next(evidence)
+        legacy = decision.route.value
+        reason = decision.reason
+    canonical = _CANONICAL_ROUTE.get(str(legacy).upper(), "complete")
+    return {"ok": True, "status": "completed", "summary": reason,
+            "semantic_output": {"primary_route": canonical, "legacy_route": legacy,
+                                "side_routes": [], "reason": reason,
                                 "next_event_candidates": next_candidates},
             "next_event_candidates": next_candidates}
+
+
+_CANONICAL_ROUTE = {
+    "COMPLETE": "complete",
+    "CONTINUE_PROJECT": "continue",
+    "SELF_EVOLUTION": "continue",
+    "ACTIVE_LEARNING": "continue",
+    "WAITING": "complete",
+}
+
 
 
 DEFINITIONS = [
@@ -126,6 +123,6 @@ DEFINITIONS = [
                     commitment_freeze, produces_artifact=True),
     EventDefinition("core.settlement", "core", "依据真实执行和独立评价裁决冻结决策",
                     settlement, produces_artifact=True, reads_existing_artifact=True),
-    EventDefinition("core.route_next", "core", "按确定性触发合同选择迭代、主动学习或自进化",
+    EventDefinition("core.route_next", "core", "按确定性触发合同判定本轮是否结束（continue / complete）",
                     route),
 ]

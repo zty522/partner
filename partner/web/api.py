@@ -165,7 +165,9 @@ def register_api_routes(app: Any) -> None:
                 scope=str(body.get("scope") or ""),
                 execution_constraints=constraints,
                 attachments=body.get("attachments"),
-                report_policy=str(body.get("report_policy") or "milestone"),
+                # Report/PDF generation is opt-in only: the console must not
+                # attach the report flow to every submission automatically.
+                report_policy=str(body.get("report_policy") or "none"),
                 request_id=request_id,
                 subject_allowed_instances=sub.get("allowed_instances") or [],
                 subject_id=str(sub.get("subject_id") or ""),

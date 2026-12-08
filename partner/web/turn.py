@@ -1,4 +1,4 @@
-"""Auto-routed turns + work result bubbles for the single-page web console.
+"""Auto-routed turns + append-only work bubbles for the single-page web console.
 
 One user message in the chat page is answered directly when it is a question
 (``chat``) or promoted into a bounded work job when it needs multi-step
@@ -8,8 +8,13 @@ execution (``work``).  The decision is made by the chat model itself via
 * ``POST /api/turn`` accepts one message (callback installed into
   ``partner.web.chat``; the reply thread runs the router and, on
   ``WORK_REQUIRED``, starts a work job here).
-* a daemon monitor rewrites the assistant bubble with the real result summary
-  plus artifact download links, so the chat page is self-sufficient.
+* a daemon monitor *appends* progress steps to the assistant bubble (it never
+  rewrites the bubble text), so a work bubble is a flow-like trace: every step
+  (计划 / 路由 / 执行 / 验证 / 结算 / 完成) with its own timestamp survives.
+* when the job reaches a terminal status the bubble text is written exactly
+  once (summary + artifact download links) and a final step is appended.
+* ``recover_interrupted_turns`` runs at web startup: running bubbles are
+  finalized from the job's terminal state, or their monitor is resumed.
 * ``GET /api/models`` lists the models configured in ``config/api.json`` so the
   UI can offer a model picker now and grow later without frontend changes.
 * ``GET /api/work/<job_id>/result`` exposes the summary + artifacts.
@@ -29,6 +34,45 @@ from flask import abort, jsonify, request
 logger = logging.getLogger("partner.web.turn")
 
 TERMINAL_STATUSES = {"completed", "failed", "cancelled", "blocked", "expired"}
+# Append-only work bubbles: at most this many steps are kept, the final text is
+# capped so one bubble stays readable.
+WORK_STEP_LIMIT = 40
+WORK_TEXT_LIMIT = 2000
+WORK_STEP_DETAIL_LIMIT = 200
+MONITOR_POLL_SECONDS = 2.0
+MONITOR_MAX_SECONDS = 60 * 60 * 2
+# Event types are namespaced (``project.action_execute``); map them onto the
+# five human step labels.  First matching rule wins.
+_EVENT_LABEL_RULES = (
+    ("intent", "路由"),
+    ("route", "路由"),
+    ("recall", "路由"),
+    ("plan", "计划"),
+    ("propose", "计划"),
+    ("verify", "验证"),
+    ("critic", "验证"),
+    ("check", "验证"),
+    ("compare", "验证"),
+    ("settl", "结算"),
+    ("deliver", "结算"),
+    ("send", "结算"),
+    ("compose", "结算"),
+    ("reconcile", "结算"),
+    ("reflect", "结算"),
+    ("complete", "完成"),
+    ("done", "完成"),
+    ("final", "完成"),
+    ("action", "执行"),
+    ("execute", "执行"),
+    ("build", "执行"),
+    ("freeze", "执行"),
+    ("inspect", "执行"),
+    ("observe", "执行"),
+    ("diagnose", "执行"),
+    ("evolve", "执行"),
+    ("learn", "执行"),
+    ("promote", "执行"),
+)
 SUMMARY_ARTIFACT_KINDS = ("result_summary", "report_markdown")
 # Which artifact kinds belong in the chat bubble, most useful first.
 ARTIFACT_PRIORITY = {
@@ -187,10 +231,22 @@ def _public_artifact(row: dict) -> dict:
 
 
 def _bubble_artifacts(rows: list[dict]) -> list[dict]:
-    """Only meaningful deliverables in the bubble (skip internal event JSON)."""
+    """Only meaningful deliverables in the bubble (skip internal event JSON).
+
+    The same file can be indexed twice (absolute path from the work-output scan and
+    relative path from flow events); collapse those to one bubble entry.
+    """
     artifacts = [_public_artifact(row) for row in rows]
     ranked = sorted(artifacts, key=lambda item: ARTIFACT_PRIORITY.get(item["kind"], 99))
-    return [item for item in ranked if item["kind"] in ARTIFACT_PRIORITY][:10]
+    seen: set[tuple[str, int]] = set()
+    unique: list[dict] = []
+    for item in ranked:
+        key = (Path(str(item.get("path") or "")).name.lower(), int(item.get("size_bytes") or 0))
+        if key in seen:
+            continue
+        seen.add(key)
+        unique.append(item)
+    return [item for item in unique if item["kind"] in ARTIFACT_PRIORITY][:10]
 
 
 def _elapsed_seconds(record: dict) -> float:
@@ -240,6 +296,82 @@ def _summary_from_artifacts(workspace: Path, rows: list[dict]) -> str:
         if text:
             return text
     return ""
+
+
+def _event_rows(workspace: Path, job_id: str) -> list[dict]:
+    """Finished events of a job's run log, oldest first (deduplicated)."""
+    path = workspace / "state" / "run_logs" / job_id / "events.jsonl"
+    rows: list[dict] = []
+    seen: set[str] = set()
+    try:
+        with path.open("r", encoding="utf-8", errors="replace") as handle:
+            for line in handle:
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    payload = json.loads(line)
+                except ValueError:
+                    continue
+                if not isinstance(payload, dict):
+                    continue
+                if str(payload.get("phase") or "") != "finished":
+                    continue
+                event_id = str(payload.get("event_id") or "").strip()
+                event_type = str(payload.get("event_type") or "").strip()
+                flow_id = str(payload.get("flow_id") or "")
+                if not event_id or not event_type or event_id in seen:
+                    continue
+                # Lifecycle notification flows are acknowledgements, not work.
+                if flow_id.startswith("notify_"):
+                    continue
+                seen.add(event_id)
+                rows.append({
+                    "event_id": event_id,
+                    "event_type": event_type,
+                    "at": payload.get("at"),
+                    "flow_id": flow_id,
+                })
+    except OSError:
+        return []
+    return rows
+
+
+def _event_label(event_type: str) -> str:
+    lowered = str(event_type or "").lower()
+    for needle, label in _EVENT_LABEL_RULES:
+        if needle in lowered:
+            return label
+    return "执行"
+
+
+def _append_work_step(workspace: Path, conversation_id: str, message_id: str,
+                      label: str, detail: str, status: str = "ok",
+                      event_id: str = "") -> dict | None:
+    """Append one step to a work bubble (never touched text; idempotent)."""
+    from partner.web import chat as chat_store
+    return chat_store.append_step(
+        workspace=workspace, conversation_id=conversation_id,
+        message_id=message_id, label=label,
+        detail=str(detail or "")[:WORK_STEP_DETAIL_LIMIT],
+        status=status, event_id=event_id, limit=WORK_STEP_LIMIT,
+    )
+
+
+def append_step(workspace: Path, conversation_id: str, message_id: str,
+                label: str, detail: str, status: str = "ok") -> dict | None:
+    """Append a progress step to a work bubble; old text is never rewritten."""
+    return _append_work_step(workspace, conversation_id, message_id, label,
+                             detail, status=status)
+
+
+def _job_progress(workspace: Path, job_id: str, record: dict) -> dict:
+    rows = _event_rows(workspace, job_id)
+    return {
+        "status": str(record.get("status") or ""),
+        "current_event_id": str(record.get("current_event_id") or ""),
+        "completed_events": len(rows),
+    }
 
 
 def _register_work_outputs(workspace: Path, job_id: str) -> int:
@@ -343,7 +475,7 @@ def compose_work_text(result: dict) -> str:
                 lines.append(f"- {name}")
     elif status == "completed":
         lines.append("")
-        lines.append("本次运行没有登记产物；报告类任务完成后 PDF 会自动出现在工作台。")
+        lines.append("本次运行没有登记产物。")
     return "\n".join(lines)
 
 
@@ -364,30 +496,52 @@ def _start_monitor(workspace: Path, conversation_id: str, message_id: str,
 
 def _monitor_job(workspace_str: str, conversation_id: str, message_id: str,
                  job_id: str) -> None:
+    """Append progress steps to the bubble; never rewrite its text.
+
+    Each finished run-log event becomes one step (deduplicated by ``event_id``,
+    so a resumed monitor never duplicates history).  The only write of the
+    bubble ``text`` happens once, in ``finalize_work_message``.
+    """
+    from partner.web import chat as chat_store
+
     workspace = Path(workspace_str)
-    deadline = time.time() + 60 * 60 * 2
-    last_progress = ""
+    deadline = time.time() + MONITOR_MAX_SECONDS
+    seen_events: set[str] = set()
+    last_signature: tuple | None = None
     try:
-        while time.time() < deadline:
-            time.sleep(3.0)
+        while True:
             record = _record(workspace, job_id)
             status = str(record.get("status") or "")
-            event_id = str(record.get("current_event_id") or "")
+            rows = _event_rows(workspace, job_id)
+            for row in rows:
+                event_id = str(row.get("event_id") or "")
+                if not event_id or event_id in seen_events:
+                    continue
+                seen_events.add(event_id)
+                _append_work_step(
+                    workspace, conversation_id, message_id,
+                    _event_label(str(row.get("event_type") or "")),
+                    str(row.get("event_type") or ""),
+                    status="ok", event_id=event_id,
+                )
+            elapsed = _elapsed_seconds(record) if record else 0.0
+            signature = (status, str(record.get("current_event_id") or ""),
+                         len(rows), round(elapsed, 1))
+            if signature != last_signature:
+                last_signature = signature
+                chat_store.update_work_progress(
+                    workspace=workspace, conversation_id=conversation_id,
+                    message_id=message_id,
+                    progress=_job_progress(workspace, job_id, record),
+                    elapsed_seconds=elapsed,
+                )
             if status in TERMINAL_STATUSES:
                 finalize_work_message(workspace, conversation_id, message_id)
                 return
-            if event_id and event_id != last_progress:
-                last_progress = event_id
-                from partner.web import chat as chat_store
-                chat_store.update_message(
-                    workspace=workspace, conversation_id=conversation_id,
-                    message_id=message_id,
-                    text=f"工作执行中…（当前事件：{event_id}）",
-                    status="running",
-                    extra={"kind": "work", "job_id": job_id,
-                           "progress": {"status": status, "current_event_id": event_id,
-                                        "elapsed_seconds": round(_elapsed_seconds(record), 1)}},
-                )
+            if time.time() >= deadline:
+                logger.warning("turn: monitor deadline reached for %s", job_id)
+                return
+            time.sleep(MONITOR_POLL_SECONDS)
     except Exception:  # noqa: BLE001 - monitor must never kill the web process
         logger.exception("turn: work monitor failed for %s", job_id)
     finally:
@@ -397,12 +551,20 @@ def _monitor_job(workspace_str: str, conversation_id: str, message_id: str,
 
 def finalize_work_message(workspace: Path, conversation_id: str,
                           message_id: str) -> dict | None:
-    """Rewrite a work bubble with the final summary + artifact links."""
+    """Write the final bubble text + artifact links exactly once.
+
+    Idempotent: a bubble that already carries ``extra.finalized`` (or is
+    already done/error) is left untouched, which makes monitor threads,
+    ``GET /api/chat`` lazy finalisation and startup recovery safe to overlap.
+    """
     from partner.web import chat as chat_store
+
     message = chat_store.find_message(workspace, conversation_id, message_id)
     if not message:
         return None
     extra = message.get("extra") if isinstance(message.get("extra"), dict) else {}
+    if extra.get("finalized") or message.get("status") in {"done", "error"}:
+        return None
     job_id = str(extra.get("job_id") or "").strip()
     if not job_id:
         return None
@@ -411,16 +573,34 @@ def finalize_work_message(workspace: Path, conversation_id: str,
     if status not in TERMINAL_STATUSES:
         return None
     done_status = "done" if status == "completed" else "error"
-    return chat_store.update_message(
+    text = compose_work_text(result)[:WORK_TEXT_LIMIT]
+    elapsed = result.get("elapsed_seconds")
+    rows = _event_rows(workspace, job_id)
+    updated = chat_store.update_message(
         workspace=workspace, conversation_id=conversation_id,
-        message_id=message_id, text=compose_work_text(result),
-        status=done_status,
+        message_id=message_id, text=text, status=done_status,
         extra={
             "kind": "work", "job_id": job_id,
+            "model": str(extra.get("model") or ""),
+            "elapsed_seconds": elapsed,
             "artifacts": result.get("artifacts") or [],
-            "progress": {"status": status, "elapsed_seconds": result.get("elapsed_seconds")},
+            "progress": {"status": status, "current_event_id": "",
+                         "completed_events": len(rows)},
+            "finalized": True,
         },
     )
+    error = str(result.get("error") or "")
+    if status == "completed":
+        label, detail, step_status = "完成", f"工作已完成（用时 {_format_elapsed(float(elapsed or 0.0))}）", "ok"
+    elif status == "cancelled":
+        label, detail, step_status = "已取消", error or "工作已取消", "error"
+    elif "interrupted" in error.lower():
+        label, detail, step_status = "执行已中断", error or "执行已中断", "error"
+    else:
+        label, detail, step_status = "失败", error or "工作失败", "error"
+    _append_work_step(workspace, conversation_id, message_id, label, detail,
+                      status=step_status)
+    return updated
 
 
 def finalize_running_work(workspace: Path, conversation: dict) -> bool:
@@ -440,10 +620,65 @@ def finalize_running_work(workspace: Path, conversation: dict) -> bool:
         if finalize_work_message(workspace, str(conversation.get("conversation_id")),
                                  str(message.get("message_id") or "")):
             changed = True
-    if changed:
-        conversation = chat_store.get_conversation(
-            workspace, str(conversation.get("conversation_id"))) or conversation
     return changed
+
+
+def recover_interrupted_turns(workspace: Path) -> dict:
+    """Reconcile work bubbles after a (re)start of the web process.
+
+    * terminal job -> append the missing result (text + final step), appending
+      only, never rewriting existing history;
+    * still-running job with a live record -> resume the step monitor;
+    * job record gone -> mark the bubble as an error instead of leaving a
+      bubble that looks stuck forever.
+    """
+    from partner.web import chat as chat_store
+
+    stats = {"scanned": 0, "finalized": 0, "interrupted": 0, "resumed": 0}
+    try:
+        paths = sorted(chat_store.conversations_root(workspace).glob("conv_*.json"))
+    except OSError:
+        return stats
+    for path in paths:
+        stats["scanned"] += 1
+        conversation = chat_store.get_conversation(workspace, path.stem)
+        if not conversation:
+            continue
+        conversation_id = str(conversation.get("conversation_id") or path.stem)
+        for message in conversation.get("messages") or []:
+            if message.get("role") != "assistant":
+                continue
+            extra = message.get("extra") if isinstance(message.get("extra"), dict) else {}
+            job_id = str(extra.get("job_id") or "").strip()
+            if not job_id or message.get("status") not in {"running", "thinking"}:
+                continue
+            message_id = str(message.get("message_id") or "")
+            try:
+                record = _record(workspace, job_id)
+            except Exception:  # noqa: BLE001 - one bad record must not abort recovery
+                record = {}
+            status = str((record or {}).get("status") or "")
+            if not record:
+                _append_work_step(workspace, conversation_id, message_id, "失败",
+                                  "任务记录丢失，无法恢复", status="error")
+                chat_store.update_message(
+                    workspace=workspace, conversation_id=conversation_id,
+                    message_id=message_id,
+                    text="任务记录已丢失（服务重启后无法恢复）。",
+                    status="error",
+                    extra={"kind": "work", "job_id": job_id, "finalized": True},
+                )
+                stats["interrupted"] += 1
+                continue
+            if status in TERMINAL_STATUSES:
+                if finalize_work_message(workspace, conversation_id, message_id):
+                    stats["finalized"] += 1
+                    if status in {"failed", "blocked", "cancelled"}:
+                        stats["interrupted"] += 1
+                continue
+            _start_monitor(workspace, conversation_id, message_id, job_id)
+            stats["resumed"] += 1
+    return stats
 
 
 def start_work(workspace: Path, conversation_id: str, message_id: str,
@@ -456,6 +691,7 @@ def start_work(workspace: Path, conversation_id: str, message_id: str,
     text = str(user_text or "").strip()
     if not text:
         raise ValueError("message is required")
+    workspace = Path(workspace)
     mode = "project_iteration"
     contract = _intent_contract_for_mode(mode, text)
     constraints = dict((contract or {}).get("execution_constraints") or {})
@@ -472,7 +708,9 @@ def start_work(workspace: Path, conversation_id: str, message_id: str,
         scope="",
         execution_constraints=constraints,
         attachments=None,
-        report_policy="milestone",
+        # No automatic report/PDF delivery: the bubble shows the artifacts the
+        # work flow itself produced.  Callers may still request a policy.
+        report_policy="none",
         request_id="turn_" + uuid.uuid4().hex[:16],
         subject_allowed_instances=subject.get("allowed_instances") or [],
         subject_id=str(subject.get("subject_id") or ""),
@@ -482,14 +720,28 @@ def start_work(workspace: Path, conversation_id: str, message_id: str,
     job_id = str(getattr(result, "job_id", "") or "")
     if not job_id:
         raise RuntimeError("work submission did not return a job id")
+    catalog = model_catalog(workspace)
     chat_store.update_message(
         workspace=workspace, conversation_id=conversation_id,
         message_id=message_id,
-        text=f"已开始工作，正在执行…（任务 {job_id}）",
+        text="",
         status="running",
-        extra={"kind": "work", "job_id": job_id,
-               "progress": {"status": "queued", "current_event_id": ""}},
+        extra={
+            "kind": "work",
+            "job_id": job_id,
+            "model": str(catalog.get("default") or ""),
+            "elapsed_seconds": None,
+            "steps": [],
+            "artifacts": [],
+            "progress": {"status": "queued", "current_event_id": "",
+                         "completed_events": 0},
+            "finalized": False,
+        },
     )
+    _append_work_step(workspace, conversation_id, message_id, "计划",
+                      f"已收到任务：{text}")
+    _append_work_step(workspace, conversation_id, message_id, "路由",
+                      f"任务已入队：{job_id}")
     _start_monitor(workspace, conversation_id, message_id, job_id)
     return job_id
 
@@ -560,5 +812,6 @@ def register_turn_routes(app: Any) -> None:
 __all__ = [
     "register_turn_routes", "model_catalog", "path_for_model", "work_result",
     "compose_work_text", "start_work", "finalize_work_message",
-    "finalize_running_work", "TERMINAL_STATUSES",
+    "finalize_running_work", "recover_interrupted_turns", "append_step",
+    "TERMINAL_STATUSES", "WORK_STEP_LIMIT", "WORK_TEXT_LIMIT",
 ]

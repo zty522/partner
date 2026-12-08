@@ -18,6 +18,20 @@ Every human or coding agent working here must follow this file.
   boot persistence is crontab `@reboot` + `*/2` health check via `partner_boot.sh` (CPU-3 has no
   working `systemctl --user`). One fixed instance (`01`) runs under one workspace.
 
+## Single-entry design (2026-12-08, later that day)
+
+- There is exactly one user entry: the chat page at `/`. A message is routed automatically;
+  `direct_answer` is the ordinary conversation path. Do not add a second page, a manual
+  "chat vs work" switch, or a separate workbench route (`/work` redirects to `/`).
+- The cycle exit route has only two values: `continue` / `complete`. Learning, report generation
+  and waiting are plan/flow concerns, not route values. Completing a round never spawns a PDF
+  report job unless the caller explicitly asks (`execution_constraints.report_pdf is true` or
+  `mode == "report"`).
+- Assistant bubbles are append-only: a work bubble keeps a collapsible step trace
+  (`extra.steps`: timestamp / label / detail) and its final text is written once at the terminal
+  state. Never overwrite an earlier bubble; never drop the trace.
+- `project_iteration_max_rounds` defaults to 3; raising it requires a config change plus evidence.
+
 ## Required reading order
 
 1. `docs/README.md`
