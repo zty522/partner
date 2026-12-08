@@ -63,6 +63,18 @@ ROUTER_INSTRUCTION = (
 )
 _WORK_STARTER = None
 
+# Direct answers: the web layer installs an AgentLoop-backed answerer so this
+# module keeps conversation storage but no longer owns the model call.  The
+# callback is ``answerer(workspace, conversation_id, message_id, user_text,
+# provider)`` and writes the assistant bubble itself.
+_DIRECT_ANSWERER = None
+
+
+def set_direct_answerer(answerer) -> None:
+    """Install the callback used for auto-routed direct chat turns."""
+    global _DIRECT_ANSWERER
+    _DIRECT_ANSWERER = answerer
+
 
 def set_work_starter(starter) -> None:
     """Install the callback that turns a routed message into a work job.
@@ -447,6 +459,12 @@ def _reply_worker(workspace: str, conversation_id: str, message_id: str,
                     _finish(workspace, conversation_id, message_id,
                             "抱歉，这个任务没能启动，请稍后重试。", "error")
                 return
+        if auto_route and _DIRECT_ANSWERER is not None:
+            # /api/turn: the router said "direct", so answer through the
+            # AgentLoop + session log (the answerer writes the bubble itself).
+            _DIRECT_ANSWERER(workspace, conversation_id, message_id,
+                             _last_user_text(conversation), str(provider or ""))
+            return
         if answer_text:
             _finish(workspace, conversation_id, message_id, answer_text, "done")
         else:
@@ -483,6 +501,26 @@ def _finish(workspace: str, conversation_id: str, message_id: str,
             return
         conversation["updated_at"] = _now()
         _write(path, conversation)
+
+
+def finish_message(workspace: Path | str, conversation_id: str, message_id: str,
+                   text: str, status: str = "done") -> None:
+    """Write the final text/status of one reply slot (AgentLoop answer path)."""
+    _finish(workspace, conversation_id, message_id, text, status)
+
+
+def set_session_id(workspace: Path | str, conversation_id: str,
+                   session_id: str) -> dict | None:
+    """Attach an AgentLoop session id to a conversation (idempotent)."""
+    path = _conversation_path(workspace, conversation_id)
+    with _WRITE_LOCK:
+        conversation = _read(path)
+        if conversation is None:
+            return None
+        conversation["session_id"] = str(session_id or "")
+        conversation["updated_at"] = _now()
+        _write(path, conversation)
+        return conversation
 
 
 def append_exchange(*, workspace: Path | str, conversation_id: str,
@@ -683,6 +721,7 @@ __all__ = [
     "list_conversations", "post_message", "public_conversation",
     "public_messages", "append_exchange", "update_message", "find_message",
     "append_step", "update_work_progress", "WORK_STEP_LIMIT",
-    "set_work_starter", "is_work_marker",
+    "set_work_starter", "set_direct_answerer", "is_work_marker",
+    "finish_message", "set_session_id",
     "join_active_replies", "has_active_reply", "conversations_root",
 ]

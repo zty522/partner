@@ -751,8 +751,12 @@ def start_work(workspace: Path, conversation_id: str, message_id: str,
 # ---------------------------------------------------------------------------
 def register_turn_routes(app: Any) -> None:
     from partner.web import chat as chat_store
+    from partner.web import chat_loop
 
     chat_store.set_work_starter(start_work)
+    # Direct answers go through the AgentLoop + session log; chat.py keeps the
+    # conversation storage and calls this answerer from the reply worker.
+    chat_store.set_direct_answerer(chat_loop.answer_direct_turn)
 
     @app.get("/api/models")
     def models() -> Any:
@@ -786,6 +790,16 @@ def register_turn_routes(app: Any) -> None:
             logger.exception("turn: conversation storage failed")
             return jsonify({"error": f"conversation storage unavailable: {exc}"}), 503
         return jsonify({**value, "model": model or model_catalog(workspace)["default"]})
+
+    @app.get("/api/chat/<conversation_id>/events")
+    def chat_events(conversation_id: str) -> Any:
+        """Read-only session events behind one conversation (debug / future UI)."""
+        _subject()
+        try:
+            payload = chat_loop.conversation_events(_workspace(), conversation_id)
+        except LookupError:
+            return jsonify({"error": "conversation not found"}), 404
+        return jsonify(payload)
 
     @app.get("/api/work/<job_id>/result")
     def work_result_view(job_id: str) -> Any:
