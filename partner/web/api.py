@@ -242,9 +242,17 @@ def register_api_routes(app: Any) -> None:
     def chat_get(conversation_id: str) -> Any:
         _resolve_caller_subject()
         from partner.web import chat as chat_store
-        conversation = chat_store.get_conversation(_workspace_root(), conversation_id)
+        workspace = _workspace_root()
+        conversation = chat_store.get_conversation(workspace, conversation_id)
         if conversation is None:
             return jsonify({"error": "conversation not found"}), 404
+        try:
+            from partner.web.turn import finalize_running_work
+            if finalize_running_work(workspace, conversation):
+                conversation = (chat_store.get_conversation(workspace, conversation_id)
+                                or conversation)
+        except Exception:  # noqa: BLE001 - lazy finalize is best-effort
+            logger.exception("chat_get: lazy work finalize failed")
         return jsonify(chat_store.public_conversation(conversation))
 
     @app.get("/api/conversations")
@@ -571,10 +579,6 @@ def register_api_routes(app: Any) -> None:
         _resolve_caller_subject()
         workspace = _workspace_root()
         out = {"instances": [], "model": "unknown", "budget": {}, "mode": "single-process"}
-        try:
-            from partner.governance.instance_native import PROJECTS
-        except Exception:
-            PROJECTS = {}
         cfg_path = workspace / "config" / "partner_config.json"
         instances_cfg: dict = {}
         if cfg_path.exists():
@@ -584,15 +588,9 @@ def register_api_routes(app: Any) -> None:
             except Exception:
                 instances_cfg = {}
         # The product runs one fixed instance; the legacy 01-05 selector was removed.
-        project_id = ""
-        try:
-            project_id = PROJECTS.get("01", ("", ""))[0] if PROJECTS else ""
-        except Exception:
-            project_id = ""
         inst_cfg = instances_cfg.get("01") or {}
         out["instances"].append({
             "instance_id": "01",
-            "project_id": project_id,
             "persona_hint": "01",
             "bot_id": "",
             "bot_name": inst_cfg.get("bot_name", ""),
