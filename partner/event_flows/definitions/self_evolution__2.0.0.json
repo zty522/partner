@@ -1,0 +1,245 @@
+{
+  "description": "Core v1 self-evolution: reproducible mechanism issue, isolated candidate, matched settlement; decisions sync to the note ledger and open notes are promoted against this round's evidence.",
+  "name": "self_evolution",
+  "nodes": [
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [],
+      "event_type": "self_evolution.issue_observe",
+      "node_id": "observe",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "observe"
+      ],
+      "event_type": "self_evolution.issue_diagnose",
+      "node_id": "diagnose",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "diagnose"
+      ],
+      "event_type": "self_evolution.candidate_propose",
+      "node_id": "candidate",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "candidate"
+      ],
+      "event_type": "self_evolution.candidate_critic",
+      "node_id": "critic",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "critic"
+      ],
+      "event_type": "core.state_build",
+      "node_id": "core_state",
+      "optional": false,
+      "parameters": {
+        "domain": "self_evolution"
+      },
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "core_state"
+      ],
+      "event_type": "core.commitment_freeze",
+      "node_id": "core_commit",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "core_commit"
+      ],
+      "event_type": "self_evolution.candidate_isolate",
+      "node_id": "isolate",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "isolate"
+      ],
+      "event_type": "self_evolution.baseline_execute",
+      "node_id": "baseline",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "baseline"
+      ],
+      "event_type": "self_evolution.candidate_execute",
+      "node_id": "candidate_run",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "candidate_run"
+      ],
+      "event_type": "self_evolution.matched_compare",
+      "node_id": "compare",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "compare"
+      ],
+      "event_type": "self_evolution.promotion_decide",
+      "node_id": "decision",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "decision"
+      ],
+      "event_type": "notes.evolution_sync",
+      "node_id": "notes_sync",
+      "optional": false,
+      "parameters": {
+        "decision_node": "decision"
+      },
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "decision"
+      ],
+      "event_type": "core.settlement",
+      "node_id": "core_settlement",
+      "optional": false,
+      "parameters": {
+        "evaluated_node": "decision"
+      },
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "decision",
+        "core_settlement"
+      ],
+      "event_type": "memory.habit_propose",
+      "node_id": "habit",
+      "optional": true,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "notes_sync"
+      ],
+      "event_type": "notes.promote",
+      "node_id": "promote",
+      "optional": true,
+      "parameters": {
+        "evidence_sources": [
+          "decision",
+          "compare",
+          "core_settlement"
+        ]
+      },
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "habit",
+        "promote",
+        "core_settlement"
+      ],
+      "event_type": "core.route_next",
+      "node_id": "resume",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    }
+  ],
+  "soft_orchestrated": false,
+  "version": "2.0.0"
+}

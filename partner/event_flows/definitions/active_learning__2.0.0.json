@@ -1,0 +1,222 @@
+{
+  "description": "Core v1 active learning: verified sources become a frozen adoption experiment and settlement.",
+  "name": "active_learning",
+  "nodes": [
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [],
+      "event_type": "memory.context_recall",
+      "node_id": "recall",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "recall"
+      ],
+      "event_type": "notes.recall",
+      "node_id": "notes_recall",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "notes_recall"
+      ],
+      "event_type": "active_learning.question_formulate",
+      "node_id": "question",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "question"
+      ],
+      "event_type": "active_learning.source_plan",
+      "node_id": "source_plan",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "source_plan"
+      ],
+      "event_type": "active_learning.source_retrieve",
+      "node_id": "retrieve",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "retrieve"
+      ],
+      "event_type": "active_learning.source_read",
+      "node_id": "read",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "read"
+      ],
+      "event_type": "active_learning.claim_crosscheck",
+      "node_id": "crosscheck",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "crosscheck"
+      ],
+      "event_type": "active_learning.synthesize",
+      "node_id": "synthesize",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "synthesize"
+      ],
+      "event_type": "active_learning.adoption_candidate",
+      "node_id": "adoption",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "adoption"
+      ],
+      "event_type": "core.state_build",
+      "node_id": "core_state",
+      "optional": false,
+      "parameters": {
+        "domain": "active_learning"
+      },
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "core_state"
+      ],
+      "event_type": "core.commitment_freeze",
+      "node_id": "core_commit",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "core_commit"
+      ],
+      "event_type": "active_learning.matched_verify",
+      "node_id": "matched",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "matched"
+      ],
+      "event_type": "core.settlement",
+      "node_id": "core_settlement",
+      "optional": false,
+      "parameters": {
+        "evaluated_node": "matched"
+      },
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "matched",
+        "core_settlement"
+      ],
+      "event_type": "memory.belief_update",
+      "node_id": "remember",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "remember",
+        "core_settlement"
+      ],
+      "event_type": "core.route_next",
+      "node_id": "resume",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    }
+  ],
+  "soft_orchestrated": false,
+  "version": "2.0.0"
+}

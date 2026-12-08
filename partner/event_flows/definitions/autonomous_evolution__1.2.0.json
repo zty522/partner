@@ -1,0 +1,468 @@
+{
+  "description": "Full-cycle audit with frozen expectations/tests, two bounded candidate revisions and guarded activation.",
+  "name": "autonomous_evolution",
+  "nodes": [
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [],
+      "event_type": "autoevolution.collect",
+      "node_id": "collect",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "collect"
+      ],
+      "event_type": "autoevolution.read_plan",
+      "node_id": "read_plan",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "read_plan"
+      ],
+      "event_type": "autoevolution.sources",
+      "node_id": "sources",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "sources"
+      ],
+      "event_type": "autoevolution.audit",
+      "node_id": "audit",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "audit"
+      ],
+      "event_type": "autoevolution.counter",
+      "node_id": "counter",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "counter"
+      ],
+      "event_type": "autoevolution.design",
+      "node_id": "design",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "design"
+      ],
+      "event_type": "autoevolution.read_plan",
+      "node_id": "reconsider",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "reconsider"
+      ],
+      "event_type": "autoevolution.sources",
+      "node_id": "sources_extra",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "sources_extra"
+      ],
+      "event_type": "autoevolution.design",
+      "node_id": "design_confirm",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "design_confirm"
+      ],
+      "event_type": "autoevolution.tests",
+      "node_id": "tests",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "tests"
+      ],
+      "event_type": "autoevolution.test_review",
+      "node_id": "test_review",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "test_review"
+      ],
+      "event_type": "autoevolution.tests",
+      "node_id": "test_repair",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "test_repair"
+      ],
+      "event_type": "autoevolution.test_review",
+      "node_id": "test_confirm",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "test_confirm"
+      ],
+      "event_type": "autoevolution.freeze",
+      "node_id": "freeze",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "freeze"
+      ],
+      "event_type": "autoevolution.candidate",
+      "node_id": "candidate_1",
+      "optional": false,
+      "parameters": {
+        "attempt": 1
+      },
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "candidate_1"
+      ],
+      "event_type": "autoevolution.critic",
+      "node_id": "critic_1",
+      "optional": false,
+      "parameters": {
+        "attempt": 1
+      },
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "critic_1"
+      ],
+      "event_type": "autoevolution.isolate",
+      "node_id": "isolate_1",
+      "optional": false,
+      "parameters": {
+        "attempt": 1
+      },
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "isolate_1"
+      ],
+      "event_type": "autoevolution.baseline",
+      "node_id": "baseline_1",
+      "optional": false,
+      "parameters": {
+        "attempt": 1
+      },
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "baseline_1"
+      ],
+      "event_type": "autoevolution.candidate_run",
+      "node_id": "candidate_run_1",
+      "optional": false,
+      "parameters": {
+        "attempt": 1
+      },
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "candidate_run_1"
+      ],
+      "event_type": "autoevolution.compare",
+      "node_id": "compare_1",
+      "optional": false,
+      "parameters": {
+        "attempt": 1
+      },
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "compare_1"
+      ],
+      "event_type": "autoevolution.analyze",
+      "node_id": "analyze_1",
+      "optional": false,
+      "parameters": {
+        "attempt": 1
+      },
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "analyze_1"
+      ],
+      "event_type": "autoevolution.candidate",
+      "node_id": "candidate_2",
+      "optional": false,
+      "parameters": {
+        "attempt": 2
+      },
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "candidate_2"
+      ],
+      "event_type": "autoevolution.critic",
+      "node_id": "critic_2",
+      "optional": false,
+      "parameters": {
+        "attempt": 2
+      },
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "critic_2"
+      ],
+      "event_type": "autoevolution.isolate",
+      "node_id": "isolate_2",
+      "optional": false,
+      "parameters": {
+        "attempt": 2
+      },
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "isolate_2"
+      ],
+      "event_type": "autoevolution.baseline",
+      "node_id": "baseline_2",
+      "optional": false,
+      "parameters": {
+        "attempt": 2
+      },
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "baseline_2"
+      ],
+      "event_type": "autoevolution.candidate_run",
+      "node_id": "candidate_run_2",
+      "optional": false,
+      "parameters": {
+        "attempt": 2
+      },
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "candidate_run_2"
+      ],
+      "event_type": "autoevolution.compare",
+      "node_id": "compare_2",
+      "optional": false,
+      "parameters": {
+        "attempt": 2
+      },
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "compare_2"
+      ],
+      "event_type": "autoevolution.analyze",
+      "node_id": "analyze_2",
+      "optional": false,
+      "parameters": {
+        "attempt": 2
+      },
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "analyze_2"
+      ],
+      "event_type": "autoevolution.decision",
+      "node_id": "decision",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "decision"
+      ],
+      "event_type": "autoevolution.release",
+      "node_id": "release",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "release"
+      ],
+      "event_type": "autoevolution.record",
+      "node_id": "record",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    }
+  ],
+  "soft_orchestrated": false,
+  "version": "1.2.0"
+}

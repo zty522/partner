@@ -1,0 +1,272 @@
+{
+  "description": "Frozen cross-project ablations, external validation gates, and reproducible evidence bundle.",
+  "name": "v5_research_study",
+  "nodes": [
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [],
+      "event_type": "v5.protocol_freeze",
+      "node_id": "protocol_freeze",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "protocol_freeze"
+      ],
+      "event_type": "v5.environment_snapshot",
+      "node_id": "environment_snapshot",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "environment_snapshot"
+      ],
+      "event_type": "v5.corpus_audit",
+      "node_id": "corpus_audit",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "corpus_audit"
+      ],
+      "event_type": "v5.start_compose",
+      "node_id": "start_compose",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "start_compose"
+      ],
+      "event_type": "v5.start_send",
+      "node_id": "start_send",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "start_send"
+      ],
+      "event_type": "v5.knowledge_extract",
+      "node_id": "knowledge_extract",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "knowledge_extract"
+      ],
+      "event_type": "v5.ablation_execute",
+      "node_id": "ablation_execute",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "ablation_execute"
+      ],
+      "event_type": "v5.longitudinal_audit",
+      "node_id": "longitudinal_audit",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "longitudinal_audit"
+      ],
+      "event_type": "v5.self_evolution_audit",
+      "node_id": "self_evolution_audit",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "self_evolution_audit"
+      ],
+      "event_type": "v5.human_annotation",
+      "node_id": "human_annotation",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "human_annotation"
+      ],
+      "event_type": "v5.reproducibility",
+      "node_id": "reproducibility",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "reproducibility"
+      ],
+      "event_type": "v5.statistics",
+      "node_id": "statistics",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "statistics"
+      ],
+      "event_type": "v5.settlement",
+      "node_id": "settlement",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "settlement"
+      ],
+      "event_type": "v5.report",
+      "node_id": "report",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "report"
+      ],
+      "event_type": "v5.reproduction_bundle",
+      "node_id": "reproduction_bundle",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "reproduction_bundle"
+      ],
+      "event_type": "v5.final_compose",
+      "node_id": "final_compose",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "final_compose"
+      ],
+      "event_type": "v5.delivery",
+      "node_id": "delivery",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "delivery"
+      ],
+      "event_type": "v5.delivery_ack",
+      "node_id": "delivery_ack",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "delivery_ack"
+      ],
+      "event_type": "v5.close",
+      "node_id": "close",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    }
+  ],
+  "soft_orchestrated": false,
+  "version": "1.0.0"
+}

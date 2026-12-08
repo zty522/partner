@@ -1,0 +1,134 @@
+{
+  "description": "Revise an existing report against explicit review feedback, then reverify and deliver.",
+  "name": "pdf_report_revision",
+  "nodes": [
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [],
+      "event_type": "presentation.report_decide",
+      "node_id": "decide",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "decide"
+      ],
+      "event_type": "presentation.report_materialize",
+      "node_id": "materialize",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": true,
+      "depends_on": [
+        "materialize"
+      ],
+      "event_type": "presentation.visual_plan",
+      "node_id": "visual_plan",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": true,
+      "depends_on": [
+        "visual_plan"
+      ],
+      "event_type": "visualization.render",
+      "node_id": "visuals",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": true,
+      "depends_on": [
+        "visuals"
+      ],
+      "event_type": "presentation.report_draft",
+      "node_id": "draft",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "draft"
+      ],
+      "event_type": "presentation.report_finalize",
+      "node_id": "finalize",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "finalize",
+        "draft"
+      ],
+      "event_type": "presentation.pdf_render",
+      "node_id": "render",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "render",
+        "finalize"
+      ],
+      "event_type": "delivery.send_pdf",
+      "node_id": "send",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "send"
+      ],
+      "event_type": "delivery.verify",
+      "node_id": "verify",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    }
+  ],
+  "soft_orchestrated": false,
+  "version": "2.2.0"
+}

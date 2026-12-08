@@ -1,0 +1,196 @@
+{
+  "description": "One isolated longitudinal episode with up to three separately logged arms.",
+  "name": "v4_benchmark_episode",
+  "nodes": [
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [],
+      "event_type": "v4.episode_intake",
+      "node_id": "intake",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "intake"
+      ],
+      "event_type": "v4.episode_plan",
+      "node_id": "plan",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "plan"
+      ],
+      "event_type": "v4.plan_validate",
+      "node_id": "plan_validate",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "plan_validate"
+      ],
+      "event_type": "v4.episode_commit",
+      "node_id": "commit",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "arm_a",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "commit"
+      ],
+      "event_type": "v4.arm_execute",
+      "node_id": "arm_a",
+      "optional": false,
+      "parameters": {
+        "arm_slot": 0
+      },
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "arm_b",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "commit"
+      ],
+      "event_type": "v4.arm_execute",
+      "node_id": "arm_b",
+      "optional": false,
+      "parameters": {
+        "arm_slot": 1
+      },
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "arm_c",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "commit"
+      ],
+      "event_type": "v4.arm_execute",
+      "node_id": "arm_c",
+      "optional": false,
+      "parameters": {
+        "arm_slot": 2
+      },
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "arm_a",
+        "arm_b",
+        "arm_c"
+      ],
+      "event_type": "v4.checkpoint_evaluate",
+      "node_id": "checkpoint",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "checkpoint"
+      ],
+      "event_type": "v4.episode_settle",
+      "node_id": "settle",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "settle"
+      ],
+      "event_type": "v4.memory_consumption_audit",
+      "node_id": "memory_audit",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "memory_audit"
+      ],
+      "event_type": "v4.episode_finish",
+      "node_id": "finish",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "finish"
+      ],
+      "event_type": "v4.episode_progress_compose",
+      "node_id": "progress_compose",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "progress_compose"
+      ],
+      "event_type": "v4.episode_progress_send",
+      "node_id": "progress_send",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    }
+  ],
+  "soft_orchestrated": false,
+  "version": "0.2.0"
+}

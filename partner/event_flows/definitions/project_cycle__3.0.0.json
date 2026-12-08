@@ -1,0 +1,448 @@
+{
+  "description": "Historical v3 cycle retained for pinned Jobs.",
+  "name": "project_cycle",
+  "nodes": [
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [],
+      "event_type": "cycle.initialize",
+      "node_id": "initialize",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "initialize"
+      ],
+      "event_type": "cycle.iteration_controller",
+      "node_id": "iterate",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "iterate"
+      ],
+      "event_type": "cycle.assess",
+      "node_id": "assess",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "assess"
+      ],
+      "event_type": "presentation.notification_decide",
+      "node_id": "notify",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": true,
+      "depends_on": [
+        "notify"
+      ],
+      "event_type": "presentation.message_compose",
+      "node_id": "compose",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": true,
+      "depends_on": [
+        "compose"
+      ],
+      "event_type": "presentation.message_critic",
+      "node_id": "message_critic",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": true,
+      "depends_on": [
+        "message_critic"
+      ],
+      "event_type": "presentation.message_deduplicate",
+      "node_id": "deduplicate",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": true,
+      "depends_on": [
+        "deduplicate"
+      ],
+      "event_type": "message.sanitizer",
+      "node_id": "message_sanitize",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": true,
+      "depends_on": [
+        "message_sanitize"
+      ],
+      "event_type": "delivery.send_text",
+      "node_id": "send",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": true,
+      "depends_on": [
+        "send"
+      ],
+      "event_type": "cycle.delivery_settle",
+      "node_id": "text_ack",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "text_ack"
+      ],
+      "event_type": "cycle.report_request",
+      "node_id": "report",
+      "optional": false,
+      "parameters": {
+        "inline_report": true
+      },
+      "when_output": "initialize.report_required",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": true,
+      "depends_on": [
+        "report"
+      ],
+      "event_type": "presentation.report_draft",
+      "node_id": "report_draft",
+      "optional": false,
+      "parameters": {},
+      "when_output": "initialize.report_required",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": true,
+      "depends_on": [
+        "report_draft"
+      ],
+      "event_type": "presentation.pdf_render",
+      "node_id": "report_pdf",
+      "optional": false,
+      "parameters": {},
+      "when_output": "initialize.report_required",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": true,
+      "depends_on": [
+        "report_pdf"
+      ],
+      "event_type": "cycle.delivery_settle",
+      "node_id": "report_ack",
+      "optional": false,
+      "parameters": {},
+      "when_output": "initialize.report_required",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "report_ack"
+      ],
+      "event_type": "cycle.memory_update",
+      "node_id": "experience",
+      "optional": false,
+      "parameters": {
+        "kind": "lesson"
+      },
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "experience"
+      ],
+      "event_type": "cycle.memory_update",
+      "node_id": "growth",
+      "optional": false,
+      "parameters": {
+        "kind": "growth"
+      },
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "growth"
+      ],
+      "event_type": "cycle.memory_update",
+      "node_id": "habit",
+      "optional": false,
+      "parameters": {
+        "kind": "habit"
+      },
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "habit"
+      ],
+      "event_type": "cycle.seal",
+      "node_id": "seal",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "seal"
+      ],
+      "event_type": "cycle.partner_audit",
+      "node_id": "partner_audit",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "partner_audit"
+      ],
+      "event_type": "cycle.evolution_gate",
+      "node_id": "evolution_gate",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "evolution_gate"
+      ],
+      "event_type": "cycle.evolution_request",
+      "node_id": "evolve",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": true,
+      "depends_on": [
+        "evolve"
+      ],
+      "event_type": "cycle.final_summary",
+      "node_id": "final_summary",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "final_summary"
+      ],
+      "event_type": "presentation.notification_decide",
+      "node_id": "final_notify",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": true,
+      "depends_on": [
+        "final_notify"
+      ],
+      "event_type": "presentation.message_compose",
+      "node_id": "final_compose",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": true,
+      "depends_on": [
+        "final_compose"
+      ],
+      "event_type": "presentation.message_critic",
+      "node_id": "final_critic",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": true,
+      "depends_on": [
+        "final_critic"
+      ],
+      "event_type": "presentation.message_deduplicate",
+      "node_id": "final_deduplicate",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": true,
+      "depends_on": [
+        "final_deduplicate"
+      ],
+      "event_type": "message.sanitizer",
+      "node_id": "final_message_sanitize",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": true,
+      "depends_on": [
+        "final_message_sanitize"
+      ],
+      "event_type": "delivery.send_text",
+      "node_id": "final_send",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": true,
+      "depends_on": [
+        "final_send"
+      ],
+      "event_type": "cycle.delivery_settle",
+      "node_id": "final_ack",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": true,
+      "depends_on": [
+        "final_ack"
+      ],
+      "event_type": "metrics.token_aggregate",
+      "node_id": "token_aggregate",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "token_aggregate"
+      ],
+      "event_type": "cycle.finish",
+      "node_id": "finish",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    }
+  ],
+  "soft_orchestrated": false,
+  "version": "3.0.0"
+}

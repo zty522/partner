@@ -1,0 +1,20 @@
+{
+  "description": "Acceptance-only minimal task chain. Used to verify JobRepository claim/release path.",
+  "name": "acceptance_minimal_chain",
+  "nodes": [
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [],
+      "event_type": "acceptance.echo",
+      "node_id": "accept_echo",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    }
+  ],
+  "soft_orchestrated": false,
+  "version": "1.0.0"
+}

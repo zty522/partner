@@ -1,0 +1,148 @@
+{
+  "description": "总结已学内容 + 调研方向 + 生成面向用户的讲解与建议；单趟完成，不进入项目循环或续跑。规划前 notes.recall 读笔记（偏好/约束），source_retrieve 遵守来源约束。PDF 文件名由 report_draft 的真实标题决定（不再固定\"调研与改进建议报告\"）。Soft-orchestrated: the LLM may adjust the remaining graph at runtime against the shared Event pool.",
+  "name": "research_explain",
+  "nodes": [
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [],
+      "event_type": "cycle.input_resolve",
+      "node_id": "input_resolve",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "input_resolve"
+      ],
+      "event_type": "cycle.input_eligibility",
+      "node_id": "input_eligibility",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "input_eligibility"
+      ],
+      "event_type": "memory.context_recall",
+      "node_id": "recall",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "recall"
+      ],
+      "event_type": "notes.recall",
+      "node_id": "notes_recall",
+      "optional": false,
+      "parameters": {
+        "limit": 12
+      },
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "notes_recall"
+      ],
+      "event_type": "active_learning.source_retrieve",
+      "node_id": "research",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "research"
+      ],
+      "event_type": "research_explain.synthesize",
+      "node_id": "synthesize",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "synthesize"
+      ],
+      "event_type": "delivery.send_text",
+      "node_id": "send",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "synthesize"
+      ],
+      "event_type": "research_explain.report_pdf",
+      "node_id": "report_pdf",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "report_pdf"
+      ],
+      "event_type": "presentation.pdf_render",
+      "node_id": "render",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "render"
+      ],
+      "event_type": "delivery.send_pdf",
+      "node_id": "send_pdf",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    }
+  ],
+  "soft_orchestrated": true,
+  "version": "1.1.0"
+}

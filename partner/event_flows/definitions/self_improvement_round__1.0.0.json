@@ -1,0 +1,162 @@
+{
+  "description": "One evidence and matched-experiment self-improvement round without user delivery.",
+  "name": "self_improvement_round",
+  "nodes": [
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [],
+      "event_type": "improvement.recall",
+      "node_id": "recall",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "recall"
+      ],
+      "event_type": "notes.recall",
+      "node_id": "notes_recall",
+      "optional": false,
+      "parameters": {
+        "limit": 12
+      },
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "notes_recall"
+      ],
+      "event_type": "improvement.observe_plan",
+      "node_id": "observe_plan",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "observe_plan"
+      ],
+      "event_type": "improvement.observe_execute",
+      "node_id": "observe_execute",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "observe_execute"
+      ],
+      "event_type": "improvement.evidence_seal",
+      "node_id": "evidence_seal",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "evidence_seal"
+      ],
+      "event_type": "improvement.opportunity_assess",
+      "node_id": "opportunity_assess",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "opportunity_assess"
+      ],
+      "event_type": "improvement.opportunity_select",
+      "node_id": "opportunity_select",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "opportunity_select"
+      ],
+      "event_type": "improvement.experiment_request",
+      "node_id": "experiment_request",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "experiment_request"
+      ],
+      "event_type": "improvement.outcome_settle",
+      "node_id": "outcome_settle",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "outcome_settle"
+      ],
+      "event_type": "improvement.memory_consolidate",
+      "node_id": "memory_consolidate",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "memory_consolidate"
+      ],
+      "event_type": "improvement.finish",
+      "node_id": "finish",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    }
+  ],
+  "soft_orchestrated": false,
+  "version": "1.0.0"
+}

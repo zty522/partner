@@ -1,0 +1,49 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://partner.local/spec/schemas/flow.schema.json",
+  "title": "Event Flow definition (data form)",
+  "description": "One EventFlowDefinition serialised with partner.event_fabric.flows.definition_to_dict. Phase 4 keeps the JSON files under partner/event_flows/definitions/ and the loader reads them.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["name", "version", "nodes"],
+  "properties": {
+    "name": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]{1,80}$",
+      "description": "Flow type, e.g. project_iteration."
+    },
+    "version": {
+      "type": "string",
+      "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$",
+      "description": "Semantic flow version; historical versions stay loadable."
+    },
+    "description": {
+      "type": "string"
+    },
+    "soft_orchestrated": {
+      "type": "boolean",
+      "description": "True when an LLM wrote the graph (state/event_flows/orchestrated)."
+    },
+    "nodes": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["node_id", "event_type"],
+        "properties": {
+          "node_id": {"type": "string", "pattern": "^[A-Za-z0-9_.-]{1,120}$"},
+          "event_type": {"type": "string", "pattern": "^[a-z][a-z0-9_.]{1,120}$"},
+          "depends_on": {"type": "array", "items": {"type": "string"}},
+          "branch_id": {"type": "string"},
+          "concurrency_key": {"type": "string"},
+          "parameters": {"type": "object"},
+          "when_route": {"type": "string"},
+          "optional": {"type": "boolean"},
+          "continue_on_failure": {"type": "boolean"},
+          "when_output": {"type": "string"}
+        }
+      }
+    }
+  }
+}

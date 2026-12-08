@@ -1,0 +1,250 @@
+{
+  "description": "Read a user-supplied external link, answer the user about its content, attach a user-readable PDF report, record learnable points into the unified note store (judge: act-now / record / dismiss), and promote open notes against this round's evidence. Soft-orchestrated: the LLM may adjust the remaining graph at runtime against the shared Event pool.",
+  "name": "content_read_reply",
+  "nodes": [
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [],
+      "event_type": "notes.recall",
+      "node_id": "recall",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "recall"
+      ],
+      "event_type": "active_learning.source_retrieve",
+      "node_id": "retrieve",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "retrieve"
+      ],
+      "event_type": "active_learning.source_read",
+      "node_id": "read",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "read"
+      ],
+      "event_type": "active_learning.synthesize",
+      "node_id": "synthesize",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "synthesize"
+      ],
+      "event_type": "notes.judge",
+      "node_id": "judge",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "judge"
+      ],
+      "event_type": "presentation.report_outline",
+      "node_id": "report",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "report"
+      ],
+      "event_type": "presentation.report_draft",
+      "node_id": "draft",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "draft"
+      ],
+      "event_type": "presentation.pdf_render",
+      "node_id": "render",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "render"
+      ],
+      "event_type": "presentation.pdf_quality_review",
+      "node_id": "quality",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "judge"
+      ],
+      "event_type": "presentation.message_compose",
+      "node_id": "compose",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "compose"
+      ],
+      "event_type": "presentation.message_critic",
+      "node_id": "critic",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "critic"
+      ],
+      "event_type": "presentation.message_deduplicate",
+      "node_id": "deduplicate",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "deduplicate"
+      ],
+      "event_type": "delivery.send_text",
+      "node_id": "send",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "send"
+      ],
+      "event_type": "delivery.verify",
+      "node_id": "verify",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "quality"
+      ],
+      "event_type": "delivery.send_pdf",
+      "node_id": "send_pdf",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "send_pdf"
+      ],
+      "event_type": "cycle.delivery_settle",
+      "node_id": "pdf_settle",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "pdf_settle"
+      ],
+      "event_type": "notes.promote",
+      "node_id": "promote",
+      "optional": true,
+      "parameters": {
+        "evidence_sources": [
+          "synthesize",
+          "verify",
+          "judge"
+        ]
+      },
+      "when_output": "",
+      "when_route": ""
+    }
+  ],
+  "soft_orchestrated": true,
+  "version": "1.1.0"
+}
