@@ -391,6 +391,41 @@ def plan_propose(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
     LLM 直接产出：本轮要执行的 event 是什么、参数是什么、为什么选它、
     怎么证伪、回滚方案。集成 proposer + attacker + selector 三视角于一次 LLM 调用。
     """
+    _precomputed = (params.get("intent_contract") or {}).get("precomputed_plan")
+    _steps = ([str(step).strip() for step in _precomputed if str(step).strip()]
+              if isinstance(_precomputed, list) else [])
+    if _steps:
+        # The web entry decision already produced the plan in its single model
+        # call; do not ask the model again (see partner/runtime/entry_decision.py).
+        _action = "；".join(_steps)[:2000]
+        _selected = {
+            "id": "entry_decision_plan",
+            "candidate_id": "entry_decision_plan",
+            "event_type": "project.agent_action",
+            "description": "；".join(_steps)[:500],
+            "parameters": {"action": _action, "plan_steps": _steps,
+                           "round_number": 1},
+            "reason": "plan authored once by the web entry decision (single LLM call per turn)",
+            "expected_observation": "",
+            "success_criteria": _steps,
+            "evidence_contract": {"requires_new_business_evidence": True},
+            "rollback": "remove only artifacts created by this bounded action",
+            "goal_gaps": _steps,
+            "proposed_by": "entry_decision",
+        }
+        return {
+            "ok": True,
+            "status": "completed",
+            "semantic_output": {
+                "candidates": [],
+                "weighted_choice": {},
+                "selected": _selected,
+                "plan_source": "entry_decision",
+            },
+            "summary": _selected["description"],
+            "token_usage": {"model_calls": 0},
+            "model_output": "",
+        }
     _a1_ref = ""
     try:
         from partner.evolution.mppi_planner import prior_hint

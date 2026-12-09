@@ -388,6 +388,50 @@ def post_message(*, workspace: Path | str, conversation_id: str, text: str,
     }
 
 
+def post_pending_message(*, workspace: Path | str, conversation_id: str,
+                         text: str) -> dict:
+    """Append a user turn and a pending assistant bubble; no reply worker.
+
+    The unified entry path creates a Job instead of answering in-process: the
+    assistant bubble is filled by the job monitor when the decision/flow ends.
+    """
+    message = str(text or "").strip()
+    if not message:
+        raise ValueError("message is required")
+    conversation_id = str(conversation_id or "").strip()
+    if conversation_id and not valid_conversation_id(conversation_id):
+        raise ValueError("invalid conversation_id")
+
+    with _WRITE_LOCK:
+        if conversation_id:
+            path = _conversation_path(workspace, conversation_id)
+            conversation = _read(path)
+            if conversation is None:
+                conversation = _new_conversation(workspace, conversation_id, message)
+        else:
+            conversation_id = new_conversation_id()
+            path = _conversation_path(workspace, conversation_id)
+            conversation = _new_conversation(workspace, conversation_id, message)
+        now = _now()
+        user_turn = {
+            "message_id": _message_id(), "role": "user", "text": message,
+            "ts": now, "status": "done",
+        }
+        reply_turn = {
+            "message_id": _message_id(), "role": "assistant", "text": "",
+            "ts": now, "status": "thinking",
+        }
+        conversation["messages"].append(user_turn)
+        conversation["messages"].append(reply_turn)
+        conversation["updated_at"] = now
+        _write(path, conversation)
+    return {
+        "conversation_id": conversation_id,
+        "message_id": reply_turn["message_id"],
+        "status": "thinking",
+    }
+
+
 def _new_conversation(workspace: Path | str, conversation_id: str, message: str) -> dict:
     now = _now()
     return {
@@ -718,7 +762,8 @@ def join_active_replies(timeout: float = 10.0) -> None:
 __all__ = [
     "SYSTEM_PROMPT", "MAX_REPLY_TOKENS", "WORK_MARKER", "ROUTER_INSTRUCTION",
     "new_conversation_id", "valid_conversation_id", "get_conversation",
-    "list_conversations", "post_message", "public_conversation",
+    "list_conversations", "post_message", "post_pending_message",
+    "public_conversation",
     "public_messages", "append_exchange", "update_message", "find_message",
     "append_step", "update_work_progress", "WORK_STEP_LIMIT",
     "set_work_starter", "set_direct_answerer", "is_work_marker",

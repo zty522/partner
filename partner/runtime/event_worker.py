@@ -1455,6 +1455,62 @@ class EventWorker:
                 self._lease_lost = True
                 self._stopping = True
 
+    def _apply_entry_decision(self, job: JobRecord) -> bool:
+        """Run the one-call entry decision for a web turn job.
+
+        Returns True when the turn was answered directly (the job is completed
+        here and the flow must not run).  For a bounded task the plan is written
+        back into the intent contract (``precomputed_plan``) and the flow
+        continues without another intent/plan model call.
+        """
+        contract = job.intent_contract if isinstance(job.intent_contract, dict) else {}
+        if str(contract.get("entry") or "") != "turn":
+            return False
+        from partner.runtime.entry_decision import decide_turn
+        try:
+            decision = decide_turn(
+                workspace=str(self.root),
+                text=str(job.request or ""),
+                messages=list(contract.get("recent_messages") or []),
+                provider=str(contract.get("entry_provider") or ""),
+            )
+        except Exception as exc:  # noqa: BLE001 - fall back to the bounded flow
+            logger.warning("entry decision failed for %s: %s", job.job_id, exc)
+            decision = {"mode": "project_iteration", "reply": "", "plan": []}
+        if str(decision.get("mode")) == "direct_answer" and str(decision.get("reply") or "").strip():
+            from datetime import datetime, timezone
+            job.status = "completed"
+            job.finished_at = datetime.now(timezone.utc).isoformat()
+            job.flow_type = "direct_answer"
+            job.error = ""
+            metadata = dict(job.metadata or {})
+            metadata["turn_reply"] = str(decision.get("reply") or "")
+            metadata["turn_mode"] = "direct_answer"
+            job.metadata = metadata
+            contract = dict(contract)
+            contract["entry_done"] = True
+            job.intent_contract = contract
+            try:
+                self._save_job(job)
+            except Exception:  # noqa: BLE001
+                logger.debug("entry decision save skipped for %s", job.job_id, exc_info=True)
+            try:
+                self._write_terminal_trace(job)
+            except Exception:  # noqa: BLE001
+                logger.debug("entry terminal trace skipped for %s", job.job_id, exc_info=True)
+            return True
+        contract = dict(contract)
+        contract.pop("entry", None)
+        plan = [str(step).strip() for step in (decision.get("plan") or []) if str(step).strip()]
+        if plan:
+            contract["precomputed_plan"] = plan
+        job.intent_contract = contract
+        try:
+            self._save_job(job)
+        except Exception:  # noqa: BLE001
+            logger.debug("entry plan save skipped for %s", job.job_id, exc_info=True)
+        return False
+
     async def _run_job_to_terminal(self, job: JobRecord) -> None:
         """Drive one claimed job through checkpoints until it reaches a
         terminal state (completed/failed/cancelled) or produces no work.
@@ -1463,6 +1519,8 @@ class EventWorker:
             self._task_graph_bridge().seed(job)
         except Exception:
             logger.debug("task graph seed skipped for %s", job.job_id, exc_info=True)
+        if self._apply_entry_decision(job):
+            return
         for _ in range(500):  # generous safety cap against runaway loops
             if self._stopping:
                 return  # A saved Event boundary is safe for graceful reload.
