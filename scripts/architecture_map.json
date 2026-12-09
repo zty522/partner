@@ -77,18 +77,19 @@
       "interfaces"
     ],
     "product": [
+      "application",
+      "commitment",
+      "eval",
       "events",
       "evolution",
       "governance",
-      "application",
-      "commitment",
-      "projects",
-      "presentation",
-      "meta",
       "improvement",
+      "meta",
       "observe",
-      "research",
-      "quality"
+      "presentation",
+      "projects",
+      "quality",
+      "research"
     ],
     "web": [
       "web",

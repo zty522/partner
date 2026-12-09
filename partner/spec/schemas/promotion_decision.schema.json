@@ -1,0 +1,65 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "partner/promotion_decision.schema.json",
+  "title": "Partner promotion decision",
+  "description": "One recorded self-evolution promotion decision (task graph step 5). Written to <workspace>/state/evolution/decisions/<candidate_id>.json and mirrored as a ledger record.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "api_version",
+    "candidate_id",
+    "decision",
+    "checks",
+    "reasons",
+    "evidence_ids",
+    "created_at"
+  ],
+  "properties": {
+    "api_version": {
+      "type": "integer",
+      "const": 1
+    },
+    "candidate_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "decision": {
+      "type": "string",
+      "enum": ["promote", "reject", "inconclusive"]
+    },
+    "checks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["name", "ok"],
+        "properties": {
+          "name": {"type": "string", "minLength": 1},
+          "ok": {"type": "boolean"},
+          "returncode": {"type": "integer"},
+          "elapsed_seconds": {"type": "number", "minimum": 0},
+          "summary": {"type": "string"},
+          "error": {"type": "string"},
+          "metrics": {"type": "object"},
+          "output_tail": {"type": "string"}
+        },
+        "additionalProperties": false
+      }
+    },
+    "reasons": {
+      "type": "array",
+      "items": {"type": "string", "minLength": 1}
+    },
+    "evidence_ids": {
+      "type": "array",
+      "items": {"type": "string", "minLength": 1}
+    },
+    "created_at": {
+      "type": "string",
+      "minLength": 10
+    },
+    "notes": {
+      "type": "string"
+    }
+  }
+}
