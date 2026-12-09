@@ -40,6 +40,22 @@ from partner.kernel.jobs import JobRecord
 logger = logging.getLogger("partner.runtime.event_worker")
 
 
+def _has_live_other_lease(record: Any, owner: str) -> bool:
+    """True when ``record`` carries a live lease owned by a different worker.
+
+    ``_isolate_broken_job`` must never terminalize a Job that another live worker
+    is executing; that was the single-owner hole behind duplicate checkpoint
+    rejection loops after a restart.
+    """
+    record = record if isinstance(record, dict) else {}
+    lease_owner = str(record.get("lease_owner") or "")
+    try:
+        expiry = float(record.get("lease_expiry") or 0)
+    except (TypeError, ValueError):
+        expiry = 0.0
+    return bool(lease_owner and lease_owner != str(owner or "") and expiry > time.time())
+
+
 def _root(path: str | os.PathLike) -> Path:
     value = Path(path).expanduser().resolve()
     return value.parent.parent if value.parent.name == "instances" else value
@@ -413,6 +429,10 @@ class EventWorker:
         except (OSError, ProcessLookupError, ValueError):
             return False
 
+    def _own_worker_owner(self) -> str:
+        """The DB lease owner this worker currently holds ('' when no lease)."""
+        return str(getattr(self, "_db_lease_owner", "") or "")
+
     def _isolate_broken_job(self, job: JobRecord, reason: str) -> None:
         """Fail and record a queued Job whose flow state is unrecoverable.
 
@@ -426,6 +446,15 @@ class EventWorker:
             job.updated_at = datetime.now(timezone.utc).isoformat()
             from partner.kernel import storage as _storage
             repo = _storage.job_repository(self.root)
+            # (2026-12-09) single-owner guard: only isolate a Job that this worker
+            # actually owns.  A second worker used to mark another worker's live Job
+            # failed, killing a running flow.
+            if _has_live_other_lease(repo.get_record(job.job_id),
+                                     self._own_worker_owner()):
+                logger.warning(
+                    "skip isolating job %s: a live lease is held by another worker",
+                    job.job_id)
+                return
             repo.upsert_from_record(
                 job.to_dict(), actor=f"EventWorker.{self.instance_id}",
                 projection_path=self.jobs_dir / f"{job.job_id}.json",

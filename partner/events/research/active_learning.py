@@ -4,6 +4,7 @@ from __future__ import annotations
 from typing import Any
 from pathlib import Path
 import json
+import logging
 import os
 import re
 
@@ -184,23 +185,104 @@ def _refine_search_queries(ctx: Any, request: str) -> list[str]:
         return []
 
 
+logger = logging.getLogger(__name__)
+
+_CODING_AGENT_HINTS = (
+    "agent", "coding", "code generation", "software", "program", "llm",
+    "language model", "harness", "rsi", "self-improv", "recursive self",
+)
+_MEDICAL_HINTS = (
+    "medical", "clinical", "radiology", "segmentation", "mri", "ct image",
+    "ultrasound", "pathology", "医学", "影像", "病理",
+)
+
+
+def _arxiv_categories(query: str) -> list[str]:
+    """Discipline categories that match the query topic.
+
+    (2026-12-09) The URL used to be hard-coded to medical imaging
+    (cs.CV/eess.IV/physics.med-ph), so a coding-agent / RSI research turn could
+    never surface a relevant paper.  Medical keeps its categories; coding/agent/
+    LLM topics map to AI/CL/SE/LG; anything else searches the cs.* core set.
+    """
+    low = str(query or "").lower()
+    if any(h in low for h in _CODING_AGENT_HINTS):
+        return ["cs.AI", "cs.CL", "cs.SE", "cs.LG"]
+    if any(h in low for h in _MEDICAL_HINTS):
+        return ["cs.CV", "eess.IV", "physics.med-ph"]
+    return ["cs.AI", "cs.CL", "cs.SE", "cs.LG", "cs.CV"]
+
+
+def _arxiv_search_url(query: str, max_results: int = 5) -> str:
+    import urllib.parse
+    q = urllib.parse.quote(str(query))
+    cats = "+OR+".join(f"cat:{c}" for c in _arxiv_categories(query))
+    return (f"https://export.arxiv.org/api/query?search_query=all:{q}+AND+({cats})"
+            f"&start=0&max_results={max_results}&sortBy=relevance")
+
+
+def _fetch_arxiv_feed(url: str) -> str:
+    """Fetch the arXiv feed with https→http fallback + one retry; never silent."""
+    import time
+    import urllib.request
+    candidates = [url]
+    if url.startswith("https://"):
+        candidates.append(url.replace("https://", "http://", 1))
+    errors: list[str] = []
+    for attempt in range(3):
+        target = candidates[attempt % len(candidates)]
+        try:
+            req = urllib.request.Request(target, headers={"User-Agent": "Partner/0.1"})
+            with urllib.request.urlopen(req, timeout=25) as resp:
+                xml = resp.read().decode("utf-8", errors="replace")
+            if "<entry>" in xml or "<feed" in xml:
+                return xml
+            errors.append("empty arxiv feed")
+        except Exception as exc:  # noqa: BLE001 -- degrade to [] but leave a trace
+            errors.append(f"{type(exc).__name__}: {exc}"[:200])
+        time.sleep(2)
+    logger.warning("arxiv search degraded url=%s errors=%s", url[:120], errors[-2:])
+    return ""
+
+
+_TOPIC_STOP = {
+    "the", "and", "for", "with", "from", "into", "that", "this", "are", "was",
+    "were", "will", "can", "code", "year", "want", "need", "their", "them",
+    "what", "which", "should", "about", "using", "make", "more", "than",
+}
+
+
+def _topic_terms(text: str) -> set[str]:
+    """Topic words the retrieved papers must match (empty = accept anything)."""
+    low = str(text or "").lower()
+    terms: set[str] = set()
+    if re.search(r"\brsi\b|recursive self-improvement|递归自我改进|自我改进", low):
+        terms |= {"rsi", "recursive self-improvement", "self-improvement",
+                  "self-improving"}
+    if re.search(r"coding agent|coding-agent|代码智能体|编程智能体|\bagent\b", low):
+        terms |= {"coding agent", "coding-agent", "agent"}
+    if "风险" in low or re.search(r"\brisk\b", low):
+        terms |= {"risk", "safety", "guardrail"}
+    terms |= {w for w in re.findall(r"[a-z][a-z0-9-]{3,}", low) if w not in _TOPIC_STOP}
+    return terms
+
+
+def _paper_relevant(row: dict, terms: set[str]) -> bool:
+    """True when the paper title/snippet matches at least one topic term."""
+    if not terms:
+        return True
+    hay = (str(row.get("title") or "") + " " + str(row.get("snippet") or "")).lower()
+    return any(term in hay for term in terms)
+
+
 def _arxiv_search(query: str, max_results: int = 5) -> list[dict]:
     """Key-less arXiv API relevance search; returns abs URL + title + snippet."""
-    import urllib.request
-    import urllib.parse
     import re
     import html as _html
-    q = urllib.parse.quote(str(query))
-    # (2026-11-03) 学科限定：默认只搜医学影像相关分类，避免 "world model"
-    # 召回天体物理/高能物理。用户显式给出 arXiv URL 的路径不走这里。
-    url = (f"http://export.arxiv.org/api/query?search_query=all:{q}"
-           f"+AND+(cat:cs.CV+OR+cat:eess.IV+OR+cat:physics.med-ph)"
-           f"&start=0&max_results={max_results}&sortBy=relevance")
-    try:
-        req = urllib.request.Request(url, headers={"User-Agent": "Partner/0.1"})
-        with urllib.request.urlopen(req, timeout=25) as resp:
-            xml = resp.read().decode("utf-8", errors="replace")
-    except Exception:
+    # (2026-12-09) topic-aware categories + retry, see _arxiv_categories/_fetch_arxiv_feed.
+    # 医学影像仍是其中一类，但 coding agent / RSI 主题改走 cs.AI/cs.CL/cs.SE/cs.LG。
+    xml = _fetch_arxiv_feed(_arxiv_search_url(query, max_results))
+    if not xml:
         return []
     entries = re.findall(r"<entry>.*?</entry>", xml, flags=re.DOTALL)
     rows: list[dict] = []
@@ -912,6 +994,9 @@ def source_retrieve(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
     v2: arXiv abs→pdf, GitHub repo→README+source, docs→text.
     Failures are recorded explicitly; local cache never impersonates a failed URL.
     """
+    import time as _time
+    _t0 = _time.monotonic()
+    _deep_seconds = 0.0
     adapter = getattr(ctx, "adapter", None)
     if adapter is None:
         return {"ok": False, "status": "failed", "error": "search port unavailable"}
@@ -1037,7 +1122,19 @@ def source_retrieve(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
     # "调研/查文献" research passes.  DuckDuckGo Instant Answer (below) returns
     # almost nothing for technical queries, which made research_explain fetch
     # zero sources.  arXiv fills that gap deterministically.
-    if not local_value and not sources and query_texts:
+    # (2026-12-09) arXiv 检索改成"有主题就补论文"：此前仅在没有其他来源时才查，
+    # 于是 GitHub README 一命中，整轮就再无论文证据。同时加相关性词过滤与耗时统计。
+    _req_text = (str(params.get('request') or '') + ' '
+                 + str(_contract.get('original_request') or ''))
+    _topic_terms_set = _topic_terms(_req_text)
+    _wants_papers = bool(re.search(
+        r'论文|文献|paper|arxiv|综述|survey|recursive self-improvement',
+        _req_text, re.IGNORECASE))
+    _arxiv_stats = {'queries': 0, 'rows': 0, 'kept': 0, 'relevance_filtered': 0,
+                    'forced_paper_search': False, 'seconds': 0.0}
+    if not local_value and query_texts and (not sources or _wants_papers):
+        _arxiv_stats['forced_paper_search'] = bool(sources)
+        _arxiv_started = _time.monotonic()
         # (2026-10-25) 检索质量修复：
         # ① 年份是结果侧过滤条件，不是查询词——"…2025 年论文" 拼进 all: 全文
         #    查询会因全文命中 "2025" 太少而整组零命中；先从请求原文提取年份
@@ -1050,12 +1147,18 @@ def source_retrieve(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
         seen_urls = {row.get('url') for row in sources}
         collected = []
         for query in query_texts[:3]:
+            _arxiv_stats['queries'] += 1
             rows = _arxiv_search(query, max_results=10)
+            _arxiv_stats['rows'] += len(rows)
             if not rows and re.search(r'20\d{2}|[\u4e00-\u9fff]{6,}|[A-Za-z]{2,}[A-Za-z0-9_.-]{15,}', query):
                 simplified = re.sub(r'(20\d{2}|["\u201c\u201d\'()]|[A-Za-z]{2,}[A-Za-z0-9_.-]{15,})', ' ', query)
                 simplified = re.sub(r'\s+', ' ', simplified).strip()
                 if simplified and simplified != query:
                     rows = _arxiv_search(simplified, max_results=10)
+            if rows and _topic_terms_set:
+                _relevant = [row for row in rows if _paper_relevant(row, _topic_terms_set)]
+                _arxiv_stats['relevance_filtered'] += len(rows) - len(_relevant)
+                rows = _relevant
             collected.extend(row for row in rows[:5] if str(row.get('url') or '').startswith(('https://', 'http://')))
         # 年份是"优先匹配"而非硬过滤：该主题最新成果常晚于请求年份（如 2025
         # 要求、2026 才有综述）。先选匹配年份的，不足 3 篇再用最近的补足。
@@ -1077,8 +1180,11 @@ def source_retrieve(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
                             'query': str(query_texts[0] if query_texts else ''), 'snippet': str(row.get('snippet') or ''),
                             'published': str(row.get('published') or ''),
                             'published_year': row.get('published_year'), 'source_kind': 'paper'})
-            if len([s for s in sources if s.get('source_kind') == 'paper']) >= 6:
+            _arxiv_stats['kept'] += 1
+            _max_papers = 3 if _arxiv_stats['forced_paper_search'] else 6
+            if len([s for s in sources if s.get('source_kind') == 'paper']) >= _max_papers:
                 break
+        _arxiv_stats['seconds'] = round(_time.monotonic() - _arxiv_started, 2)
     if not local_value and not sources and hasattr(adapter, "search_web"):
         for query in query_texts[:4]:
             for row in adapter.search_web(str(query))[:5]:
@@ -1389,6 +1495,7 @@ def source_retrieve(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
     if downloaded:
         try:
             from partner.events.research.local_learning import _deep_read_full_text
+            _dr_started = _time.monotonic()
             _stub = [{'path': str(r.get('text_path') or ''),
                       'text': 'x' * max(12000, int(r.get('text_chars') or 0))}
                      for r in downloaded
@@ -1397,6 +1504,7 @@ def source_retrieve(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
                       str(r.get('text_path') or '').lower().endswith('.pdf'))]
             deep_read = _deep_read_full_text(ctx, _stub, question=_short_req,
                                              max_sources=2, max_segments=5)
+            _deep_seconds = round(_time.monotonic() - _dr_started, 2)
         except Exception as exc:
             deep_read = {}
             failures.append({'url': 'deep_read', 'error': 'deep_read skipped: ' + str(exc)[:160]})
@@ -1422,11 +1530,18 @@ def source_retrieve(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
                                 'external_planned': len(unique), 'external_fetched': sum(1 for r in downloaded if r.get('source_kind') in ('paper','code','doc','search_fallback')),
                                 'search_mirrors': sum(1 for r in downloaded if r.get('source_kind') == 'search_fallback'),
                                 'retrieval_skipped': not bool(downloaded),
+                                'arxiv': _arxiv_stats,
+                                'timings': {'total_seconds': round(_time.monotonic() - _t0, 2),
+                                            'arxiv_seconds': _arxiv_stats['seconds'],
+                                            'deep_read_seconds': _deep_seconds,
+                                            'downloaded': len(downloaded)},
                                 'deep_read': {k: {'segments_read': v.get('segments_read'),
                                                   'coverage_ratio': v.get('coverage_ratio')}
                                                for k, v in deep_read.items()}},
             "evidence_refs": [x['text_path'] for x in downloaded],
-            "summary": f"实际下载并提取 {len(downloaded)} 份来源（{sum(1 for r in downloaded if r.get('source_kind') in ('paper','code','doc','search_fallback'))} 份外部，其中 {sum(1 for r in downloaded if r.get('source_kind') == 'search_fallback')} 份为正文镜像）；{len(failures)} 份失败"}
+            "summary": (f"实际下载并提取 {len(downloaded)} 份来源（{sum(1 for r in downloaded if r.get('source_kind') in ('paper','code','doc','search_fallback'))} 份外部，其中 {sum(1 for r in downloaded if r.get('source_kind') == 'search_fallback')} 份为正文镜像）；{len(failures)} 份失败"
+                        + (f"；arXiv {_arxiv_stats['queries']} 次查询、保留 {_arxiv_stats['kept']} 篇、过滤 {_arxiv_stats['relevance_filtered']} 篇离题" if _arxiv_stats['queries'] else "")
+                        + f"；耗时 {round(_time.monotonic() - _t0, 2)}s")}
 
 
 def source_read(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
