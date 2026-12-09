@@ -144,6 +144,10 @@ class JsonTaskStore:
 
         ready: List[TaskRecord] = []
         for graph in self.list_graphs():
+            # (P3) Inline runs (workflow / eval DAGs) own their own execution and
+            # must not be claimed by the Job worker's scheduler.
+            if str((graph.metadata or {}).get("execution") or "") == "inline":
+                continue
             changed = graph.refresh_readiness()
             if changed:
                 try:
