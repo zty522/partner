@@ -221,11 +221,27 @@ def _arxiv_search_url(query: str, max_results: int = 5) -> str:
             f"&start=0&max_results={max_results}&sortBy=relevance")
 
 
+# (2026-12-09) arXiv 会把突发检索整段限流（HTTP 429）。一次 429 之后同一出口 IP
+# 通常要等几分钟才恢复；若每个 query、每一轮还照常重试 3 次，只会把 flow 的时间
+# 预算烧光，最后仍然拿不到论文（实机 conv_8b97a13045e8：两次 429 后整轮 abstain）。
+# 进入冷却期后直接跳过 arXiv，改走 OpenAlex 兜底。
+_ARXIV_THROTTLE_UNTIL = 0.0
+_ARXIV_THROTTLE_SECONDS = 600.0
+
+
+def _arxiv_throttle_active() -> bool:
+    import time
+    return time.time() < _ARXIV_THROTTLE_UNTIL
+
+
 def _fetch_arxiv_feed(url: str) -> str:
     """Fetch the arXiv feed with https→http fallback and a bounded 429 backoff."""
     import time
     import urllib.error
     import urllib.request
+    if time.time() < _ARXIV_THROTTLE_UNTIL:
+        logger.info("arxiv search throttled (cooldown); skipping %s", url[:120])
+        return ""
     candidates = [url]
     if url.startswith("https://"):
         candidates.append(url.replace("https://", "http://", 1))
@@ -249,6 +265,10 @@ def _fetch_arxiv_feed(url: str) -> str:
             errors.append(f"HTTP {exc.code}: {exc.reason}"[:120])
             # arXiv throttles bursts; honour Retry-After but never stall a flow for
             # more than 20s per attempt.
+            if exc.code == 429:
+                # One 429 means the exit IP is blocked for a while: stop hammering
+                # arXiv, let the flow fall back to OpenAlex, and cool down.
+                globals()["_ARXIV_THROTTLE_UNTIL"] = time.time() + _ARXIV_THROTTLE_SECONDS
             pause = min(20, max(6, retry_after)) if exc.code == 429 else 3
             time.sleep(pause)
         except Exception as exc:  # noqa: BLE001 -- degrade to [] but leave a trace
@@ -319,6 +339,129 @@ def _arxiv_search(query: str, max_results: int = 5) -> list[dict]:
                      "published": str(published.group(1))[:10] if published else "",
                      "published_year": pub_year})
     return rows
+
+
+# (2026-12-09) Key-less paper fallback.  arXiv is the best backend for
+# "调研/查文献", but it rate-limits bursts (HTTP 429) and then every retry in the
+# round is wasted.  OpenAlex exposes a key-less works search that returns title /
+# doi / year / reconstructable abstract, so a throttled arXiv round can still
+# produce real paper evidence instead of abstaining.
+_OPENALEX_API = "https://api.openalex.org/works"
+_OPENALEX_SELECT = "id,doi,title,publication_year,abstract_inverted_index"
+
+
+def _openalex_search_url(query: str, max_results: int = 5) -> str:
+    import urllib.parse
+    params = {
+        "search": str(query),
+        "per-page": str(max(1, min(int(max_results), 25))),
+        "select": _OPENALEX_SELECT,
+    }
+    return _OPENALEX_API + "?" + urllib.parse.urlencode(params)
+
+
+def _abstract_from_inverted_index(index: Any) -> str:
+    """Rebuild the abstract text from OpenAlex's word→positions inverted index."""
+    if not isinstance(index, dict) or not index:
+        return ""
+    pairs: list[tuple[int, str]] = []
+    for word, positions in index.items():
+        if not isinstance(positions, (list, tuple)):
+            continue
+        for position in positions:
+            if isinstance(position, int):
+                pairs.append((position, str(word)))
+    pairs.sort(key=lambda item: item[0])
+    return " ".join(word for _, word in pairs)[:400]
+
+
+def _openalex_rows(payload: Any, max_results: int = 5) -> list[dict]:
+    """Parse an OpenAlex works payload into the same row shape as _arxiv_search."""
+    if isinstance(payload, (bytes, bytearray)):
+        payload = payload.decode("utf-8", errors="replace")
+    if isinstance(payload, str):
+        try:
+            value = json.loads(payload)
+        except (TypeError, ValueError):
+            return []
+    elif isinstance(payload, dict):
+        value = payload
+    else:
+        return []
+    rows: list[dict] = []
+    for work in (value.get("results") or [])[:max_results]:
+        if not isinstance(work, dict):
+            continue
+        title = str(work.get("title") or "").strip()
+        if not title:
+            continue
+        url = str(work.get("doi") or "").strip()
+        if url and not url.startswith(("https://", "http://")):
+            url = "https://doi.org/" + url.lstrip("/")
+        if not url:
+            work_id = str(work.get("id") or "").strip()
+            if work_id:
+                url = work_id if work_id.startswith(("https://", "http://")) else "https://openalex.org/" + work_id.lstrip("/")
+        if not url.startswith(("https://", "http://")):
+            continue
+        year = work.get("publication_year")
+        rows.append({
+            "title": title,
+            "url": url,
+            "snippet": _abstract_from_inverted_index(work.get("abstract_inverted_index")),
+            "published": "",
+            "published_year": int(year) if isinstance(year, int) else None,
+        })
+    return rows
+
+
+def _openalex_search(query: str, max_results: int = 5) -> list[dict]:
+    """Key-less OpenAlex works search; returns [] on any failure (never raises)."""
+    import urllib.error
+    import urllib.request
+    url = _openalex_search_url(query, max_results)
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": "Partner/0.1 (research)"})
+        with urllib.request.urlopen(req, timeout=20) as resp:
+            payload = resp.read()
+        return _openalex_rows(payload, max_results)
+    except (urllib.error.URLError, OSError, ValueError, TypeError) as exc:
+        logger.warning("openalex search degraded query=%s error=%s",
+                       str(query)[:80], f"{type(exc).__name__}: {exc}"[:160])
+        return []
+
+
+def _openalex_fallback_rows(query_texts: list[str], topic_terms: set[str],
+                            max_queries: int = 2, per_query: int = 10) -> tuple[list[dict], dict]:
+    """OpenAlex fallback used when arXiv returned nothing (throttled or empty).
+
+    Applies the same topic relevance gate as the arXiv branch so a fallback can
+    never smuggle off-topic papers into a research turn.
+    """
+    import time
+    stats = {"openalex_queries": 0, "openalex_rows": 0, "openalex_kept": 0,
+             "openalex_relevance_filtered": 0, "openalex_seconds": 0.0,
+             "openalex_used": False}
+    started = time.monotonic()
+    collected: list[dict] = []
+    for query in [q for q in query_texts if str(q).strip()][:max_queries]:
+        stats["openalex_queries"] += 1
+        rows = _openalex_search(str(query), max_results=per_query)
+        stats["openalex_rows"] += len(rows)
+        if not rows:
+            continue
+        if topic_terms:
+            relevant = [row for row in rows if _paper_relevant(row, topic_terms)]
+            stats["openalex_relevance_filtered"] += len(rows) - len(relevant)
+            rows = relevant
+        collected.extend(row for row in rows[:5]
+                         if str(row.get("url") or "").startswith(("https://", "http://")))
+        if collected:
+            break
+    stats["openalex_kept"] = len(collected)
+    stats["openalex_used"] = bool(collected)
+    stats["openalex_seconds"] = round(time.monotonic() - started, 2)
+    return collected, stats
 
 
 def _expand_local_project(root: Path, directory: Path) -> list[dict]:
@@ -1144,7 +1287,10 @@ def source_retrieve(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
         r'论文|文献|paper|arxiv|综述|survey|recursive self-improvement',
         _req_text, re.IGNORECASE))
     _arxiv_stats = {'queries': 0, 'rows': 0, 'kept': 0, 'relevance_filtered': 0,
-                    'forced_paper_search': False, 'seconds': 0.0}
+                    'forced_paper_search': False, 'seconds': 0.0, 'throttled': False,
+                    'openalex_queries': 0, 'openalex_rows': 0, 'openalex_kept': 0,
+                    'openalex_relevance_filtered': 0, 'openalex_seconds': 0.0,
+                    'openalex_used': False}
     if not local_value and query_texts and (not sources or _wants_papers):
         _arxiv_stats['forced_paper_search'] = bool(sources)
         _arxiv_started = _time.monotonic()
@@ -1180,6 +1326,14 @@ def source_retrieve(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
                 _arxiv_stats['relevance_filtered'] += len(rows) - len(_relevant)
                 rows = _relevant
             collected.extend(row for row in rows[:5] if str(row.get('url') or '').startswith(('https://', 'http://')))
+        _arxiv_stats['throttled'] = _arxiv_throttle_active()
+        if not collected and _wants_papers and query_texts:
+            # (2026-12-09) arXiv 429/零命中时用 OpenAlex（无 key）兜底取论文：
+            # 此前限流会让 deep 调研直接 abstain（实机 conv_8b97a13045e8）。
+            _openalex_rows_found, _openalex_stats = _openalex_fallback_rows(
+                query_texts, _topic_terms_set)
+            _arxiv_stats.update(_openalex_stats)
+            collected.extend(_openalex_rows_found)
         # 年份是"优先匹配"而非硬过滤：该主题最新成果常晚于请求年份（如 2025
         # 要求、2026 才有综述）。先选匹配年份的，不足 3 篇再用最近的补足。
         matched, fallback = [], []
@@ -1574,6 +1728,7 @@ def source_retrieve(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
             "evidence_refs": [x['text_path'] for x in downloaded],
             "summary": (f"实际下载并提取 {len(downloaded)} 份来源（{sum(1 for r in downloaded if r.get('source_kind') in ('paper','code','doc','search_fallback'))} 份外部，其中 {sum(1 for r in downloaded if r.get('source_kind') == 'search_fallback')} 份为正文镜像）；{len(failures)} 份失败"
                         + (f"；arXiv {_arxiv_stats['queries']} 次查询、保留 {_arxiv_stats['kept']} 篇、过滤 {_arxiv_stats['relevance_filtered']} 篇离题" if _arxiv_stats['queries'] else "")
+                        + (f"；arXiv {'被限流(429)' if _arxiv_stats.get('throttled') else '零命中'}，OpenAlex 兜底 {_arxiv_stats['openalex_queries']} 次查询、保留 {_arxiv_stats['openalex_kept']} 篇" if _arxiv_stats.get('openalex_queries') and not _arxiv_stats.get('kept') else "")
                         + f"；耗时 {round(_time.monotonic() - _t0, 2)}s")}
 
 
