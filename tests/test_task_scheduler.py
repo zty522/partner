@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 from partner.kernel import TaskBudget, TaskGraph, TaskRecord
-from partner.orchestration.scheduler import SchedulerError, TaskScheduler
+from partner.orchestration.scheduler import SchedulerError, TaskLease, TaskScheduler
 from partner.orchestration.task_store import JsonTaskStore, TaskStoreError
 
 
@@ -301,3 +301,35 @@ def test_renew_lease_extends_and_guards_ownership(store: JsonTaskStore) -> None:
     assert task.lease_expiry > first
     assert store.renew_lease("job_sched", "a", worker_id="w2", lease_seconds=60) is False
     assert store.renew_lease("missing", "a", worker_id="w1") is False
+
+# ---------------------------------------------------------------------------
+# (2026-12-09) Releasing a lease without finishing the task
+# ---------------------------------------------------------------------------
+
+def test_release_lease_returns_task_to_ready(store: JsonTaskStore) -> None:
+    _seed(store, [TaskRecord(task_id="a", kind="agent_turn")])
+    scheduler = TaskScheduler(store, worker_id="w1")
+    lease = scheduler.claim_next()
+    assert lease is not None
+    assert store.load_task_graph("job_sched").tasks["a"].status == "running"
+
+    assert scheduler.release(lease) is True
+    task = store.load_task_graph("job_sched").tasks["a"]
+    assert task.status == "ready"
+    assert task.lease_owner == ""
+    assert task.lease_expiry == 0.0
+    # The node is claimable again by another worker.
+    other = TaskScheduler(store, worker_id="w2")
+    assert other.claim_next() is not None
+
+
+def test_release_lease_refuses_foreign_worker(store: JsonTaskStore) -> None:
+    _seed(store, [TaskRecord(task_id="a", kind="agent_turn")])
+    scheduler = TaskScheduler(store, worker_id="w1")
+    lease = scheduler.claim_next()
+    assert lease is not None
+    intruder = TaskLease(root_job_id="job_sched", graph_id="", task_id="a",
+                         worker_id="w2", lease_seconds=120.0)
+    assert scheduler.release(intruder) is False
+    assert store.load_task_graph("job_sched").tasks["a"].status == "running"
+    assert scheduler.release(lease) is True
