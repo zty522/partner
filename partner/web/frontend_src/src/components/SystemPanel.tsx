@@ -5,6 +5,7 @@
 // Every fetch failure renders an inline error block instead of a blank panel.
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api } from "../lib/api";
+import { TaskGraphs } from "./TaskGraphs";
 import type {
   ArchCheck,
   ArchComponent,
@@ -562,6 +563,7 @@ export function SystemPanel({
                   </div>
                 )}
               </section>
+              <TaskGraphs />
             </>
           ) : null}
         </div>

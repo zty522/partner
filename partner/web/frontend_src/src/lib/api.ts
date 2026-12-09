@@ -229,6 +229,42 @@ export interface WorkResult {
   artifacts?: RawArtifact[];
 }
 
+// Task-graph panel (task graph step 7): the same durable graphs the scheduler writes.
+export interface TaskGraphRow {
+  root_job_id: string;
+  graph_id: string;
+  rollup: string;
+  task_count: number;
+  by_status: Record<string, number>;
+  priority?: number;
+  updated_at?: string | number | null;
+}
+
+export interface TaskRow {
+  task_id: string;
+  kind: string;
+  title: string;
+  status: string;
+  depends_on: string[];
+  attempts: number;
+  error: string;
+  lease_owner?: string;
+  updated_at?: string | number | null;
+  output?: Record<string, unknown>;
+  evidence?: Record<string, unknown>;
+}
+
+export interface TaskGraphList {
+  graphs: TaskGraphRow[];
+  error?: string;
+}
+
+export interface TaskGraphDetail {
+  schema_version: number;
+  graph: TaskGraphRow;
+  tasks: TaskRow[];
+}
+
 async function request<T = unknown>(path: string, init: RequestInit = {}): Promise<T> {
   const response = await fetch(path, {
     credentials: "include",
@@ -321,5 +357,12 @@ export const api = {
   },
   teams(limit = 20): Promise<TeamList> {
     return request("/api/agent/teams?limit=" + encodeURIComponent(String(limit)));
+  },
+  // Task graphs (durable scheduler state); read-only views for the panel.
+  tasks(limit = 20): Promise<TaskGraphList> {
+    return request("/api/tasks?limit=" + encodeURIComponent(String(limit)));
+  },
+  taskGraph(rootJobId: string): Promise<TaskGraphDetail> {
+    return request("/api/tasks/" + encodeURIComponent(rootJobId));
   },
 };
