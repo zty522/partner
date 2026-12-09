@@ -887,6 +887,25 @@ def _bing_search(query: str, limit: int = 6) -> list[dict]:
 
 
 
+_RESEARCH_INTENT_WORDS = (
+    '检索', '调研', '论文', '文献', 'arXiv', 'arxiv', '精读', '综述',
+    '资料', '查阅', '搜索', '研究进展', '读论文', '读文献',
+)
+
+
+def needs_external_retrieval(request: str) -> bool:
+    """True only for explicit research / literature-retrieval intent.
+
+    A bare "读"/"找" used to match ordinary file tasks such as
+    "读取工作区根目录，列出前 5 个条目" and sent them through the full
+    arXiv/GitHub literature deep-read pipeline (15+ minutes per turn).
+    Keep this predicate narrow; it is covered by
+    tests/test_source_retrieve_skip.py.
+    """
+    text = str(request or '')
+    return any(word in text for word in _RESEARCH_INTENT_WORDS)
+
+
 def source_retrieve(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
     """Retrieve external sources with real HTTP fetching.
 
@@ -905,8 +924,7 @@ def source_retrieve(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
     if isinstance(_short_queries, str):
         _short_queries = [_short_queries]
     _short_user_sources = params.get('user_sources') or []
-    _need_ext_short = any(k in _short_req for k in
-                          ('找', '检索', '调研', '论文', '文献', 'arXiv', 'arxiv', '学习', '读', '精读'))
+    _need_ext_short = needs_external_retrieval(_short_req)
     if not _need_ext_short and not _short_queries and not _short_user_sources:
         return {"ok": True, "status": "completed", "sources": [], "skipped": True,
                 "summary": "本轮目标无需外部检索且无用户指定来源，source_retrieve 快速跳过",
