@@ -10,7 +10,14 @@ from dataclasses import dataclass
 
 from partner.kernel.jobs import JobRecord
 
-__all__ = ["JobRecord", "Submission"]
+#: The only public entry modes of the product.  The console always posts a
+#: message to ``/api/turn``; the runtime decides between a direct answer and a
+#: bounded project iteration.  Other historical modes (self_improvement,
+#: learning_improvement, active_learning, benchmark, ...) are internal flow
+#: names now and are rejected by the public API.
+PUBLIC_MODES = ("direct_answer", "project_iteration")
+
+__all__ = ["JobRecord", "PUBLIC_MODES", "Submission"]
 
 
 @dataclass(frozen=True)

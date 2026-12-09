@@ -183,14 +183,14 @@ def _capture_submit(monkeypatch):
 def test_submit_requires_mode(web):
     response = web.client.post("/api/submit", json={"message": "没有 mode"})
     assert response.status_code == 400
-    assert "/api/chat" in response.get_data(as_text=True)
+    assert "/api/turn" in response.get_data(as_text=True)
 
 
 def test_submit_passes_minimal_intent_contract(web, monkeypatch):
     captured = _capture_submit(monkeypatch)
     started = time.monotonic()
     response = web.client.post("/api/submit", json={
-        "mode": "self_improvement", "message": "连通性冒烟：请回复收到"})
+        "mode": "project_iteration", "message": "连通性冒烟：请回复收到"})
     elapsed_ms = (time.monotonic() - started) * 1000.0
     assert response.status_code == 200, response.data
     payload = response.get_json()
@@ -198,34 +198,43 @@ def test_submit_passes_minimal_intent_contract(web, monkeypatch):
     assert elapsed_ms < 2000.0
     assert payload["elapsed_ms"] >= 0
     contract = captured["intent_contract"]
-    # The contract route must name the flow the mode actually runs (and the
-    # job must not fall into the long autonomous_evolution child).
-    assert contract["route"] == "self_improvement_cycle"
-    assert contract["dispatch_target"] == "partner_self_improvement"
-    assert contract["workstream_type"] == "self_improvement"
-    assert contract["execution_constraints"]["evolution_cycle"] is False
-    assert captured["execution_constraints"]["evolution_cycle"] is False
-    assert contract["warm_reply"]
-    assert contract["goal"] == ["连通性冒烟：请回复收到"]
-    assert captured["mode"] == "self_improvement"
-
-
-def test_submit_benchmark_keeps_its_own_fast_path(web, monkeypatch):
-    captured = _capture_submit(monkeypatch)
-    response = web.client.post("/api/submit", json={
-        "mode": "benchmark", "message": "跑基准"})
-    assert response.status_code == 200
-    # benchmark must not receive an intent contract: the service has a
-    # structured fast path for it that a contract would bypass.
-    assert captured["intent_contract"] is None
-
-
-def test_submit_unrelated_mode_uses_project_iteration(web, monkeypatch):
-    captured = _capture_submit(monkeypatch)
-    web.client.post("/api/submit", json={"mode": "project_research", "message": "研究一下"})
-    contract = captured["intent_contract"]
+    # The contract names the bounded-work flow so the service never calls the
+    # intent LLM (the reason /api/submit used to take 1-2 minutes).
+    assert contract["route"] == "project_iteration"
     assert contract["dispatch_target"] == "project_iteration"
     assert contract["workstream_type"] == "project_research"
+    assert contract["warm_reply"]
+    assert contract["goal"] == ["连通性冒烟：请回复收到"]
+    assert captured["mode"] == "project_iteration"
+
+
+def test_submit_direct_answer_contract(web, monkeypatch):
+    captured = _capture_submit(monkeypatch)
+    response = web.client.post("/api/submit", json={
+        "mode": "direct_answer", "message": "你好"})
+    assert response.status_code == 200
+    contract = captured["intent_contract"]
+    assert contract["route"] == "direct_answer"
+    assert contract["dispatch_target"] == "direct_answer"
+    assert captured["mode"] == "direct_answer"
+
+
+def test_submit_rejects_legacy_modes(web):
+    for legacy in ("self_improvement", "learning_improvement",
+                   "active_learning", "benchmark", "project_research"):
+        response = web.client.post("/api/submit", json={
+            "mode": legacy, "message": "旧模式"})
+        assert response.status_code == 400, legacy
+        body = response.get_data(as_text=True)
+        assert "unsupported mode" in body
+        assert "direct_answer" in body and "project_iteration" in body
+
+
+def test_submit_rejects_non_primary_instance(web):
+    response = web.client.post("/api/submit", json={
+        "instance": "03", "mode": "project_iteration", "message": "旧实例"})
+    assert response.status_code == 400
+    assert "instance is fixed" in response.get_data(as_text=True)
 
 
 # ---------------------------------------------------------------------------
