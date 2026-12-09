@@ -1337,6 +1337,7 @@ class EventWorker:
                 logger.info("task graph: requeued %s task(s) after a lost lease", recovered)
         except Exception:
             logger.debug("task graph lease recovery skipped", exc_info=True)
+        last_flow_sweep = 0.0
         while not self._stopping:
             # Engine control gate: honour stop/pause before pulling work.
             blocker = await asyncio.to_thread(self._control_blocker)
@@ -1349,7 +1350,12 @@ class EventWorker:
             # 注意：必须放在 stale-job sweep 之前——历史残留 job 会让
             # _sweep_stale_jobs 每轮返回 True，把 flow 回收永久短路（84j 实证：
             # 两个空转 flow 超 20 分钟未被回收）。
-            stale_flow = await asyncio.to_thread(self._sweep_stale_flows)
+            stale_flow = False
+            now_mono = time.monotonic()
+            flow_sweep_interval = float(os.environ.get("PARTNER_FLOW_SWEEP_SECONDS", "15"))
+            if now_mono - last_flow_sweep >= flow_sweep_interval:
+                last_flow_sweep = now_mono
+                stale_flow = await asyncio.to_thread(self._sweep_stale_flows)
             if stale_flow:
                 await asyncio.sleep(poll_seconds)
                 continue
@@ -1488,6 +1494,12 @@ class EventWorker:
             metadata["turn_mode"] = "direct_answer"
             job.metadata = metadata
             contract = dict(contract)
+            contract["profile"] = "quick"
+            _constraints = contract.get("execution_constraints")
+            _constraints = dict(_constraints) if isinstance(_constraints, dict) else {}
+            _constraints.setdefault("evolution_cycle", False)
+            _constraints["profile"] = "quick"
+            contract["execution_constraints"] = _constraints
             contract["entry_done"] = True
             job.intent_contract = contract
             try:
@@ -1501,6 +1513,16 @@ class EventWorker:
             return True
         contract = dict(contract)
         contract.pop("entry", None)
+        profile = str(decision.get("profile") or "").strip().lower()
+        if profile not in ("quick", "deep"):
+            profile = "deep"
+        contract["profile"] = profile
+        contract["research_intent"] = bool(decision.get("research_intent"))
+        _constraints = contract.get("execution_constraints")
+        _constraints = dict(_constraints) if isinstance(_constraints, dict) else {}
+        _constraints.setdefault("evolution_cycle", False)
+        _constraints["profile"] = profile
+        contract["execution_constraints"] = _constraints
         plan = [str(step).strip() for step in (decision.get("plan") or []) if str(step).strip()]
         if plan:
             contract["precomputed_plan"] = plan

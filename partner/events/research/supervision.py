@@ -562,6 +562,55 @@ def issue_select(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
 # 落盘"本轮预期文档"供外层 Supervisor 对照（两层发动机架构，2026-10-13）
 # ---------------------------------------------------------------------------
 
+def _quick_round_plan(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
+    """Deterministic round plan for the quick profile (zero model calls).
+
+    A one- or two-step local action does not need a round-level LLM plan: the
+    plan already came from the entry decision and is stored in
+    ``intent_contract.precomputed_plan``.
+    """
+    from partner.routing import build_plan, intent_contract_of, profile_of
+
+    ws = Path(str(getattr(ctx, "workspace", "") or getattr(ctx, "workspace_root", "")))
+    contract = intent_contract_of(params)
+    request = str(contract.get("request") or params.get("request") or "")
+    steps = [str(step) for step in (contract.get("precomputed_plan") or []) if str(step).strip()]
+    if not steps:
+        steps = build_plan(request, profile_of(params, "quick"))
+    engine_id = str(params.get("engine_id") or "engine_default")
+    round_no = int(params.get("round") or 1)
+    mode = str(params.get("mode") or "")
+    plan = {
+        "round": round_no,
+        "mode": mode,
+        "goal": (f"完成一次有界的本地操作：{request[:300]}" if request else "完成一次有界的本地操作"),
+        "flows": [{"flow": "project_iteration", "goal": request[:300],
+                   "acceptance": steps[:4], "order": 1}],
+        "acceptance_criteria": steps[:6],
+        "stop_conditions": ["execute 产生真实回执且 verify 通过"],
+        "critique": "", "exploration_plan": "", "novel_approach": "",
+        "deferred_questions": [], "notes_consumed": [],
+        "expected_outputs": ["真实执行回执", "一句话结论"],
+        "notes_total": 0,
+        "planning_ts": time.strftime("%Y-%m-%dT%H:%M:%S"),
+        "model_usage": {"model_calls": 0, "source": "routing.quick_round_plan"},
+        "notes_snapshot": [],
+    }
+    plan_dir = ws / SUPERVISION_DIR / "round_plans" / engine_id
+    plan_dir.mkdir(parents=True, exist_ok=True)
+    path = plan_dir / f"round_{round_no:03d}.json"
+    write_json(path, plan)
+    try:
+        ctx.round_plan = plan
+        ctx.note_injection = ("【本轮规划（quick 档确定性规划，无模型调用）】\n"
+                              + "\n".join(steps[:6]))
+    except Exception:  # noqa: BLE001 - ctx may be a plain test stub
+        pass
+    return {"ok": True, "status": "completed", "path": str(path), "files": [str(path)],
+            "summary": f"quick 档确定性规划完成（round {round_no}）：{steps[0][:120] if steps else ''}",
+            "semantic_output": plan}
+
+
 def round_plan(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
     """Round Planner: read the FULL note ledger, let the LLM plan this round's
     flow combination, and persist a round expectation document.
@@ -575,6 +624,9 @@ def round_plan(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
     params: engine_id, round (int), mode, run_context (goal / previous
     round_handoff), flow_pool_hint (available flow names)
     """
+    from partner.routing import is_quick
+    if is_quick(params):
+        return _quick_round_plan(ctx, params)
     ws = Path(str(getattr(ctx, "workspace", "") or getattr(ctx, "workspace_root", "")))
     from partner.mind_lab.notes import NoteStore
     store = NoteStore(ws)

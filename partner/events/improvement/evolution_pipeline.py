@@ -141,7 +141,7 @@ def reflect_to_evolve(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
     decides candidates are non-trivial.
     """
     constraints = ((params.get('intent_contract') or {}).get('execution_constraints') or {})
-    if constraints.get('evolution_cycle') is False:
+    if constraints.get('evolution_cycle') is not True:
         return {
             'ok': True,
             'status': 'completed',
@@ -151,7 +151,8 @@ def reflect_to_evolve(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
                 'candidates': [],
                 'dispatched_to_self_evolution': False,
             },
-            'summary': '本次冻结合同明确关闭自进化，未派发 self_evolution',
+            'summary': '普通运行不派发自进化（默认关闭）；自进化在独立 lab 中显式运行：'
+                       'scripts/runtime/run_evolution_lab.py',
         }
     workspace = _workspace(ctx)
     aspect = "iteration"

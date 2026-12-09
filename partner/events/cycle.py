@@ -2311,6 +2311,13 @@ def report_decision(ctx, params):
     启动 pdf_report（PDF 仍是独立 Flow）。report_requested=False 时
     覆盖固定 report_policy（即使 policy 非 none 也不生成）。
     """
+    from partner.routing import is_quick
+    if is_quick(params):
+        return {'ok': True, 'status': 'completed',
+                'summary': 'quick 档收尾：不生成 PDF 报告。',
+                'semantic_output': {'report_requested': False,
+                                    'reason': 'quick profile keeps delivery in the chat bubble',
+                                    'report_scope': '', 'model_usage': {}}}
     contract = params.get('intent_contract') if isinstance(params.get('intent_contract'), dict) else {}
     original = str(contract.get('original_request') or params.get('request') or '')
     outputs = params.get('flow_outputs') if isinstance(params.get('flow_outputs'), dict) else {}

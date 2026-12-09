@@ -1425,6 +1425,11 @@ def action_execute_inline(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
 
 
 def action_execute(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
+    from partner.routing import is_quick
+    if is_quick(params):
+        # quick 档：一次有界的本地动作必须当场执行完，verify 才能看到真实回执。
+        # 后台提交 + waiting 会让 flow 继续跑到 verify，而 verify 拿不到任何证据。
+        return action_execute_inline(ctx, params)
     from partner.runtime.background_actions import BackgroundActions, TERMINAL
     # Fixture adapters remain synchronous for deterministic unit tests. All
     # production DirectAdapter actions use the durable process boundary.
@@ -2339,6 +2344,28 @@ def _confidence_weight(supported, rejected, unknown, business_delta):
 
 
 def outcome_reflect(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
+    from partner.routing import is_quick
+    if is_quick(params):
+        # quick 档只做有界动作，结论以 execute 的真实回执为准，不跑长时间反思模型。
+        prior = params.get("previous") if isinstance(params.get("previous"), dict) else {}
+        sem = prior.get("semantic_output") if isinstance(prior.get("semantic_output"), dict) else {}
+        evidence = [str(row.get("path")) for row in (sem.get("evidence") or [])
+                    if isinstance(row, dict) and row.get("path")]
+        delta = bool(sem.get("business_delta"))
+        return {"ok": True, "status": "completed",
+                "summary": "quick 档：确定性短反思（无模型调用）",
+                "semantic_output": {
+                    "supported": ["执行回执已产生"] if delta else [],
+                    "rejected": [], "unknown": [],
+                    "business_delta": delta, "next_question": "",
+                    "lesson": "quick 档只做有界动作，结论以真实回执为准",
+                    "evidence_refs": evidence[:6],
+                    "objective_complete": delta, "failure_class": "event",
+                    "epistemic_gap": "", "missing_external_evidence": "",
+                    "source_query": "", "reproducer_passed": False,
+                    "repeated_falsified_route": False, "scientific_negative_result": False,
+                    "data_scarcity": False, "prediction_vs_actual": [],
+                }}
     # 注入幻觉警告：如果 execute 的产物声明与真实文件系统不一致，必须明说"幻觉"。
     prior = params.get("previous") if isinstance(params.get("previous"), dict) else {}
     sem = prior.get("semantic_output") if isinstance(prior.get("semantic_output"), dict) else {}
