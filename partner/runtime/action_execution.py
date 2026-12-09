@@ -31,6 +31,79 @@ def write_json(path: Path, value: dict) -> None:
     _storage.register_runtime(path, value)
 
 
+
+_DSML = "\uff5c\uff5cDSML\uff5c\uff5c"
+_DSML_INVOKE = re.compile(
+    r"<" + re.escape(_DSML) + r"\s*invoke\s+name=\"([^\"]*)\"[^>]*>(.*?)</"
+    + re.escape(_DSML) + r"\s*invoke>", re.S)
+_DSML_PARAM = re.compile(
+    r"<" + re.escape(_DSML) + r"\s*parameter\s+name=\"([^\"]*)\"[^>]*>(.*?)</"
+    + re.escape(_DSML) + r"\s*parameter>", re.S)
+
+
+def _dsml_calls(raw: str) -> list[tuple[str, dict[str, str], str]]:
+    """Parse native DSML tool calls into (name, params, body) triples."""
+    calls: list[tuple[str, dict[str, str], str]] = []
+    text = str(raw or "")
+    for match in _DSML_INVOKE.finditer(text):
+        name = (match.group(1) or "").strip().lower()
+        body = match.group(2) or ""
+        params = {key.strip(): value.strip() for key, value in _DSML_PARAM.findall(body)}
+        calls.append((name, params, body))
+    return calls
+
+
+def _dsml_write_command(path: str, content: str) -> str:
+    """Write ``content`` to ``path`` through a base64 heredoc (no quoting issues)."""
+    import base64
+    encoded = base64.b64encode(content.encode("utf-8")).decode("ascii")
+    target = str(path or "").strip()
+    if not target:
+        return ""
+    return (
+        "python3 - <<'PYEOF'\n"
+        "import base64, pathlib\n"
+        f"p = pathlib.Path({target!r})\n"
+        "p.parent.mkdir(parents=True, exist_ok=True)\n"
+        f"p.write_bytes(base64.b64decode({encoded!r}))\n"
+        "print('wrote', p, p.stat().st_size)\n"
+        "PYEOF"
+    )
+
+
+def _dsml_to_commands(raw: str, work: Path) -> list[str]:
+    """Convert DSML bash/write_file invokes into shell commands for this action."""
+    commands: list[str] = []
+    for name, params, body in _dsml_calls(raw):
+        if name in ("bash", "shell", "run", "execute"):
+            command = params.get("command") or params.get("cmd") or body.strip()
+            if command.strip():
+                commands.append(command)
+            continue
+        if name in ("write_file", "write_files"):
+            files: list[dict] = []
+            if params.get("files"):
+                try:
+                    import json as _json
+                    files = _json.loads(params["files"])
+                except Exception:  # noqa: BLE001 - fall back to a single file
+                    files = []
+            if not files and params.get("path"):
+                files = [{"path": params.get("path"), "content": params.get("content", "")}]
+            if not files and "content" in params:
+                files = [{"path": params.get("file") or params.get("filename") or "",
+                          "content": params.get("content", "")}]
+            for row in files:
+                if not isinstance(row, dict):
+                    continue
+                command = _dsml_write_command(str(row.get("path") or ""),
+                                              str(row.get("content") or ""))
+                if command:
+                    commands.append(command)
+            continue
+    return commands
+
+
 def _business_data_checks(checks: list[dict]) -> list[dict]:
     """Artifacts strong enough to recover an execution terminal.
 
@@ -697,6 +770,10 @@ def execute(adapter, prompt: str, *, seconds: float = 480, max_turns: int | None
                                     'conversation': conversation, 'inflight': None})
             return raw
         blocks = adapter._extract_commands(raw)
+        if not blocks:
+            # Models sometimes emit native tool-call markup instead of <bash>.
+            # Convert it deterministically so receipts/audit still apply.
+            blocks = _dsml_to_commands(raw, work)
         if any(re.search(r"(?im)^\s*</?(?:parameter|invoke|bash|command)\b", block) for block in blocks):
             blocks = []
         if not blocks and re.search(r'<(?:/?(?:bash|invoke|parameter|tool_call|function_calls))\b|```(?:bash|sh|shell)\s*\n', raw, re.I):

@@ -26,8 +26,8 @@
 
 ## 快速开始（当前生产环境：CPU-3，端口 8765）
 
-架构：**web 前端进程**（`run_partner_web.py`，只提供 UI/API）+ **worker 监督进程**
-（`run_instance_native_runtime.py` 监督 N 个 `shared_worker`）。两者独立重启：
+架构：**web 前端进程**（`run_partner_web.py`，只提供 UI/API）+ **单 executor 进程**
+（`scripts/runtime/run_executor.py`，进程内并发池默认 2）。两者独立重启：
 
 ```bash
 # 只重启网页（不影响正在跑的工作）
@@ -57,8 +57,8 @@ bash ~/partner/scripts/runtime/partner_stop.sh
 - **聊天（默认）**：底部输入框发消息即问即答。`POST /api/chat` 立即返回，回答由后台线程生成，
   页面 1s 轮询增量显示；不建 Job、不跑事件流程。
 - **工作（深度任务）**：需要多步执行时后端自动转成工作 Job（`POST /api/turn` 路由；
-  也可直接 `POST /api/submit`），由**独立 worker 进程**执行 Event Flow。页面气泡显示实时进度，
-  完成后变成「用时 + 摘要 + 产物链接」。工作台在 `http://127.0.0.1:8765/work`。
+  也可直接 `POST /api/submit`），由**独立 executor 进程**执行 Event Flow。页面气泡显示实时进度，
+  完成后变成「用时 + 摘要 + 产物链接」。`/work` 已合并回首页（302 到 `/`）。
 
 ## 产品边界（2026-12-08 定稿）
 
@@ -72,7 +72,7 @@ bash ~/partner/scripts/runtime/partner_stop.sh
 ```text
 浏览器（聊天 / 深度任务）
   → Flask web（partner/web/：CSRF、会话、/api/chat、/api/submit、任务视图）
-  → 进程内 worker 线程（EventWorker，claim 租约 + 事件状态机）
+  → executor 进程（EventWorker，claim 租约 + 事件状态机）
   → Event Flow（direct_answer / self_improvement_cycle / project_research_cycle …）
   → Adapters（workspace/config/api.json 里的 provider，当前 adream / deepseek-flash）
   → 网页回执 + run trace + 产物索引
@@ -118,5 +118,7 @@ bash ~/partner/scripts/runtime/partner_stop.sh
   启停：`partner_start.sh` / `partner_stop.sh` / `partner_status.sh`。
 - 路由与计划集中在 `partner/routing/`：`rules.json`（关键词/档位配置）、`classifier.py`（`classify_request` 给出 mode/profile/research_intent）、`planner.py`（quick/deep 计划模板）。改关键词或档位只改这里，flow 不再各自判断。
 - 工作档分 `quick`（本地读写/检查等，同步执行 `action_execute_inline`，跳过 round_plan LLM、message_critic、reflect LLM）和 `deep`（研究/多步任务，完整 flow）。
-- quick 档走专用短 flow `quick_action`（`partner/event_flows/quick_action.py`，7 节点：understand → plan → execute → verify → compose → send → delivery_verify），不再跑 29 节点的 `project_iteration`；deep 档继续用 `project_iteration`。
+- quick 档走专用短 flow `quick_action`（`partner/event_flows/quick_action.py`，8 节点：understand → inspect → plan → execute → verify → compose → send → delivery_verify），不再跑 29 节点的 `project_iteration`；deep 档继续用 `project_iteration`。
+- deep 档的轮级规划（`supervise.round_plan`）以 **用户请求 + 路由计划** 为不可改写锚点，笔记账本只用于约束/偏好/待修补缺陷，避免把内部议题误当成用户目标（`tests/test_round_plan_anchor.py`）。
+- durable action 子进程统一从 `scripts/runtime/run_background_action.py` 启动：先安装组合根（kernel ports），再执行后台动作；`python -m partner.runtime.background_actions` 只是兼容入口，缺失组合根会直接失败。
 - 普通运行默认不派发自进化；自进化在独立 lab 显式运行：`scripts/runtime/run_evolution_lab.py --workspace ... --reason ...`（需要已有失败证据）。
