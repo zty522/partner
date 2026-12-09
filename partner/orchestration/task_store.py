@@ -181,6 +181,30 @@ class JsonTaskStore:
             self._save_unlocked(graph)
             return task
 
+    def renew_lease(
+        self,
+        root_job_id: str,
+        task_id: str,
+        *,
+        worker_id: str,
+        lease_seconds: float = 120.0,
+    ) -> bool:
+        """Extend a live lease; returns False when this worker no longer owns it."""
+
+        with self._locked(root_job_id):
+            graph = self.load_task_graph(root_job_id)
+            if graph is None:
+                return False
+            try:
+                task = graph.get(task_id)
+            except Exception:  # noqa: BLE001 - missing task means lost lease
+                return False
+            if task.lease_owner != worker_id:
+                return False
+            task.lease_expiry = _now() + max(1.0, float(lease_seconds))
+            self._save_unlocked(graph)
+            return True
+
     def finish_task(
         self,
         root_job_id: str,

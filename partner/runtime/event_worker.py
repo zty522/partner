@@ -146,6 +146,16 @@ class EventWorker:
         self.lock_dir = self.jobs_dir / "_locks"
         self._lock_held: str | None = None
         self._stopping = False
+        # (task graph step 8) Optional scheduler-driven dispatch: shared workers
+        # claim ready task-graph tasks with a durable lease instead of scanning
+        # the Job JSON queue.  Off by default so a mixed fleet cannot double-run
+        # the same Job; start every worker with PARTNER_TASK_SCHEDULER=1 to opt in.
+        self.scheduler_mode = (
+            self.shared_mode
+            and str(os.environ.get("PARTNER_TASK_SCHEDULER", "")).strip().lower()
+            in {"1", "true", "yes"}
+        )
+        self._scheduler_lease = None
         if self.shared_mode:
             self.lock_dir.mkdir(parents=True, exist_ok=True)
             self._cleanup_stale_locks()
@@ -192,6 +202,97 @@ class EventWorker:
             from partner.kernel.ports import job_task_bridge
             bridge = self._task_bridge = job_task_bridge(self.root)
         return bridge
+
+    def _task_scheduler(self):
+        """Lazy task-graph scheduler with a durable lease (task graph step 8)."""
+        scheduler = getattr(self, "_scheduler_obj", None)
+        if scheduler is None:
+            from partner.kernel.ports import task_scheduler_factory
+
+            scheduler = self._scheduler_obj = task_scheduler_factory(
+                self.root,
+                worker_id=f"{self.instance_id}-{os.getpid()}",
+                lease_seconds=120,
+            )
+        return scheduler
+
+    def _task_status_for_job(self, job: JobRecord) -> str:
+        return {
+            "completed": "succeeded",
+            "failed": "failed",
+            "cancelled": "cancelled",
+            "paused": "ready",
+        }.get(job.status, "ready")
+
+    def _seed_queued_jobs(self) -> int:
+        """Mirror Jobs still waiting in the JSON queue into the task graph."""
+        scheduler = self._task_scheduler()
+        seeded = 0
+        for job, _path in self._queue_jobs():
+            if not job or not job.flow_id:
+                continue
+            if job.status not in {"queued", "dispatched", "running"}:
+                continue
+            try:
+                if scheduler.graph(job.job_id) is not None:
+                    continue
+                scheduler.seed_from_job(job)
+                seeded += 1
+            except Exception:  # noqa: BLE001 - seeding is best-effort
+                logger.debug("task graph seed skipped for %s", job.job_id, exc_info=True)
+        return seeded
+
+    def _claim_scheduled_job(self) -> JobRecord | None:
+        """Claim one ready task-graph task and load the Job it mirrors."""
+        scheduler = self._task_scheduler()
+        lease = scheduler.claim_next()
+        if lease is None:
+            return None
+        job = self._load_job(self.jobs_dir / f"{lease.root_job_id}.json")
+        if job is None:
+            try:
+                scheduler.complete(
+                    lease, status="failed",
+                    error=f"job record missing for {lease.root_job_id}",
+                )
+            except Exception:  # noqa: BLE001
+                logger.debug("scheduler completion failed for %s", lease.root_job_id, exc_info=True)
+            return None
+        self._scheduler_lease = lease
+        if job.status in {"queued", "dispatched"}:
+            job.status = "running"
+            try:
+                self._save_job(job)
+            except Exception:  # noqa: BLE001
+                logger.debug("job save skipped for %s", job.job_id, exc_info=True)
+        return job
+
+    def _finish_scheduled_job(self, job: JobRecord) -> None:
+        """Finish the claimed task-graph task with the Job's terminal status."""
+        lease = self._scheduler_lease
+        self._scheduler_lease = None
+        if lease is None:
+            return
+        from partner.kernel.tasks import TaskEvidence
+
+        try:
+            self._task_scheduler().complete(
+                lease,
+                status=self._task_status_for_job(job),
+                output={
+                    "status": job.status,
+                    "flow_type": job.flow_type,
+                    "error": job.error,
+                    "finished_at": job.finished_at,
+                },
+                evidence=TaskEvidence(
+                    model_calls=int(job.intent_model_calls or 0),
+                    notes=f"flow_id={job.flow_id}; catalog={job.event_catalog_version or ''}",
+                ),
+                error=job.error,
+            )
+        except Exception:  # noqa: BLE001 - never kill the loop over bookkeeping
+            logger.debug("scheduler completion failed for %s", job.job_id, exc_info=True)
 
     def _write_terminal_trace(self, job: JobRecord) -> None:
         """Project the authoritative terminal Job/Flow state for operators."""
@@ -1262,7 +1363,13 @@ class EventWorker:
                 continue
             # A slow filesystem must not block the asyncio control loop.
             # Await the single scan: never overlap claim attempts on this worker.
-            job = await asyncio.to_thread(self.next_job)
+            if self.scheduler_mode:
+                seeded = await asyncio.to_thread(self._seed_queued_jobs)
+                if seeded:
+                    logger.info("task graph: seeded %s queued Job(s)", seeded)
+                job = await asyncio.to_thread(self._claim_scheduled_job)
+            else:
+                job = await asyncio.to_thread(self.next_job)
             if not job:
                 await asyncio.sleep(poll_seconds)
                 continue
@@ -1274,6 +1381,11 @@ class EventWorker:
                 # execute/verify/send several times).
                 await self._run_with_lease(job)
             finally:
+                if self.scheduler_mode:
+                    try:
+                        self._finish_scheduled_job(job)
+                    except Exception:  # noqa: BLE001
+                        logger.debug("scheduler completion skipped", exc_info=True)
                 self._release_claim()
 
     def _control_blocker(self, job: JobRecord | None = None) -> str | None:
@@ -1301,17 +1413,29 @@ class EventWorker:
         return None
 
     async def _run_with_lease(self, job):
-        if not getattr(self, '_db_lease_owner', None):
+        has_db_lease = bool(getattr(self, '_db_lease_owner', None))
+        needs_heartbeat = has_db_lease or (
+            self.scheduler_mode and self._scheduler_lease is not None
+        )
+        if not needs_heartbeat:
             return await self._run_job_to_terminal(job)
         stop = threading.Event()
         loop = asyncio.get_running_loop()
         task = asyncio.create_task(self._run_job_to_terminal(job))
         def heartbeat():
             while not stop.wait(10):
-                try:
-                    valid = self._renew_lease()
-                except Exception:
-                    valid = False
+                valid = True
+                if has_db_lease:
+                    try:
+                        valid = self._renew_lease()
+                    except Exception:
+                        valid = False
+                lease = self._scheduler_lease
+                if valid and self.scheduler_mode and lease is not None:
+                    try:
+                        valid = self._task_scheduler().renew(lease)
+                    except Exception:
+                        valid = False
                 if not valid:
                     self._lease_lost = True
                     loop.call_soon_threadsafe(task.cancel)
