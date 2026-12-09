@@ -222,8 +222,9 @@ def _arxiv_search_url(query: str, max_results: int = 5) -> str:
 
 
 def _fetch_arxiv_feed(url: str) -> str:
-    """Fetch the arXiv feed with https→http fallback + one retry; never silent."""
+    """Fetch the arXiv feed with https→http fallback and a bounded 429 backoff."""
     import time
+    import urllib.error
     import urllib.request
     candidates = [url]
     if url.startswith("https://"):
@@ -238,9 +239,21 @@ def _fetch_arxiv_feed(url: str) -> str:
             if "<entry>" in xml or "<feed" in xml:
                 return xml
             errors.append("empty arxiv feed")
+            time.sleep(2)
+        except urllib.error.HTTPError as exc:  # noqa: PERF203 -- explicit 429 policy
+            retry_after = 0
+            try:
+                retry_after = int(exc.headers.get("Retry-After") or 0)
+            except (TypeError, ValueError, AttributeError):
+                retry_after = 0
+            errors.append(f"HTTP {exc.code}: {exc.reason}"[:120])
+            # arXiv throttles bursts; honour Retry-After but never stall a flow for
+            # more than 20s per attempt.
+            pause = min(20, max(6, retry_after)) if exc.code == 429 else 3
+            time.sleep(pause)
         except Exception as exc:  # noqa: BLE001 -- degrade to [] but leave a trace
             errors.append(f"{type(exc).__name__}: {exc}"[:200])
-        time.sleep(2)
+            time.sleep(2)
     logger.warning("arxiv search degraded url=%s errors=%s", url[:120], errors[-2:])
     return ""
 
@@ -1146,10 +1159,17 @@ def source_retrieve(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
         year_filter = _years[:2] if _years else []
         seen_urls = {row.get('url') for row in sources}
         collected = []
-        for query in query_texts[:3]:
+        # arXiv rate-limits bursts: space the queries and stop early once it is clear
+        # the API is throttling (each miss already logged with a bounded backoff).
+        for _query_index, query in enumerate(query_texts[:3]):
+            if _query_index:
+                _time.sleep(4)
             _arxiv_stats['queries'] += 1
             rows = _arxiv_search(query, max_results=10)
             _arxiv_stats['rows'] += len(rows)
+            if not rows and _query_index >= 1 and _arxiv_stats['rows'] == 0:
+                _arxiv_stats['stopped_after_throttle'] = True
+                break
             if not rows and re.search(r'20\d{2}|[\u4e00-\u9fff]{6,}|[A-Za-z]{2,}[A-Za-z0-9_.-]{15,}', query):
                 simplified = re.sub(r'(20\d{2}|["\u201c\u201d\'()]|[A-Za-z]{2,}[A-Za-z0-9_.-]{15,})', ' ', query)
                 simplified = re.sub(r'\s+', ' ', simplified).strip()
@@ -1502,8 +1522,21 @@ def source_retrieve(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
                      if str(r.get('text_path') or '') and
                      (int(r.get('text_chars') or 0) >= 12000 or
                       str(r.get('text_path') or '').lower().endswith('.pdf'))]
-            deep_read = _deep_read_full_text(ctx, _stub, question=_short_req,
-                                             max_sources=2, max_segments=5)
+            # (2026-12-09) A 4-source research turn spent 707s in deep read (two
+            # sources x five segments, ~60s per LLM call).  Cap it by default and
+            # skip it when retrieval already used the wall-clock budget.
+            _dr_sources = max(1, int(os.environ.get('PARTNER_DEEP_READ_MAX_SOURCES', '1')))
+            _dr_segments = max(1, int(os.environ.get('PARTNER_DEEP_READ_MAX_SEGMENTS', '2')))
+            _dr_budget = float(os.environ.get('PARTNER_DEEP_READ_BUDGET_SECONDS', '180'))
+            if _time.monotonic() - _t0 > _dr_budget:
+                deep_read = {}
+                failures.append({'url': 'deep_read',
+                                 'error': f'deep_read skipped: retrieval already used {round(_time.monotonic() - _t0, 1)}s budget'})
+                _arxiv_stats['deep_read_skipped'] = True
+            else:
+                deep_read = _deep_read_full_text(ctx, _stub, question=_short_req,
+                                                 max_sources=_dr_sources,
+                                                 max_segments=_dr_segments)
             _deep_seconds = round(_time.monotonic() - _dr_started, 2)
         except Exception as exc:
             deep_read = {}

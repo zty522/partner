@@ -636,11 +636,15 @@ def _compose_reconciliation_body(settlement: Mapping[str, Any], draft: str,
     """Compose the outgoing body: draft first unless it contradicts the verdict."""
     verdict = _settlement_block(settlement)
     footer = _settlement_footer(settlement)
-    if draft and not contradiction:
-        return draft + ("\n\n" + footer if footer else "")
+    # (2026-12-09, second pass) Even a contradicting draft now comes first: the user
+    # asked for the real work to open the bubble, never a settlement template.  The
+    # verdict survives as the footer line and the mismatch note makes the conflict
+    # explicit instead of silently choosing one side.
     if draft:
-        return (verdict + "\n\n以下是本轮的执行说明：\n" + draft
-                + "\n\n（注：本轮裁决与执行说明存在差异，差异已记入日志。）")
+        note = ""
+        if contradiction:
+            note = "\n（注：本轮裁决与执行说明存在差异，差异已记入日志。）"
+        return draft + ("\n\n" + footer if footer else "") + note
     return verdict
 
 

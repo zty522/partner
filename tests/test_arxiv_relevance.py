@@ -36,3 +36,25 @@ def test_paper_relevance_filters_off_topic():
         {"title": "A survey of medical image segmentation", "snippet": ""}, terms)
     # No topic terms means no filtering.
     assert _paper_relevant({"title": "anything"}, set())
+
+
+def test_arxiv_feed_backoff_is_bounded(monkeypatch):
+    import time
+    import urllib.error
+    import urllib.request
+
+    from partner.events.research import active_learning as module
+
+    calls = {"n": 0}
+    sleeps: list[float] = []
+
+    def fake_urlopen(*args, **kwargs):
+        calls["n"] += 1
+        raise urllib.error.HTTPError("u", 429, "Too Many Requests", {}, None)
+
+    monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+    monkeypatch.setattr(time, "sleep", lambda seconds: sleeps.append(seconds))
+    assert module._fetch_arxiv_feed("https://export.arxiv.org/api/query?test") == ""
+    assert calls["n"] <= 3
+    # Never stall a flow: each backoff is bounded, empty-feed retries stay small.
+    assert sleeps and all(0 < seconds <= 20 for seconds in sleeps)
