@@ -44,7 +44,10 @@ def test_prompt_includes_history_and_message():
 def test_parse_direct_answer_json():
     parsed = parse_decision(json.dumps({"mode": "direct_answer", "reply": "我是助手。"},
                                        ensure_ascii=False))
-    assert parsed == {"mode": "direct_answer", "reply": "我是助手。", "plan": []}
+    assert parsed["mode"] == "direct_answer"
+    assert parsed["reply"] == "我是助手。"
+    assert parsed["plan"] == []
+    assert parsed["profile"] == "quick"
 
 
 def test_parse_work_plan_from_fenced_json():
@@ -85,7 +88,8 @@ def test_decide_turn_work_without_plan_falls_back_to_request():
     decision = decide_turn(workspace=Path("/tmp/ws"), text="检查服务健康",
                            chat=fake_chat)
     assert decision["mode"] == "project_iteration"
-    assert decision["plan"] == ["检查服务健康"]
+    assert decision["plan"]
+    assert any("检查服务健康" in step for step in decision["plan"])
 
 
 def test_decide_turn_survives_model_failure():

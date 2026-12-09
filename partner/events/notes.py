@@ -292,6 +292,13 @@ def notes_promote(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
       evidence_sources: list[str] — node ids whose outputs are merged into evidence
                             (default []) — resolved from params.flow_outputs
     """
+    from partner.routing import is_quick
+    if is_quick(params):
+        return {"ok": True, "status": "completed",
+                "semantic_output": {"promoted": [], "kept": [], "dismissed": [],
+                                    "skipped": True,
+                                    "reason": "quick profile: no LLM promotion scan"},
+                "summary": "quick 档跳过笔记晋升扫描（确定性流程）"}
     store = NoteStore(_workspace(ctx))
     note_ids = params.get("note_ids") or None
     if note_ids:

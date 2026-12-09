@@ -94,6 +94,12 @@ def semantic_update(kind: str):
 
 def semantic_llm(kind: str, *, status: str = "active"):
     def handler(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
+        from partner.routing import is_quick
+        if kind == "lesson" and is_quick(params):
+            return {"ok": True, "status": "completed", "files": [],
+                    "summary": "quick 档跳过 lesson 抽取（确定性流程）",
+                    "semantic_output": {"skipped": True, "kind": kind, "content": ""}}
+        known_evidence: list[str] = [str(value) for value in params.get("evidence_refs") or []]
         known_evidence: list[str] = [str(value) for value in params.get("evidence_refs") or []]
         upstream = {**(params.get("flow_outputs") or {}), **(params.get("upstream") or {})}
         for value in upstream.values():

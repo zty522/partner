@@ -1,0 +1,32 @@
+{
+  "version": 1,
+  "description": "Turn routing rules. Edit this file (or the tables below) to change how a message is classified; flow code reads it through partner/routing/classifier.py.",
+  "profiles": {
+    "quick": {
+      "label": "bounded local action",
+      "goal": "one real local action with a verifiable echo, then a short answer",
+      "plan_steps": ["执行并核验：{request}"],
+      "inline_execute": true,
+      "skip_round_plan_llm": true,
+      "skip_outcome_reflect_llm": true,
+      "skip_message_critic": true,
+      "allow_evolution": false
+    },
+    "deep": {
+      "label": "research / multi-step work",
+      "goal": "bounded multi-step work with external evidence and a truthful report",
+      "plan_steps": ["理解请求并确认边界：{request}", "收集所需证据", "执行核心动作", "核验结果与证据", "形成结论并交付"],
+      "inline_execute": false,
+      "skip_round_plan_llm": false,
+      "skip_outcome_reflect_llm": false,
+      "skip_message_critic": false,
+      "allow_evolution": false
+    }
+  },
+  "keyword_tables": {
+    "research_words": ["检索", "调研", "文献", "论文", "arxiv", "综述", "精读", "查资料", "找资料", "资料", "查阅", "研究进展", "读论文", "读文献", "学习一下", "survey", "literature"],
+    "local_action_words": ["读取", "读一下", "列出", "列一下", "打开", "查看", "看一下", "检查", "统计", "运行", "执行", "跑一下", "修改", "改一下", "写入", "写一个", "创建", "删除", "移动", "复制", "整理", "扫描", "测试", "提交", "构建", "部署", "grep", "find", "cat", "ls", "pwd", "git "],
+    "local_context_words": ["工作区", "目录", "文件", "路径", "日志", "仓库", "代码", "脚本", "命令", "根目录", "workspace", "state", "jobs", "config", "tests", "package.json", "readme"],
+    "chat_markers": ["你好", "您好", "你是谁", "你叫什么", "谢谢", "辛苦了", "为什么", "是什么", "怎么样", "能不能", "可以吗", "吗？", "吗?", "？", "?"]
+  }
+}

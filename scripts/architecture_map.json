@@ -52,7 +52,8 @@
       "journal",
       "api_log",
       "workspace",
-      "operations"
+      "operations",
+      "routing"
     ],
     "legacy": [
       "benchmark",

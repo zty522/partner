@@ -1,0 +1,211 @@
+"""Explicit self-evolution lab.
+
+Normal turns must never spawn a self-evolution run: improving the harness is a
+different ledger from finishing a user task (RSI evidence: generation is cheap,
+verification is expensive, so self-modification needs an explicit lab run with a
+deterministic verifier and human review).  ``reflect_to_evolve`` is therefore
+default-off in ordinary flows and points here.
+
+A lab run creates exactly one ``self_evolution`` flow plus one internal Job so
+the isolated candidate goes through observe -> diagnose -> candidate -> critic ->
+isolate -> baseline -> candidate_run -> compare -> decision.  Nothing is
+promoted automatically; the flow's own decision gate writes promote/reject.
+"""
+
+from __future__ import annotations
+
+import json
+import uuid
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Iterable, Mapping
+
+ACTIVE_STATUSES = {"queued", "running", "dispatched", "pending"}
+DEFAULT_ASPECT = "iteration"
+LAB_PROJECT_ID = "agent_self_evolution"
+
+
+def _workspace(workspace: str | Path) -> Path:
+    return Path(str(workspace))
+
+
+def _jobs_dir(workspace: str | Path) -> Path:
+    return _workspace(workspace) / "state/application/jobs"
+
+
+def _job_files(workspace: str | Path) -> list[Path]:
+    root = _jobs_dir(workspace)
+    if not root.is_dir():
+        return []
+    return sorted(root.glob("job_*.json"), key=lambda path: path.stat().st_mtime, reverse=True)
+
+
+def active_lab_jobs(workspace: str | Path) -> list[str]:
+    """Ids of self_evolution jobs that are still queued/running.
+
+    The job repository is the authoritative ledger; the JSON projection under
+    ``state/application/jobs`` is written asynchronously through the outbox, so
+    the database is consulted first and the projection scan is only a fallback
+    for workspaces whose index has not been initialised.
+    """
+    found: list[str] = []
+    try:
+        from partner.index.job_repository import init as init_jobs
+
+        rows = init_jobs(_workspace(workspace)).list_by_status(
+            sorted(ACTIVE_STATUSES), limit=200) or []
+    except Exception:
+        rows = []
+    for row in rows:
+        if not isinstance(row, Mapping):
+            continue
+        if str(row.get("project_id") or "") != LAB_PROJECT_ID:
+            continue
+        job_id = str(row.get("job_id") or "")
+        if job_id:
+            found.append(job_id)
+    if found:
+        return found
+    for path in _job_files(workspace):
+        try:
+            row = json.loads(path.read_text(encoding="utf-8", errors="replace"))
+        except (OSError, ValueError):
+            continue
+        if row.get("flow_type") == "self_evolution" and row.get("status") in ACTIVE_STATUSES:
+            found.append(str(row.get("job_id") or path.stem))
+    return found
+
+
+def _job_error(row: Mapping[str, Any]) -> str:
+    return str(row.get("error") or "").strip()
+
+
+def latest_evidence(workspace: str | Path, limit: int = 5) -> list[str]:
+    """Collect persisted failure evidence from the most recent jobs.
+
+    The self_evolution flow refuses to start without ``evidence_refs``: a
+    candidate must point at a real, reproducible failure instead of a story.
+    """
+    rows: list[str] = []
+    for path in _job_files(workspace)[:20]:
+        try:
+            row = json.loads(path.read_text(encoding="utf-8", errors="replace"))
+        except (OSError, ValueError):
+            continue
+        if row.get("status") not in {"failed", "cancelled"}:
+            continue
+        job_id = str(row.get("job_id") or path.stem)
+        error = _job_error(row)
+        title = str(row.get("title") or row.get("request") or "").strip()
+        rows.append(f"{job_id}: {title[:160]}" + (f" | error={error[:300]}" if error else ""))
+        if len(rows) >= limit:
+            break
+    return rows
+
+
+def _candidate_from_args(*, reason: str, hypothesis: str, target_files: Iterable[str],
+                         improvement_focus: str, rollback: str, risk: str) -> dict[str, Any]:
+    files = [str(item) for item in (target_files or []) if str(item).strip()]
+    return {
+        "target_files": files,
+        "causal_hypothesis": str(hypothesis or f"explicit lab run: {reason}")[:2000],
+        "expected_improvement": str(improvement_focus or reason)[:1000],
+        "rollback": str(rollback or "revert only the isolated candidate; keep the current behavior")[:1000],
+        "risk": str(risk or "isolated candidate, never promoted without a passing comparison")[:800],
+        "reason": str(reason or "manual lab run")[:800],
+    }
+
+
+def start_lab(workspace: str | Path, *, reason: str = "manual lab run",
+              aspect: str = DEFAULT_ASPECT, evidence: Iterable[str] | None = None,
+              hypothesis: str = "", target_files: Iterable[str] = (),
+              improvement_focus: str = "", rollback: str = "", risk: str = "",
+              instance_id: str = "self_evolution",
+              sender_id: str = "evolution_lab") -> dict[str, Any]:
+    """Create one explicit self-evolution run.  Returns a small receipt dict."""
+    from partner.event_fabric import EventFlowController, EventFlowStore
+    from partner.event_fabric.catalog import build_catalog
+    from partner.index.job_repository import init as init_jobs
+    from partner.kernel.jobs import JobRecord
+    from partner.kernel.ports import flow_registry as build_flow_registry
+
+    ws = _workspace(workspace)
+    if not ws.is_dir():
+        return {"started": False, "reason": "workspace_missing", "workspace": str(ws)}
+    running = active_lab_jobs(ws)
+    if running:
+        return {"started": False, "reason": "already_running", "job_ids": running}
+
+    candidate = _candidate_from_args(
+        reason=reason, hypothesis=hypothesis, target_files=target_files,
+        improvement_focus=improvement_focus, rollback=rollback, risk=risk,
+    )
+    refs = [str(item) for item in (evidence or []) if str(item).strip()] or latest_evidence(ws)
+    if not refs:
+        return {"started": False, "reason": "no_evidence",
+                "detail": "self-evolution needs persisted failure evidence; run a failing job first"}
+    intent_contract = {
+        "target_files": candidate["target_files"],
+        "causal_hypothesis": candidate["causal_hypothesis"],
+        "improvement_focus": candidate["expected_improvement"],
+        "rollback": candidate["rollback"],
+        "risk": candidate["risk"],
+        "aspect": str(aspect or DEFAULT_ASPECT),
+        "source_candidate": candidate,
+        "evidence_refs": refs[:10],
+        "failure_class": "event",
+        "severity": "medium",
+        "lab_run": True,
+    }
+    catalog = build_catalog(workspace=str(ws))
+    catalog.snapshot(ws / "state/event_catalog" / f"catalog_{catalog.version}.json")
+    definition = build_flow_registry().get("self_evolution")
+    controller = EventFlowController(EventFlowStore(str(ws)))
+    flow_state = controller.start(
+        definition, catalog_version=catalog.version,
+        task_id=f"lab_{uuid.uuid4().hex[:16]}",
+        project_id=LAB_PROJECT_ID,
+        instance_id=instance_id,
+    )
+    EventFlowStore(str(ws)).save(flow_state)
+
+    now = datetime.now(timezone.utc).isoformat()
+    job = JobRecord(
+        job_id=f"job_{uuid.uuid4().hex[:16]}",
+        project_id=LAB_PROJECT_ID,
+        title="自进化实验（显式 lab 运行）",
+        request=(f"【自进化 lab】对候选机制缺陷执行隔离验证：{candidate['causal_hypothesis'][:300]}。"
+                 "observe→diagnose→candidate→critic→isolate→baseline→candidate_run→compare→decision，"
+                 "产出 promote/reject 结论与前后对照证据。"),
+        route="enqueue_work", channel="internal",
+        sender_id=str(sender_id or ""), origin_instance=instance_id,
+        assigned_instance=instance_id, intake_instance_id=instance_id,
+        status="queued", created_at=now, updated_at=now,
+        report_policy="none", root_event_id=f"root_{uuid.uuid4().hex[:16]}",
+        intent_contract=dict(intent_contract),
+    )
+    job.flow_id = flow_state.flow_id
+    job.flow_type = flow_state.flow_type
+    job.ready_event_ids = list(flow_state.ready_node_ids)
+    jobs_dir = _jobs_dir(ws)
+    jobs_dir.mkdir(parents=True, exist_ok=True)
+    init_jobs(ws).upsert_from_record(
+        job.to_dict(), actor="evolution.lab.start_lab",
+        projection_path=jobs_dir / f"{job.job_id}.json",
+    )
+    # The outbox projection is emitted by the runtime emitter; write the local
+    # JSON projection eagerly so a lab run is visible even before the next tick.
+    (jobs_dir / f"{job.job_id}.json").write_text(
+        json.dumps(job.to_dict(), ensure_ascii=False), encoding="utf-8")
+    return {
+        "started": True,
+        "job_id": job.job_id,
+        "flow_id": flow_state.flow_id,
+        "flow_type": flow_state.flow_type,
+        "aspect": intent_contract["aspect"],
+        "evidence_refs": intent_contract["evidence_refs"],
+        "target_files": intent_contract["target_files"],
+    }
+
+
+__all__ = ["active_lab_jobs", "latest_evidence", "start_lab"]

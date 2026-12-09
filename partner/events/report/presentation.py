@@ -242,6 +242,25 @@ def message_compose(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
     waiting=waiting_message(ctx,params)
     if waiting is not None:
         return {'ok':bool(waiting),'status':'completed' if waiting else 'failed','message':waiting,'summary':waiting,'runtime_projection':True}
+    from partner.routing import is_quick
+    if is_quick(params):
+        _quick_outputs = params.get("flow_outputs") or {}
+        _quick_parts: list[str] = []
+        for _node in ("execute", "verify"):
+            _row = _quick_outputs.get(_node) or {}
+            if not isinstance(_row, dict):
+                continue
+            _text = str(_row.get("outcome") or _row.get("summary") or "").strip()
+            if _text:
+                _quick_parts.append(_text)
+        _quick_message = ("\n\n".join(_quick_parts)[:4000]
+                          or str(params.get("request") or "任务已完成").strip())
+        _quick_ws = str(getattr(ctx, "workspace", "") or "")
+        if _quick_ws:
+            _quick_message = _quick_message.replace(_quick_ws, "工作区")
+        _quick_message = _quick_message.replace("`", "")
+        return {"ok": True, "status": "completed", "message": _quick_message,
+                "summary": _quick_message[:500], "evidence_refs": []}
     outputs = params.get("flow_outputs") or {}
     # Structured evidence digest: deterministic extraction of the measured
     # numbers the execution chain produced, so the composed message can quote
@@ -3500,6 +3519,14 @@ def message_compose(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
 
 
 def message_critic(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
+    from partner.routing import is_quick
+    if is_quick(params):
+        # quick 档的答案来自真实回执，不需要再跑一次 900s 预算的审稿 LLM。
+        previous = params.get("previous") if isinstance(params.get("previous"), dict) else {}
+        return _dedupe_outbound({"ok": True, "status": "completed",
+                                 "message": str(previous.get("message") or ""),
+                                 "summary": "quick 档跳过消息审查（确定性流程）",
+                                 "semantic_output": {"critic_skipped": True}})
     return _dedupe_outbound(_message_critic_impl(ctx, params))
 
 

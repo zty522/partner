@@ -902,8 +902,8 @@ def needs_external_retrieval(request: str) -> bool:
     Keep this predicate narrow; it is covered by
     tests/test_source_retrieve_skip.py.
     """
-    text = str(request or '')
-    return any(word in text for word in _RESEARCH_INTENT_WORDS)
+    from partner.routing import needs_external_retrieval as _routed_needs
+    return bool(_routed_needs(str(request or '')))
 
 
 def source_retrieve(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:

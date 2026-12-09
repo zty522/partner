@@ -7,7 +7,9 @@ returns either a direct answer (the job completes with the answer in
 intent contract as ``precomputed_plan`` so the project flow's ``plan`` event does
 not call the model again).
 
-This replaces the old three-call intent pipeline (observe -> counter -> synth).
+The deterministic part of the decision (mode / execution profile / whether this
+is an external-research task) belongs to :mod:`partner.routing`; this module only
+asks the model for the reply text (chat) or the step list (work).
 """
 
 from __future__ import annotations
@@ -17,20 +19,32 @@ import logging
 import re
 from typing import Any, Callable, Iterable
 
+from partner.routing import (
+    DEEP,
+    DIRECT_ANSWER,
+    PROJECT_ITERATION,
+    QUICK,
+    TurnDecision,
+    build_plan,
+    classify_request,
+)
+
 logger = logging.getLogger("partner.runtime.entry_decision")
 
-DIRECT_ANSWER = "direct_answer"
-PROJECT_ITERATION = "project_iteration"
 DECISION_MODES = (DIRECT_ANSWER, PROJECT_ITERATION)
 
-DECISION_PROMPT = """你是 Partner 研究助手的入口分诊器。读下面的最近对话和用户最新消息，决定这一次怎么处理，只输出一个 JSON 对象。
+DECISION_PROMPT = """你是 Partner 研究助手的对话入口。读下面的最近对话和用户最新消息，决定这一次怎么处理，只输出一个 JSON 对象。
 
 两种处理方式：
 - "direct_answer"：普通对话。问候、概念解释、问答、闲聊、澄清、给建议、追问细节等——凡是能直接说清楚的，都用这种方式，并在 reply 里给出中文回答（简洁、直接、诚实；不知道就说不知道，不要编造）。reply 是直接给用户看的话，必须像正常聊天一样直接回答；绝对不要描述你自己是"分诊器"、不要提 JSON / mode / 决策 / 流程 / 路由等内部机制，也不要把判断过程说出来。用户问"你是谁"时，直接以 Partner 研究助手身份回答（能查证工作区、跑任务、给结论的研究助手）。
-- "project_iteration"：需要多步骤执行的任务。要查证、读写工作区文件、跑命令、检查系统状态、产出报告/文件、做实验等。给出 plan：3-8 条中文步骤，每条一句话，按执行顺序。
+- "project_iteration"：需要动手执行的任务。要查证、读写工作区文件、跑命令、检查系统状态、产出报告/文件、做实验等。给出 plan：1-8 条中文步骤，每条一句话，按执行顺序。
+
+执行档位 profile（只在 project_iteration 时有意义）：
+- "quick"：一次有界的本地操作（读文件、列目录、跑一条命令、改一个文件、看状态），1-2 步即可。
+- "deep"：需要外部检索、多步实验、写报告、改代码、跨多个文件的操作。
 
 只输出 JSON，格式：
-{"mode": "direct_answer" 或 "project_iteration", "reply": "direct_answer 时填回答", "plan": ["步骤1", "步骤2"]}
+{"mode": "direct_answer" 或 "project_iteration", "profile": "quick" 或 "deep", "reply": "direct_answer 时填回答", "plan": ["步骤1", "步骤2"]}
 
 不要输出 JSON 以外的任何内容。"""
 
@@ -55,10 +69,15 @@ def _recent_block(messages: Iterable[Any]) -> str:
     return "\n".join(rows)
 
 
-def build_prompt(text: str, messages: Iterable[Any]) -> str:
+def build_prompt(text: str, messages: Iterable[Any], rule: TurnDecision | None = None) -> str:
     history = _recent_block(messages) or "（无）"
     body = str(text or "").strip()[:4000]
-    prompt = f"{DECISION_PROMPT}\n\n【最近对话】\n{history}\n\n【用户最新消息】\n{body}"
+    hint = ""
+    if rule is not None and rule.confident:
+        profile = rule.profile or QUICK
+        hint = (f"\n\n【规则初判（仅作参考）】mode={rule.mode} profile={profile}"
+                f" reason={rule.reason}")
+    prompt = f"{DECISION_PROMPT}\n\n【最近对话】\n{history}\n\n【用户最新消息】\n{body}{hint}"
     return prompt[:MAX_PROMPT_CHARS]
 
 
@@ -75,7 +94,7 @@ def _strip_fence(raw: str) -> str:
 
 
 def parse_decision(raw: str) -> dict:
-    """Parse one model answer into ``{"mode", "reply", "plan"}``."""
+    """Parse one model answer into ``{"mode", "profile", "reply", "plan"}``."""
     text = _strip_fence(raw)
     data: dict = {}
     try:
@@ -85,6 +104,7 @@ def parse_decision(raw: str) -> dict:
     except (TypeError, ValueError):
         data = {}
     mode = str(data.get("mode") or "").strip().lower()
+    profile = str(data.get("profile") or "").strip().lower()
     reply = str(data.get("reply") or "").strip()
     raw_plan = data.get("plan")
     plan: list[str] = []
@@ -105,7 +125,9 @@ def parse_decision(raw: str) -> dict:
         reply = str(data.get("answer") or "").strip() or str(raw or "").strip()
     if mode == DIRECT_ANSWER and not reply:
         reply = "抱歉，这一轮没有生成可用的回答，请重试或换个说法。"
-    return {"mode": mode, "reply": reply, "plan": plan}
+    if profile not in (QUICK, DEEP):
+        profile = QUICK if mode == DIRECT_ANSWER else ""
+    return {"mode": mode, "profile": profile, "reply": reply, "plan": plan}
 
 
 def _default_chat(workspace: Any, provider: str, prompt: str) -> str:
@@ -125,22 +147,37 @@ def _default_chat(workspace: Any, provider: str, prompt: str) -> str:
 def decide_turn(*, workspace: Any, text: str, messages: Iterable[Any] = (),
                 provider: str = "", chat: Callable[[Any, str, str], str] | None = None) -> dict:
     """One model call: answer directly, or return the plan for a work flow."""
-    prompt = build_prompt(text, messages)
+    rule = classify_request(text, recent_messages=messages)
+    prompt = build_prompt(text, messages, rule)
     caller = chat or _default_chat
     try:
         raw = caller(workspace, str(provider or ""), prompt)
     except Exception as exc:  # noqa: BLE001 - a broken gateway must not lose the turn
         logger.warning("entry decision model call failed: %s", exc)
-        return {"mode": DIRECT_ANSWER,
+        return {"mode": DIRECT_ANSWER, "profile": QUICK, "research_intent": False,
                 "reply": "模型服务暂时不可用，请稍后再试一次。",
                 "plan": [], "error": f"{type(exc).__name__}: {exc}"}
     decision = parse_decision(raw)
+    # The deterministic rules win when they see a local action or an explicit
+    # research request: a model that answers those with pure chat would silently
+    # drop the user's request.
+    if rule.confident and rule.mode == PROJECT_ITERATION and decision["mode"] != PROJECT_ITERATION:
+        logger.info("entry decision overridden by routing rules: %s", rule.reason)
+        decision = {"mode": PROJECT_ITERATION, "profile": rule.profile,
+                    "reply": "", "plan": build_plan(text, rule.profile,
+                                                   research_intent=rule.research_intent)}
+    profile = decision.get("profile") or rule.profile or (QUICK if decision["mode"] == DIRECT_ANSWER else DEEP)
+    if decision["mode"] == PROJECT_ITERATION and not decision["plan"]:
+        decision["plan"] = build_plan(text, profile, research_intent=rule.research_intent)
+    decision["profile"] = profile
+    decision["research_intent"] = bool(rule.research_intent)
+    decision["rule"] = rule.reason
     if decision["mode"] == PROJECT_ITERATION and not decision["plan"]:
         decision["plan"] = [str(text or "").strip()[:800] or "执行用户请求"]
     return decision
 
 
 __all__ = [
-    "DECISION_MODES", "DIRECT_ANSWER", "PROJECT_ITERATION",
-    "DECISION_PROMPT", "build_prompt", "parse_decision", "decide_turn",
+    "DECISION_MODES", "DIRECT_ANSWER", "PROJECT_ITERATION", "DECISION_PROMPT",
+    "build_prompt", "parse_decision", "decide_turn",
 ]
