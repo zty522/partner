@@ -112,6 +112,96 @@ class JobTaskBridge:
         self.store.save_task_graph(graph)
         return graph
 
+    # -- flow/plan projection (P2, 2026-12-09) ---------------------------
+    def ensure_flow_nodes(self, job: Any, flow_nodes: Any, *,
+                          plan_steps: Any = (), action_node_id: str = "") -> int:
+        """Compile the bound flow DAG (plus the bounded action's plan) into the graph.
+
+        The Job stays the executor; these nodes are a read-only projection that
+        makes one Job a real multi-node DAG.  Idempotent and best-effort.
+        """
+
+        job_id = str(_job_get(job, "job_id") or "")
+        if not job_id or not flow_nodes:
+            return 0
+        graph = self.store.load_task_graph(job_id)
+        if graph is None:
+            graph = self.seed(job)
+        if graph is None:
+            return 0
+        added = graph.add_projection(
+            flow_nodes, plan_steps=plan_steps, action_node_id=action_node_id)
+        if added:
+            graph.refresh_readiness()
+            self.store.save_task_graph(graph)
+        return len(added)
+
+    def sync_progress(self, job: Any, state: Any) -> int:
+        """Project a persisted EventFlowState onto the graph's projection nodes."""
+
+        job_id = str(_job_get(job, "job_id") or "")
+        if not job_id:
+            return 0
+        graph = self.store.load_task_graph(job_id)
+        if graph is None:
+            return 0
+        completed = set(getattr(state, "completed_node_ids", ()) or ())
+        failed = set(getattr(state, "failed_node_ids", ()) or ())
+        skipped = set(getattr(state, "skipped_node_ids", ()) or ())
+        ready = set(getattr(state, "ready_node_ids", ()) or ())
+        changed = 0
+        for task in list(graph.tasks.values()):
+            meta = task.metadata or {}
+            node_id = meta.get("node_id")
+            if not node_id:
+                continue
+            if node_id in completed:
+                target = "succeeded"
+            elif node_id in failed:
+                target = "failed"
+            elif node_id in skipped:
+                target = "skipped"
+            elif node_id in ready:
+                target = "ready"
+            else:
+                continue
+            if _project_status(task, target):
+                changed += 1
+        # Plan steps are covered by the bounded action node: once it is terminal
+        # every step carries the same outcome (they are one atomic action).
+        action_node = ""
+        action_status = ""
+        for task in graph.tasks.values():
+            meta = task.metadata or {}
+            if meta.get("projection") == "plan_step":
+                action_node = action_node or str(meta.get("action_node") or "")
+        if action_node:
+            action_task = graph.tasks.get(f"{job_id}:{action_node}")
+            action_status = action_task.status if action_task is not None else ""
+        if action_status in {"succeeded", "failed", "skipped"}:
+            for task in graph.tasks.values():
+                if (task.metadata or {}).get("projection") != "plan_step":
+                    continue
+                if _project_status(task, action_status):
+                    changed += 1
+        if changed:
+            self.store.save_task_graph(graph)
+        return changed
+
+    def finish_projection(self, job: Any, *, status: str = "skipped") -> int:
+        """Close leftover projection nodes when the root Job reaches a terminal state."""
+
+        job_id = str(_job_get(job, "job_id") or "")
+        if not job_id:
+            return 0
+        graph = self.store.load_task_graph(job_id)
+        if graph is None:
+            return 0
+        changed = graph.cascade_projection(status=status)
+        if changed:
+            self.store.save_task_graph(graph)
+        return len(changed)
+
     def recover(self) -> int:
         """Requeue task graphs whose worker lease expired (crash recovery)."""
 
@@ -127,6 +217,46 @@ class JobTaskBridge:
             "graphs": len(graphs),
             "ready": len(self.store.list_ready_tasks(limit=100)),
         }
+
+
+def _project_status(task: Any, target: str) -> bool:
+    """Move a projection task toward ``target`` using the legal transitions.
+
+    Projection nodes are mirrors, not scheduled work, so they use the state
+    machine deliberately: runnable -> running -> terminal, and running -> ready
+    before a skip (``running -> skipped`` is not a legal transition).
+    """
+
+    from partner.kernel.tasks import InvalidTransitionError, TaskGraphError
+
+    if task.status == target:
+        return False
+    try:
+        if target in {"succeeded", "failed", "cancelled"}:
+            if task.status == "blocked":
+                task.transition("ready")
+            if task.status in {"pending", "ready"}:
+                task.transition("running")
+            task.transition(target)
+            return True
+        if target == "skipped":
+            if task.status == "blocked":
+                task.transition("ready")
+            if task.status == "running":
+                task.transition("ready")
+            task.transition("skipped")
+            return True
+        if target == "ready" and task.status in {"pending", "blocked"}:
+            task.transition("ready")
+            return True
+        if target == "running" and task.status in {"pending", "blocked", "ready"}:
+            if task.status == "blocked":
+                task.transition("ready")
+            task.transition("running")
+            return True
+    except (InvalidTransitionError, TaskGraphError):
+        return False
+    return False
 
 
 def _job_get(job: Any, name: str, default: Any = None) -> Any:

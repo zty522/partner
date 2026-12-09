@@ -94,9 +94,17 @@ class TaskScheduler:
         return graph
 
     # -- claiming --------------------------------------------------------
-    def claim_next(self, *, limit: int = 50) -> Optional[TaskLease]:
+    def claim_next(self, *, limit: int = 50, root_only: bool = False) -> Optional[TaskLease]:
+        """Claim the highest-priority ready task.
+
+        ``root_only=True`` is the worker dispatch mode: a Job's mirror task is
+        the root task (``task_id == root_job_id``); flow/plan projection nodes in
+        the same graph are read-only mirrors and must never be claimed as work.
+        """
         ready = self.store.list_ready_tasks(limit=limit)
         for task in ready:
+            if root_only and task.task_id != task.root_job_id:
+                continue
             claimed = self.store.claim_task(
                 task.root_job_id,
                 task.task_id,

@@ -276,7 +276,7 @@ class EventWorker:
     def _claim_scheduled_job(self) -> JobRecord | None:
         """Claim one ready task-graph task and load the Job it mirrors."""
         scheduler = self._task_scheduler()
-        lease = scheduler.claim_next()
+        lease = scheduler.claim_next(root_only=True)
         if lease is None:
             return None
         job = self._load_job(self.jobs_dir / f"{lease.root_job_id}.json")
@@ -321,6 +321,9 @@ class EventWorker:
         if lease is None:
             return
         from partner.kernel.tasks import TaskEvidence
+        if not job.finished_at:
+            from datetime import datetime, timezone
+            job.finished_at = datetime.now(timezone.utc).isoformat()
 
         try:
             self._task_scheduler().complete(
@@ -361,6 +364,17 @@ class EventWorker:
         except Exception:
             # The projection cannot change the business terminal state.
             logger.exception("terminal run trace projection failed for %s", job.job_id)
+        try:
+            if job.status == "completed":
+                projection_status = "skipped"
+            elif job.status == "failed":
+                projection_status = "failed"
+            else:
+                projection_status = "cancelled"
+            self._task_graph_bridge().finish_projection(job, status=projection_status)
+        except Exception:
+            logger.debug("task graph projection close skipped for %s", job.job_id,
+                         exc_info=True)
 
     def _queue_jobs(self):
         """Discover new jobs each poll without rereading immutable history.
@@ -1597,6 +1611,43 @@ class EventWorker:
             logger.debug("entry plan save skipped for %s", job.job_id, exc_info=True)
         return False
 
+    def _ensure_task_projection(self, job: JobRecord) -> int:
+        """Compile the bound flow DAG (and the plan) into the task graph (P2).
+
+        The Job stays the executor; the graph becomes a real multi-node DAG and
+        is reconciled from the persisted EventFlowState after every checkpoint.
+        """
+        try:
+            state = self.store.load(job.flow_id)
+            definition = self.flows.get(
+                state.flow_type, version=state.definition_version or "")
+            flow_nodes = [
+                {"node_id": node.node_id, "event_type": node.event_type,
+                 "depends_on": list(node.depends_on)}
+                for node in definition.nodes
+            ]
+            action_node = next(
+                (node.node_id for node in definition.nodes
+                 if node.event_type == "project.action_execute"), "")
+            contract = job.intent_contract if isinstance(job.intent_contract, dict) else {}
+            plan_steps = [str(step).strip()
+                          for step in (contract.get("precomputed_plan") or [])
+                          if str(step).strip()]
+            return self._task_graph_bridge().ensure_flow_nodes(
+                job, flow_nodes, plan_steps=plan_steps,
+                action_node_id=action_node)
+        except Exception:
+            logger.debug("task projection skipped for %s", job.job_id, exc_info=True)
+            return 0
+
+    def _sync_task_projection(self, job: JobRecord) -> int:
+        try:
+            state = self.store.load(job.flow_id)
+            return self._task_graph_bridge().sync_progress(job, state)
+        except Exception:
+            logger.debug("task projection sync skipped for %s", job.job_id, exc_info=True)
+            return 0
+
     async def _run_job_to_terminal(self, job: JobRecord) -> None:
         """Drive one claimed job through checkpoints until it reaches a
         terminal state (completed/failed/cancelled) or produces no work.
@@ -1607,6 +1658,7 @@ class EventWorker:
             logger.debug("task graph seed skipped for %s", job.job_id, exc_info=True)
         if self._apply_entry_decision(job):
             return
+        self._ensure_task_projection(job)
         for _ in range(500):  # generous safety cap against runaway loops
             if self._stopping:
                 return  # A saved Event boundary is safe for graceful reload.
@@ -1632,6 +1684,8 @@ class EventWorker:
                 except Exception:
                     pass
                 return
+            if worked:
+                self._sync_task_projection(job)
             if not worked:
                 # flow 已 terminal 时 checkpoint 常返回 False（无 ready 节点），
                 # 但 job 可能已 failed/completed——仍必须走 cycle 出口判定，
