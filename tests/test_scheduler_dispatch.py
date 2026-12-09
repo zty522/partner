@@ -196,3 +196,28 @@ def test_claim_releases_task_when_job_lease_is_held_elsewhere(tmp_path):
     task = list(graph.tasks.values())[0]
     assert task.status == "ready"
     assert task.lease_owner == ""
+
+
+# ---------------------------------------------------------------------------
+# P1 (2026-12-09): task-graph dispatch is the default for shared workers
+# ---------------------------------------------------------------------------
+
+def test_scheduler_mode_is_default_on_for_shared_workers(monkeypatch):
+    from partner.runtime.event_worker import _scheduler_mode_enabled
+
+    monkeypatch.delenv("PARTNER_TASK_SCHEDULER", raising=False)
+    assert _scheduler_mode_enabled(True) is True
+    for value in ("1", "true", "yes", "on", ""):
+        assert _scheduler_mode_enabled(True, value) is True
+    # Bounded diagnostic workers keep the queue path.
+    assert _scheduler_mode_enabled(False) is False
+    assert _scheduler_mode_enabled(False, "1") is False
+
+
+def test_queue_path_stays_available_as_rollback_switch(monkeypatch):
+    from partner.runtime.event_worker import _scheduler_mode_enabled
+
+    for value in ("0", "false", "no", "off", "queue", " OFF "):
+        assert _scheduler_mode_enabled(True, value) is False, value
+    monkeypatch.setenv("PARTNER_TASK_SCHEDULER", "0")
+    assert _scheduler_mode_enabled(True) is False
