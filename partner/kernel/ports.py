@@ -178,6 +178,12 @@ def project_dir(workspace: Any, project_name: Any) -> Any:
     return _port("projects")["project_dir"](workspace, project_name)
 
 
+def eval_task_runner() -> Any:
+    """Return the deterministic eval-task runner (product eval capability)."""
+
+    return _port("eval_task")["run"]
+
+
 def flow_registry(workspace: Any = None) -> Any:
     return _port("flows")["build_flow_registry"](workspace)
 

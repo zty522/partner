@@ -1,0 +1,152 @@
+"""Tests for data-driven workflows (task graph step 6)."""
+
+from __future__ import annotations
+
+import json
+
+import pytest
+
+from partner.kernel.tasks import TaskRecord
+from partner.orchestration.workflow import (
+    Workflow,
+    WorkflowError,
+    WorkflowRunner,
+    WorkflowStep,
+    list_workflows,
+    load_workflow,
+)
+
+
+def _workflow_dict(**overrides):
+    data = {
+        "api_version": 1,
+        "name": "check_service",
+        "description": "Inspect the service and summarise",
+        "steps": [
+            {"id": "inspect", "kind": "subagent", "prompt": "列出工作区目录"},
+            {"id": "summary", "kind": "agent_turn", "prompt": "总结上一步结果",
+             "depends_on": ["inspect"]},
+        ],
+    }
+    data.update(overrides)
+    return data
+
+
+def test_from_dict_and_validate_ok():
+    workflow = Workflow.from_dict(_workflow_dict())
+
+    assert workflow.validate() == []
+    assert [step.step_id for step in workflow.steps] == ["inspect", "summary"]
+
+
+def test_validation_rejects_missing_prompt():
+    workflow = Workflow.from_dict(
+        _workflow_dict(steps=[{"id": "inspect", "kind": "subagent"}])
+    )
+    problems = workflow.validate()
+    assert any("prompt is required" in item for item in problems)
+
+
+def test_validation_rejects_duplicate_and_unknown_dependency():
+    workflow = Workflow.from_dict(
+        _workflow_dict(steps=[
+            {"id": "a", "kind": "subagent", "prompt": "one"},
+            {"id": "b", "kind": "subagent", "prompt": "two", "depends_on": ["missing"]},
+            {"id": "a", "kind": "subagent", "prompt": "three"},
+        ])
+    )
+    problems = workflow.validate()
+    assert any("duplicate step id" in item for item in problems)
+    assert any("unknown dependency" in item for item in problems)
+
+
+def test_validation_rejects_cycles_and_unsupported_kinds():
+    workflow = Workflow.from_dict(
+        _workflow_dict(steps=[
+            {"id": "a", "kind": "subagent", "prompt": "x", "depends_on": ["b"]},
+            {"id": "b", "kind": "subagent", "prompt": "y", "depends_on": ["a"]},
+            {"id": "c", "kind": "flow", "task_input": {}},
+        ])
+    )
+    problems = workflow.validate()
+    assert any("cycle detected" in item for item in problems)
+    assert any("not supported" in item for item in problems)
+
+
+def test_to_graph_marks_readiness():
+    workflow = Workflow.from_dict(_workflow_dict())
+    graph = workflow.to_graph(root_job_id="job_wf")
+
+    assert graph.root_job_id == "job_wf"
+    assert graph.get("inspect").status == "ready"
+    assert graph.get("summary").status == "blocked"
+
+
+def test_run_executes_in_dependency_order_and_persists(tmp_path):
+    order: list[str] = []
+
+    def step_runner(task: TaskRecord):
+        order.append(task.task_id)
+        return ("succeeded", {"text": f"{task.task_id} done"}, {"session_id": "sess_x"}, "")
+
+    runner = WorkflowRunner(tmp_path, step_runner=step_runner)
+    record = runner.run(Workflow.from_dict(_workflow_dict()))
+
+    assert order == ["inspect", "summary"]
+    assert record["status"] == "completed"
+    assert record["steps"]["summary"]["output"]["text"] == "summary done"
+    run_files = list((tmp_path / "state" / "workflows" / "runs").glob("*.json"))
+    assert len(run_files) == 1
+
+
+def test_failure_skips_dependents(tmp_path):
+    runner = WorkflowRunner(tmp_path, step_runner=lambda task: ("failed", {}, {}, "boom"))
+    record = runner.run(Workflow.from_dict(_workflow_dict()))
+
+    assert record["steps"]["inspect"]["status"] == "failed"
+    assert record["steps"]["summary"]["status"] == "skipped"
+    assert record["status"] == "failed"
+
+
+def test_invalid_step_status_becomes_failure(tmp_path):
+    runner = WorkflowRunner(tmp_path, step_runner=lambda task: ("weird", {}, {}, ""))
+    record = runner.run(Workflow.from_dict(_workflow_dict()))
+    assert record["steps"]["inspect"]["status"] == "failed"
+    assert "invalid status" in record["steps"]["inspect"]["error"]
+
+
+def test_load_and_list_workflows(tmp_path):
+    workflows_dir = tmp_path / "workflows"
+    workflows_dir.mkdir()
+    (workflows_dir / "a.json").write_text(json.dumps(_workflow_dict()), encoding="utf-8")
+    (workflows_dir / "broken.json").write_text("{not json", encoding="utf-8")
+
+    loaded = load_workflow(workflows_dir / "a.json")
+    assert loaded.name == "check_service"
+    assert [item.name for item in list_workflows(workflows_dir)] == ["check_service"]
+
+
+def test_load_workflow_errors(tmp_path):
+    with pytest.raises(WorkflowError):
+        load_workflow(tmp_path / "missing.json")
+    bad = tmp_path / "bad.json"
+    bad.write_text("{", encoding="utf-8")
+    with pytest.raises(WorkflowError):
+        load_workflow(bad)
+
+
+def test_eval_step_requires_candidate_id():
+    workflow = Workflow.from_dict(
+        _workflow_dict(steps=[{"id": "gate", "kind": "eval", "input": {}}])
+    )
+    problems = workflow.validate()
+    assert any("candidate_id" in item for item in problems)
+
+
+def test_workflow_step_to_dict_roundtrip():
+    workflow = Workflow.from_dict(_workflow_dict(steps=[
+        {"id": "a", "kind": "subagent", "prompt": "p", "title": "T",
+         "depends_on": [], "input": {"k": 1}, "priority": 10}
+    ]))
+    again = Workflow.from_dict(workflow.to_dict())
+    assert again.to_dict() == workflow.to_dict()

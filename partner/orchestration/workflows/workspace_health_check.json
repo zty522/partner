@@ -1,0 +1,20 @@
+{
+  "api_version": 1,
+  "name": "workspace_health_check",
+  "description": "Read-only workflow: inspect the workspace, then summarise what an operator should know.",
+  "steps": [
+    {
+      "id": "inspect",
+      "kind": "subagent",
+      "title": "Inspect workspace",
+      "prompt": "List the top-level entries of the workspace and count them by type (files, directories). Do not write or execute anything. Answer in one short paragraph."
+    },
+    {
+      "id": "summary",
+      "kind": "agent_turn",
+      "title": "Operator summary",
+      "prompt": "Give an operator one short paragraph: what this workspace is for and one concrete suggestion for keeping it tidy.",
+      "depends_on": ["inspect"]
+    }
+  ]
+}

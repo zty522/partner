@@ -52,6 +52,14 @@ def _benchmark_acceptance(*args: Any, **kwargs: Any) -> Any:
     return evaluate_run(*args, **kwargs)
 
 
+def _run_eval_task(*args: Any, **kwargs: Any) -> Any:
+    """Lazy wrapper: eval is a product capability, import it on call only."""
+
+    from partner.eval.task import run_eval_task
+
+    return run_eval_task(*args, **kwargs)
+
+
 def _providers() -> "dict[str, Any]":
     from partner.adapters import direct_api
     from partner.events import _llm as _events_llm_utils
@@ -158,6 +166,7 @@ def _providers() -> "dict[str, Any]":
         "api_config": {"resolve": direct_api._resolve_api_json},  # type: ignore[attr-defined]
         "optional_adapters": _optional_adapters(),
         "benchmark": {"evaluate_run": _benchmark_acceptance},
+        "eval_task": {"run": _run_eval_task},
         "_storage": dict(kernel_bridge.PROVIDERS),
     }
 
