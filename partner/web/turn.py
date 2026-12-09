@@ -417,12 +417,14 @@ def work_result(workspace: Path, job_id: str) -> dict:
     """Summary + artifacts for one work job (used by the bubble and the API)."""
     record = _record(workspace, job_id)
     status = str(record.get("status") or "")
+    reply = str((record.get("metadata") or {}).get("turn_reply") or "").strip()
+    kind = "direct_answer" if reply else "work"
     if status in TERMINAL_STATUSES:
         _register_work_outputs(workspace, job_id)
     rows = _artifact_rows(workspace, job_id)
     artifacts = _bubble_artifacts(rows)
     from partner.web import job_views
-    summary = job_views._delivery_text(workspace, job_id) or ""
+    summary = reply or job_views._delivery_text(workspace, job_id) or ""
     if not summary:
         summary = _summary_from_artifacts(workspace, rows)
     if not summary and record:
@@ -432,6 +434,8 @@ def work_result(workspace: Path, job_id: str) -> dict:
             summary = ""
     return {
         "job_id": job_id,
+        "kind": kind,
+        "reply": reply,
         "status": status,
         "title": str(record.get("title") or ""),
         "request": str(record.get("request") or ""),
@@ -445,6 +449,9 @@ def work_result(workspace: Path, job_id: str) -> dict:
 
 def compose_work_text(result: dict) -> str:
     """Render the assistant bubble text for a finished work job."""
+    if str(result.get("kind") or "") == "direct_answer":
+        text = str(result.get("reply") or result.get("summary") or "").strip()
+        return text[:1500] or "抱歉，这一轮没有生成可用的回答。"
     status = str(result.get("status") or "")
     elapsed = _format_elapsed(float(result.get("elapsed_seconds") or 0.0))
     if status == "completed":
@@ -573,6 +580,7 @@ def finalize_work_message(workspace: Path, conversation_id: str,
     if status not in TERMINAL_STATUSES:
         return None
     done_status = "done" if status == "completed" else "error"
+    is_chat = str(result.get("kind") or "") == "direct_answer"
     text = compose_work_text(result)[:WORK_TEXT_LIMIT]
     elapsed = result.get("elapsed_seconds")
     rows = _event_rows(workspace, job_id)
@@ -580,15 +588,17 @@ def finalize_work_message(workspace: Path, conversation_id: str,
         workspace=workspace, conversation_id=conversation_id,
         message_id=message_id, text=text, status=done_status,
         extra={
-            "kind": "work", "job_id": job_id,
+            "kind": "chat" if is_chat else "work", "job_id": job_id,
             "model": str(extra.get("model") or ""),
             "elapsed_seconds": elapsed,
-            "artifacts": result.get("artifacts") or [],
+            "artifacts": [] if is_chat else (result.get("artifacts") or []),
             "progress": {"status": status, "current_event_id": "",
                          "completed_events": len(rows)},
             "finalized": True,
         },
     )
+    if is_chat:
+        return updated
     error = str(result.get("error") or "")
     if status == "completed":
         label, detail, step_status = "完成", f"工作已完成（用时 {_format_elapsed(float(elapsed or 0.0))}）", "ok"
@@ -681,9 +691,31 @@ def recover_interrupted_turns(workspace: Path) -> dict:
     return stats
 
 
+def _recent_messages(workspace: Path, conversation_id: str,
+                     limit: int = 10) -> list[dict]:
+    """Recent conversation turns handed to the one-call entry decision."""
+    from partner.web import chat as chat_store
+
+    conversation = chat_store.get_conversation(workspace, conversation_id) or {}
+    rows: list[dict] = []
+    for message in (conversation.get("messages") or [])[-40:]:
+        if message.get("role") not in {"user", "assistant"}:
+            continue
+        text = str(message.get("text") or "").strip()
+        if not text:
+            continue
+        rows.append({"role": message.get("role"), "text": text[:1500]})
+    return rows[-limit:]
+
+
 def start_work(workspace: Path, conversation_id: str, message_id: str,
-               user_text: str) -> str:
-    """Create a bounded work job and turn the thinking bubble into a work card."""
+               user_text: str, model: str = "", provider: str = "") -> str:
+    """Create the single entry job for one user turn.
+
+    Every message becomes a Job.  The executor's one-call entry decision either
+    answers directly (job completes with ``metadata.turn_reply``) or reuses the
+    plan for the bounded project flow, so this function never calls a model.
+    """
     from partner.application.orchestrator import orchestrate_submit
     from partner.web import chat as chat_store
     from partner.web.api import _intent_contract_for_mode
@@ -693,8 +725,11 @@ def start_work(workspace: Path, conversation_id: str, message_id: str,
         raise ValueError("message is required")
     workspace = Path(workspace)
     mode = "project_iteration"
-    contract = _intent_contract_for_mode(mode, text)
-    constraints = dict((contract or {}).get("execution_constraints") or {})
+    contract = dict(_intent_contract_for_mode(mode, text) or {})
+    contract["entry"] = "turn"
+    contract["entry_provider"] = str(provider or "")
+    contract["recent_messages"] = _recent_messages(workspace, conversation_id)
+    constraints = dict(contract.get("execution_constraints") or {})
     subject = LOCAL_SUBJECT
     result = orchestrate_submit(
         workspace_root=str(workspace),
@@ -729,7 +764,7 @@ def start_work(workspace: Path, conversation_id: str, message_id: str,
         extra={
             "kind": "work",
             "job_id": job_id,
-            "model": str(catalog.get("default") or ""),
+            "model": str(model or catalog.get("default") or ""),
             "elapsed_seconds": None,
             "steps": [],
             "artifacts": [],
@@ -739,9 +774,9 @@ def start_work(workspace: Path, conversation_id: str, message_id: str,
         },
     )
     _append_work_step(workspace, conversation_id, message_id, "计划",
-                      f"已收到任务：{text}")
+                      f"已收到消息：{text}")
     _append_work_step(workspace, conversation_id, message_id, "路由",
-                      f"任务已入队：{job_id}")
+                      f"已进入统一入口（Job {job_id}）")
     _start_monitor(workspace, conversation_id, message_id, job_id)
     return job_id
 
@@ -780,16 +815,30 @@ def register_turn_routes(app: Any) -> None:
             return jsonify({"error": "unknown model", "model": model,
                             "models": catalog["models"]}), 400
         try:
-            value = chat_store.post_message(
-                workspace=workspace, conversation_id=conversation_id,
-                text=message, provider=provider, auto_route=True,
+            value = chat_store.post_pending_message(
+                workspace=workspace, conversation_id=conversation_id, text=message,
             )
         except ValueError as exc:
             return jsonify({"error": str(exc)}), 400
         except OSError as exc:
             logger.exception("turn: conversation storage failed")
             return jsonify({"error": f"conversation storage unavailable: {exc}"}), 503
-        return jsonify({**value, "model": model or model_catalog(workspace)["default"]})
+        try:
+            job_id = start_work(
+                workspace, str(value["conversation_id"]), str(value["message_id"]),
+                message, model=model, provider=provider,
+            )
+        except ValueError as exc:
+            return jsonify({"error": str(exc)}), 400
+        except Exception as exc:  # noqa: BLE001 - surface submission failures as 503
+            logger.exception("turn: job submission failed")
+            return jsonify({"error": f"job submission failed: {exc}"}), 503
+        return jsonify({
+            **value,
+            "status": "queued",
+            "job_id": job_id,
+            "model": model or model_catalog(workspace)["default"],
+        })
 
     @app.get("/api/chat/<conversation_id>/events")
     def chat_events(conversation_id: str) -> Any:

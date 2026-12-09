@@ -1,0 +1,149 @@
+"""Entry decision: one model call per turn decides answer vs bounded work."""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from types import SimpleNamespace
+
+from partner.kernel.jobs import JobRecord
+from partner.runtime.entry_decision import (
+    DECISION_PROMPT,
+    build_prompt,
+    decide_turn,
+    parse_decision,
+)
+
+
+def _job(**overrides) -> JobRecord:
+    data = {
+        "job_id": "job_entry_decision",
+        "status": "queued",
+        "request": "你好，介绍一下你自己",
+        "flow_id": "flow_test",
+        "flow_type": "project_iteration",
+        "channel": "web",
+        "intent_contract": {"entry": "turn", "entry_provider": "adream"},
+        "created_at": "2026-12-09T00:00:00+00:00",
+        "updated_at": "2026-12-09T00:00:00+00:00",
+    }
+    data.update(overrides)
+    return JobRecord(**data)
+
+
+def test_prompt_includes_history_and_message():
+    prompt = build_prompt("现在的状态怎么样？", [
+        {"role": "user", "text": "你好"},
+        {"role": "assistant", "text": "你好，我是 Partner 研究助手。"},
+    ])
+    assert DECISION_PROMPT[:20] in prompt
+    assert "用户：你好" in prompt
+    assert "助手：你好，我是 Partner 研究助手。" in prompt
+    assert "现在的状态怎么样？" in prompt
+
+
+def test_parse_direct_answer_json():
+    parsed = parse_decision(json.dumps({"mode": "direct_answer", "reply": "我是助手。"},
+                                       ensure_ascii=False))
+    assert parsed == {"mode": "direct_answer", "reply": "我是助手。", "plan": []}
+
+
+def test_parse_work_plan_from_fenced_json():
+    raw = "```json\n" + json.dumps(
+        {"mode": "project_iteration", "plan": ["检查目录", "汇总结果"]},
+        ensure_ascii=False) + "\n```"
+    parsed = parse_decision(raw)
+    assert parsed["mode"] == "project_iteration"
+    assert parsed["plan"] == ["检查目录", "汇总结果"]
+
+
+def test_parse_garbage_falls_back_to_direct_answer():
+    parsed = parse_decision("这是一段不是 JSON 的普通回答。")
+    assert parsed["mode"] == "direct_answer"
+    assert parsed["reply"] == "这是一段不是 JSON 的普通回答。"
+
+
+def test_decide_turn_uses_injected_model_once():
+    calls: list[tuple] = []
+
+    def fake_chat(workspace, provider, prompt):
+        calls.append((workspace, provider, prompt))
+        return json.dumps({"mode": "direct_answer", "reply": "收到。"}, ensure_ascii=False)
+
+    decision = decide_turn(workspace=Path("/tmp/ws"), text="在吗",
+                           messages=[{"role": "user", "text": "在吗"}],
+                           provider="adream", chat=fake_chat)
+    assert decision["mode"] == "direct_answer"
+    assert decision["reply"] == "收到。"
+    assert len(calls) == 1
+    assert calls[0][1] == "adream"
+
+
+def test_decide_turn_work_without_plan_falls_back_to_request():
+    def fake_chat(workspace, provider, prompt):
+        return json.dumps({"mode": "project_iteration"}, ensure_ascii=False)
+
+    decision = decide_turn(workspace=Path("/tmp/ws"), text="检查服务健康",
+                           chat=fake_chat)
+    assert decision["mode"] == "project_iteration"
+    assert decision["plan"] == ["检查服务健康"]
+
+
+def test_decide_turn_survives_model_failure():
+    def broken(workspace, provider, prompt):
+        raise RuntimeError("gateway down")
+
+    decision = decide_turn(workspace=Path("/tmp/ws"), text="你好", chat=broken)
+    assert decision["mode"] == "direct_answer"
+    assert "暂时不可用" in decision["reply"]
+    assert "gateway down" in decision["error"]
+
+
+def _walk(worker, job):
+    from partner.runtime.event_worker import EventWorker
+
+    saved: list[JobRecord] = []
+    traces: list[JobRecord] = []
+    worker._save_job = lambda record: saved.append(record)
+    worker._write_terminal_trace = lambda record: traces.append(record)
+    result = EventWorker._apply_entry_decision(worker, job)
+    return result, saved, traces
+
+
+def test_entry_decision_answers_directly_and_completes_job(monkeypatch):
+    from partner.runtime import entry_decision
+
+    monkeypatch.setattr(entry_decision, "decide_turn", lambda **kwargs: {
+        "mode": "direct_answer", "reply": "直接回答", "plan": []})
+    worker = SimpleNamespace(root=Path("/tmp/ws"), instance_id="shared-0")
+    job = _job()
+    result, saved, traces = _walk(worker, job)
+    assert result is True
+    assert job.status == "completed"
+    assert job.flow_type == "direct_answer"
+    assert job.metadata["turn_reply"] == "直接回答"
+    assert job.intent_contract["entry_done"] is True
+    assert saved and traces
+
+
+def test_entry_decision_keeps_plan_for_the_flow(monkeypatch):
+    from partner.runtime import entry_decision
+
+    monkeypatch.setattr(entry_decision, "decide_turn", lambda **kwargs: {
+        "mode": "project_iteration", "reply": "", "plan": ["第一步", "第二步"]})
+    worker = SimpleNamespace(root=Path("/tmp/ws"), instance_id="shared-0")
+    job = _job(request="整理一份简报")
+    result, saved, _ = _walk(worker, job)
+    assert result is False
+    assert job.status == "queued"
+    assert "entry" not in job.intent_contract
+    assert job.intent_contract["precomputed_plan"] == ["第一步", "第二步"]
+    assert saved
+
+
+def test_non_turn_job_is_untouched():
+    worker = SimpleNamespace(root=Path("/tmp/ws"), instance_id="shared-0")
+    job = _job(intent_contract={"route": "project_iteration"})
+    result, saved, traces = _walk(worker, job)
+    assert result is False
+    assert saved == [] and traces == []
+    assert job.status == "queued"
