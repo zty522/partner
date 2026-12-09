@@ -452,6 +452,98 @@ class TaskGraph:
         self.tasks.pop(task_id, None)
         self.updated_at = _now_iso()
 
+    # -- flow projection (P2, 2026-12-09) --------------------------------
+    def add_projection(
+        self,
+        flow_nodes: Sequence[Mapping[str, Any]],
+        *,
+        plan_steps: Sequence[str] = (),
+        action_node_id: str = "",
+        task_prefix: str = "",
+    ) -> List[str]:
+        """Add read-only projection nodes for the bound flow DAG.
+
+        The Job stays the executor: these nodes mirror the flow definition (and
+        the bounded action's plan steps) so the durable graph is a real DAG.
+        The worker only ever dispatches root tasks, so a projection node is
+        never executed on its own.  Idempotent: existing nodes are untouched.
+        """
+
+        added: List[str] = []
+        prefix = task_prefix or f"{self.root_job_id}:"
+        node_ids: Dict[str, str] = {}
+        for row in flow_nodes:
+            node_id = str(row.get("node_id") or "")
+            if node_id:
+                node_ids[node_id] = prefix + node_id
+        if not node_ids:
+            return added
+        stamp = _now_iso()
+        for row in flow_nodes:
+            node_id = str(row.get("node_id") or "")
+            task_id = node_ids.get(node_id)
+            if not task_id or task_id in self.tasks:
+                continue
+            depends = [node_ids[dep] for dep in (row.get("depends_on") or ())
+                       if dep in node_ids]
+            self.add(TaskRecord(
+                task_id=task_id,
+                root_job_id=self.root_job_id,
+                kind="flow",
+                spec_ref=str(row.get("event_type") or ""),
+                title=str(row.get("event_type") or node_id),
+                depends_on=depends,
+                status="pending",
+                priority=40,
+                metadata={"projection": "flow_node", "node_id": node_id},
+                created_at=stamp,
+                updated_at=stamp,
+            ))
+            added.append(task_id)
+        steps = [str(step).strip() for step in plan_steps if str(step).strip()]
+        if steps and action_node_id:
+            previous = ""
+            for index, step in enumerate(steps, 1):
+                task_id = f"{prefix}{action_node_id}:step{index}"
+                if task_id not in self.tasks:
+                    self.add(TaskRecord(
+                        task_id=task_id,
+                        root_job_id=self.root_job_id,
+                        kind="agent_turn",
+                        spec_ref="plan_step",
+                        title=step[:200],
+                        depends_on=[previous] if previous else [],
+                        status="pending",
+                        priority=45,
+                        metadata={"projection": "plan_step",
+                                  "action_node": action_node_id,
+                                  "step_index": index,
+                                  "plan_step": step},
+                        created_at=stamp,
+                        updated_at=stamp,
+                    ))
+                    added.append(task_id)
+                previous = task_id
+        return added
+
+    def cascade_projection(self, *, status: str) -> List[str]:
+        """Terminalise leftover projection nodes when the root Job finishes."""
+
+        changed: List[str] = []
+        for task in self.tasks.values():
+            if (task.metadata or {}).get("projection") not in {"flow_node", "plan_step"}:
+                continue
+            if task.status in TERMINAL_TASK_STATUSES:
+                continue
+            try:
+                if status == "skipped" and task.status == "running":
+                    task.transition("ready")
+                task.transition(status)
+                changed.append(task.task_id)
+            except (InvalidTransitionError, TaskGraphError):
+                continue
+        return changed
+
     # -- validation ------------------------------------------------------
     def validate(self) -> List[str]:
         """Return human-readable problems; an empty list means valid."""
@@ -596,7 +688,13 @@ class TaskGraph:
     def rollup_status(self) -> str:
         """Collapse task statuses into one legacy Job status."""
 
-        statuses = [task.status for task in self.tasks.values()]
+        # Projection nodes are a read-only mirror of the flow DAG; the rollup
+        # reflects the executable tasks so a finished Job is not reported as
+        # failed just because its projected nodes were closed as skipped.
+        statuses = [task.status for task in self.tasks.values()
+                    if (task.metadata or {}).get("projection") not in {"flow_node", "plan_step"}]
+        if not statuses:
+            statuses = [task.status for task in self.tasks.values()]
         if not statuses:
             return "queued"
         if any(status == "failed" for status in statuses):
