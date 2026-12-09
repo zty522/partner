@@ -115,29 +115,36 @@ def _install(worker_module):
             if item['job_id'] == job.job_id:
                 repo.outbox_emit_legacy_json(item['seq'])
 
+    def _file_lock_try(writer, job_id):
+        """Legacy per-Job claim file; used when the index DB is unavailable."""
+        from partner.runtime.background_actions import identity
+        writer.lock_dir.mkdir(parents=True, exist_ok=True)
+        path = writer.lock_dir / f'{job_id}.lock'
+        try:
+            data = json.loads(path.read_text()) if path.exists() else {}
+            if not identity(int(data.get('pid') or 0)):
+                path.unlink(missing_ok=True)
+        except (OSError, ValueError, TypeError):
+            path.unlink(missing_ok=True)
+        try:
+            fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+            with os.fdopen(fd, 'w') as handle:
+                json.dump({'pid': os.getpid(), 'ts': time.time(),
+                           'process_start': identity(os.getpid())}, handle)
+            return True
+        except FileExistsError:
+            return False
+
     def _try_acquire_lock(self, job_id):
         if not hasattr(self, 'root'):
-            from partner.runtime.background_actions import identity
-            self.lock_dir.mkdir(parents=True, exist_ok=True)
-            path = self.lock_dir / f'{job_id}.lock'
-            try:
-                data = json.loads(path.read_text()) if path.exists() else {}
-                if not identity(int(data.get('pid') or 0)):
-                    path.unlink(missing_ok=True)
-            except (OSError, ValueError, TypeError):
-                path.unlink(missing_ok=True)
-            try:
-                fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
-                with os.fdopen(fd, 'w') as handle:
-                    json.dump({'pid': os.getpid(), 'ts': time.time(),
-                               'process_start': identity(os.getpid())}, handle)
-                return True
-            except FileExistsError:
-                return False
+            return _file_lock_try(self, job_id)
         try:
             repo = init_jobs(self.root)
         except Exception:
-            return False
+            # (2026-12-09) Degraded mode: scheduler-mode workers now always take
+            # this per-Job lease, so a missing index DB must not make claiming
+            # impossible — fall back to the legacy lock file.
+            return _file_lock_try(self, job_id)
         owner = _worker_owner(self.instance_id)
         claimed = repo.claim_job(job_id, owner=owner, instance_id=owner)
         if claimed is None:
@@ -156,6 +163,13 @@ def _install(worker_module):
             return
         if getattr(self, '_lease_lost', False):
             return  # Leave ownership for explicit recovery; cancelled await may still run.
+        if getattr(self, '_lock_held', None) and not getattr(self, '_db_lease_job_id', None):
+            # Degraded file-lock claim (index DB unavailable): unlink it, or the
+            # Job stays claimed by this live pid forever.
+            try:
+                (self.lock_dir / f'{self._lock_held}.lock').unlink(missing_ok=True)
+            except OSError:
+                pass
         if getattr(self, '_db_lease_job_id', None):
             repo = init_jobs(self.root)
             job_id = self._db_lease_job_id

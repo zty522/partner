@@ -205,6 +205,40 @@ class JsonTaskStore:
             self._save_unlocked(graph)
             return True
 
+    def release_lease(
+        self,
+        root_job_id: str,
+        task_id: str,
+        *,
+        worker_id: str,
+    ) -> bool:
+        """Give a claimed task back without finishing it.
+
+        (2026-12-09) Used by the worker when it wins the task-graph lease but
+        loses the authoritative per-Job claim: the task must go back to
+        ``ready`` so another worker can take it, instead of sitting in
+        ``running`` until the lease expires (that window was the "double
+        owner" hole between the Job mirror and the task graph).
+        """
+
+        with self._locked(root_job_id):
+            graph = self.load_task_graph(root_job_id)
+            if graph is None:
+                return False
+            try:
+                task = graph.get(task_id)
+            except Exception:  # noqa: BLE001 - unknown task means nothing to release
+                return False
+            if task.lease_owner != worker_id:
+                return False
+            task.lease_owner = ""
+            task.lease_expiry = 0.0
+            if task.status == "running":
+                task.transition("ready")
+            graph.refresh_readiness()
+            self._save_unlocked(graph)
+            return True
+
     def finish_task(
         self,
         root_job_id: str,

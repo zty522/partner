@@ -57,6 +57,14 @@ def _stub_worker(root: Path, jobs_dir: Path) -> SimpleNamespace:
     worker._scheduler_obj = None
     worker._lock_held = None
     worker._stopping = False
+    # (2026-12-09) scheduler-mode claims now also take the authoritative per-Job
+    # lease; the stub grants it and records the claim id like the real patched
+    # implementation does.
+    def _acquire(job_id):
+        worker._lock_held = job_id
+        return True
+
+    worker._try_acquire_lock = _acquire
     for name in (
         "_task_scheduler",
         "_task_status_for_job",
@@ -168,3 +176,23 @@ def test_seeded_queue_job_is_claimable(tmp_path):
     assert task.status == "running"
     assert task.attempts == 1
     assert task.lease_owner
+
+def test_claim_releases_task_when_job_lease_is_held_elsewhere(tmp_path):
+    """Scheduler lease alone must not authorise a Job another worker owns."""
+
+    root = tmp_path / "ws"
+    jobs_dir = root / "state" / "application" / "jobs"
+    job = _make_job(job_id="job_taken")
+    _write_job(jobs_dir, job)
+    store = JsonTaskStore(root)
+    store.save_task_graph(TaskGraph.from_job_record(job))
+
+    worker = _stub_worker(root, jobs_dir)
+    worker._try_acquire_lock = lambda job_id: False
+    assert worker._claim_scheduled_job() is None
+    assert worker._scheduler_lease is None
+
+    graph = store.load_task_graph("job_taken")
+    task = list(graph.tasks.values())[0]
+    assert task.status == "ready"
+    assert task.lease_owner == ""

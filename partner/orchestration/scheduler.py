@@ -115,6 +115,20 @@ class TaskScheduler:
             )
         return None
 
+    # -- releasing -------------------------------------------------------
+    def release(self, lease: TaskLease) -> bool:
+        """Return a claimed task to ``ready`` without finishing it.
+
+        Used when a caller wins the task lease but then loses the authoritative
+        per-Job ownership check; the node must not stay ``running``.
+        """
+
+        return self.store.release_lease(
+            lease.root_job_id,
+            lease.task_id,
+            worker_id=lease.worker_id,
+        )
+
     # -- finishing -------------------------------------------------------
     def renew(self, lease: TaskLease, *, lease_seconds: float = 0.0) -> bool:
         """Extend the task lease held by this worker (heartbeat path)."""
