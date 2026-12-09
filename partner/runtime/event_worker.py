@@ -274,6 +274,22 @@ class EventWorker:
             except Exception:  # noqa: BLE001
                 logger.debug("scheduler completion failed for %s", lease.root_job_id, exc_info=True)
             return None
+        # (2026-12-09) Single-owner guard across both claim paths.  A task-graph
+        # lease only serialises scheduler-mode workers; the queue path claims the
+        # same Job through the authoritative per-Job lease (`claim_job`, fencing
+        # token).  Without taking that lease too, a mixed fleet could run one Job
+        # twice: the task graph and the Job mirror would each have an owner.  A
+        # conflict here means another worker already owns the Job, so give the
+        # task back instead of leaving it stuck in ``running``.
+        if not self._try_acquire_lock(job.job_id):
+            logger.debug("task graph: job %s is already claimed by another worker",
+                         job.job_id)
+            try:
+                scheduler.release(lease)
+            except Exception:  # noqa: BLE001 - lease expiry is the fallback
+                logger.debug("scheduler release failed for %s", lease.root_job_id, exc_info=True)
+            return None
+        self._lock_held = job.job_id
         self._scheduler_lease = lease
         if job.status in {"queued", "dispatched"}:
             job.status = "running"
