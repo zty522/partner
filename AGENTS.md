@@ -150,3 +150,25 @@ limits.
 
 See "Source control" above: public repository, mandatory `scripts/security/prepush_check.sh`
 before every push, secrets/internal paths/third-party names never committed.
+
+
+## Single-entry turn pipeline and executor (2026-12-09)
+
+- Every user message goes through one path: `POST /api/turn` creates one Job
+  (`intent_contract.entry = "turn"`). The executor runs exactly **one** entry-decision
+  model call (`partner/runtime/entry_decision.py`) before any Flow:
+  - `direct_answer`: the Job completes immediately with `metadata.turn_reply`; the bubble
+    becomes a chat answer (`extra.kind = "chat"`). No Flow runs.
+  - `project_iteration`: the decision's plan is stored as
+    `intent_contract.precomputed_plan`; `project.plan_propose` reuses it with
+    `model_calls: 0` and the Flow continues.
+- `mode` is limited to `direct_answer` and `project_iteration`
+  (`partner/application/models.py::PUBLIC_MODES`); unknown modes return 400.
+  The instance is fixed to `"01"`.
+- Job execution runs in **one executor process** (`scripts/runtime/run_executor.py`,
+  `partner/runtime/executor.py`). Concurrency is configurable
+  (`PARTNER_EXECUTOR_CONCURRENCY` / `runtime.executor_concurrency`, default 2, max 16).
+  Do not reintroduce a fleet of worker processes or user-visible worker counts.
+  The web console stays a separate process so restarting it never interrupts a Job.
+- Terminology lives in `docs/architecture/glossary.md`; keep it current when adding
+  scheduling concepts.

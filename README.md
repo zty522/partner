@@ -105,3 +105,14 @@ bash ~/partner/scripts/runtime/partner_stop.sh
 - 包版本：`1.1.0`（`partner/__init__.py` 与 `pyproject.toml` 保持一致）。
 - 仓库：公开 `zty522/partner`；**每次 push 前必须** `scripts/security/prepush_check.sh` 通过；
   永不提交 `.env`、密钥、内部主机名/路径、第三方用户名。详见 `AGENTS.md`。
+
+
+## 当前产品形态（2026-12-09）
+
+- 网页是唯一入口：`/`（单页对话 + 工作卡片）。`/work` 302 到 `/`。
+- 每条消息统一走一条路：`POST /api/turn` → 建 Job → executor 认领 → **1 次入口决策**：
+  - `direct_answer` → 直接把回复写回气泡（不跑 flow）；
+  - `project_iteration` → 决策产出的 plan 写回 Job，flow 复用（`plan_propose` 零模型调用）。
+- 执行进程只有一个：`scripts/runtime/run_executor.py --workspace ...`（并发默认 2）。
+  web 进程重启不会打断工作；executor 重启不会打断网页。
+  启停：`partner_start.sh` / `partner_stop.sh` / `partner_status.sh`。
