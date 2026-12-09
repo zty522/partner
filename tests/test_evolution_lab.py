@@ -68,3 +68,19 @@ def test_reflect_to_evolve_respects_explicit_contract():
     params = {"intent_contract": {"execution_constraints": {"evolution_cycle": False}}}
     out = evolution_pipeline.reflect_to_evolve(SimpleNamespace(), params)
     assert out["semantic_output"]["decision"] == "disabled_by_contract"
+
+
+def test_operator_script_boots_composition_root(tmp_path):
+    """The lab entry point must be runnable by path (no external PYTHONPATH)."""
+
+    import subprocess
+    import sys as _sys
+    from pathlib import Path as _Path
+
+    root = _Path(__file__).resolve().parents[1]
+    result = subprocess.run(
+        [_sys.executable, str(root / "scripts/runtime/run_evolution_lab.py"), "--help"],
+        cwd=str(root), capture_output=True, text=True, timeout=120,
+    )
+    assert result.returncode == 0, result.stderr[-800:]
+    assert "self-evolution lab" in result.stdout.lower()

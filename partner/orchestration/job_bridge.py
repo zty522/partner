@@ -202,6 +202,32 @@ class JobTaskBridge:
             self.store.save_task_graph(graph)
         return len(changed)
 
+    def repair_terminal_job(self, job: Any) -> bool:
+        """Close a graph whose Job is already terminal (startup reconciliation).
+
+        Older workers wrote terminal Job states through the patched JSON
+        projection and never mirrored them into the graph, leaving the task view
+        full of tasks stuck in ``running``.  This is idempotent and best-effort.
+        """
+
+        status = str(_job_get(job, "status") or "")
+        if status not in {"completed", "failed", "cancelled"}:
+            return False
+        job_id = str(_job_get(job, "job_id") or "")
+        if not job_id:
+            return False
+        graph = self.store.load_task_graph(job_id)
+        if graph is None:
+            return False
+        root = graph.tasks.get(job_id)
+        if root is not None and root.status in TERMINAL_TASK_STATUSES:
+            return False
+        self.sync_terminal(job)
+        self.finish_projection(
+            job, status="failed" if status == "failed" else (
+                "skipped" if status == "completed" else "cancelled"))
+        return True
+
     def recover(self) -> int:
         """Requeue task graphs whose worker lease expired (crash recovery)."""
 
