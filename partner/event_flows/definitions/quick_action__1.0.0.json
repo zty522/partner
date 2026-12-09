@@ -18,8 +18,21 @@
       "branch_id": "main",
       "concurrency_key": "",
       "continue_on_failure": false,
+      "depends_on": [],
+      "event_type": "project.state_inspect",
+      "node_id": "inspect",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
       "depends_on": [
-        "understand"
+        "understand",
+        "inspect"
       ],
       "event_type": "project.plan_propose",
       "node_id": "plan",
