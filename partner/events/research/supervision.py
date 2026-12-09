@@ -627,6 +627,15 @@ def round_plan(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
     from partner.routing import is_quick
     if is_quick(params):
         return _quick_round_plan(ctx, params)
+    from partner.routing import intent_contract_of
+    _contract = intent_contract_of(params)
+    _user_request = str(_contract.get("request")
+                        or _contract.get("original_request")
+                        or params.get("request")
+                        or getattr(ctx, "request", "")
+                        or "").strip()
+    _route_plan = [str(step).strip() for step in (_contract.get("precomputed_plan") or [])
+                   if str(step).strip()]
     ws = Path(str(getattr(ctx, "workspace", "") or getattr(ctx, "workspace_root", "")))
     from partner.mind_lab.notes import NoteStore
     store = NoteStore(ws)
@@ -696,6 +705,14 @@ def round_plan(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
         "\"不再浅\"的判定标准（例：本轮产物必须包含对照实验/统计检验/跨数据集验证中的至少一项）；"
         "只有批判无新缺口、探索无新方向、且验收全部通过时，stop_conditions 才可写\"收敛完成\"。\n"
         f"当前模式：{mode}\n"
+        "【本轮用户请求（唯一目标锚点，不可改写）】\n"
+        + (_user_request[:1200] or "（无显式请求）") + "\n"
+        "【路由计划（固定骨架，只可细化不可换目标）】\n"
+        + ("\n".join(f"- {step}" for step in _route_plan[:8]) if _route_plan else "- （无）") + "\n"
+        "硬性要求：goal 与 flows 必须服务上面的用户请求；笔记账本只能用来识别约束、偏好、"
+        "待修补缺陷与验证手段，禁止把历史反思、系统内部缺陷修复或自进化议题当成本轮用户目标"
+        "（除非用户请求本身就是该主题）。若用户请求与笔记中的 pending/内部改进无关，"
+        "本轮不得把内部改进写进 goal/flows。\n"
         f"可用 flow 池：{json.dumps(flow_pool, ensure_ascii=False)}\n"
         f"上一轮交接：{json.dumps(run_context.get('round_handoff') or run_context.get('goal') or {}, ensure_ascii=False)[:1200]}\n"
         "判断类笔记账本（共 " + str(len(judgment)) + " 条，决定本轮判断；问题64:截断 16k→8k 提速 14b prefill）：\n"
@@ -725,6 +742,10 @@ def round_plan(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
                 "stop_conditions": [], "deferred_questions": [], "notes_consumed": [],
                 "expected_outputs": []}
     plan.setdefault("round", round_no)
+    if _user_request:
+        plan["user_request"] = _user_request[:1200]
+    if _route_plan:
+        plan["route_plan"] = _route_plan[:8]
     plan.setdefault("mode", mode)
     plan.setdefault("notes_total", len(active))
     plan.setdefault("planning_ts", time.strftime("%Y-%m-%dT%H:%M:%S"))
