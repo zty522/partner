@@ -59,39 +59,28 @@ def _intent_contract_for_mode(mode: str, message: str) -> dict | None:
 
     Passing a contract makes ``PartnerApplicationService.submit`` skip its
     three intent LLM calls (the reason ``/api/submit`` used to take 1-2
-    minutes).  ``benchmark`` is the exception: it has its own structured
-    fast path inside the service and must NOT receive a contract.
+    minutes).  The public product exposes exactly two modes (``PUBLIC_MODES``):
+    ``direct_answer`` (conversation) and ``project_iteration`` (bounded work).
     """
     mode = str(mode or "").strip()
-    if not mode or mode == "benchmark":
-        return None
-    improvement = "improvement" in mode
-    improvement_flow = {
-        "self_improvement": "self_improvement_cycle",
-        "learning_improvement": "learning_improvement_cycle",
-    }.get(mode)
-    contract = {
-        "route": improvement_flow or "project_iteration",
-        "dispatch_target": f"partner_{mode}" if improvement else "project_iteration",
-        "workstream_type": "self_improvement" if improvement else "project_research",
+    if mode == "direct_answer":
+        return {
+            "route": "direct_answer",
+            "dispatch_target": "direct_answer",
+            "workstream_type": "direct_answer",
+            "warm_reply": "已收到。",
+            "goal": [str(message or "")[:500]],
+            "mode": mode,
+            "execution_constraints": {"suppress_user_delivery": False},
+        }
+    return {
+        "route": "project_iteration",
+        "dispatch_target": "project_iteration",
+        "workstream_type": "project_research",
         "warm_reply": "已收到，开始执行。",
         "goal": [str(message or "")[:500]],
         "mode": mode,
     }
-    if improvement:
-        # A web submission is a single bounded improvement run: keep the
-        # deterministic self_improvement_cycle root flow, but do NOT let the
-        # post-run self-evolution child (autonomous_evolution) take over the
-        # job.  That child runs design/tests/regression for 10+ minutes, which
-        # is fine as an operator-triggered experiment but not for a request
-        # that must reach a terminal status in minutes.  ``evolution_cycle``
-        # must travel as an explicit execution constraint because the service
-        # only reads that key from the transport-supplied constraints.
-        contract["execution_constraints"] = {
-            "evolution_cycle": False,
-            "suppress_user_delivery": False,
-        }
-    return contract
 
 
 def register_api_routes(app: Any) -> None:
@@ -104,17 +93,22 @@ def register_api_routes(app: Any) -> None:
         body = request.get_json(silent=True) or {}
         sub = _resolve_caller_subject()
         # Single-instance product: the caller no longer has to pick an
-        # instance.  ``instance`` is still accepted for compatibility with old
-        # clients/scripts, but it is optional and defaults to the fixed primary
-        # id "01".  The job schema keeps ``assigned_instance`` for now.
+        # instance.  The product runs one fixed instance (``01``); any other
+        # value is rejected instead of silently accepted for compatibility.
         instance = str(body.get("instance") or "01")
-        if instance not in {"01", "02", "03", "04", "05"}:
-            abort(400, description="instance must be one of 01..05")
+        if instance != "01":
+            abort(400, description="instance is fixed to '01' for the single-instance product")
+        from partner.application.models import PUBLIC_MODES
+
         mode = str(body.get("mode") or "").strip()
         if not mode:
             abort(400, description=(
                 "mode is required for /api/submit; "
-                "use POST /api/chat for conversational turns"))
+                "use POST /api/turn for conversational turns"))
+        if mode not in PUBLIC_MODES:
+            abort(400, description=(
+                f"unsupported mode '{mode}'; the product exposes only "
+                f"{', '.join(PUBLIC_MODES)} (conversation and bounded work)"))
         if body.get("project_id"):
             abort(400, description="project_id and mode are mutually exclusive")
         message = str(body.get("message") or "").strip()
