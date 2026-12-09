@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# Start the Partner product: web front end + supervised Job workers.
+# Start the Partner product: web front end + one executor process.
 #
-#   web      : scripts/runtime/run_partner_web.py  (UI + API only; no Job execution)
-#   workers  : scripts/runtime/run_instance_native_runtime.py --bounded-acceptance
-#              (supervises N x `python -m partner.runtime.shared_worker`)
+#   web       : scripts/runtime/run_partner_web.py  (UI + API only; no Job execution)
+#   executor  : scripts/runtime/run_executor.py     (one process, N concurrent workers;
+#               N = config runtime.executor_concurrency or $PARTNER_EXECUTOR_CONCURRENCY, default 2)
 #
 # Restarting / closing the web console therefore never interrupts a running Job;
-# restarting the workers never interrupts the web console.
+# restarting the executor never interrupts the web console.
 set -euo pipefail
 
 ROOT="${PARTNER_ROOT:-$HOME/partner}"
@@ -27,14 +27,23 @@ start_web() {
       --workspace "$WS" >> "$LOGS/web_console.log" 2>&1 &
 }
 
-start_workers() {
-  if pgrep -f "run_instance_native_runtime.py" >/dev/null 2>&1; then
-    echo "Job workers already supervised"
+start_executor() {
+  if pgrep -f "scripts/runtime/run_executor.py" >/dev/null 2>&1; then
+    echo "executor already running"
     return 0
   fi
-  "${CLEAN_ENV[@]}" nohup "$PY" scripts/runtime/run_instance_native_runtime.py \
-      --workspace "$WS" --bounded-acceptance >> "$LOGS/runtime.log" 2>&1 &
-  echo "Job worker supervisor started (log: $LOGS/runtime.log)"
+  "${CLEAN_ENV[@]}" nohup "$PY" scripts/runtime/run_executor.py \
+      --workspace "$WS" >> "$LOGS/executor.log" 2>&1 &
+  for _ in $(seq 1 20); do
+    if pgrep -f "scripts/runtime/run_executor.py" >/dev/null 2>&1; then
+      echo "executor started (1 process; log: $LOGS/executor.log)"
+      return 0
+    fi
+    sleep 0.5
+  done
+  echo "executor did not start in 10s; last log lines:" >&2
+  tail -20 "$LOGS/executor.log" >&2 || true
+  return 1
 }
 
 if curl -fsS "http://127.0.0.1:$PORT/healthz" >/dev/null 2>&1; then
@@ -57,8 +66,7 @@ else
   echo "Partner web up: http://127.0.0.1:$PORT/"
 fi
 
-start_workers
-
-sleep 2
+start_executor
 echo "== processes"
-pgrep -af "scripts/runtime/run_partner_web.py|run_instance_native_runtime.py|partner.runtime.shared_worker" | sed 's/^/  /' || true
+pgrep -af "scripts/runtime/run_partner_web.py" || true
+pgrep -af "scripts/runtime/run_executor.py" || true
