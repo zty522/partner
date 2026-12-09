@@ -32,11 +32,12 @@ def test_draft_comes_first_when_it_does_not_contradict():
     assert _settlement_block(SETTLEMENT) not in body
 
 
-def test_contradiction_keeps_verdict_first():
-    draft = "本轮没有做任何事。"
+def test_contradiction_keeps_the_draft_first_but_flags_the_mismatch():
+    draft = "本轮核验发现手头语料里没有 RSI 的直接证据。"
     body = _compose_reconciliation_body(SETTLEMENT, draft, True)
-    assert body.startswith("本轮结论：支持")
-    assert draft in body
+    assert body.startswith(draft)
+    assert not body.startswith("本轮结论")
+    assert "【结算】支持" in body
     assert "差异已记入日志" in body
 
 
