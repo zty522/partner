@@ -1516,6 +1516,10 @@ class EventWorker:
         profile = str(decision.get("profile") or "").strip().lower()
         if profile not in ("quick", "deep"):
             profile = "deep"
+        if str(getattr(job, "flow_type", "") or "") == "quick_action":
+            # The short flow was chosen at submit time by the deterministic
+            # classifier; the decision must not upgrade it to the deep profile.
+            profile = "quick"
         contract["profile"] = profile
         contract["research_intent"] = bool(decision.get("research_intent"))
         _constraints = contract.get("execution_constraints")

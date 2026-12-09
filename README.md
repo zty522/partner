@@ -118,4 +118,5 @@ bash ~/partner/scripts/runtime/partner_stop.sh
   启停：`partner_start.sh` / `partner_stop.sh` / `partner_status.sh`。
 - 路由与计划集中在 `partner/routing/`：`rules.json`（关键词/档位配置）、`classifier.py`（`classify_request` 给出 mode/profile/research_intent）、`planner.py`（quick/deep 计划模板）。改关键词或档位只改这里，flow 不再各自判断。
 - 工作档分 `quick`（本地读写/检查等，同步执行 `action_execute_inline`，跳过 round_plan LLM、message_critic、reflect LLM）和 `deep`（研究/多步任务，完整 flow）。
+- quick 档走专用短 flow `quick_action`（`partner/event_flows/quick_action.py`，7 节点：understand → plan → execute → verify → compose → send → delivery_verify），不再跑 29 节点的 `project_iteration`；deep 档继续用 `project_iteration`。
 - 普通运行默认不派发自进化；自进化在独立 lab 显式运行：`scripts/runtime/run_evolution_lab.py --workspace ... --reason ...`（需要已有失败证据）。

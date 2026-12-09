@@ -43,6 +43,9 @@ def builder_registry() -> EventFlowRegistry:
     from .cycle import DEFINITIONS as cycle_definitions, HISTORICAL as cycle_historical
     for definition in cycle_definitions:
         registry.register(definition)
+    from .quick_action import DEFINITIONS as quick_action_definitions
+    for definition in quick_action_definitions:
+        registry.register(definition)
     from .cycle import _improvement_flow_definitions
     for definition in _improvement_flow_definitions(local_learning=False):
         registry._versions[(definition.name, definition.version)] = definition
