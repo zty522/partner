@@ -691,6 +691,14 @@ class JobRepository:
                         jobs_json.write_text(
                             json.dumps(jdata, ensure_ascii=False, indent=2),
                             encoding="utf-8")
+                        # (task graph step 3) The JSON file above is written by
+                        # the API process, outside the worker's _save_job hook;
+                        # mirror the terminal status into the durable task graph.
+                        try:
+                            from partner.orchestration.job_bridge import JobTaskBridge
+                            JobTaskBridge(self.project_root).sync_terminal(jdata)
+                        except Exception:
+                            pass
                 except (OSError, ValueError):
                     pass
                 flow_id = row["flow_id"] if "flow_id" in row.keys() else None

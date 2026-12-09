@@ -220,9 +220,12 @@ class JsonTaskStore:
                 if graph is None:
                     continue
                 for task in graph.tasks.values():
-                    if task.status != "running" or not task.lease_expiry:
+                    if task.status != "running" or not task.lease_owner:
+                        # Tasks mirrored from a legacy Job carry no scheduler
+                        # lease; the Job queue owns their recovery.
                         continue
-                    if task.lease_expiry > stamp:
+                    expiry = float(task.lease_expiry or 0.0)
+                    if expiry > stamp:
                         continue
                     max_attempts = max(1, int(task.budget.max_attempts or 1))
                     if task.attempts >= max_attempts:
