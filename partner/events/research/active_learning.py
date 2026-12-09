@@ -1287,7 +1287,7 @@ def source_retrieve(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
         r'论文|文献|paper|arxiv|综述|survey|recursive self-improvement',
         _req_text, re.IGNORECASE))
     _arxiv_stats = {'queries': 0, 'rows': 0, 'kept': 0, 'relevance_filtered': 0,
-                    'forced_paper_search': False, 'seconds': 0.0, 'throttled': False,
+                    'forced_paper_search': False, 'seconds': 0.0, 'throttled': False, 'arxiv_kept': 0,
                     'openalex_queries': 0, 'openalex_rows': 0, 'openalex_kept': 0,
                     'openalex_relevance_filtered': 0, 'openalex_seconds': 0.0,
                     'openalex_used': False}
@@ -1327,6 +1327,7 @@ def source_retrieve(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
                 rows = _relevant
             collected.extend(row for row in rows[:5] if str(row.get('url') or '').startswith(('https://', 'http://')))
         _arxiv_stats['throttled'] = _arxiv_throttle_active()
+        _arxiv_stats['arxiv_kept'] = len(collected)
         if not collected and _wants_papers and query_texts:
             # (2026-12-09) arXiv 429/零命中时用 OpenAlex（无 key）兜底取论文：
             # 此前限流会让 deep 调研直接 abstain（实机 conv_8b97a13045e8）。
@@ -1727,8 +1728,8 @@ def source_retrieve(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
                                                for k, v in deep_read.items()}},
             "evidence_refs": [x['text_path'] for x in downloaded],
             "summary": (f"实际下载并提取 {len(downloaded)} 份来源（{sum(1 for r in downloaded if r.get('source_kind') in ('paper','code','doc','search_fallback'))} 份外部，其中 {sum(1 for r in downloaded if r.get('source_kind') == 'search_fallback')} 份为正文镜像）；{len(failures)} 份失败"
-                        + (f"；arXiv {_arxiv_stats['queries']} 次查询、保留 {_arxiv_stats['kept']} 篇、过滤 {_arxiv_stats['relevance_filtered']} 篇离题" if _arxiv_stats['queries'] else "")
-                        + (f"；arXiv {'被限流(429)' if _arxiv_stats.get('throttled') else '零命中'}，OpenAlex 兜底 {_arxiv_stats['openalex_queries']} 次查询、保留 {_arxiv_stats['openalex_kept']} 篇" if _arxiv_stats.get('openalex_queries') and not _arxiv_stats.get('kept') else "")
+                        + (f"；arXiv {_arxiv_stats['queries']} 次查询、保留 {_arxiv_stats.get('arxiv_kept', _arxiv_stats['kept'])} 篇、过滤 {_arxiv_stats['relevance_filtered']} 篇离题" if _arxiv_stats['queries'] else "")
+                        + (f"；arXiv {'被限流(429)' if _arxiv_stats.get('throttled') else '零命中'}，OpenAlex 兜底 {_arxiv_stats['openalex_queries']} 次查询、保留 {_arxiv_stats['openalex_kept']} 篇" if _arxiv_stats.get('openalex_queries') and not _arxiv_stats.get('arxiv_kept') else "")
                         + f"；耗时 {round(_time.monotonic() - _t0, 2)}s")}
 
 
