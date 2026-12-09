@@ -329,6 +329,7 @@
     "project_cycle_round",
     "project_iteration",
     "project_research_cycle",
+    "quick_action",
     "research_explain",
     "self_evolution",
     "self_improvement_cycle",
@@ -338,7 +339,7 @@
     "v4_benchmark_suite",
     "v5_research_study"
   ],
-  "flow_registry_version": "1fb568213eff93eb",
+  "flow_registry_version": "c041464c16da7c34",
   "job_record_fields": [
     "assigned_instance",
     "attachments",

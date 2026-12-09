@@ -729,7 +729,19 @@ def start_work(workspace: Path, conversation_id: str, message_id: str,
     contract["entry"] = "turn"
     contract["entry_provider"] = str(provider or "")
     contract["recent_messages"] = _recent_messages(workspace, conversation_id)
+    # Deterministic pre-classification only: the executor's entry decision is
+    # still the single model call.  A quick classification selects the short
+    # action flow at submit time, which the decision then confirms or overrides
+    # (rule-strong local actions win over a chat classification).
+    from partner.routing import classify_request
+    _rule = classify_request(text, recent_messages=contract["recent_messages"])
+    if _rule.mode == "project_iteration":
+        contract["profile"] = _rule.profile or "deep"
+        contract["research_intent"] = bool(_rule.research_intent)
     constraints = dict(contract.get("execution_constraints") or {})
+    if contract.get("profile"):
+        constraints.setdefault("profile", contract["profile"])
+    contract["execution_constraints"] = constraints
     subject = LOCAL_SUBJECT
     result = orchestrate_submit(
         workspace_root=str(workspace),
