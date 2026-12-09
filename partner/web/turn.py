@@ -351,6 +351,7 @@ def _event_rows(workspace: Path, job_id: str) -> list[dict]:
                     "event_type": event_type,
                     "at": payload.get("at"),
                     "flow_id": flow_id,
+                    "status": str(payload.get("status") or ""),
                 })
     except OSError:
         return []
@@ -546,11 +547,16 @@ def _monitor_job(workspace_str: str, conversation_id: str, message_id: str,
                 if not event_id or event_id in seen_events:
                     continue
                 seen_events.add(event_id)
+                # (2026-12-09) a failed Event used to be appended as an "ok" step,
+                # so a degraded message_critic looked like success in the trace.
+                _step_status = ("failed"
+                                if str(row.get("status") or "").lower() in {"failed", "error"}
+                                else "ok")
                 _append_work_step(
                     workspace, conversation_id, message_id,
                     _event_label(str(row.get("event_type") or "")),
                     str(row.get("event_type") or ""),
-                    status="ok", event_id=event_id,
+                    status=_step_status, event_id=event_id,
                 )
             elapsed = _elapsed_seconds(record) if record else 0.0
             signature = (status, str(record.get("current_event_id") or ""),

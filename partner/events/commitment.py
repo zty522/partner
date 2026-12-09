@@ -608,6 +608,42 @@ def _settlement_block(settlement: Mapping[str, Any]) -> str:
     return "\n".join(lines)
 
 
+def _settlement_footer(settlement: Mapping[str, Any]) -> str:
+    """One-line settlement footer for a reply whose body is the real work.
+
+    (2026-12-09) A deep reply used to open with "本轮结论：支持。/适用范围：…",
+    which made every settled reply look like the same template.  The body must now
+    be the execution note itself; the verdict survives as a single footer line.
+    """
+    cls = str(settlement.get("settlement_class") or "")
+    blockers = [str(b) for b in (settlement.get("publish_blockers") or [])]
+    scope = any("isolated" in b or "single_episode" in b for b in blockers)
+    if cls == "abstained":
+        reason, _evidence = _abstention_reason(settlement)
+        return "【结算】本轮未下注：" + (reason or "未记录原因") + "。"
+    verdict = {"supported": "支持", "refuted": "未通过"}.get(cls, cls or "已结算")
+    line = f"【结算】{verdict}（settlement_class={cls or 'unknown'}）"
+    if scope:
+        line += "；适用范围：仅隔离样本与单次运行，尚未对外发布"
+    blocked = [b for b in blockers if "isolated" not in b and "single_episode" not in b]
+    if blocked:
+        line += "；发表阻塞：" + ", ".join(blocked[:3])
+    return line + "。"
+
+
+def _compose_reconciliation_body(settlement: Mapping[str, Any], draft: str,
+                                 contradiction: bool) -> str:
+    """Compose the outgoing body: draft first unless it contradicts the verdict."""
+    verdict = _settlement_block(settlement)
+    footer = _settlement_footer(settlement)
+    if draft and not contradiction:
+        return draft + ("\n\n" + footer if footer else "")
+    if draft:
+        return (verdict + "\n\n以下是本轮的执行说明：\n" + draft
+                + "\n\n（注：本轮裁决与执行说明存在差异，差异已记入日志。）")
+    return verdict
+
+
 def _reconcile_draft(params: Mapping[str, Any]) -> str:
     outputs = params.get("flow_outputs") if isinstance(params.get("flow_outputs"), dict) else {}
     for key in ("deduplicate", "message_critic", "critic", "compose"):
@@ -647,14 +683,10 @@ def commitment_reply_reconcile(ctx, params):
                 "files": [], "evidence_refs": [], "token_usage": {}}
     draft = _reconcile_draft(params)
     contradiction, hits = draft_contradicts(draft, settlement)
-    body = _settlement_block(settlement)
-    if draft:
-        # The draft is the flow's own prose and carries the real measurements.  Even
-        # when it disagrees with the machine verdict, drop neither side: show the
-        # verdict, then the execution note, then log the mismatch (2026-12-08).
-        body += "\n\n以下是本轮的执行说明：\n" + draft
-        if contradiction:
-            body += "\n\n（注：本轮裁决与执行说明存在差异，差异已记入日志。）"
+    # (2026-12-09) Draft first: the execution note carries the real measurements, so it
+    # is the body of the reply; the settlement verdict becomes one footer line.  Only a
+    # draft that contradicts the verdict is downgraded to an appendix after the verdict.
+    body = _compose_reconciliation_body(settlement, draft, contradiction)
     mentions = any(str(settlement.get(field)) in draft
                     for field in ("settlement_class", "supported_claim")) or \
         str(settlement.get("settlement_class")) in draft
