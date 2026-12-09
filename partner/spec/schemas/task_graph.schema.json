@@ -1,0 +1,113 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "partner://spec/task_graph.schema.json",
+  "title": "Partner Task Graph (api_version 1)",
+  "description": "A TaskGraph is the durable DAG that executes inside one root Job. Each task is one unit of work (agent_turn / flow / subagent / team / eval / report). Self-evolution reads graphs as evidence and may generate tasks; the schema is the machine-readable contract.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "graph_id", "tasks"],
+  "properties": {
+    "schema_version": {
+      "type": "integer",
+      "const": 1,
+      "description": "Task-graph protocol version, currently 1."
+    },
+    "graph_id": {
+      "type": "string",
+      "pattern": "^g_[A-Za-z0-9_.:-]{1,100}$",
+      "description": "Globally unique graph id, e.g. g_job_4f08e00404b14540."
+    },
+    "root_job_id": {
+      "type": "string",
+      "description": "Legacy JobRecord.job_id this graph belongs to (may be empty before assignment)."
+    },
+    "created_at": {"type": "string"},
+    "updated_at": {"type": "string"},
+    "metadata": {"type": "object"},
+    "tasks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["schema_version", "task_id", "kind", "status"],
+        "properties": {
+          "schema_version": {"type": "integer", "const": 1},
+          "task_id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_.:-]{1,120}$",
+            "description": "Unique inside the graph."
+          },
+          "root_job_id": {"type": "string"},
+          "parent_task_id": {"type": "string"},
+          "kind": {
+            "type": "string",
+            "enum": ["agent_turn", "flow", "subagent", "team", "eval", "report"],
+            "description": "What executor runs this task."
+          },
+          "spec_ref": {
+            "type": "string",
+            "description": "Manifest reference: flow name@version, component name, subagent role."
+          },
+          "title": {"type": "string"},
+          "input": {"type": "object"},
+          "output": {"type": "object"},
+          "depends_on": {
+            "type": "array",
+            "items": {"type": "string"}
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "blocked",
+              "ready",
+              "running",
+              "succeeded",
+              "failed",
+              "skipped",
+              "cancelled"
+            ]
+          },
+          "attempts": {"type": "integer", "minimum": 0},
+          "priority": {"type": "integer", "minimum": 0, "maximum": 100},
+          "lease_owner": {"type": "string"},
+          "lease_expiry": {"type": "number", "minimum": 0},
+          "fencing_token": {"type": "integer", "minimum": 0},
+          "budget": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "max_tokens": {"type": "integer", "minimum": 0},
+              "max_seconds": {"type": "number", "minimum": 0},
+              "max_steps": {"type": "integer", "minimum": 0},
+              "max_attempts": {"type": "integer", "minimum": 1}
+            }
+          },
+          "evidence": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "session_ids": {"type": "array", "items": {"type": "string"}},
+              "artifacts": {"type": "array", "items": {"type": "string"}},
+              "model_calls": {"type": "integer", "minimum": 0},
+              "prompt_tokens": {"type": "integer", "minimum": 0},
+              "completion_tokens": {"type": "integer", "minimum": 0},
+              "elapsed_seconds": {"type": "number", "minimum": 0},
+              "notes": {"type": "string"}
+            }
+          },
+          "acceptance": {
+            "type": "object",
+            "description": "Success criteria (e.g. {require_output_keys: [...], max_model_calls: 6})."
+          },
+          "error": {"type": "string"},
+          "created_at": {"type": "string"},
+          "updated_at": {"type": "string"},
+          "started_at": {"type": "string"},
+          "finished_at": {"type": "string"},
+          "metadata": {"type": "object"}
+        }
+      }
+    }
+  }
+}
