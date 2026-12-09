@@ -288,8 +288,16 @@ class WorkflowRunner:
         self.max_steps = max(1, int(max_steps))
 
     def run(self, workflow: Workflow) -> Dict[str, Any]:
-        graph = workflow.to_graph()
         run_id = f"wf_{uuid4().hex[:12]}"
+        graph = workflow.to_graph(root_job_id=run_id)
+        # (P3, 2026-12-09) Workflow runs are real task graphs too: persist them
+        # under state/tasks so the console's task-graph view and self-evolution
+        # can read every eval/subagent step.  ``execution=inline`` marks the graph
+        # as owned by this synchronous runner, so the Job worker never claims its
+        # step nodes.
+        graph.metadata.update({"kind": "workflow", "workflow": workflow.name,
+                               "execution": "inline"})
+        self._save_graph(graph)
         executed = 0
         while not graph.is_complete():
             if executed >= self.max_steps:
@@ -332,6 +340,7 @@ class WorkflowRunner:
                 )
             finished.transition(status, error=error or None)
             graph.refresh_readiness()
+            self._save_graph(graph)
             executed += 1
 
         record = {
@@ -351,7 +360,18 @@ class WorkflowRunner:
             "created_at": graph.created_at,
         }
         self._persist(record)
+        self._save_graph(graph)
         return record
+
+    def _save_graph(self, graph: TaskGraph) -> None:
+        """Best-effort durable projection of the workflow run into the task store."""
+
+        try:
+            from partner.orchestration.task_store import JsonTaskStore
+
+            JsonTaskStore(self.workspace).save_task_graph(graph)
+        except Exception:  # noqa: BLE001 - the run record remains authoritative
+            return
 
     def _persist(self, record: Dict[str, Any]) -> None:
         try:

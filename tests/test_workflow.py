@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from types import SimpleNamespace
 
 import pytest
 
@@ -150,3 +151,52 @@ def test_workflow_step_to_dict_roundtrip():
     ]))
     again = Workflow.from_dict(workflow.to_dict())
     assert again.to_dict() == workflow.to_dict()
+
+
+# ---------------------------------------------------------------------------
+# P3 (2026-12-09): workflow runs are durable task graphs too
+# ---------------------------------------------------------------------------
+
+def test_run_persists_task_graph_and_stays_out_of_dispatch(tmp_path):
+    from partner.orchestration.scheduler import TaskScheduler
+    from partner.orchestration.task_store import JsonTaskStore
+
+    def step_runner(task: TaskRecord):
+        return ("succeeded", {"text": "ok"}, {}, "")
+
+    runner = WorkflowRunner(tmp_path, step_runner=step_runner)
+    record = runner.run(Workflow.from_dict(_workflow_dict()))
+    run_id = record["run_id"]
+
+    store = JsonTaskStore(tmp_path)
+    graph = store.load_task_graph(run_id)
+    assert graph is not None
+    assert graph.metadata.get("kind") == "workflow"
+    assert graph.metadata.get("execution") == "inline"
+    assert graph.rollup_status() == "completed"
+    assert {task.task_id for task in graph.tasks.values()} == {"inspect", "summary"}
+    # The Job worker's scheduler must never claim an inline workflow step.
+    scheduler = TaskScheduler(store, worker_id="w1")
+    assert scheduler.claim_next() is None
+
+
+def test_job_view_projects_task_graph(tmp_path):
+    from partner.kernel import TaskGraph
+    from partner.orchestration.job_bridge import JobTaskBridge
+    from partner.web.job_views import _task_graph_projection
+
+    bridge = JobTaskBridge(tmp_path)
+    job = SimpleNamespace(
+        job_id="job_view", status="running", route="", flow_type="quick_action",
+        title="t", request="r", project_id="", report_policy="none",
+        intent_contract={}, priority=50, lease_owner="", lease_expiry=0.0,
+        fencing_token=0, revision=0, created_at="", updated_at="",
+        started_at="", finished_at="", error="", flow_id="flow_x",
+        flow_version="1.0.0", message_id="",
+    )
+    bridge.seed(job)
+    projection = _task_graph_projection(tmp_path, "job_view")
+    assert projection["graph_id"] == "g_job_view"
+    assert [task["task_id"] for task in projection["tasks"]] == ["job_view"]
+    # Unknown job degrades to an empty projection, never an exception.
+    assert _task_graph_projection(tmp_path, "missing") == {}

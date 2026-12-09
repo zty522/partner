@@ -187,6 +187,33 @@ def job_assistant_text(workspace: Path, record: dict) -> str:
 # ---------------------------------------------------------------------------
 # routes
 # ---------------------------------------------------------------------------
+def _task_graph_projection(workspace: Path, job_id: str) -> dict:
+    """Small read-only projection of the Job's durable task graph (P3).
+
+    The Job record stays the execution contract; this summary lets the console
+    show the same DAG the scheduler/task view sees without a second request.
+    """
+
+    try:
+        from partner.orchestration.task_store import JsonTaskStore
+
+        graph = JsonTaskStore(workspace).load_task_graph(job_id)
+        if graph is None:
+            return {}
+        return {
+            "graph_id": graph.graph_id,
+            "rollup": graph.rollup_status(),
+            "tasks": [
+                {"task_id": task.task_id, "kind": task.kind, "status": task.status,
+                 "projection": (task.metadata or {}).get("projection", ""),
+                 "depends_on": list(task.depends_on), "error": task.error}
+                for task in graph.tasks.values()
+            ],
+        }
+    except Exception:  # noqa: BLE001 - the view must never fail on bookkeeping
+        return {}
+
+
 def register_job_views(app: Any) -> None:
     if not _HAVE_FLASK:
         return
@@ -235,4 +262,5 @@ def register_job_views(app: Any) -> None:
             "job_id": job_id,
             "status": str(record.get("status") or ""),
             "messages": messages,
+            "task_graph": _task_graph_projection(ws, job_id),
         })
