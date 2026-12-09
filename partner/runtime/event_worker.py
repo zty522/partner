@@ -376,6 +376,30 @@ class EventWorker:
             logger.debug("task graph projection close skipped for %s", job.job_id,
                          exc_info=True)
 
+    def _repair_terminal_task_graphs(self, limit: int = 200) -> int:
+        bridge = self._task_graph_bridge()
+        from partner.kernel import storage as _storage
+
+        repo = _storage.job_repository(self.root)
+        repaired = 0
+        try:
+            graphs = bridge.store.list_graphs(limit=limit)
+        except Exception:
+            return 0
+        for graph in graphs:
+            job_id = str(graph.root_job_id or "")
+            if not job_id:
+                continue
+            record = repo.get_record(job_id) or {}
+            try:
+                if bridge.repair_terminal_job(record):
+                    repaired += 1
+            except Exception:
+                logger.debug("task graph repair skipped for %s", job_id, exc_info=True)
+        if repaired:
+            logger.info("task graph: repaired %s terminal graph(s)", repaired)
+        return repaired
+
     def _queue_jobs(self):
         """Discover new jobs each poll without rereading immutable history.
 
@@ -1411,6 +1435,13 @@ class EventWorker:
                 logger.info("task graph: requeued %s task(s) after a lost lease", recovered)
         except Exception:
             logger.debug("task graph lease recovery skipped", exc_info=True)
+        # (P3, 2026-12-09) Close graphs whose Job is already terminal: older
+        # workers never mirrored terminal states, so the task view could show
+        # tasks stuck in "running" forever.
+        try:
+            self._repair_terminal_task_graphs()
+        except Exception:
+            logger.debug("task graph startup repair skipped", exc_info=True)
         last_flow_sweep = 0.0
         while not self._stopping:
             # Engine control gate: honour stop/pause before pulling work.

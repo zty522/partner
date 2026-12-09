@@ -19,6 +19,12 @@ import json
 import sys
 from pathlib import Path
 
+# A script run by path puts scripts/runtime on sys.path; put the repository root
+# there too so `partner` imports work without an external PYTHONPATH.
+ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
 
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Start one explicit self-evolution lab run.")
@@ -37,6 +43,12 @@ def _parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     args = _parser().parse_args(argv)
+    # (2026-12-09) Operator entry must boot the composition root first, exactly
+    # like the web/executor entry points: kernel ports (event definitions, flow
+    # registry, eval runner) are unbound otherwise and the lab cannot start.
+    from partner.boot.composer import ensure_installed
+
+    ensure_installed()
     from partner.evolution.lab import start_lab
 
     result = start_lab(

@@ -136,3 +136,24 @@ def test_bridge_degrades_when_graph_missing(tmp_path):
     bridge = _bridge(tmp_path)
     assert bridge.sync_progress(job, SimpleNamespace()) == 0
     assert bridge.finish_projection(job) == 0
+
+
+def test_bridge_repairs_terminal_job_graph(tmp_path):
+    """Startup reconciliation: a terminal Job must not leave tasks running."""
+
+    job = _job("job_stale", status="running")
+    bridge = _bridge(tmp_path)
+    bridge.seed(job)
+    bridge.ensure_flow_nodes(job, FLOW_NODES, plan_steps=PLAN, action_node_id="execute")
+    assert bridge.graph_for("job_stale").get("job_stale").status == "running"
+
+    terminal = dict(vars(_job("job_stale", status="completed")))
+    assert bridge.repair_terminal_job(terminal) is True
+    graph = bridge.graph_for("job_stale")
+    assert graph.get("job_stale").status == "succeeded"
+    assert all(task.status in {"skipped", "succeeded"}
+               for task in graph.tasks.values())
+    # Idempotent: a second repair does nothing.
+    assert bridge.repair_terminal_job(terminal) is False
+    # A still-running Job is left alone.
+    assert bridge.repair_terminal_job(dict(vars(_job("job_stale", status="running")))) is False
