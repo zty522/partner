@@ -82,3 +82,21 @@ def test_chat_turn_does_not_pin_a_work_profile(monkeypatch, tmp_path):
     contract = captured["intent_contract"]
     assert "profile" not in contract
     assert "profile" not in (contract.get("execution_constraints") or {})
+
+
+def test_contract_receipt_block_is_not_duplicated_in_the_bubble():
+    from partner.web.turn import _dedupe_contract_lines
+
+    body = (
+        "已完成读取。\n"
+        "\u3010\u4ea7\u51fa\u3011first block\n"
+        "\u3010\u672a\u89e3\u51b3\u3011first tail\n"
+        "科学主张已通过分层核验\n"
+        "\u3010\u4ea7\u51fa\u3011repeated block\n"
+        "\u3010\u672a\u89e3\u51b3\u3011repeated tail"
+    )
+    cleaned = _dedupe_contract_lines(body)
+    assert cleaned.count("\u3010\u4ea7\u51fa\u3011") == 1
+    assert cleaned.count("\u3010\u672a\u89e3\u51b3\u3011") == 1
+    assert "first block" in cleaned and "first tail" in cleaned
+    assert "已通过分层核验" in cleaned

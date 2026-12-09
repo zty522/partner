@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import threading
 import time
 import uuid
@@ -38,6 +39,25 @@ TERMINAL_STATUSES = {"completed", "failed", "cancelled", "blocked", "expired"}
 # capped so one bubble stays readable.
 WORK_STEP_LIMIT = 40
 WORK_TEXT_LIMIT = 2000
+# The bounded action reply ends with a four-line receipt contract.  When two
+# nodes both surface that terminal block the bubble printed it twice; keep the
+# first copy of each labelled line so the user sees one truthful receipt.
+_CONTRACT_LINE = re.compile(r"^\u3010(\u4ea7\u51fa|\u6267\u884c|\u771f\u5b9e\u53d1\u73b0|\u672a\u89e3\u51b3|\u4e1a\u52a1\u4ea7\u7269)\u3011")
+
+
+def _dedupe_contract_lines(text: str) -> str:
+    """Collapse a repeated execute-contract block in one bubble body."""
+    seen: set[str] = set()
+    kept: list[str] = []
+    for line in str(text or "").splitlines():
+        match = _CONTRACT_LINE.match(line.strip())
+        if match:
+            label = match.group(1)
+            if label in seen:
+                continue
+            seen.add(label)
+        kept.append(line)
+    return "\n".join(kept)
 WORK_STEP_DETAIL_LIMIT = 200
 MONITOR_POLL_SECONDS = 2.0
 MONITOR_MAX_SECONDS = 60 * 60 * 2
@@ -432,6 +452,7 @@ def work_result(workspace: Path, job_id: str) -> dict:
             summary = job_views.job_assistant_text(workspace, record) or ""
         except Exception:  # noqa: BLE001
             summary = ""
+    summary = _dedupe_contract_lines(summary)
     return {
         "job_id": job_id,
         "kind": kind,
