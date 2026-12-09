@@ -39,6 +39,7 @@ def create_app(*, workspace_root: str | None = None) -> Any:
     from partner.web.agent_api import register_agent_routes
     from partner.web.team_api import register_team_routes
     from partner.web.arch_api import register_arch_routes
+    from partner.web.task_api import register_task_routes
     install_auth(app)
     register_api_routes(app)
     register_job_views(app)
@@ -46,6 +47,7 @@ def create_app(*, workspace_root: str | None = None) -> Any:
     register_agent_routes(app)
     register_team_routes(app)
     register_arch_routes(app)
+    register_task_routes(app)
 
     # Startup recovery runs before the app serves its first request: jobs whose
     # worker/lease vanished are finalized as failed, and bubbles left

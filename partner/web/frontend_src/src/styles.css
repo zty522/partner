@@ -2267,3 +2267,111 @@ a.artifact-row:hover {
     display: none;
   }
 }
+
+/* --- task graphs (task graph step 7) --- */
+
+.system-task-graphs {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.system-task-graph {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  overflow: hidden;
+  min-width: 0;
+}
+
+.system-task-graph-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  width: 100%;
+  padding: 8px 10px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.system-task-graph-head:hover {
+  background: var(--surface-soft);
+}
+
+.system-task-graph-id {
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--text-2);
+}
+
+.system-task-caret {
+  margin-left: auto;
+  color: var(--faint);
+}
+
+.system-task-detail {
+  border-top: 1px solid var(--border);
+  padding: 4px 10px 8px;
+}
+
+.system-task-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.system-task-row {
+  padding: 8px 0;
+  border-top: 1px dashed var(--border);
+  min-width: 0;
+}
+
+.system-task-row:first-child {
+  border-top: 0;
+}
+
+.system-task-main {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.system-task-meta {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 4px;
+  color: var(--faint);
+  font-size: 11.5px;
+}
+
+.system-chip.is-ok {
+  border-color: var(--success-soft);
+  background: var(--success-soft);
+  color: var(--success);
+}
+
+.system-chip.is-bad {
+  border-color: var(--danger-soft);
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.system-chip.is-busy {
+  border-color: #fde68a;
+  background: #fef3c7;
+  color: #b45309;
+}
+
+.system-chip.is-idle {
+  border-color: var(--border);
+  background: var(--surface-soft);
+  color: var(--muted);
+}
