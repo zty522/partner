@@ -18,9 +18,13 @@ def test_quick_action_flow_is_registered_with_a_short_chain():
     flow = build_flow_registry("").get("quick_action")
     assert flow.version == "1.0.0"
     assert [node.node_id for node in flow.nodes] == [
-        "understand", "plan", "execute", "verify", "compose", "send",
-        "delivery_verify",
+        "understand", "inspect", "plan", "execute", "verify", "compose",
+        "send", "delivery_verify",
     ]
+    # The action needs the inspected project root: quick turns may read local
+    # files, and without an inspected anchor the action would list its own
+    # temporary runtime directory instead of the workspace.
+    assert flow.node("plan").depends_on == ("understand", "inspect")
     # No notification gate: the quick flow always delivers its composed text.
     assert all(not node.when_output for node in flow.nodes)
     assert flow.node("execute").event_type == "project.action_execute"

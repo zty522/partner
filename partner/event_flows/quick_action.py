@@ -17,7 +17,8 @@ QUICK_ACTION_V1 = Flow(
     "1.0.0",
     (
         Node("understand", "interaction.intent_synthesize"),
-        Node("plan", "project.plan_propose", ("understand",)),
+        Node("inspect", "project.state_inspect"),
+        Node("plan", "project.plan_propose", ("understand", "inspect")),
         Node("execute", "project.action_execute", ("plan",), continue_on_failure=True),
         Node("verify", "project.outcome_verify", ("execute",)),
         Node("compose", "presentation.message_compose", ("verify",)),

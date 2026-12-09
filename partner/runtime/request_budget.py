@@ -13,7 +13,8 @@ def validate_constraints(value):
                'benchmark_guardrail_results', 'benchmark_allow_external_judges',
                'benchmark_embedded', 'checkpoint_policy', 'delivery_channels',
                'active_learning_policy',
-               'learning_handoff_refs', 'learning_handoff_path', 'workstream_type'}
+               'learning_handoff_refs', 'learning_handoff_path', 'workstream_type',
+               'profile'}
     allowed.update({'max_evolution_attempts', 'notification_mode',
                     'observation_job_ids', 'max_observation_steps',
                     'max_opportunities', 'learning_record_root',
@@ -23,6 +24,8 @@ def validate_constraints(value):
     allowed.update({'engine_loop', 'engine_id', 'engine_mode', 'engine_round'})
     if set(value)-allowed:
         raise ValueError('unknown execution constraint')
+    if value.get('profile') not in (None, '', 'quick', 'deep'):
+        raise ValueError('profile must be quick or deep')
     result = dict(value)
     if 'local_learning_root' in result:
         from pathlib import Path
