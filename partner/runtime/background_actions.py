@@ -143,7 +143,7 @@ class BackgroundActions:
                    'key':key, 'job_id':ctx['job_id']}
             write_json(folder/'task.json', row)
             with (folder/'runner.log').open('a') as log:
-                proc = subprocess.Popen([sys.executable, '-m', 'partner.runtime.background_actions', str(folder)],
+                proc = subprocess.Popen([sys.executable, str(Path(__file__).resolve().parents[2] / 'scripts/runtime/run_background_action.py'), str(folder)],
                     cwd=str(Path(__file__).resolve().parents[2]), stdout=log, stderr=log,
                     start_new_session=True)
             row.update(pid=proc.pid, process_start=identity(proc.pid), status='running')
@@ -212,4 +212,7 @@ def run(folder):
 
 
 if __name__ == '__main__':
-    run(sys.argv[1])
+    raise SystemExit(
+        'start durable actions through scripts/runtime/run_background_action.py: '
+        'it installs the composition root before run() resolves kernel ports'
+    )
