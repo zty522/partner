@@ -1,0 +1,45 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "partner/workflow.schema.json",
+  "title": "Partner workflow",
+  "description": "A data-driven workflow: a small DAG of steps executed by the task-graph workflow runner (task graph step 6).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["api_version", "name", "steps"],
+  "properties": {
+    "api_version": {"type": "integer", "const": 1},
+    "name": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_.-]{1,63}$",
+      "description": "Stable workflow name, unique within its directory."
+    },
+    "description": {"type": "string", "maxLength": 400},
+    "steps": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 64,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "kind"],
+        "properties": {
+          "id": {"type": "string", "pattern": "^[a-z][a-z0-9_-]{0,63}$"},
+          "kind": {
+            "type": "string",
+            "enum": ["agent_turn", "subagent", "eval"],
+            "description": "Step kind. flow/team step kinds belong to the Job/scheduler path and are rejected by the workflow runner."
+          },
+          "title": {"type": "string", "maxLength": 200},
+          "prompt": {"type": "string", "maxLength": 8000},
+          "depends_on": {
+            "type": "array",
+            "items": {"type": "string"},
+            "maxItems": 64
+          },
+          "input": {"type": "object"},
+          "priority": {"type": "integer", "minimum": 0, "maximum": 100}
+        }
+      }
+    }
+  }
+}
