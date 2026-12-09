@@ -62,6 +62,15 @@ PDF_DOD_ITEMS = (
 # 一句话总结的触发词：结尾句必须以这些之一开头（回读检查用）。
 _SUMMARY_PREFIXES = ("一句话总结", "总结", "总的来说", "小结", "一句话")
 
+# 结算/阶段总结页脚：commitment 裁决会给出「【结算】…」页脚，消息净化把它改写成
+# 「【阶段总结】…」。这类页脚本身就是收束句，必须算作"已有总结"，否则投递前的
+# 确定性兜底会再补一句「一句话总结：<页脚原文>」，气泡末尾出现两条重复总结
+# （2026-12-09 实机 conv_8b97a13045e8 证据）。
+_VERDICT_FOOTER_RE = re.compile(r"【\s*(?:结算|阶段总结|总结)\s*】|(?:结算|阶段总结)\s*[：:]")
+
+# 兜底补句时不拿来当"总结内容"的尾巴行：页脚、列表项、产物链接等。
+_META_TAIL_PREFIXES = ("【", "-", "*", "|", "#", "产物")
+
 # 对比类诉求触发词：请求文本命中任一即视为需要"分组对比图"。
 COMPARISON_ASKS = (
     "对比", "内外部", "内部与外部", "internal", "external", "OOD", "泛化",
@@ -83,6 +92,49 @@ def pdf_dod_prompt() -> str:
     return ("\n【DoD 完成标准·报告会按此验收，逐条满足】\n" + PDF_DOD_ITEMS + "\n")
 
 
+def summary_found(text: str) -> bool:
+    """Whether the message carries a closing summary (or an equivalent verdict footer)."""
+    lowered = str(text or "").lower()
+    if not lowered.strip():
+        return False
+    # 1) 结尾句以总结前缀开头（或靠近结尾的句首命中）。
+    if any(lowered.rstrip().endswith(p) or
+           re.search(rf"(^|[\n。；]){p}", lowered[-220:])
+           for p in _SUMMARY_PREFIXES):
+        return True
+    # 2) 放宽：整条消息任意位置出现"一句话总结/总结：" 也算。
+    if re.search(r"(一句话总结|总结[:：])", lowered):
+        return True
+    # 3) 结算页脚（【结算】/【阶段总结】/结算：…）本身就是收束句。
+    return bool(_VERDICT_FOOTER_RE.search(lowered[-260:]))
+
+
+def ensure_closing_summary(text: str, min_chars: int = 40) -> str:
+    """Deterministic fallback: add exactly one 「一句话总结」 line when it is missing.
+
+    Never copies a footer/list/artifact line as the summary, and never fires when the
+    message already closes with a summary or a settlement footer (that was the source
+    of the duplicated tail lines).
+    """
+    if not isinstance(text, str) or not text.strip():
+        return text
+    stripped = text.strip()
+    if len(stripped) <= min_chars:
+        return text
+    if summary_found(stripped):
+        return text
+    if re.search(r"已收到(?:你的|您的)?(?:任务|指令|消息)", stripped):
+        return text
+    lines = [ln.strip() for ln in stripped.splitlines() if ln.strip()]
+    if not lines:
+        return text
+    tail = lines[-1].strip("，。；、 \t")
+    if not tail or tail.startswith(_META_TAIL_PREFIXES):
+        return text
+    body = text if text.endswith(("。", "！", "？", "!", "?")) else text + "。"
+    return f"{body}\n一句话总结：{tail}"
+
+
 def check_message(text: str, original_request: str = "") -> dict:
     """确定性回读消息正文，返回检查结果。不阻塞投递，结果写入 audit。"""
     issues: list[str] = []
@@ -102,14 +154,9 @@ def check_message(text: str, original_request: str = "") -> dict:
         hit = any(k.lower() in lowered for k in keys if len(k) >= 2) if keys else True
         if not hit:
             issues.append("开头未呼应原始请求（认人锚点缺失）")
-    # 一句话总结：结尾句以总结前缀开头。
-    summary_found = any(lowered.rstrip().endswith(p) or
-                        re.search(rf"(^|[\n。；]){p}", lowered[-220:])
-                        for p in _SUMMARY_PREFIXES)
-    # 放宽：整条消息任意位置出现"一句话总结/总结：" 也算。
-    if not summary_found:
-        summary_found = bool(re.search(r"(一句话总结|总结[:：])", lowered))
-    if not summary_found:
+    # 一句话总结：结尾句以总结前缀开头，或结尾是结算/阶段总结页脚。
+    found = summary_found(text)
+    if not found:
         issues.append("缺'一句话总结'收束句")
     # 数字节制：只数"核心数值"（小数 + 三位及以上整数），排除年龄段等
     # 两位内自然数字（41-60/61+ 不是核心数字），避免误伤真实报告。
@@ -117,7 +164,7 @@ def check_message(text: str, original_request: str = "") -> dict:
     if len(numbers) > 4:
         issues.append(f"数字偏多（{len(numbers)} 个），DoD 要求最多两个核心数字")
     return {"ok": not issues, "issues": issues, "machine_terms": machine,
-            "summary_found": summary_found}
+            "summary_found": found}
 
 
 def check_pdf_text(text: str) -> dict:
