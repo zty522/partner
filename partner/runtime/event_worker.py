@@ -56,6 +56,24 @@ def _has_live_other_lease(record: Any, owner: str) -> bool:
     return bool(lease_owner and lease_owner != str(owner or "") and expiry > time.time())
 
 
+_SCHEDULER_DISABLE_VALUES = {"0", "false", "no", "off", "queue"}
+
+
+def _scheduler_mode_enabled(shared_mode: bool, value: str | None = None) -> bool:
+    """Whether a shared worker dispatches from the durable task graph (P1).
+
+    (2026-12-09) Task-graph dispatch is now the DEFAULT for shared workers: the
+    single-owner guard makes a mixed fleet safe, so the queue scan is no longer
+    the primary dispatch path (it stays as seeding/recovery and as the rollback
+    switch).  Set ``PARTNER_TASK_SCHEDULER=0|false|no|off|queue`` to force the
+    legacy Job-JSON queue path.
+    """
+    if not shared_mode:
+        return False
+    raw = str(os.environ.get("PARTNER_TASK_SCHEDULER", "") if value is None else value)
+    return raw.strip().lower() not in _SCHEDULER_DISABLE_VALUES
+
+
 def _root(path: str | os.PathLike) -> Path:
     value = Path(path).expanduser().resolve()
     return value.parent.parent if value.parent.name == "instances" else value
@@ -162,15 +180,12 @@ class EventWorker:
         self.lock_dir = self.jobs_dir / "_locks"
         self._lock_held: str | None = None
         self._stopping = False
-        # (task graph step 8) Optional scheduler-driven dispatch: shared workers
-        # claim ready task-graph tasks with a durable lease instead of scanning
-        # the Job JSON queue.  Off by default so a mixed fleet cannot double-run
-        # the same Job; start every worker with PARTNER_TASK_SCHEDULER=1 to opt in.
-        self.scheduler_mode = (
-            self.shared_mode
-            and str(os.environ.get("PARTNER_TASK_SCHEDULER", "")).strip().lower()
-            in {"1", "true", "yes"}
-        )
+        # (task graph step 8, P1 2026-12-09) Default dispatch path: shared workers
+        # claim ready task-graph tasks with a durable lease.  The single-owner
+        # guard (per-Job `claim_job` fencing taken on top of the task lease) makes
+        # this safe even for a mixed fleet; `PARTNER_TASK_SCHEDULER=0` falls back
+        # to the Job JSON queue.  Bounded diagnostic workers keep the queue path.
+        self.scheduler_mode = _scheduler_mode_enabled(self.shared_mode)
         self._scheduler_lease = None
         if self.shared_mode:
             self.lock_dir.mkdir(parents=True, exist_ok=True)
