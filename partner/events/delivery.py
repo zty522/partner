@@ -384,20 +384,16 @@ def send_text(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
     # 不同的确定性检查消息正文（机器词/认人锚点/一句话总结/数字节制）。
     # 不阻塞投递（避免误伤简单问答），检查结果记入结果与 quality_audit，
     # 供监督复盘取证；缺"一句话总结"且消息非受理类时确定性兜底补一句。
+    # (2026-12-09) 兜底改为 ensure_closing_summary：已有总结（含【结算】/【阶段总结】
+    # 页脚）或结尾是产物/列表行时不再补，避免气泡末尾出现两条重复总结句。
     _dod_audit = {"ok": True, "issues": [], "machine_terms": [], "summary_found": False}
     try:
-        from partner.quality.dod import check_message
+        from partner.quality.dod import check_message, ensure_closing_summary
         _req = str((params.get("intent_contract") or {}).get("original_request")
                    or params.get("request") or "")
         _dod_audit = check_message(text, _req)
-        if (_dod_audit and not _dod_audit.get("summary_found")
-                and not re.search(r'已收到(?:你的|您的)?(?:任务|指令|消息)', text)
-                and len(text) > 40):
-            _tail = [ln.strip() for ln in text.strip().splitlines() if ln.strip()]
-            _tail = _tail[-1].strip('，。；、 \t') if _tail else "本轮结果已整理完成"
-            if not text.endswith(('。', '！', '？')):
-                text += '。'
-            text = f"{text}\n一句话总结：{_tail}"
+        if _dod_audit and not _dod_audit.get("summary_found"):
+            text = ensure_closing_summary(text)
     except Exception:  # noqa: BLE001
         _dod_audit = {"ok": True, "issues": ["quality.dod 不可用"], "machine_terms": [], "summary_found": False}
     # (2026-10-25) 双回执去重：受理类消息（"已收到…任务/指令/消息"）同一
