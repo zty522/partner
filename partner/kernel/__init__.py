@@ -7,8 +7,9 @@ Public surface:
   kernel free of concrete capability imports;
 * capability protocols: ``LLMProvider``, ``ToolInvoker``, ``ToolRegistryLike``,
   ``SessionLogLike``, ``EventCatalogLike``, ``FlowRegistryLike``,
-  ``JobRepositoryLike``;
+  ``JobRepositoryLike``, ``TaskGraphStoreLike``;
 * value types: ``ToolCall``, ``LLMResponse``;
+* job and task-graph contracts: ``JobRecord``, ``TaskRecord``, ``TaskGraph``;
 * error taxonomy: ``KernelError``, ``LLMError``, ``ToolError``, ...
 
 Nothing in this package may import another ``partner.*`` package.
@@ -31,16 +32,38 @@ from .interfaces import (
     LLMProvider,
     LLMResponse,
     SessionLogLike,
+    TaskGraphStoreLike,
     ToolCall,
     ToolInvoker,
     ToolRegistryLike,
+)
+from .jobs import JobRecord
+from .tasks import (
+    DuplicateTaskError,
+    InvalidTransitionError,
+    JOB_TO_TASK_STATUS,
+    TASK_API_VERSION,
+    TASK_KINDS,
+    TASK_STATUSES,
+    TASK_TO_JOB_STATUS,
+    TERMINAL_TASK_STATUSES,
+    TaskBudget,
+    TaskEvidence,
+    TaskGraph,
+    TaskGraphError,
+    TaskRecord,
+    UnknownTaskError,
 )
 
 __all__ = [
     "ApprovalDenied",
     "DuplicateServiceError",
+    "DuplicateTaskError",
     "EventCatalogLike",
     "FlowRegistryLike",
+    "InvalidTransitionError",
+    "JOB_TO_TASK_STATUS",
+    "JobRecord",
     "JobRepositoryLike",
     "KernelContext",
     "KernelError",
@@ -49,10 +72,22 @@ __all__ = [
     "LLMResponse",
     "MissingServiceError",
     "SessionLogLike",
+    "TASK_API_VERSION",
+    "TASK_KINDS",
+    "TASK_STATUSES",
+    "TASK_TO_JOB_STATUS",
+    "TERMINAL_TASK_STATUSES",
+    "TaskBudget",
+    "TaskEvidence",
+    "TaskGraph",
+    "TaskGraphError",
+    "TaskGraphStoreLike",
+    "TaskRecord",
     "ToolCall",
     "ToolError",
     "ToolInvoker",
     "ToolRegistryLike",
+    "UnknownTaskError",
     "create_context",
 ]
 

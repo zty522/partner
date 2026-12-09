@@ -131,3 +131,19 @@ class JobRepositoryLike(Protocol):
     def claim_next(self, *args: Any, **kwargs: Any) -> Any: ...
 
     def finalize(self, *args: Any, **kwargs: Any) -> None: ...
+
+
+@runtime_checkable
+class TaskGraphStoreLike(Protocol):
+    """Durable task-graph persistence seam (scheduler, step 2).
+
+    The store is keyed by the root job id; ``list_ready_tasks`` lets the
+    scheduler find runnable nodes across graphs without scanning every record.
+    Implementations live above the kernel (``partner.index`` / ``partner.boot``).
+    """
+
+    def save_task_graph(self, graph: Any) -> None: ...
+
+    def load_task_graph(self, root_job_id: str) -> Any: ...
+
+    def list_ready_tasks(self, *, limit: int = 20) -> Iterable[Any]: ...
