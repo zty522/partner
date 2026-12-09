@@ -290,3 +290,14 @@ def test_store_payload_is_json_serialisable(store: JsonTaskStore) -> None:
     payload = json.loads(path.read_text(encoding="utf-8"))
     assert payload["graph_id"] == "g_job_sched"
     assert payload["tasks"][0]["task_id"] == "a"
+
+def test_renew_lease_extends_and_guards_ownership(store: JsonTaskStore) -> None:
+    _seed(store, [TaskRecord(task_id="a", kind="flow")])
+    claimed = store.claim_task("job_sched", "a", worker_id="w1", lease_seconds=1)
+    assert claimed is not None
+    first = claimed.lease_expiry
+    assert store.renew_lease("job_sched", "a", worker_id="w1", lease_seconds=60) is True
+    task = store.load_task_graph("job_sched").get("a")
+    assert task.lease_expiry > first
+    assert store.renew_lease("job_sched", "a", worker_id="w2", lease_seconds=60) is False
+    assert store.renew_lease("missing", "a", worker_id="w1") is False

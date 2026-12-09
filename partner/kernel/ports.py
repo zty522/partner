@@ -65,6 +65,14 @@ def job_task_bridge(workspace: Any) -> Any:
     return _port("job_task_bridge")["factory"](workspace)
 
 
+def task_scheduler_factory(workspace: Any, *, worker_id: str = "", lease_seconds: float = 120.0) -> Any:
+    """Build a task-graph scheduler bound to ``workspace`` (task graph step 8)."""
+
+    return _port("task_scheduler")["factory"](
+        workspace, worker_id=worker_id, lease_seconds=lease_seconds
+    )
+
+
 # --------------------------------------------------------------------------
 # Semantic helpers (the API kernel modules call).
 # --------------------------------------------------------------------------
@@ -252,4 +260,5 @@ __all__ = [
     "resolve_foresight",
     "code_patch_helpers",
     "job_task_bridge",
+    "task_scheduler_factory",
 ]

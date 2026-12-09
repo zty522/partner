@@ -60,6 +60,21 @@ def _run_eval_task(*args: Any, **kwargs: Any) -> Any:
     return run_eval_task(*args, **kwargs)
 
 
+def _build_task_scheduler(
+    workspace: Any, *, worker_id: str = "", lease_seconds: float = 120.0
+) -> Any:
+    """Compose the task-graph scheduler provider (task graph step 8)."""
+
+    from partner.orchestration.scheduler import TaskScheduler
+    from partner.orchestration.task_store import JsonTaskStore
+
+    return TaskScheduler(
+        JsonTaskStore(workspace),
+        worker_id=worker_id,
+        lease_seconds=lease_seconds,
+    )
+
+
 def _providers() -> "dict[str, Any]":
     from partner.adapters import direct_api
     from partner.events import _llm as _events_llm_utils
@@ -129,6 +144,7 @@ def _providers() -> "dict[str, Any]":
         "app_service": {"service_cls": PartnerApplicationService},
         "memory": {"MemoryProjector": MemoryProjector},
         "job_task_bridge": {"factory": JobTaskBridge},
+        "task_scheduler": {"factory": _build_task_scheduler},
         "flows": {"build_flow_registry": build_flow_registry},
         "event_llm": {"call_model": call_model},
         "events_definitions": {

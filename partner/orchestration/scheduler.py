@@ -83,6 +83,12 @@ class TaskScheduler:
         if existing is not None:
             return existing
         graph = TaskGraph.from_job_record(job, task_id=task_id, graph_id=graph_id)
+        # Jobs in the legacy JSON queue are not yet leased in the task graph;
+        # normalise their mirrored node to ``ready`` so the scheduler can claim it.
+        for task in list(graph.tasks.values()):
+            if task.status in ("pending", "running") and not task.lease_owner:
+                task.attempts = 0
+                task.transition("ready")
         graph.refresh_readiness()
         self.store.save_task_graph(graph)
         return graph
@@ -110,6 +116,16 @@ class TaskScheduler:
         return None
 
     # -- finishing -------------------------------------------------------
+    def renew(self, lease: TaskLease, *, lease_seconds: float = 0.0) -> bool:
+        """Extend the task lease held by this worker (heartbeat path)."""
+
+        return self.store.renew_lease(
+            lease.root_job_id,
+            lease.task_id,
+            worker_id=lease.worker_id,
+            lease_seconds=lease_seconds or self.lease_seconds,
+        )
+
     def complete(
         self,
         lease: TaskLease,
