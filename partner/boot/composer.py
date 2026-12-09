@@ -93,6 +93,7 @@ def _providers() -> "dict[str, Any]":
     from partner.projects.dynamic_project_registry import DynamicProjectRegistry
     from partner.projects.project_state import get_project_dir
     from partner.projects.session_context import SessionContext
+    from partner.orchestration.job_bridge import JobTaskBridge
 
     return {
         "adapters": {
@@ -119,6 +120,7 @@ def _providers() -> "dict[str, Any]":
         "application": {"SubmitPayload": SubmitPayload, "submit": submit},
         "app_service": {"service_cls": PartnerApplicationService},
         "memory": {"MemoryProjector": MemoryProjector},
+        "job_task_bridge": {"factory": JobTaskBridge},
         "flows": {"build_flow_registry": build_flow_registry},
         "event_llm": {"call_model": call_model},
         "events_definitions": {

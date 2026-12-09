@@ -177,6 +177,21 @@ class EventWorker:
         temporary = path.with_suffix(f".tmp.{os.getpid()}")
         temporary.write_text(json.dumps(job.to_dict(), ensure_ascii=False, indent=2), encoding="utf-8")
         os.replace(temporary, path)
+        # (task graph step 3) Mirror terminal Jobs into the durable task graph.
+        # Additive and best-effort: the Job stays the executor.
+        if job.status in {"completed", "failed", "cancelled"}:
+            try:
+                self._task_graph_bridge().sync_terminal(job)
+            except Exception:
+                logger.debug("task graph sync skipped for %s", job.job_id, exc_info=True)
+
+    def _task_graph_bridge(self):
+        """Lazy one-node task-graph bridge (task graph step 3, best-effort)."""
+        bridge = getattr(self, "_task_bridge", None)
+        if bridge is None:
+            from partner.kernel.ports import job_task_bridge
+            bridge = self._task_bridge = job_task_bridge(self.root)
+        return bridge
 
     def _write_terminal_trace(self, job: JobRecord) -> None:
         """Project the authoritative terminal Job/Flow state for operators."""
@@ -1214,6 +1229,13 @@ class EventWorker:
             for name in ("SIGTERM", "SIGINT"):
                 if hasattr(signal, name):
                     signal.signal(getattr(signal, name), self.stop)
+        # (task graph step 3) Requeue task graphs whose worker lease expired.
+        try:
+            recovered = self._task_graph_bridge().recover()
+            if recovered:
+                logger.info("task graph: requeued %s task(s) after a lost lease", recovered)
+        except Exception:
+            logger.debug("task graph lease recovery skipped", exc_info=True)
         while not self._stopping:
             # Engine control gate: honour stop/pause before pulling work.
             blocker = await asyncio.to_thread(self._control_blocker)
@@ -1313,6 +1335,10 @@ class EventWorker:
         """Drive one claimed job through checkpoints until it reaches a
         terminal state (completed/failed/cancelled) or produces no work.
         A crash marks the job failed instead of re-claiming in a loop."""
+        try:
+            self._task_graph_bridge().seed(job)
+        except Exception:
+            logger.debug("task graph seed skipped for %s", job.job_id, exc_info=True)
         for _ in range(500):  # generous safety cap against runaway loops
             if self._stopping:
                 return  # A saved Event boundary is safe for graceful reload.

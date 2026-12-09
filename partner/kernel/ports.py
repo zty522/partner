@@ -59,6 +59,12 @@ def _port(name: str) -> Any:
     return provider(name)
 
 
+def job_task_bridge(workspace: Any) -> Any:
+    """Return the Job -> task-graph bridge factory (task graph step 3)."""
+
+    return _port("job_task_bridge")["factory"](workspace)
+
+
 # --------------------------------------------------------------------------
 # Semantic helpers (the API kernel modules call).
 # --------------------------------------------------------------------------
@@ -239,4 +245,5 @@ __all__ = [
     "supervision_monitors",
     "resolve_foresight",
     "code_patch_helpers",
+    "job_task_bridge",
 ]
