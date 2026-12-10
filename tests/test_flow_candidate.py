@@ -351,3 +351,24 @@ def test_canary_rejects_invalid_candidate_without_running(tmp_path):
     assert receipt["ok"] is False and receipt["decision"] == "rejected"
     assert calls == []
     assert receipt["validation"]["ok"] is False
+
+
+def test_flow_canary_promotion_gate_fails_closed():
+    from partner.events.improvement.self_evolution import flow_canary_gate
+
+    requested, reason, summary = flow_canary_gate("promoted", None)
+    assert requested == "inconclusive"
+    assert "canary" in reason and summary["ok"] is False
+    requested, reason, summary = flow_canary_gate("promoted", {
+        "ok": True, "decision": "inconclusive", "baseline_seconds": 10,
+        "candidate_seconds": 11, "scenario_ids": ["a"]})
+    assert requested == "inconclusive" and "未通过" in reason
+    assert summary["speedup_ratio"] is None
+    ok_report = {"ok": True, "decision": "promoted", "baseline_seconds": 100,
+                 "candidate_seconds": 80, "speedup_ratio": 0.2,
+                 "scenario_ids": ["a", "b"], "evidence_refs": ["/tmp/x.json"]}
+    requested, reason, summary = flow_canary_gate("promoted", ok_report)
+    assert requested == "promoted" and reason == ""
+    assert summary["scenario_ids"] == ["a", "b"] and summary["ok"] is True
+    # non-promoted requests are untouched
+    assert flow_canary_gate("rejected", None) == ("rejected", "", {})

@@ -1,5 +1,27 @@
 # Changelog
 
+## [1.3.9] - 2026-12-11 (Flow promotion canary gate + richer proposal evidence)
+
+### Added
+
+- `promotion_decide` now has a fail-closed behavioural gate for
+  `artifact_type=flow`: promotion requires a canary report with
+  `decision=promoted`; missing/failed reports downgrade the decision to
+  `inconclusive` and attach `criteria.flow_canary`.  A flow candidate can no
+  longer be promoted on structural validation alone.
+- flow proposal evidence collection now includes:
+  * deterministic benchmark fast-suite scorecard (`benchmark/.report/report.json`);
+  * usage backlog candidates (`state/usage/backlog.json`);
+  * governed knowledge / Active Learning index refs
+    (`docs/rsi/knowledge/index.json`, `state/active_learning/index.json`);
+  * run-log node latency (used to choose the bounded change).
+- tests for the promotion canary gate, proposal evidence, and existing flow
+  candidate lifecycle.
+
+The applied research_brief v1.1.0 (commit ef2b1c7) remains the first real
+closed-loop improvement; this release makes the promotion path enforce the same
+behavioural evidence and broadens proposal inputs.
+
 ## [1.3.8] - 2026-12-11 (Closed-loop flow improvement: canary + proposal + apply)
 
 ### Added
