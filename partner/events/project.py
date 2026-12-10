@@ -1433,8 +1433,9 @@ def action_execute(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
     from partner.runtime.background_actions import BackgroundActions, TERMINAL
     # Fixture adapters remain synchronous for deterministic unit tests. All
     # production DirectAdapter actions use the durable process boundary.
-    from partner.adapters.adapter import DirectAdapter
-    if not isinstance(ctx.adapter, DirectAdapter):
+    from partner.kernel.ports import direct_adapter_class
+
+    if not isinstance(ctx.adapter, direct_adapter_class()):
         return action_execute_inline(ctx, params)
     # v5 无输入保护（2026-10-18）：本轮目标需要外部输入（找/检索/调研/精读论文文献）
     # 但既没有合格语料输入、也没有 source_retrieve 产出检索结果时，禁止空跑后台动作。

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from typing import Any
+import hashlib
 import json
 import re
 from pathlib import Path
@@ -73,6 +74,15 @@ def call_model(ctx: Any, *, purpose: str, prompt: str) -> tuple[str, dict[str, A
     adapter = getattr(ctx, "adapter", None) or getattr(ctx, "model", None)
     if adapter is None:
         raise RuntimeError("cognitive Event requires a configured model adapter")
+    # Capability-seam audit: record that a model request is about to happen
+    # (no prompt text; only purpose/length/hash).  Never model-visible.
+    try:
+        from partner.events.cap_events import emit_llm_request
+
+        emit_llm_request(ctx, purpose=str(purpose or ""), prompt=str(prompt or ""),
+                         model=str(getattr(adapter, "model", "") or ""))
+    except Exception:  # noqa: BLE001 - audit is best effort
+        pass
     # Mind-notes injection hook: every LLM call automatically carries the
     # relevant long-term notes + open pending rendered by notes.recall,
     # so the note system is actually *used* instead of occupying space.
@@ -172,8 +182,9 @@ def call_model(ctx: Any, *, purpose: str, prompt: str) -> tuple[str, dict[str, A
                     budget = 12000 if deep else 4096
                 options = {"max_tokens": retry_budget if retry_budget is not None
                            else budget}
-                from partner.adapters.adapter import DirectAdapter
-                if isinstance(adapter, DirectAdapter):
+                from partner.kernel.ports import direct_adapter_class
+
+                if isinstance(adapter, direct_adapter_class()):
                     # A larger output budget also needs bounded generation time;
                     # retaining the 8k timeout made 16k truncation retries futile.
                     # D1 fed larger contexts into deep calls; qwen then exceeded

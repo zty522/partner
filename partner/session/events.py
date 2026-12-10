@@ -44,6 +44,10 @@ EVENT_TYPES = frozenset(
         # Legacy Job run-log rows migrated into the session log (one event per
         # row; the original fields are preserved under ``data``).
         "job/event",
+        # Capability seam events: policy/observability only, never model-visible.
+        "cap/fs/write-intent",
+        "cap/shell/pre-execute",
+        "cap/llm/request",
     }
 )
 

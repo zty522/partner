@@ -16,7 +16,7 @@ import asyncio
 import json
 import time
 from dataclasses import dataclass, field
-from typing import Any, Callable, Dict, List, Optional, Protocol, Sequence
+from typing import Any, Callable, Dict, List, Optional, Protocol, Sequence, runtime_checkable
 
 from partner.kernel.errors import LLMError as _KernelLLMError
 
@@ -52,6 +52,7 @@ class LLMResponse:
     raw: Dict[str, Any] = field(default_factory=dict)
 
 
+@runtime_checkable
 class LLMProvider(Protocol):
     """模型提供方接口。实现者只需提供 ``chat``。"""
 

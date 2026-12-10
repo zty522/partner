@@ -17,7 +17,7 @@ import subprocess
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, Protocol, runtime_checkable
 
 ERR_SHELL_DENIED = "ERR_SHELL_DENIED"
 ERR_SHELL_NOT_FOUND = "ERR_SHELL_NOT_FOUND"
@@ -60,6 +60,13 @@ class ShellResult:
             "stderr": self.stderr,
             "timed_out": self.timed_out,
         }
+
+
+@runtime_checkable
+class ShellPort(Protocol):
+    """Structural contract every shell provider must satisfy."""
+
+    def run(self, command: str, *, cwd: Any = None, timeout: float = 120.0) -> "ShellResult": ...
 
 
 class Shell:
