@@ -511,21 +511,30 @@ def builtin_tools(
     *,
     fs: FileSystem | None = None,
     shell: Shell | None = None,
+    allow_workflow_run: bool = False,
 ) -> list[Any]:
     """Instantiate the first batch of built-in tools for ``workspace``.
 
     ``fs`` and ``shell`` let a deployment inject alternative providers; both
-    default to the local workspace implementations.
+    default to the local workspace implementations.  ``allow_workflow_run`` is
+    enabled for the main agent only: a subagent that could run a workflow would
+    be able to spawn nested workflow/subagent trees recursively.
     """
+    from .workflow_tools import WorkflowListTool, WorkflowRunTool
+
     shared_fs = fs if fs is not None else WorkspaceFS(workspace)
     shared_shell = shell if shell is not None else SubprocessShell(shared_fs.root)
-    return [
+    tools: list[Any] = [
         FsReadTool(shared_fs.root, fs=shared_fs),
         FsWriteTool(shared_fs.root, fs=shared_fs),
         FsListTool(shared_fs.root, fs=shared_fs),
         ShellExecTool(shared_fs.root, shell=shared_shell, fs=shared_fs),
         HttpGetTool(shared_fs.root),
+        WorkflowListTool(shared_fs.root),
     ]
+    if allow_workflow_run:
+        tools.append(WorkflowRunTool(shared_fs.root))
+    return tools
 
 
 def register_builtin_tools(
@@ -534,9 +543,11 @@ def register_builtin_tools(
     *,
     fs: FileSystem | None = None,
     shell: Shell | None = None,
+    allow_workflow_run: bool = False,
 ) -> list[Any]:
     """Register all built-in tools into ``registry`` and return them."""
-    tools = builtin_tools(workspace, fs=fs, shell=shell)
+    tools = builtin_tools(workspace, fs=fs, shell=shell,
+                          allow_workflow_run=allow_workflow_run)
     for tool in tools:
         registry.register(tool)
     return tools

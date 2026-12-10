@@ -76,6 +76,14 @@ def _record_graph_run(*args: Any, **kwargs: Any) -> Any:
     return record_scheduled_run(*args, **kwargs)
 
 
+def _run_workflow_document(*args: Any, **kwargs: Any) -> Any:
+    """Lazy wrapper: run one workflow document mapping (model-facing tool port)."""
+
+    from partner.orchestration.workflow import run_workflow_document
+
+    return run_workflow_document(*args, **kwargs)
+
+
 def _build_task_scheduler(
     workspace: Any, *, worker_id: str = "", lease_seconds: float = 120.0
 ) -> Any:
@@ -201,6 +209,7 @@ def _providers() -> "dict[str, Any]":
         "eval_task": {"run": _run_eval_task},
         "node_step_executor": {"run": _run_node_step},
         "graph_run_recorder": {"record": _record_graph_run},
+        "workflow_runner": {"run_document": _run_workflow_document},
         "_storage": dict(kernel_bridge.PROVIDERS),
     }
 

@@ -850,6 +850,7 @@ def test_builtin_tools_are_registrable_and_described(tmp_path: Path) -> None:
         "fs_list",
         "shell_exec",
         "http_get",
+        "workflow_list",
     ]
     assert isinstance(tools[0], FsReadTool)
     assert isinstance(tools[1], FsWriteTool)
@@ -861,7 +862,8 @@ def test_builtin_tools_are_registrable_and_described(tmp_path: Path) -> None:
     register_builtin_tools(registry, tmp_path)
     described = registry.describe_all()
     assert [item["name"] for item in described] == sorted(
-        ["fs_read", "fs_write", "fs_list", "shell_exec", "http_get"]
+        ["fs_read", "fs_write", "fs_list", "shell_exec", "http_get",
+         "workflow_list"]
     )
     fs_write_descriptor = registry.get("fs_write").descriptor
     assert fs_write_descriptor.requires_approval is True
@@ -870,3 +872,4 @@ def test_builtin_tools_are_registrable_and_described(tmp_path: Path) -> None:
     assert shell_descriptor.side_effects == "execute"
     assert shell_descriptor.requires_approval is True
     assert registry.get("http_get").descriptor.side_effects == "network"
+    assert registry.get("workflow_list").descriptor.side_effects == "read"

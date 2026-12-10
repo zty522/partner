@@ -284,6 +284,14 @@ def _default_step_runner(workspace: Path, *, model: str = "") -> StepRunner:
     return run_step
 
 
+def run_workflow_document(workspace: Union[str, Path], document: Any,
+                          *, dispatch: str = "inline", model: str = "") -> Dict[str, Any]:
+    """Run one workflow document mapping (used by the model-facing tool port)."""
+
+    workflow = Workflow.from_dict(document)
+    return WorkflowRunner(workspace, model=model).run(workflow, dispatch=dispatch)
+
+
 def record_scheduled_run(workspace: Union[str, Path], run_id: str) -> Optional[Dict[str, Any]]:
     """Persist the final run record after a scheduler-dispatched workflow finishes."""
 
@@ -468,4 +476,5 @@ __all__ = [
     "load_workflow",
     "record_scheduled_run",
     "run_scheduled_step",
+    "run_workflow_document",
 ]
