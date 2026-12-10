@@ -49,6 +49,19 @@ max_chars: 40000
   `PARTNER_RSI_KNOWLEDGE=0` 可关闭；
 - 知识条目**不进入** docs 契约 catalog（由独立 index 管理），但 check_docs 仍扫描其内容安全。
 
+## 归档（G16 后续）
+
+```bash
+python -m partner.knowledge.rsi_knowledge --workspace <ws> --archive <id> --reason "原因"
+```
+
+- 唯一归档入口是 Event `research.knowledge_archive` / 上面的 CLI（等价于门禁调用）；
+- 归档会删除 `<id>.md`、从 `index.json` 移除，并在 `archive.json` 保留**仅元数据**的墓碑
+  （id/title/version/source/evaluation/archived_at/reason），不再公开正文；
+- 归档后要恢复同一 id，必须发布**更高的 version**；墓碑记录 `restored_at/restored_version`；
+- 归档写入 workspace `state/knowledge/publish_log.jsonl`（`event=archive`）；检索与上下文选择
+  不再看到归档条目。
+
 ## 已发布条目
 
-- `kn_research_fast_flow`：研究请求优先 9 节点快路径（2m12s e2e 证据）。
+（暂无；`kn_research_fast_flow` 已归档，见 `archive.json`。）

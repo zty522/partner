@@ -125,3 +125,66 @@ def test_event_catalog_contains_knowledge_events():
 def test_new_knowledge_id_is_valid():
     value = new_knowledge_id()
     assert value.startswith("kn_") and len(value) > 4
+
+
+def test_archive_deletes_entry_and_keeps_tombstone(tmp_path):
+    repo = tmp_path / "repo"
+    (repo / "docs/rsi/knowledge").mkdir(parents=True)
+    workspace = tmp_path / "ws"
+    store = RSIKnowledgeStore(repo)
+    store.publish(_candidate(), workspace=str(workspace))
+    assert (repo / "docs/rsi/knowledge/kn_demo_memory.md").is_file()
+    value = store.archive("kn_demo_memory", reason="superseded by newer contract",
+                          workspace=str(workspace))
+    assert value["ok"] is True and value["status"] == "archived"
+    assert not (repo / "docs/rsi/knowledge/kn_demo_memory.md").exists()
+    index = json.loads((repo / "docs/rsi/knowledge/index.json").read_text())
+    assert index["entries"] == []
+    archive = json.loads((repo / "docs/rsi/knowledge/archive.json").read_text())
+    assert archive["entries"][0]["id"] == "kn_demo_memory"
+    assert archive["entries"][0]["version"] == 1
+    assert "content" not in archive["entries"][0]
+    assert store.search("governance") == []
+    assert store.documents() == []
+    log = (workspace / "state/knowledge/publish_log.jsonl").read_text(encoding="utf-8")
+    assert '"event": "archive"' in log
+    with pytest.raises(KnowledgeError, match="already archived"):
+        store.archive("kn_demo_memory", reason="again")
+    with pytest.raises(KnowledgeError, match="not found"):
+        store.archive("kn_missing", reason="no such entry")
+
+
+def test_archived_entry_requires_newer_version_to_restore(tmp_path):
+    repo = tmp_path / "repo"
+    (repo / "docs/rsi/knowledge").mkdir(parents=True)
+    store = RSIKnowledgeStore(repo)
+    store.publish(_candidate())
+    store.archive("kn_demo_memory", reason="retired for test")
+    with pytest.raises(KnowledgeError, match="archived at v1"):
+        store.publish(_candidate())
+    with pytest.raises(KnowledgeError, match="archived at v1"):
+        store.publish(_candidate(version=1, content="内容变了但版本没有提升，门禁仍然必须拒绝这次发布。"))
+    restored = store.publish(_candidate(version=2, content="恢复后的新版本内容，必须显式提升版本号。"))
+    assert restored["status"] == "published"
+    assert store.get("kn_demo_memory")["version"] == 2
+    tombstone = store.archived_entry("kn_demo_memory")
+    assert tombstone["restored_version"] == 2
+    assert (repo / "docs/rsi/knowledge/kn_demo_memory.md").is_file()
+
+
+def test_knowledge_archive_event_requires_id_and_reason(tmp_path):
+    repo = tmp_path / "repo"
+    (repo / "docs/rsi/knowledge").mkdir(parents=True)
+    store = RSIKnowledgeStore(repo)
+    store.publish(_candidate())
+    ctx = SimpleNamespace(workspace=str(tmp_path / "ws"))
+    missing = knowledge_events.knowledge_archive(ctx, {"repo_root": str(repo)})
+    assert missing["ok"] is False
+    no_reason = knowledge_events.knowledge_archive(
+        ctx, {"repo_root": str(repo), "knowledge_id": "kn_demo_memory"})
+    assert no_reason["ok"] is False
+    value = knowledge_events.knowledge_archive(
+        ctx, {"repo_root": str(repo), "knowledge_id": "kn_demo_memory",
+              "reason": "event archive test"})
+    assert value["ok"] is True
+    assert store.get("kn_demo_memory") is None

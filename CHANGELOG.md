@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.3.2] - 2026-12-10 (Knowledge archive)
+
+### Added
+
+- Governed knowledge archive: `RSIKnowledgeStore.archive(id, reason)` deletes the
+  entry Markdown, removes it from `index.json` and keeps a metadata-only tombstone
+  in `docs/rsi/knowledge/archive.json` (no content). Archived ids require a newer
+  version to be published again; the tombstone records `restored_at/restored_version`.
+- Event `research.knowledge_archive` (the only archive path) and a CLI:
+  `python -m partner.knowledge.rsi_knowledge --workspace <ws> --archive <id> --reason ...`.
+  Every archive is appended to the workspace knowledge log.
+- Context selection/search automatically stop seeing archived entries because they
+  are removed from the index.
+
 ## [1.3.1] - 2026-12-10 (Cleanups after review)
 
 ### Changed

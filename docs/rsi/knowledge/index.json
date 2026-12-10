@@ -1,22 +1,5 @@
 {
   "schema_version": 1,
-  "updated_at": "2026-12-10T11:45:04+00:00",
-  "entries": [
-    {
-      "id": "kn_research_fast_flow",
-      "title": "RSI 经验：研究时延不能靠流程特例换取",
-      "tags": [
-        "rsi",
-        "research",
-        "latency",
-        "lesson",
-        "flow"
-      ],
-      "source": "docs/rsi/interfaces/research_quality.md#关于时延",
-      "evaluation": "评审反馈 2026-12-10；移除 flow_hint 特例后全量 CI 与 e2e 复核",
-      "version": 2,
-      "updated_at": "2026-12-10T11:45:04+00:00",
-      "path": "docs/rsi/knowledge/kn_research_fast_flow.md"
-    }
-  ]
+  "updated_at": "2026-12-10T12:16:54+00:00",
+  "entries": []
 }
