@@ -118,6 +118,86 @@ export interface TurnResult {
   model?: string;
 }
 
+
+// GET /api/evolution — evolution console projection (shared with the panel).
+export interface EvolutionEvent {
+  seq?: number;
+  at?: string;
+  event?: string;
+  cycle?: number;
+  reason?: string;
+  [key: string]: unknown;
+}
+
+export interface EvolutionDaemon {
+  status: string;
+  owner_id?: string;
+  cycles_completed?: number;
+  cycles_today?: number;
+  last_cycle_at?: string;
+  pause_reason?: string;
+  checkpoint?: Record<string, unknown>;
+  budget?: { max_cycles_per_day?: number };
+  lease_present?: boolean;
+}
+
+export interface EvolutionCandidate {
+  candidate_id: string;
+  kind?: string;
+  title?: string;
+  status?: string;
+  score?: number;
+  frequency?: number;
+  evidence_strength?: number;
+  evidence?: string[];
+}
+
+export interface EvolutionApplied {
+  candidate_id: string;
+  applied?: boolean;
+  rolled_back?: boolean;
+  production_effective?: boolean;
+  reason?: string;
+  applied_commit?: string;
+  benchmark_ok?: boolean;
+  business?: Record<string, unknown>;
+}
+
+export interface EvolutionKnowledgeRow {
+  id: string;
+  title?: string;
+  version?: number;
+  source?: string;
+}
+
+export interface EvolutionActiveLearningRow {
+  candidate_id: string;
+  status?: string;
+  kind?: string;
+  title?: string;
+}
+
+export interface EvolutionInstruction {
+  at?: string;
+  instruction?: string;
+}
+
+export interface EvolutionSnapshot {
+  schema_version?: number;
+  generated_at?: string;
+  workspace?: string;
+  daemon: EvolutionDaemon;
+  timeline: EvolutionEvent[];
+  cycles: EvolutionEvent[];
+  candidates: EvolutionCandidate[];
+  candidate_total?: number;
+  applied: EvolutionApplied[];
+  knowledge: EvolutionKnowledgeRow[];
+  active_learning: EvolutionActiveLearningRow[];
+  instructions: EvolutionInstruction[];
+  actions?: Record<string, { enabled?: boolean }>;
+}
+
 // GET /api/arch — the architecture self-inspection snapshot.  Layers hold the
 // six ordered code layers plus budgets, the frozen-contract section pins the
 // flow/event registry, and components/flows/tools/counts describe the runtime.
@@ -378,6 +458,29 @@ export const api = {
       method: "POST",
       headers: { "X-CSRF": csrf },
       body: JSON.stringify({ allow }),
+    });
+  },
+  // Evolution console: snapshot + timeline + explicit local actions.
+  evolution(): Promise<EvolutionSnapshot> {
+    return request("/api/evolution");
+  },
+  evolutionEvents(sinceSeq = 0, limit = 100): Promise<{ events: EvolutionEvent[]; next_since?: number }> {
+    return request(
+      "/api/evolution/events?since_seq=" +
+        encodeURIComponent(String(sinceSeq)) +
+        "&limit=" +
+        encodeURIComponent(String(limit)),
+    );
+  },
+  evolutionAction(
+    action: string,
+    payload: Record<string, unknown>,
+    csrf: string,
+  ): Promise<Record<string, unknown>> {
+    return request("/api/evolution/actions", {
+      method: "POST",
+      headers: { "X-CSRF": csrf },
+      body: JSON.stringify({ action, ...payload }),
     });
   },
   // System panel: architecture snapshot, on-demand check, recent teams.

@@ -10,6 +10,7 @@ describe("AppTopBar", () => {
         onNewChat={vi.fn()}
         onOpenSidebar={vi.fn()}
         onOpenSystem={vi.fn()}
+        onOpenEvolution={vi.fn()}
       />,
     );
     expect(screen.getByText("CPU-3 · 服务器")).toBeInTheDocument();
@@ -24,6 +25,7 @@ describe("AppTopBar", () => {
         onNewChat={vi.fn()}
         onOpenSidebar={vi.fn()}
         onOpenSystem={vi.fn()}
+        onOpenEvolution={vi.fn()}
       />,
     );
     expect(screen.queryByRole("combobox")).toBeNull();

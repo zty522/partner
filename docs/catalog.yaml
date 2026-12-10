@@ -317,6 +317,23 @@ documents:
   schema_ref: ''
   max_chars: 40000
   chars: 747
+- id: rsi_interface_evolution_console
+  path: docs/rsi/interfaces/evolution_console.md
+  title: 进化控制台（面板 / API / SSE / 动作）
+  tier: L2
+  authority: canonical
+  tags:
+  - rsi
+  - evolution
+  - console
+  - ui
+  - sse
+  - actions
+  updated_at: '2026-12-10'
+  owner: partner
+  schema_ref: ''
+  max_chars: 16000
+  chars: 1984
 - id: rsi_interface_host_api
   path: docs/rsi/interfaces/host_api.md
   title: 本地 Host API 与 Python SDK
