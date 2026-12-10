@@ -1,124 +1,185 @@
 <div align="center">
 
-# Partner — 伙伴（AI 自主研究伙伴）
+# Partner · 可自进化的智能体工作台
 
-### 一个网页工作台驱动的长期项目推进运行时
+### 单入口 Web Agent Workbench · Event / Flow 执行 · 任务图调度 · 证据门禁自进化
 
 </div>
 
+Partner 是一个面向长期项目的单用户智能体工作台：**一个网页入口**接收消息，自动路由为
+直接对话或有界工作；执行过程由持久化的 **Job + 任务图（TaskGraph）** 驱动，每一步 Event、
+工具调用、证据和产物都留痕；系统还能在隔离环境里验证自己的改进，由晋升门禁决定是否采纳。
+
+仓库是公开仓库。本地私有数据（`docs/`、`benchmark/`、`config/`、运行工作区）不入库；
+**push 前必须运行 `scripts/security/prepush_check.sh`**，任何密钥、令牌、内网地址、
+个人标识都不得提交。
+
 ---
 
-> **2026-12-08 基线说明**：Partner 现在是**单入口、单用户、网页聊天式工作台**。
-> 网页进程只提供界面与 API（聊天在后台线程即时回答），工作 Job 由独立监督进程执行；
-> **重启或关闭网页不会打断正在跑的工作**，刷新页面后气泡会自动补齐结果。
-> 仓库是公开仓库（`zty522/partner`），push 前必须运行 `scripts/security/prepush_check.sh`；
-> `docs/` 与 `benchmark/` 保持本地、不入库。历史文档见本地 `docs/archive/`。
+## 1. 它现在是什么
 
+- **单入口**：只有聊天页 `/`。一条消息由后端自动判断——普通问题直接回答，需要多步执行时
+  转成一个工作（Job）。没有第二套工作台入口，没有手动“对话/工作”开关。
+- **执行与界面分离**：Web 进程只提供 UI 与 JSON API；Job 由独立的 executor 进程执行，
+  重启/关闭网页不会打断正在跑的工作，刷新后气泡自动补齐。
+- **持久化执行**：Job 被镜像进任务图（`state/tasks/*.json`），worker 通过租约（lease）+
+  fencing token 认领；同一 Job 任意时刻只有一个执行者，崩溃后可从中间状态恢复。
+- **可追溯交付**：工作气泡的结果与交付产物始终可见，只有事件轨迹链可折叠；气泡只追加、
+  never rewrite。产物只展示必要交付物（完整证据留在运行记录里）。
+- **运行详情**：右上角「系统」展示后端真实位置、分层架构与预算、可替换组件、机器可读契约、
+  任务图和运行时数据，全部来自实时接口，后端变化重新打开即更新。
+- **受控自进化**：普通对话不会触发自进化；显式 lab 会在隔离副本里打候选补丁、跑真实测试、
+  对比 baseline/candidate，再由证据门禁决定 promote/reject。
 
-## 单入口（2026-12-08）
+## 2. 工作方式
 
-- 打开 `http://127.0.0.1:8765/` 就是唯一入口：一个对话页。发一条消息后由后端自动路由，
-  能直接回答的就是普通对话（`direct_answer`），需要多步执行/查证的就变成一个工作（Job）。
-- 工作气泡可收束：折叠时显示状态、已用时间、当前阶段；展开可看逐事件轨迹（时间/阶段/详情）、
-  最终结果和产物下载链接。气泡只追加、不覆盖，历史记录与耗时都保留。
-- 不再有 `/work` 工作台页（旧的 `/work` 会跳回 `/`）；原来的报告 PDF 也不会在每轮结束时自动生成，
-  只有显式要求时才跑 `pdf_report`。
+```
+用户消息 ──POST /api/turn──▶ Job（持久化）
+                              │
+                     entry decision（1 次模型调用）
+                    ┌─────────┴──────────┐
+             direct_answer            project_iteration
+             直接写气泡               Event Flow 执行
+                                          │
+                              任务图（root + flow/plan 节点）
+                              worker 认领 · 租约 · 失败传播
+                                          │
+                           settle → compose → critic → deliver
+                                          │
+                              工作气泡（结果 / 产物 / 轨迹）
+```
 
-## 快速开始（当前生产环境：CPU-3，端口 8765）
+- **Event / Flow**：Event 是最小执行步，Flow 是声明式的动作配方（`partner/event_flows/`）。
+- **Job / TaskGraph**：Job 是一次用户请求的执行单据；TaskGraph 是调度台账
+  （节点、依赖、状态、租约、fencing、预算、证据）。worker 只认领 root Job；
+  `execution=scheduled` 的 workflow 图支持逐节点派发。
+- **Workflow**：数据驱动的编排文档（`<workspace>/workflows/*.json`），步骤类型为
+  `agent_turn` / `subagent` / `eval`；既可在进程内 inline 执行，也可交给 worker 调度。
+- **单主守卫**：任务图租约 + Job 权威租约（SQLite `claim_job` + fencing token）双重保证，
+  即使混合执行路径也不会重复执行同一个 Job。
+- **模块化**：六层依赖约束（kernel → capability → domain → product → flows → web）、
+  kernel 端口 seam、组件 manifest 协议、JSON Schema 机器可读契约；
+  `scripts/check_architecture.py` 在 CI 中强制执行（kernel 向上依赖必须为 0）。
 
-架构：**web 前端进程**（`run_partner_web.py`，只提供 UI/API）+ **单 executor 进程**
-（`scripts/runtime/run_executor.py`，进程内并发池默认 2）。两者独立重启：
+## 3. 自进化（显式 lab，默认关闭）
+
+普通运行不会派发自进化。显式 lab 的流程：
+
+```
+observe（失败证据）→ diagnose（因果假设）→ candidate（最小补丁+测试）
+→ critic（攻击）→ isolate（隔离副本 + 冻结测试 + 打补丁）
+→ baseline（真实 pytest）→ candidate_run → compare（修复/回归）
+→ decision（生产契约 + 确定性证据 + 一致性 + outcome 门禁）
+→ promote/reject 结论
+```
+
+- 模型只能**提议**补丁；exit code、junit 回执和比较结论都由机器子进程产生。
+- 隔离副本不带任何凭证；测试文件按 sha256 冻结；补丁只能改 `partner/**`。
+- `promote` 需要生产执行契约与业务 outcome 证据，仅有测试通过不会自动改生产。
 
 ```bash
-# 只重启网页（不影响正在跑的工作）
-pkill -f "scripts/runtime/run_partner_web.py"; bash ~/partner/scripts/runtime/partner_start.sh
-
-# 启动全部（幂等；已健康时直接退出）
-bash ~/partner/scripts/runtime/partner_start.sh
-
-# 状态 / 停止
-bash ~/partner/scripts/runtime/partner_status.sh
-bash ~/partner/scripts/runtime/partner_stop.sh
+# 一次显式自进化实验（需要已有失败证据）
+python scripts/runtime/run_evolution_lab.py \
+  --workspace ~/partner_workspace \
+  --reason "某类失败的原因" \
+  --hypothesis "可证伪的因果假设" \
+  --target-files partner/xxx.py \
+  --patch-file candidate.patch \
+  --reproducer-test tests/test_xxx.py::test_case \
+  --regression-test tests/test_ok.py
 ```
 
-浏览器打开 `http://127.0.0.1:8765/`；远程机器用
-`ssh -L 8765:127.0.0.1:8765 -p 22223 <user>@<cluster-host>` 转发后访问本机地址。
-开机自启（CPU-3 无 systemd 用户实例，用 crontab）：
+## 4. 快速开始
 
-```cron
-@reboot    bash $HOME/partner/scripts/runtime/partner_boot.sh >> $HOME/partner_workspace/logs/boot.log 2>&1
-*/2 * * * * bash $HOME/partner/scripts/runtime/partner_boot.sh >> $HOME/partner_workspace/logs/boot.log 2>&1
+要求：Linux/macOS、Python ≥ 3.9、Node 18+（仅在需要重新构建前端时使用）。
+
+```bash
+git clone https://github.com/zty522/partner.git
+cd partner
+
+# 1) 安装依赖（建议独立虚拟环境）
+python3 -m venv .venv && . .venv/bin/activate
+pip install -e .
+
+# 2) 准备运行工作区（不要提交到仓库）
+mkdir -p ~/partner_workspace/config
+cat > ~/partner_workspace/config/api.json <<'JSON'
+{
+  "default_provider": "your-provider",
+  "apis": {
+    "your-provider": {
+      "model": "your-model-name",
+      "base_url": "https://your-endpoint/v1",
+      "api_key": "PUT_YOUR_KEY_HERE"
+    }
+  }
+}
+JSON
+
+# 3) 启动（Web 进程 + executor 进程；幂等）
+bash scripts/runtime/partner_start.sh
+
+# 4) 打开工作台
+#    http://127.0.0.1:8765/  （回环访问自动登录）
+#    远程机器：ssh -L 8765:127.0.0.1:8765 user@your-host
 ```
 
-完整运维步骤见本地 `docs/operations/runbook_current.md`。
+常用命令：
 
-## 怎么用
-
-- **聊天（默认）**：底部输入框发消息即问即答。`POST /api/chat` 立即返回，回答由后台线程生成，
-  页面 1s 轮询增量显示；不建 Job、不跑事件流程。
-- **工作（深度任务）**：需要多步执行时后端自动转成工作 Job（`POST /api/turn` 路由；
-  也可直接 `POST /api/submit`），由**独立 executor 进程**执行 Event Flow。页面气泡显示实时进度，
-  完成后变成「用时 + 摘要 + 产物链接」。`/work` 已合并回首页（302 到 `/`）。
-
-## 产品边界（2026-12-08 定稿）
-
-- **唯一用户入口**：网页工作台（聊天气泡 + 任务）。没有 CLI、TUI、桌面端，没有 QQ/微信通道，
-  没有用户可见的多实例切换（固定通道 `01`，并发由进程内 worker 数控制）。
-- 已删除：潜空间世界模型（latent_forecast）与 JEV shadow、社交视频/小红书、QQ 投递通道、
-  Campaign/shadow/Sprint18 旧脚本族、多实例身份绑定、`benchmark/` 旧测试套、死代码与 .bak 垃圾。
-
-## 架构一句话
-
-```text
-浏览器（聊天 / 深度任务）
-  → Flask web（partner/web/：CSRF、会话、/api/chat、/api/submit、任务视图）
-  → executor 进程（EventWorker，claim 租约 + 事件状态机）
-  → Event Flow（direct_answer / self_improvement_cycle / project_research_cycle …）
-  → Adapters（workspace/config/api.json 里的 provider，当前 adream / deepseek-flash）
-  → 网页回执 + run trace + 产物索引
+```bash
+bash scripts/runtime/partner_status.sh   # 查看 web/executor 状态
+bash scripts/runtime/partner_stop.sh     # 停止
+python -m pytest tests -q                # 全量测试
+bash scripts/ci.sh                       # compileall + pytest + 架构检查
 ```
 
-模型调用统一读 `~/partner_workspace/config/api.json`：`default_provider=adream`、
-`apis.adream.base_url=http://<adream-host>:8087/v1`、模型 `deepseek-flash`（OpenAI 兼容网关）。
+> 后端位置、模型、工作区路径均由运行配置决定，前端不硬编码；
+> 可在 `<workspace>/config/partner_config.json` 的 `runtime.backend_label` 中设置
+> 面板显示的后端名称（例如「本地电脑」或「某服务器」）。
 
-## 目录速查
+## 5. 主要 HTTP API（只读 + 单入口写入）
 
-| 路径 | 说明 |
-| --- | --- |
-| `partner/` | 产品源码包（约 400 个模块 / 12.7 万行） |
-| `partner/web/` | 网页后端（聊天 + 任务 API）+ `frontend_src/` 前端源码 + 预构建 bundle |
-| `partner/runtime/` | EventWorker / 事件运行时 |
-| `scripts/runtime/` | `partner_start.sh` / `partner_stop.sh` / `partner_status.sh` / `partner_boot.sh` |
-| `tests/` | 进 git 的契约冒烟测试（`pytest tests -q`） |
-| `docs/` | 本地知识库（被 `.gitignore` 排除，不随 Git 提交） |
-| `benchmark/` | 本地旧测试套（同样是 `.gitignore` 排除） |
+| 方法 | 路径 | 作用 |
+|---|---|---|
+| POST | `/api/turn` | 唯一写入入口：一条消息自动路由为对话或工作 |
+| GET | `/api/chat/<conversation_id>` | 读取对话气泡（含工作轨迹、结果、产物） |
+| GET | `/api/work/<job_id>/result` | 工作摘要 + 交付产物 |
+| GET | `/api/tasks` / `/api/tasks/<root_job_id>` | 任务图列表 / 单图详情 |
+| GET | `/api/arch` / `/api/arch/check` | 实时架构快照 / 运行架构检查 |
+| GET | `/api/agent/teams` | 子 agent 团队任务图 |
+| GET | `/api/session` | 会话、CSRF token 与后端运行位置 |
 
-## 已知问题
+## 6. 目录结构
 
-- 聊天回答、深度任务都依赖模型网关（`adream`）可用；网关不可达时聊天会显示错误气泡。
-- 前端 bundle 需在有 node/pnpm 的机器上构建（CPU-3 无 node），构建步骤见
-  `partner/web/frontend_src/README`（或本地运行记录）。
-- 仓库历史里仍保留 2026-12-08 之前推送的旧 docs/benchmark 内容（HEAD 已干净）。
+```
+partner/
+├── partner/                 # Python 包（六层：kernel/capability/domain/product/flows/web）
+│   ├── kernel/              # 契约、TaskGraph、端口(ports)、会话与运行时契约
+│   ├── event_fabric/        # Event/Flow 引擎
+│   ├── events/              # 产品事件实现（研究、交付、改进、自进化…）
+│   ├── runtime/             # executor、worker、租约、隔离执行
+│   ├── orchestration/       # 任务调度器、任务存储、workflow、subagent、团队
+│   ├── components/          # 可安装组件（manifest + README + 工厂）
+│   ├── presentation/        # 用户可见文本与证据守卫
+│   ├── spec/schemas/        # 机器可读 JSON Schema 契约
+│   ├── web/                 # Flask API + 前端
+│   └── ...
+├── scripts/runtime/         # 启停、executor、自进化 lab 入口
+├── tests/                   # 回归测试
+├── scripts/ci.sh            # CI 聚合入口
+└── README.md
+```
 
-## 版本与来源控制
+## 7. 工程约定
 
-- 包版本：`1.1.0`（`partner/__init__.py` 与 `pyproject.toml` 保持一致）。
-- 仓库：公开 `zty522/partner`；**每次 push 前必须** `scripts/security/prepush_check.sh` 通过；
-  永不提交 `.env`、密钥、内部主机名/路径、第三方用户名。详见 `AGENTS.md`。
+- 生产行为变更必须配回归测试与文档更新；每个改动都要过 `scripts/ci.sh`。
+- kernel 层禁止向上依赖（架构检查强制），能力接缝通过 kernel 端口组合根注入。
+- 新能力应先成为可声明、可校验的组件（`partner/components/<name>/`）或数据化 workflow，
+  自进化才能安全地读写和替换它。
+- 公开仓库安全：`scripts/security/prepush_check.sh` 在每次 push 前运行；
+  `docs/`、`benchmark/`、`config/` 与运行工作区保持本地。
+- 更细的设计约定见仓库根 `AGENTS.md`。
 
+## License
 
-## 当前产品形态（2026-12-09）
-
-- 网页是唯一入口：`/`（单页对话 + 工作卡片）。`/work` 302 到 `/`。
-- 每条消息统一走一条路：`POST /api/turn` → 建 Job → executor 认领 → **1 次入口决策**：
-  - `direct_answer` → 直接把回复写回气泡（不跑 flow）；
-  - `project_iteration` → 决策产出的 plan 写回 Job，flow 复用（`plan_propose` 零模型调用）。
-- 执行进程只有一个：`scripts/runtime/run_executor.py --workspace ...`（并发默认 2）。
-  web 进程重启不会打断工作；executor 重启不会打断网页。
-  启停：`partner_start.sh` / `partner_stop.sh` / `partner_status.sh`。
-- 路由与计划集中在 `partner/routing/`：`rules.json`（关键词/档位配置）、`classifier.py`（`classify_request` 给出 mode/profile/research_intent）、`planner.py`（quick/deep 计划模板）。改关键词或档位只改这里，flow 不再各自判断。
-- 工作档分 `quick`（本地读写/检查等，同步执行 `action_execute_inline`，跳过 round_plan LLM、message_critic、reflect LLM）和 `deep`（研究/多步任务，完整 flow）。
-- quick 档走专用短 flow `quick_action`（`partner/event_flows/quick_action.py`，8 节点：understand → inspect → plan → execute → verify → compose → send → delivery_verify），不再跑 29 节点的 `project_iteration`；deep 档继续用 `project_iteration`。
-- deep 档的轮级规划（`supervise.round_plan`）以 **用户请求 + 路由计划** 为不可改写锚点，笔记账本只用于约束/偏好/待修补缺陷，避免把内部议题误当成用户目标（`tests/test_round_plan_anchor.py`）。
-- durable action 子进程统一从 `scripts/runtime/run_background_action.py` 启动：先安装组合根（kernel ports），再执行后台动作；`python -m partner.runtime.background_actions` 只是兼容入口，缺失组合根会直接失败。
-- 普通运行默认不派发自进化；自进化在独立 lab 显式运行：`scripts/runtime/run_evolution_lab.py --workspace ... --reason ...`（需要已有失败证据）。
+Apache-2.0，见 [LICENSE](LICENSE)。
