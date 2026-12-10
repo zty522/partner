@@ -1,15 +1,12 @@
-// The one and only top bar: product name, model picker, new conversation.
-// There is no page navigation any more — the app is a single conversation page.
-import { ModelSelect } from "./ModelSelect";
-import type { ModelPickerState } from "./ModelSelect";
-
+// The one and only top bar: product identity, backend status entry, new chat.
+// Model selection lives in the composer only — never in two places at once.
 export function AppTopBar({
-  model,
+  backendLabel,
   onNewChat,
   onOpenSidebar,
   onOpenSystem,
 }: {
-  model: ModelPickerState;
+  backendLabel: string;
   onNewChat: () => void;
   onOpenSidebar: () => void;
   onOpenSystem: () => void;
@@ -28,17 +25,21 @@ export function AppTopBar({
         <span className="brand-mark">P</span>
         <span className="topbar-brand-copy">
           <strong>Partner</strong>
-          <small>研究工作台</small>
+          <small>可自进化的智能体工作台</small>
         </span>
       </div>
       <div className="topbar-right">
-        <ModelSelect state={model} compact />
+        {backendLabel ? (
+          <span className="backend-chip" title={"当前后端：" + backendLabel}>
+            {backendLabel}
+          </span>
+        ) : null}
         <button
           type="button"
           className="ghost topbar-system"
           onClick={onOpenSystem}
-          aria-label="打开系统面板"
-          title="系统面板：架构 / 组件 / 契约 / 运行时"
+          aria-label="打开系统与运行详情"
+          title="系统与运行详情：后端位置 / 架构 / 组件 / 契约 / 任务图"
         >
           <span aria-hidden="true">⚙</span> 系统
         </button>

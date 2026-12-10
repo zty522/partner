@@ -14,16 +14,18 @@ import type {
   TeamTask,
 } from "../lib/api";
 
-const LAYER_DEFS: { key: string; label: string; sub: string }[] = [
+// The backend (GET /api/arch) owns the layer labels and budget names; these
+// fallbacks only cover an older backend that has not been restarted yet.
+const LAYER_FALLBACK: { key: string; label: string; sub: string }[] = [
   { key: "kernel", label: "内核", sub: "kernel · 最底层，禁止向上依赖" },
-  { key: "capability", label: "能力", sub: "capability · 可安装能力插件" },
-  { key: "domain", label: "领域", sub: "domain · 生物信息 / 生物科学" },
-  { key: "product", label: "产品", sub: "product · 业务收束层" },
-  { key: "flows", label: "流程", sub: "flows · 声明式事件流" },
-  { key: "web", label: "界面", sub: "web · 单一 Web 入口" },
+  { key: "capability", label: "能力", sub: "capability · 可替换能力与编排组件" },
+  { key: "domain", label: "领域", sub: "domain · 领域知识与数据" },
+  { key: "product", label: "产品", sub: "product · 事件流、交付、证据与门禁" },
+  { key: "flows", label: "流程", sub: "flows · 声明式事件流配方" },
+  { key: "web", label: "界面", sub: "web · 唯一 Web 入口与组合根" },
 ];
 
-const BUDGET_ROWS: { key: string; label: string }[] = [
+const BUDGET_FALLBACK: { key: string; label: string }[] = [
   { key: "kernel_upward", label: "内核向上依赖" },
   { key: "kernel_upward_module_level", label: "内核模块级向上" },
   { key: "kernel_upward_deferred", label: "内核延迟向上" },
@@ -251,17 +253,25 @@ export function SystemPanel({
     }
   }, []);
 
+  const layerDefs = useMemo(
+    () => (snapshot?.layer_defs?.length ? snapshot.layer_defs : LAYER_FALLBACK),
+    [snapshot],
+  );
+
   const budgetRows = useMemo(() => {
     if (!snapshot) return [];
     const budgets = snapshot.layers.budgets || {};
     const baseline = snapshot.baseline || {};
-    return BUDGET_ROWS.filter(
-      (row) => row.key in budgets || row.key in baseline,
-    ).map((row) => ({
-      ...row,
-      budget: budgets[row.key],
-      baseline: baseline[row.key] as number | undefined,
-    }));
+    const rows = snapshot.budget_rows?.length
+      ? snapshot.budget_rows.map((row) => ({ key: row.key, label: row.label }))
+      : BUDGET_FALLBACK;
+    return rows
+      .filter((row) => row.key in budgets || row.key in baseline)
+      .map((row) => ({
+        ...row,
+        budget: budgets[row.key] ?? snapshot.budget_rows?.find((r) => r.key === row.key)?.value,
+        baseline: baseline[row.key] as number | undefined,
+      }));
   }, [snapshot]);
 
   if (!open) return null;
@@ -290,7 +300,9 @@ export function SystemPanel({
         <header className="system-panel-head">
           <div className="system-panel-title">
             <h2>系统面板</h2>
-            <p>架构、组件、契约与运行时快照 · 每次打开实时读取</p>
+            <p>
+              后端位置、架构、组件、契约、任务图 · 数据来自实时接口，后端变了重新打开即更新
+            </p>
           </div>
           <div className="system-head-actions">
             <button
@@ -331,6 +343,50 @@ export function SystemPanel({
 
           {snapshot ? (
             <>
+              {/* ---------- 概览 ---------- */}
+              <section className="system-section" aria-label="概览">
+                <div className="system-section-head">
+                  <h3>概览</h3>
+                  <span className="system-section-note">
+                    {snapshot.backend?.label
+                      ? `后端：${snapshot.backend.label}`
+                      : "后端位置来自 /api/session"}
+                  </span>
+                </div>
+                <div className="system-stats">
+                  <StatTile
+                    label="后端位置"
+                    value={snapshot.backend?.label || "—"}
+                    hint={
+                      snapshot.backend
+                        ? `${snapshot.backend.hostname} · ${snapshot.backend.os}`
+                        : undefined
+                    }
+                  />
+                  <StatTile
+                    label="访问地址"
+                    value={snapshot.backend?.address || "—"}
+                    hint={snapshot.backend ? `Python ${snapshot.backend.python}` : undefined}
+                  />
+                  <StatTile
+                    label="组件 components"
+                    value={String(snapshot.components.length)}
+                    hint="partner/components"
+                  />
+                  <StatTile
+                    label="契约 schemas"
+                    value={String((snapshot.schemas || []).length)}
+                    hint="partner/spec/schemas"
+                  />
+                  <StatTile label="流程 flows" value={String(snapshot.flows.length)} />
+                  <StatTile label="工具 tools" value={String(snapshot.tools.length)} />
+                </div>
+                <p className="system-muted">
+                  这一页是产品的运行详情：用户和自进化可以直接看到当前架构、可替换组件与
+                  机器可读契约。后端升级后刷新/重新打开即可，无需改前端。
+                </p>
+              </section>
+
               {/* ---------- 架构 ---------- */}
               <section className="system-section" aria-label="架构">
                 <div className="system-section-head">
@@ -347,7 +403,7 @@ export function SystemPanel({
                     <span>包数</span>
                     <span>包</span>
                   </div>
-                  {LAYER_DEFS.map((def) => {
+                  {layerDefs.map((def) => {
                     const packages = snapshot.layers.packages[def.key] || [];
                     const level = snapshot.layers.layers[def.key];
                     return (
@@ -514,13 +570,31 @@ export function SystemPanel({
                     ))}
                   </div>
                 </div>
+                <div className="system-contract-block">
+                  <span className="system-subhead">
+                    机器可读契约 partner/spec/schemas（{(snapshot.schemas || []).length}）
+                  </span>
+                  <div className="system-chips">
+                    {(snapshot.schemas || []).length === 0 ? (
+                      <span className="system-muted">（后端未返回 schema 列表）</span>
+                    ) : (
+                      (snapshot.schemas || []).map((schema) => (
+                        <Chip key={schema.id} mono>
+                          {schema.id}
+                        </Chip>
+                      ))
+                    )}
+                  </div>
+                </div>
               </section>
 
               {/* ---------- 运行时 ---------- */}
               <section className="system-section" aria-label="运行时">
                 <div className="system-section-head">
                   <h3>运行时</h3>
-                  <span className="system-section-note">当前进程内的会话与团队</span>
+                  <span className="system-section-note">
+                    当前进程内的会话与团队 · 打开时实时读取
+                  </span>
                 </div>
                 <div className="system-stats">
                   <StatTile label="会话 sessions" value={String(snapshot.counts.sessions)} />

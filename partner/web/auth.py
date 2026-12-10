@@ -13,7 +13,7 @@ import secrets
 from typing import Any
 
 try:
-    from flask import request, jsonify, abort, session
+    from flask import request, jsonify, abort, session, current_app
     _HAVE_FLASK = True
 except Exception:
     _HAVE_FLASK = False
@@ -190,7 +190,16 @@ def install_auth(app: Any) -> None:
         claims = session.get("subject")
         if not claims:
             abort(401, description="not authenticated")
-        return jsonify({"subject": claims, "csrf_token": session.get("csrf_token", "")})
+        from partner.web.backend_info import backend_snapshot
+
+        return jsonify({
+            "subject": claims,
+            "csrf_token": session.get("csrf_token", ""),
+            "backend": backend_snapshot(
+                current_app.config.get("PARTNER_WORKSPACE"),
+                request_host=request.host,
+            ),
+        })
 
     @app.post("/logout")
     def logout() -> Any:

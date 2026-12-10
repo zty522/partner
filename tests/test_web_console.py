@@ -94,3 +94,63 @@ def test_config_reports_single_fixed_instance(web):
     payload = response.get_json()
     assert payload["mode"] == "single-process"
     assert [row["instance_id"] for row in payload["instances"]] == ["01"]
+
+
+# ---------------------------------------------------------------------------
+# 2026-12-10: the console shows live backend placement / metadata, not hardcoded
+# ---------------------------------------------------------------------------
+
+def test_session_reports_backend_placement(web, monkeypatch):
+    monkeypatch.setenv("PARTNER_BACKEND_LABEL", "测试服务器 · Linux")
+    payload = web.client.get("/api/session").get_json()
+    backend = payload.get("backend") or {}
+    assert backend.get("label") == "测试服务器 · Linux"
+    assert backend.get("hostname")
+    assert backend.get("os")
+    assert backend.get("address")
+
+
+def test_backend_snapshot_prefers_workspace_config(tmp_path, monkeypatch):
+    monkeypatch.delenv("PARTNER_BACKEND_LABEL", raising=False)
+    config = tmp_path / "config" / "partner_config.json"
+    config.parent.mkdir(parents=True)
+    config.write_text(json.dumps({"runtime": {"backend_label": "Workspace Box"}}),
+                      encoding="utf-8")
+    from partner.web.backend_info import backend_snapshot
+
+    snapshot = backend_snapshot(tmp_path)
+    assert snapshot["label"] == "Workspace Box"
+    assert snapshot["python"]
+
+
+def test_arch_snapshot_is_self_describing(web):
+    response = web.client.get("/api/arch")
+    assert response.status_code == 200, response.data
+    payload = response.get_json()
+    assert [row["key"] for row in payload["layer_defs"]][:2] == ["kernel", "capability"]
+    assert payload["budget_rows"]
+    schema_ids = {row["id"] for row in payload["schemas"]}
+    assert "task_graph.schema" in schema_ids
+    assert payload["backend"]["label"]
+
+
+def test_bubble_artifacts_keep_deliverables_only():
+    from partner.web.turn import _bubble_artifacts
+
+    rows = [
+        {"artifact_id": "a1", "path": "/w/report.md", "kind": "report_markdown",
+         "byte_size": 10},
+        {"artifact_id": "a2", "path": "/w/review.json", "kind": "result_summary",
+         "byte_size": 20},
+        {"artifact_id": "a3", "path": "/w/receipt.json", "kind": "result_summary",
+         "byte_size": 30},
+        {"artifact_id": "a4", "path": "/w/source.txt", "kind": "run_summary",
+         "byte_size": 40},
+        {"artifact_id": "a5", "path": "/w/deep_read.json", "kind": "result_summary",
+         "byte_size": 50},
+        {"artifact_id": "a6", "path": "/w/report.md", "kind": "report_markdown",
+         "byte_size": 10},
+    ]
+    artifacts = _bubble_artifacts(rows)
+    names = [row["name"] for row in artifacts]
+    assert names == ["report.md", "review.json"]

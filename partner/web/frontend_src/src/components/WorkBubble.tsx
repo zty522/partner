@@ -1,8 +1,6 @@
-// A collapsible work bubble: the whole flow trajectory (extra.steps) lives
-// inside one card, together with the final result text and artifact downloads.
-// Running cards start expanded, finished history starts collapsed; the open
-// flag is initialised once per mounted message so polling can never collapse a
-// card the user is watching.
+// A work bubble: the final result and the necessary deliverables are always
+// visible; only the flow trajectory (extra.steps) is collapsible.  Running
+// cards start with the trace open, finished history starts with it folded.
 import { useEffect, useRef, useState } from "react";
 import { currentStepLabel, fmtClock, formatBytes, formatElapsed } from "../lib/labels";
 import { RichText } from "../lib/rich";
@@ -57,7 +55,7 @@ function artifactBadge(artifact: ArtifactRow): string {
 
 export function WorkBubble({ item, onRetry }: { item: ChatItem; onRetry: () => void }) {
   const info = item.work;
-  const [open, setOpen] = useState<boolean>(() => {
+  const [traceOpen, setTraceOpen] = useState<boolean>(() => {
     const state = info?.state;
     return state !== "completed" && state !== "cancelled";
   });
@@ -71,22 +69,21 @@ export function WorkBubble({ item, onRetry }: { item: ChatItem; onRetry: () => v
   const body = info ? cleanBody(item.text, artifacts) : "";
   const stage = state === "running" && info ? stageText(info) : "";
 
-  // Keep the newest flow step visible inside the list itself; the list has its
-  // own scroll area, so new steps never move the page.
+  // Keep the newest flow step visible inside its own scroll area.
   useEffect(() => {
     const element = flowRef.current;
-    if (!element || !open) return;
+    if (!element || !traceOpen) return;
     element.scrollTop = element.scrollHeight;
-  }, [open, steps.length, state]);
+  }, [traceOpen, steps.length, state]);
 
   return (
     <div className={"work-card " + state}>
       <button
         type="button"
         className="work-head"
-        aria-expanded={open}
-        onClick={() => setOpen((value) => !value)}
-        title={open ? "收起工作详情" : "展开工作详情"}
+        aria-expanded={traceOpen}
+        onClick={() => setTraceOpen((value) => !value)}
+        title={traceOpen ? "收起轨迹链" : "展开轨迹链"}
       >
         {state === "running" ? (
           <span className="work-spinner" aria-hidden="true" />
@@ -111,16 +108,65 @@ export function WorkBubble({ item, onRetry }: { item: ChatItem; onRetry: () => v
           <span className="work-events">{info.completed_events} 个事件</span>
         ) : null}
         {info?.model ? <span className="work-model">{info.model}</span> : null}
+        <span className="work-trace-toggle">{traceOpen ? "收起轨迹" : "轨迹"}</span>
         <span className="work-caret" aria-hidden="true">
-          {open ? "▾" : "▸"}
+          {traceOpen ? "▾" : "▸"}
         </span>
       </button>
 
-      {open ? (
-        <div className="work-body">
-          <div className="work-sec">
+      <div className="work-body">
+        {state !== "running" && body ? (
+          <div className="work-result-block">
+            <RichText text={body} className="work-result" />
+          </div>
+        ) : null}
+
+        {artifacts.length ? (
+          <div className="work-artifacts">
             <div className="work-sec-head">
-              <span>Flow 轨迹</span>
+              <span>交付产物</span>
+              <span className="work-sec-meta">
+                {artifacts.length} 个 · 完整证据可在系统 → 任务图中查看
+              </span>
+            </div>
+            <ul className="artifact-list">
+              {artifacts.map((artifact, index) => {
+                const key = artifact.artifact_id || `${artifact.name}-${index}`;
+                const content = (
+                  <>
+                    <span className="artifact-icon">{artifactBadge(artifact)}</span>
+                    <span className="artifact-name">{artifact.name}</span>
+                    {artifact.size_bytes ? (
+                      <span className="artifact-size">{formatBytes(artifact.size_bytes)}</span>
+                    ) : null}
+                    <span className="artifact-dl">下载</span>
+                  </>
+                );
+                return (
+                  <li key={key}>
+                    {artifact.download_url ? (
+                      <a
+                        className="artifact-row"
+                        href={artifact.download_url}
+                        target="_blank"
+                        rel="noreferrer"
+                      >
+                        {content}
+                      </a>
+                    ) : (
+                      <span className="artifact-row is-static">{content}</span>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        ) : null}
+
+        {traceOpen ? (
+          <div className="work-trace">
+            <div className="work-sec-head">
+              <span>轨迹链</span>
               <span className="work-sec-meta">{steps.length ? `${steps.length} 步` : ""}</span>
             </div>
             {steps.length ? (
@@ -149,69 +195,20 @@ export function WorkBubble({ item, onRetry }: { item: ChatItem; onRetry: () => v
               </p>
             )}
           </div>
+        ) : null}
 
-          {state !== "running" && body ? (
-            <div className="work-sec">
-              <div className="work-sec-head">
-                <span>结果</span>
-              </div>
-              <RichText text={body} className="work-result" />
-            </div>
-          ) : null}
+        {state !== "running" && !body && !artifacts.length ? (
+          <p className="work-hint">这次工作没有返回文字结果或交付产物。</p>
+        ) : null}
 
-          {artifacts.length ? (
-            <div className="work-sec">
-              <div className="work-sec-head">
-                <span>产物</span>
-                <span className="work-sec-meta">{artifacts.length}</span>
-              </div>
-              <ul className="artifact-list">
-                {artifacts.map((artifact, index) => {
-                  const key = artifact.artifact_id || `${artifact.name}-${index}`;
-                  const content = (
-                    <>
-                      <span className="artifact-icon">{artifactBadge(artifact)}</span>
-                      <span className="artifact-name">{artifact.name}</span>
-                      {artifact.size_bytes ? (
-                        <span className="artifact-size">{formatBytes(artifact.size_bytes)}</span>
-                      ) : null}
-                      <span className="artifact-dl">下载</span>
-                    </>
-                  );
-                  return (
-                    <li key={key}>
-                      {artifact.download_url ? (
-                        <a
-                          className="artifact-row"
-                          href={artifact.download_url}
-                          target="_blank"
-                          rel="noreferrer"
-                        >
-                          {content}
-                        </a>
-                      ) : (
-                        <span className="artifact-row is-static">{content}</span>
-                      )}
-                    </li>
-                  );
-                })}
-              </ul>
-            </div>
-          ) : null}
-
-          {state !== "running" && !body && !artifacts.length ? (
-            <p className="work-hint">这次工作没有返回文字结果或产物。</p>
-          ) : null}
-
-          {state === "failed" ? (
-            <div className="work-actions">
-              <button type="button" className="ghost" onClick={onRetry}>
-                重试
-              </button>
-            </div>
-          ) : null}
-        </div>
-      ) : null}
+        {state === "failed" ? (
+          <div className="work-actions">
+            <button type="button" className="ghost" onClick={onRetry}>
+              重试
+            </button>
+          </div>
+        ) : null}
+      </div>
     </div>
   );
 }
