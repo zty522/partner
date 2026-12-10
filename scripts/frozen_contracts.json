@@ -344,7 +344,7 @@
     "v4_benchmark_suite",
     "v5_research_study"
   ],
-  "flow_registry_version": "50a0e4bb1ef09a09",
+  "flow_registry_version": "a5080a36262a8cbe",
   "job_record_fields": [
     "assigned_instance",
     "attachments",
