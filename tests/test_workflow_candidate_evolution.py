@@ -181,3 +181,53 @@ def test_promotion_of_workflow_candidate_with_outcome(tmp_path):
     assert criteria["outcome_based"]["ok"] is True
     updated = load_candidate(str(tmp_path), "cand_wf_promote")
     assert updated["status"] == "promoted"
+
+
+def test_isolated_workflow_execution_is_evidence(tmp_path, monkeypatch):
+    import partner.events.improvement.self_evolution as se
+    import partner.orchestration.workflow as workflow_module
+    import partner.runtime.matched_execution as matched
+
+    snapshot = tmp_path / "snapshot"
+    snapshot.mkdir()
+    monkeypatch.setattr(matched, "snapshot_repo", lambda workspace, repo=None: snapshot)
+
+    class FakeRunner:
+        def __init__(self, workspace, *, step_runner=None, model=""):
+            self.workspace = workspace
+            self.step_runner = step_runner
+
+        def run(self, workflow, *, dispatch="inline"):
+            assert dispatch == "inline"
+            return {"run_id": "wf_iso_1", "status": "completed",
+                    "steps": {"inspect": {"status": "succeeded"},
+                              "summary": {"status": "succeeded"}}}
+
+    monkeypatch.setattr(workflow_module, "WorkflowRunner", FakeRunner)
+    candidate = {
+        "candidate_id": "cand_wf_iso",
+        "artifact_type": "workflow",
+        "workflow_document": _workflow(),
+        "workflow_execute_isolated": True,
+        "target_files": ["workflows/candidate_smoke.json"],
+        "causal_hypothesis": "h",
+        "success_criteria": ["valid"],
+    }
+    params = {
+        "intent_contract": {"workflow_execute_isolated": True,
+                            "allowed_instances": ["01"]},
+        "flow_outputs": {
+            "observe": {"issue": {"issue_id": "issue_wf"}},
+            "candidate": {"semantic_output": dict(candidate)},
+            "critic": {"semantic_output": {"accepted": True}},
+        },
+    }
+    value = se.candidate_isolate(_ctx(tmp_path), params)
+    assert value["isolation"]["execution"]["ok"] is True
+    assert value["isolation"]["execution"]["run_id"] == "wf_iso_1"
+    comparison = se._compare_workflow_candidate(
+        _ctx(tmp_path), params,
+        value["workflow_validation"], {"isolation": value["isolation"],
+                                       "execution_path": value["isolation"]["execution_path"]})
+    assert comparison["decision"] == "promoted"
+    assert comparison["criteria_results"]["workflow_executed"] is True

@@ -228,6 +228,9 @@ def candidate_isolate(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
     value["production_effective"] = False
     artifact_type = str(candidate.get("artifact_type") or "")
     workflow_document = candidate.get("workflow_document")
+    contract = params.get("intent_contract") if isinstance(params.get("intent_contract"), dict) else {}
+    if contract.get("workflow_execute_isolated"):
+        candidate["workflow_execute_isolated"] = True
     if artifact_type == "workflow" and isinstance(workflow_document, dict) and workflow_document:
         # (2026-12-10) Data-driven orchestration candidate: validate the document
         # and compile it to a TaskGraph in an isolated artifact directory.  The
@@ -350,8 +353,64 @@ def _isolate_workflow_candidate(ctx: Any, candidate: dict[str, Any],
         "production_effective": False,
     }
     write_json(root / "manifest.json", manifest)
+    execution = {"status": "skipped",
+                 "reason": "workflow execute-isolated not requested"}
+    if candidate.get("workflow_execute_isolated"):
+        try:
+            from pathlib import Path as _Path
+            from partner.evolution.production_apply import repo_root_from_workspace
+            from partner.orchestration.workflow import Workflow, WorkflowRunner
+            from partner.runtime.matched_execution import snapshot_repo
+
+            repo = _Path(repo_root_from_workspace(str(workspace)))
+            isolated_repo = snapshot_repo(workspace, repo=repo)
+            # Credentials stay in memory: the isolated subagent gets the provider
+            # built from the original workspace, never a config copy in the snapshot.
+            provider_holder = {}
+
+            def _isolated_step_runner(task: Any) -> Any:
+                from partner.kernel.ports import eval_task_runner
+                from partner.orchestration.subagent import SubagentRunner
+                from partner.llm.seam import build_provider
+
+                kind = str(task.kind)
+                budget = dict(task.input or {})
+                if kind == "eval":
+                    return eval_task_runner()(isolated_repo, budget)
+                prompt = str(budget.get("prompt") or "").strip()
+                if not prompt:
+                    return ("failed", {}, {}, "prompt is required")
+                if "provider" not in provider_holder:
+                    provider_holder["provider"] = build_provider(str(workspace), "")
+                result = SubagentRunner(isolated_repo,
+                                        llm=provider_holder["provider"]).run(
+                    prompt, title=str(task.title or ""))
+                status = "succeeded" if result["status"] == "done" else "failed"
+                return (status,
+                        {"status": result["status"], "text": result["text"]},
+                        {"session_id": result["session_id"], "steps": result["steps"]},
+                        "" if status == "succeeded" else str(result["error"] or result["status"]))
+
+            run = WorkflowRunner(isolated_repo, step_runner=_isolated_step_runner).run(
+                Workflow.from_dict(document), dispatch="inline")
+            steps = {str(sid): str((row or {}).get("status"))
+                     for sid, row in (run.get("steps") or {}).items()}
+            execution = {
+                "status": str(run.get("status") or ""),
+                "run_id": str(run.get("run_id") or ""),
+                "steps": steps,
+                "snapshot": str(isolated_repo),
+                "ok": (str(run.get("status") or "") == "completed"
+                       and all(value == "succeeded" for value in steps.values())),
+            }
+        except Exception as exc:  # noqa: BLE001 - execution failure is evidence
+            execution = {"status": "failed", "ok": False,
+                         "error": f"{type(exc).__name__}: {exc}"[:300]}
+    write_json(root / "execution.json", execution)
     return {
         "experiment_id": root.name,
+        "execution": execution,
+        "execution_path": str(root / "execution.json"),
         "kind": "workflow",
         "workflow_sha256": document_sha,
         "validation_sha256": manifest["validation_sha256"],
@@ -413,6 +472,8 @@ def _register_workflow_candidate(ctx: Any, params: dict[str, Any],
             "workflow_experiment": workflow_experiment,
             "workflow_sha256": str(isolation.get("workflow_sha256") or ""),
             "validation_sha256": str(isolation.get("validation_sha256") or ""),
+            "execution_status": str((isolation.get("execution") or {}).get("status") or ""),
+            "execution_ok": bool((isolation.get("execution") or {}).get("ok")),
             "allowed_instances": instances,
             "default_params": {},
             "business_delta": bool(contract.get("business_delta")),
@@ -568,14 +629,26 @@ def _compare_workflow_candidate(ctx: Any, params: dict[str, Any],
                                          for row in result.get("problems") or [])
     candidate_ok = bool(validation.get("ok"))
     problems = list(validation.get("problems") or [])
-    improved = candidate_ok
+    nested_isolation = isolate.get("isolation") if isinstance(isolate.get("isolation"), dict) else {}
+    execution = isolate.get("execution") if isinstance(isolate.get("execution"), dict) else {}
+    if not execution and isinstance(nested_isolation.get("execution"), dict):
+        execution = nested_isolation["execution"]
+    execution_requested = (bool(isolate.get("execution_path")
+                               or nested_isolation.get("execution_path"))
+                          and str(execution.get("status") or "skipped") != "skipped")
+    execution_ok = (not execution_requested) or bool(execution.get("ok"))
+    if execution_requested and not execution_ok:
+        problems = problems + [f"isolated workflow execution failed: {execution.get('status')} "
+                               f"{execution.get('error') or ''}".strip()]
+    improved = candidate_ok and execution_ok
     regression_passed = baseline_ok
     decision = ("promoted" if improved and regression_passed
                 else "rejected" if not candidate_ok
                 else "inconclusive")
     isolation = isolate.get("isolation") if isinstance(isolate.get("isolation"), dict) else {}
     evidence_refs = [str(isolation.get("manifest_path") or ""),
-                     str(isolation.get("document_path") or "")]
+                     str(isolation.get("document_path") or ""),
+                     str(isolate.get("execution_path") or "")]
     evidence_refs = [row for row in evidence_refs if row]
     return {
         "decision": decision,
@@ -583,6 +656,7 @@ def _compare_workflow_candidate(ctx: Any, params: dict[str, Any],
         "regression_passed": regression_passed,
         "criteria_results": {
             "matched_tests": candidate_ok,
+            "workflow_executed": execution_ok,
             "target_defect_fixed": improved,
             "no_new_regression": regression_passed,
         },
