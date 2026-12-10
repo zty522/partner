@@ -1,5 +1,22 @@
 {
   "schema_version": 1,
-  "updated_at": "2026-12-10",
-  "entries": []
+  "updated_at": "2026-12-10T10:12:11+00:00",
+  "entries": [
+    {
+      "id": "kn_research_fast_flow",
+      "title": "RSI 经验：研究请求优先 9 节点快路径",
+      "tags": [
+        "rsi",
+        "research",
+        "latency",
+        "fast-flow",
+        "flow"
+      ],
+      "source": "docs/rsi/interfaces/research_quality.md#研究快路径（g5-时延修复）",
+      "evaluation": "同题 e2e 2026-12-10：132.6s、4 个来源链接；tests/test_research_fast_path.py",
+      "version": 1,
+      "updated_at": "2026-12-10T10:12:11+00:00",
+      "path": "docs/rsi/knowledge/kn_research_fast_flow.md"
+    }
+  ]
 }

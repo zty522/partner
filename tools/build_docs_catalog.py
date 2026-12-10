@@ -64,6 +64,11 @@ def scan_documents() -> List[Dict[str, Any]]:
     for path in sorted(DOCS_ROOT.rglob("*.md")):
         if path.name.startswith("."):
             continue
+        # Governed RSI knowledge entries use their own schema (source/evaluation/
+        # version) and are indexed by docs/rsi/knowledge/index.json, not by the
+        # contract catalog.  Only the knowledge README belongs to the catalog.
+        if path.parent.name == "knowledge" and path.name != "README.md":
+            continue
         documents.append(parse_front_matter(path))
     if not documents:
         raise DocsError("no public documents found under docs/")

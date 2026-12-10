@@ -20,6 +20,19 @@ MANDATORY_IDS = ("current_status", "self_awareness", "verification_rules")
 AUTHORITY_SCORE = {"canonical": 40, "current": 30, "reference": 10, "historical": 0}
 
 
+def knowledge_documents() -> list[dict[str, Any]]:
+    """Catalog rows from the governed RSI knowledge index (empty when disabled)."""
+
+    if str(os.environ.get("PARTNER_RSI_KNOWLEDGE") or "").strip().lower() in {"0", "false", "off"}:
+        return []
+    try:
+        from partner.knowledge.rsi_knowledge import RSIKnowledgeStore
+
+        return RSIKnowledgeStore().documents()
+    except Exception:  # noqa: BLE001 - knowledge absence must never break selection
+        return []
+
+
 def default_catalog_path() -> Path:
     """Runtime knowledge catalog: local docs-local first, public RSI docs fallback."""
 
@@ -122,6 +135,14 @@ def select_context(
     # the private knowledge catalog.
     required = MANDATORY_IDS if resolved == LOCAL_CATALOG or str(resolved).endswith("docs-local/catalog.yaml") else None
     catalog = load_catalog(resolved, required_ids=required)
+    # Public RSI knowledge entries are additional candidate documents.  They are
+    # ranked like any other L2 doc; their content is the governed Markdown file.
+    knowledge = knowledge_documents()
+    if knowledge:
+        known = {str(item.get("id")) for item in catalog["documents"]}
+        catalog = {**catalog,
+                   "documents": list(catalog["documents"]) +
+                                [item for item in knowledge if str(item.get("id")) not in known]}
     requested = {str(value) for value in requested_ids or []}
     boosted = {str(value) for value in boosted_ids or []}
     query_tokens = _tokens(query)
