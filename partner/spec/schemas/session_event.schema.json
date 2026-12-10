@@ -29,7 +29,10 @@
         "component/registered",
         "component/error",
         "error",
-        "job/event"
+        "job/event",
+        "cap/fs/write-intent",
+        "cap/shell/pre-execute",
+        "cap/llm/request"
       ]
     },
     "actor": { "type": "string", "enum": ["user", "assistant", "worker", "system", "component"] },

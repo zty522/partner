@@ -564,6 +564,7 @@ class ToolPipeline:
 
         # Stage 4: execute (or take the pre-hook-provided result).
         self._stage("execute")
+        self._emit_cap(call, descriptor)
         if outcome.result is not None:
             result = self._normalize_tool_result(outcome.result, call)
             attempts = 0
@@ -800,6 +801,27 @@ class ToolPipeline:
         )
 
     # -- session log --------------------------------------------------------
+
+    def _emit_cap(self, call: ToolCall, descriptor: Any) -> None:
+        """Emit cap.* audit events before the tool body runs (best effort)."""
+        try:
+            from partner.kernel.cap_events import emit
+
+            name = str(getattr(call, "name", ""))
+            side_effects = str(getattr(descriptor, "side_effects", ""))
+            arguments = dict(call.arguments or {})
+            if name.startswith("fs_") and (side_effects == "write" or "write" in name):
+                # Do not copy file content into the audit event; path+tools are
+                # enough to reconstruct intent without leaking payloads.
+                emit(self.session_log, "cap/fs/write-intent",
+                     {"call_id": call.call_id, "tool": name,
+                      "path": str(arguments.get("path") or "")[:500]})
+            elif name in {"shell_exec", "shell_run"} or side_effects == "execute":
+                emit(self.session_log, "cap/shell/pre-execute",
+                     {"call_id": call.call_id, "tool": name,
+                      "command": str(arguments.get("command") or "")[:500]})
+        except Exception:  # noqa: BLE001 - audit is best effort
+            logger.debug("cap event emission failed", exc_info=True)
 
     def _log_call(self, call: ToolCall) -> None:
         self._log_event(

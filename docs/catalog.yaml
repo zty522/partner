@@ -219,6 +219,23 @@ documents:
   schema_ref: ''
   max_chars: 40000
   chars: 859
+- id: rsi_interface_capability_seams
+  path: docs/rsi/interfaces/capability_seams.md
+  title: 能力 seam（llm / fs / shell）与 cap.* 事件
+  tier: L2
+  authority: canonical
+  tags:
+  - rsi
+  - capability
+  - seam
+  - protocol
+  - cap-events
+  - interfaces
+  updated_at: '2026-12-10'
+  owner: partner
+  schema_ref: ''
+  max_chars: 14000
+  chars: 1763
 - id: rsi_interface_components
   path: docs/rsi/interfaces/component_protocol.md
   title: 组件协议（manifest）

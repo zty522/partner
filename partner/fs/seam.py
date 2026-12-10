@@ -16,7 +16,7 @@ from __future__ import annotations
 import json
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Protocol, runtime_checkable
 
 ERR_FS_DENIED = "ERR_FS_DENIED"
 ERR_FS_NOT_FOUND = "ERR_FS_NOT_FOUND"
@@ -34,6 +34,19 @@ class FsError(Exception):
 
     def __str__(self) -> str:  # pragma: no cover - trivial
         return f"{self.code}: {self.message}"
+
+
+@runtime_checkable
+class FileSystemPort(Protocol):
+    """Structural contract every filesystem provider must satisfy."""
+
+    root: Path
+
+    def resolve(self, raw_path: Any) -> Path: ...
+    def read_bytes(self, raw_path: Any, *, max_bytes: int | None = None) -> tuple[bytes, int, bool]: ...
+    def list_dir(self, raw_path: Any) -> list[dict[str, Any]]: ...
+    def exists(self, raw_path: Any) -> bool: ...
+    def write_text(self, raw_path: Any, content: str) -> int: ...
 
 
 class FileSystem:
