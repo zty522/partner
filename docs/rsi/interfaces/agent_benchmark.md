@@ -50,6 +50,22 @@ max_chars: 12000
 - 与 `benchmark/rsi` 的 scorecard/gate 共用“通过率 + 回归 + 时延”的词汇；
 - 报告 JSON 是本地证据（含任务与路径），不提交到公开仓库。
 
+## 2026-12-10 全量结果
+
+8 题（t1/t2/t3/t4/t5/t6/t7/t8）首次全量对比，均为真实运行：
+
+| 系统 | 通过 | 总耗时 |
+|---|---|---|
+| partner | 8/8 | 734s |
+| dsh | 8/8 | 204s |
+| codex | 8/8 | 187s |
+| hermes | 8/8 | 126s |
+| openclaw | 8/8 | 423s |
+
+partner 快题（目录/配置/冲突/门禁/记忆/租约）22–44s，与 dsh/codex 同档；差距集中在
+t3 研究综合（305s）与 t5 证据缺失（261s）——两者都走完整项目流程。要缩短应做正式的
+研究 flow/并行，而不是按关键词或 flow 类型增加时延特例。
+
 ## 验收
 
 `tests/test_agent_benchmark_bridge.py`：报告发现、每系统最新 run、pass rate/回归/耗时聚合、

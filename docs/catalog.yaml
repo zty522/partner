@@ -251,7 +251,7 @@ documents:
   owner: partner
   schema_ref: ''
   max_chars: 12000
-  chars: 1484
+  chars: 1843
 - id: rsi_interface_capability_seams
   path: docs/rsi/interfaces/capability_seams.md
   title: 能力 seam（llm / fs / shell）与 cap.* 事件
