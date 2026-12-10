@@ -61,24 +61,63 @@ def expected_files() -> dict[str, str]:
     return expected
 
 
+def validate_definitions() -> list[str]:
+    """Validate committed JSON definitions (JSON is the single source of truth).
+
+    The Python builders are legacy authoring inputs; they no longer participate
+    in CI equality, otherwise a data-only flow change (including a governed
+    self-evolution flow candidate) could never pass CI.
+    """
+
+    import json as _json
+    import sys as _sys
+
+    _sys.path.insert(0, str(ROOT))
+    from partner.agent.spec_validate import validate as _validate
+    from partner.event_flows.loader import FlowDefinitionError, load_flow_definitions
+
+    problems: list[str] = []
+    try:
+        active, versions = load_flow_definitions()
+    except FlowDefinitionError as exc:
+        return [str(exc)]
+    schema = _json.loads((ROOT / "partner/spec/schemas/flow.schema.json").read_text(encoding="utf-8"))
+    index = _json.loads((OUT_DIR / INDEX_NAME).read_text(encoding="utf-8"))
+    listed = set(index.get("files") or [])
+    actual = {path.name for path in OUT_DIR.glob("*.json") if path.name != INDEX_NAME}
+    if listed != actual:
+        problems.append("index.json files list does not match definitions directory")
+    for name, version in (index.get("active") or {}).items():
+        if (str(name), str(version)) not in versions:
+            problems.append(f"active flow points at missing definition {name}@{version}")
+    for path in sorted(OUT_DIR.glob("*.json")):
+        if path.name == INDEX_NAME:
+            continue
+        try:
+            document = _json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            problems.append(f"{path.name}: unreadable JSON: {exc}")
+            continue
+        for problem in _validate(document, schema):
+            problems.append(f"{path.name}: {problem}")
+    return problems
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--check", action="store_true")
     args = ap.parse_args()
 
-    expected = expected_files()
     if args.check:
-        problems = [name for name, content in expected.items()
-                    if not (OUT_DIR / name).is_file()
-                    or (OUT_DIR / name).read_text(encoding="utf-8") != content]
-        extra = sorted({p.name for p in OUT_DIR.glob("*.json")} - set(expected)) if OUT_DIR.is_dir() else []
-        if problems or extra:
-            print("flow definitions out of date:", ", ".join(sorted(problems)[:10]),
-                  "| extra:", extra[:10])
+        problems = validate_definitions()
+        if problems:
+            print("flow definitions invalid:", "; ".join(problems[:10]))
             return 1
-        print(f"flow definitions up to date ({len(expected)} files)")
+        total = len([p for p in OUT_DIR.glob("*.json") if p.name != INDEX_NAME])
+        print(f"flow definitions valid ({total} files, JSON is authoritative)")
         return 0
 
+    expected = expected_files()
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     for name, content in expected.items():
         (OUT_DIR / name).write_text(content, encoding="utf-8", newline="\n")

@@ -26,40 +26,30 @@ def _definition_files() -> list[pathlib.Path]:
     return [p for p in sorted(DEFINITIONS_DIR.glob("*.json")) if p.name != INDEX_FILE]
 
 
-def test_active_flows_match_python_builders():
-    active, _ = load_flow_definitions()
-    builder = builder_registry()
-    assert set(active) == set(builder.names())
-    for name in builder.names():
-        loaded = active[name]
-        authored = builder.get(name)
-        assert (loaded.name, loaded.version) == (authored.name, authored.version)
-        assert loaded.description == authored.description
-        assert loaded.soft_orchestrated == authored.soft_orchestrated
-        assert loaded.nodes == authored.nodes
+def test_active_flows_load_from_committed_json_and_match_index():
+    active, versions = load_flow_definitions()
+    index = json.loads((DEFINITIONS_DIR / INDEX_FILE).read_text(encoding="utf-8"))
+    assert set(active) == set(index["active"])
+    for name, version in index["active"].items():
+        assert active[name].version == version
+        assert (name, version) in versions
 
 
-def test_all_versions_match_python_builders():
-    _, versions = load_flow_definitions()
-    builder = builder_registry()
-    assert set(versions) == set(builder._versions)
-    for key, definition in builder._versions.items():
-        assert versions[key] == definition
-
-
-def test_default_registry_is_data_driven_and_keeps_the_frozen_hash(monkeypatch):
+def test_default_registry_is_data_driven_and_keeps_versions(monkeypatch):
     monkeypatch.delenv("PARTNER_FLOWS_FROM_PYTHON", raising=False)
     data_registry = build_flow_registry("")
-    builder = builder_registry()
-    assert data_registry.names() == builder.names()
-    assert data_registry.version == builder.version
-    assert set(data_registry._versions) == set(builder._versions)
+    active, versions = load_flow_definitions()
+    assert data_registry.names() == sorted(active)
+    assert set(data_registry._versions) == set(versions)
 
 
 def test_python_builder_path_is_still_available(monkeypatch):
+    # Legacy authoring path: available for tooling, but no longer required to
+    # match the committed JSON (JSON is authoritative for the runtime/CI).
     monkeypatch.setenv("PARTNER_FLOWS_FROM_PYTHON", "1")
     registry = build_flow_registry("")
-    assert registry.version == builder_registry().version
+    assert registry.names()
+    assert registry.version
 
 
 def test_index_lists_every_definition_file():

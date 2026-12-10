@@ -1,0 +1,54 @@
+---
+id: rsi_evolution_flow_evolution
+title: 受控 flow 自进化（flow 候选 / 校验 / 应用 / 回滚）
+tier: L2
+authority: canonical
+updated_at: 2026-12-11
+owner: partner
+tags: [rsi, evolution, flow, governance, candidate, rollback]
+schema_ref: ""
+max_chars: 16000
+---
+
+# 受控 flow 自进化
+
+Event Flow 定义（`partner/event_flows/definitions/*.json`）是运行时权威数据。自进化可以在
+**受控候选**流程里提出/验证/应用新版本，而不是直接改运行时。
+
+## 治理变化（1.3.6）
+
+`tools/export_flow_definitions.py --check` 现在校验提交的 JSON（schema、index 一致性、
+依赖/环、可加载性），**不再要求 Python builder 与 JSON 相等**。builder 仅作为历史 authoring
+工具；这样纯数据的 flow 变更（含自进化候选）才能通过 CI。
+
+## 生命周期
+
+1. **propose**：候选包含 `artifact_type="flow"`、`flow_document`（完整新版本 JSON）、
+   `target_files`（definitions 文件 + index）。
+2. **validate**（`partner/event_flows/governed.py`）：
+   - schema 校验（`partner/spec/schemas/flow.schema.json`）；
+   - 已存在 flow 必须版本单调递增；
+   - node_id 唯一、依赖存在、无环、可达；
+   - 每个 `event_type` 已在 event catalog 注册；
+   - 必须包含 `delivery.send_text`/`send_pdf`，避免候选产出无用户交付。
+3. **stage**：在隔离目录写定义 + index 预览 + `receipt.json`（document sha256、base version、
+   touched files）。
+4. **compare**（deterministic）：候选校验通过 + 现有定义仍可加载 = improved/regression_passed；
+   证据为校验/隔离回执，无模型裁决。
+5. **apply**（显式生产应用）：写 JSON + index → 刷新 `scripts/frozen_contracts.json` →
+   git commit → 跑 flow check + benchmark fast；任一失败自动 revert。
+6. **rollback**：git revert 该提交，index/flow 定义回到应用前。
+
+## 日志与审计
+
+- 演化账本（hash-linked）：`flow/candidate_validated`、`flow/applied`、`flow/rolled_back`，
+  payload 含 flow name/version/base_version/sha256/applied/rolled_back/reason；
+- 候选注册（`execution_contract.kind=flow`）记录 flow_experiment、flow_sha256、validation_sha256；
+- 生产应用回执 `state/evolution/applied/<candidate>/apply.json` 记录 validation、frozen refresh、
+  benchmark preflight/candidate、flow check、applied_commit、rollback；
+- Job 侧仍按 `definition_version` pin flow；事件目录快照与 run log 保留。
+
+## 限制（下一步）
+
+当前 flow 候选的**行为**评测仍以“结构校验 + 回归 benchmark”为主，尚未把候选 flow 实际跑一遍
+任务；下一步应把固定 benchmark 子集接到候选 flow 的隔离运行（canary），再允许晋升。

@@ -1,9 +1,10 @@
 """Event Flow definitions: committed JSON is the single source of truth.
 
 The default runtime registry loads ``partner/event_flows/definitions/``; the
-Python builders are a legacy authoring input used only by the exporter and this
-module's drift gate.  `tools/export_flow_definitions.py --check` (also wired into
-scripts/ci.sh) fails when builders and committed JSON drift.
+Python builders are a legacy authoring input.  ``tools/export_flow_definitions.py
+--check`` (also wired into scripts/ci.sh) validates the committed JSON
+(schema/index/graph consistency), not builder equality, so a data-only flow
+change (including a governed self-evolution flow candidate) can pass CI.
 """
 from __future__ import annotations
 
@@ -29,10 +30,11 @@ def test_default_registry_loads_only_data_and_never_imports_builders():
     assert "BUILDERS_IMPORTED=False" in result.stdout, result.stdout
 
 
-def test_builders_and_committed_json_do_not_drift():
+def test_committed_flow_definitions_validate_as_data():
     result = subprocess.run([sys.executable, "tools/export_flow_definitions.py", "--check"],
                             cwd=str(ROOT), capture_output=True, text=True, timeout=180)
     assert result.returncode == 0, (result.stdout + result.stderr)[-3000:]
+    assert "JSON is authoritative" in result.stdout
 
 
 def test_committed_definitions_parse_as_data():

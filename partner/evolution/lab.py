@@ -107,7 +107,8 @@ def _candidate_from_args(*, reason: str, hypothesis: str, target_files: Iterable
                          improvement_focus: str, rollback: str, risk: str,
                          patch: str = "", reproducer_tests: Iterable[str] = (),
                          regression_tests: Iterable[str] = (),
-                         workflow_document: dict[str, Any] | None = None) -> dict[str, Any]:
+                         workflow_document: dict[str, Any] | None = None,
+                         flow_definition: dict[str, Any] | None = None) -> dict[str, Any]:
     files = [str(item) for item in (target_files or []) if str(item).strip()]
     tests = [str(item) for item in (reproducer_tests or []) if str(item).strip()]
     regression = [str(item) for item in (regression_tests or []) if str(item).strip()]
@@ -119,7 +120,25 @@ def _candidate_from_args(*, reason: str, hypothesis: str, target_files: Iterable
         "risk": str(risk or "isolated candidate, never promoted without a passing comparison")[:800],
         "reason": str(reason or "manual lab run")[:800],
     }
-    if isinstance(workflow_document, dict) and workflow_document:
+    if isinstance(flow_definition, dict) and flow_definition:
+        name = str(flow_definition.get("name") or "candidate_flow")[:80]
+        version = str(flow_definition.get("version") or "")[:20]
+        candidate.update({
+            "candidate_id": f"cand_flow_{uuid.uuid4().hex[:12]}",
+            "artifact_type": "flow",
+            "target_files": [f"partner/event_flows/definitions/{name}__{version}.json",
+                             "partner/event_flows/definitions/index.json"],
+            "change": f"flow candidate: {name}@{version}",
+            "flow_document": dict(flow_definition),
+            "reproducer_tests": [],
+            "regression_tests": [],
+            "success_criteria": [
+                "flow 文档通过 schema/依赖/事件注册/版本单调校验",
+                "benchmark 确定性门禁保持通过",
+                "flow 定义与 index 一致且可被默认 registry 加载",
+            ],
+        })
+    elif isinstance(workflow_document, dict) and workflow_document:
         name = str(workflow_document.get("name") or "candidate_workflow")[:60]
         candidate.update({
             "candidate_id": f"cand_wf_{uuid.uuid4().hex[:12]}",
@@ -158,6 +177,7 @@ def start_lab(workspace: str | Path, *, reason: str = "manual lab run",
               improvement_focus: str = "", rollback: str = "", risk: str = "",
               patch: str = "", patch_file: str = "",
               workflow_document: dict[str, Any] | None = None,
+              flow_definition: dict[str, Any] | None = None,
               reproducer_tests: Iterable[str] = (),
               regression_tests: Iterable[str] = (),
               business_delta: bool = False,
@@ -190,6 +210,7 @@ def start_lab(workspace: str | Path, *, reason: str = "manual lab run",
         patch=str(patch or ""), reproducer_tests=reproducer_tests,
         regression_tests=regression_tests,
         workflow_document=workflow_document,
+        flow_definition=flow_definition,
     )
     outcome_refs = [str(item) for item in (outcome_evidence or []) if str(item).strip()]
     refs = [str(item) for item in (evidence or []) if str(item).strip()] or latest_evidence(ws)

@@ -253,6 +253,67 @@ def candidate_isolate(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
                 value["candidate_registration_error"] = f"{type(exc).__name__}: {exc}"[:240]
         value.setdefault("status", "completed")
         return value
+    flow_document = candidate.get("flow_document")
+    if artifact_type == "flow" and isinstance(flow_document, dict) and flow_document:
+        from pathlib import Path as _Path
+
+        from partner.evolution.flow_candidate import (stage_flow_candidate,
+                                                      validate_flow_candidate)
+
+        repo_root = _Path(__file__).resolve().parents[3]
+        validation = validate_flow_candidate(repo_root, flow_document)
+        value["flow_validation"] = validation
+        if not validation.get("ok"):
+            value["isolation_error"] = "flow validation failed: " + "; ".join(
+                validation.get("problems") or [])[:500]
+        else:
+            stage = (_Path(_workspace(ctx)) / "state" / "event_runtime" / "isolated"
+                     / f"experiment_flow_{str(candidate.get('candidate_id') or 'cand')[:40]}")
+            try:
+                receipt = stage_flow_candidate(repo_root, flow_document, stage_dir=stage)
+                value["isolation"] = {
+                    "experiment_id": stage.name,
+                    "kind": "flow_candidate",
+                    "flow_sha256": validation.get("sha256", ""),
+                    "validation_sha256": __import__("hashlib").sha256(
+                        __import__("json").dumps(validation, ensure_ascii=False,
+                                                 sort_keys=True).encode("utf-8")).hexdigest(),
+                    "manifest_sha256": __import__("hashlib").sha256(
+                        __import__("json").dumps(receipt, ensure_ascii=False,
+                                                 sort_keys=True).encode("utf-8")).hexdigest(),
+                    "base_version": validation.get("base_version", ""),
+                    "files": [receipt.get("file", ""), receipt.get("index", "")],
+                    "stage_dir": str(stage),
+                    "production_effective": False,
+                }
+            except Exception as exc:  # noqa: BLE001 - isolation error is data
+                value["isolation_error"] = f"{type(exc).__name__}: {exc}"[:300]
+        if value.get("isolation"):
+            try:
+                value["candidate_registration"] = _register_isolated_candidate(
+                    ctx, params, candidate, value)
+            except Exception as exc:  # noqa: BLE001
+                value["candidate_registration_error"] = f"{type(exc).__name__}: {exc}"[:240]
+        if append_evolution_event is not None:
+            try:
+                append_evolution_event(
+                    _workspace(ctx),
+                    "flow/candidate_validated" if validation.get("ok") else "flow/candidate_staged",
+                    subject_id=str(candidate.get("candidate_id") or ""),
+                    project_id=str(params.get("project_id") or "agent_self_evolution"),
+                    payload={"flow_name": validation.get("name"),
+                             "flow_version": validation.get("version"),
+                             "base_version": validation.get("base_version"),
+                             "ok": bool(validation.get("ok")),
+                             "problems": list(validation.get("problems") or [])[:10],
+                             "flow_sha256": validation.get("sha256"),
+                             "stage_dir": str((value.get("isolation") or {}).get("stage_dir") or "")},
+                    idempotency_key=f"flow-candidate:{candidate.get('candidate_id')}:{validation.get('sha256')}",
+                )
+            except Exception:  # noqa: BLE001 - ledger is bookkeeping
+                pass
+        value.setdefault("status", "completed" if validation.get("ok") else "failed")
+        return value
     critic = _semantic(params, "critic")
     if critic.get("accepted") and candidate.get("unified_diff"):
         from partner.runtime.matched_execution import isolate
@@ -428,8 +489,11 @@ def _register_isolated_candidate(ctx: Any, params: dict[str, Any],
                                  isolate_value: dict[str, Any]) -> dict[str, Any]:
     """Dispatch registration by candidate artifact type."""
 
-    if str(candidate.get("artifact_type") or "") == "workflow":
+    artifact_type = str(candidate.get("artifact_type") or "")
+    if artifact_type == "workflow":
         return _register_workflow_candidate(ctx, params, candidate, isolate_value)
+    if artifact_type == "flow":
+        return _register_flow_candidate(ctx, params, candidate, isolate_value)
     return _register_code_patch_candidate(ctx, params, candidate, isolate_value)
 
 
@@ -485,6 +549,61 @@ def _register_workflow_candidate(ctx: Any, params: dict[str, Any],
             "allowed_instances": instances,
         },
         "rollback": str(candidate.get("rollback") or "discard the workflow candidate"),
+    })
+
+
+def _register_flow_candidate(ctx: Any, params: dict[str, Any],
+                             candidate: dict[str, Any],
+                             isolate_value: dict[str, Any]) -> dict[str, Any]:
+    """Register a validated, staged Event Flow candidate."""
+
+    from partner.governance.candidate_skills import register_candidate_skill
+
+    contract = params.get("intent_contract") if isinstance(params.get("intent_contract"), dict) else {}
+    isolation = isolate_value.get("isolation") if isinstance(isolate_value.get("isolation"), dict) else {}
+    experiment_id = str((isolate_value.get("experiment") or {}).get("experiment_id") or "")
+    flow_experiment = str(isolation.get("experiment_id") or "")
+    candidate_id = str(candidate.get("candidate_id") or "")
+    if not candidate_id or not experiment_id or not flow_experiment:
+        raise ValueError("candidate_id, experiment and flow experiment are required")
+    refs = [str(value) for value in (contract.get("evidence_refs") or []) if str(value)]
+    if not refs:
+        refs = [f"job:{getattr(ctx, 'job_id', '')}" if getattr(ctx, "job_id", "") else "job:unknown"]
+    target = [str(value) for value in (candidate.get("target_files") or []) if str(value)]
+    instances = [str(value) for value in (contract.get("allowed_instances") or []) if str(value)] or ["01"]
+    return register_candidate_skill(_workspace(ctx), {
+        "candidate_id": candidate_id,
+        "status": "candidate",
+        "artifact_type": "flow",
+        "title": f"事件流候选：{', '.join(target[:2])}"[:200],
+        "project_id": str(params.get("project_id") or "agent_self_evolution"),
+        "experiment_id": experiment_id,
+        "source_episode_ids": refs[:10],
+        "success_criteria": [str(value) for value in (candidate.get("success_criteria") or [])
+                             if str(value)] or ["flow validates and loads"],
+        "applicability": target[:3],
+        "intervention": str(candidate.get("change") or "")[:2000],
+        "baseline": {"flow_experiment": flow_experiment,
+                     "base_version": str(isolation.get("base_version") or ""),
+                     "flow_sha256": str(isolation.get("flow_sha256") or "")},
+        "execution_contract": {
+            "ready": False,
+            "kind": "flow",
+            "flow_experiment": flow_experiment,
+            "flow_sha256": str(isolation.get("flow_sha256") or ""),
+            "validation_sha256": str(isolation.get("validation_sha256") or ""),
+            "base_version": str(isolation.get("base_version") or ""),
+            "allowed_instances": instances,
+            "default_params": {},
+            "business_delta": bool(contract.get("business_delta")),
+        },
+        "evaluation_contract": {
+            "ready": True,
+            "kind": "flow_validation",
+            "flow_experiment": flow_experiment,
+            "allowed_instances": instances,
+        },
+        "rollback": str(candidate.get("rollback") or "remove the flow version and restore index.json"),
     })
 
 
@@ -581,8 +700,11 @@ def _execution_record(kind: str):
 
 def matched_compare(_ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
     isolate = _output(params, "isolate")
+    flow_validation = isolate.get("flow_validation")
     validation = isolate.get("workflow_validation")
-    if isinstance(validation, dict):
+    if isinstance(flow_validation, dict):
+        comparison = _compare_flow_candidate(_ctx, params, flow_validation, isolate)
+    elif isinstance(validation, dict):
         comparison = _compare_workflow_candidate(_ctx, params, validation, isolate)
     else:
         before = dict(params.get("baseline") or _semantic(params, "baseline") or {})
@@ -598,6 +720,61 @@ def matched_compare(_ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
     return {"ok": True, "status": "completed", "semantic_output": comparison,
             "evidence_refs": comparison["evidence_refs"],
             "summary": "隔离匹配比较：" + comparison["decision"], "production_effective": False}
+
+
+def _compare_flow_candidate(ctx: Any, params: dict[str, Any],
+                           validation: dict[str, Any],
+                           isolate: dict[str, Any]) -> dict[str, Any]:
+    """Deterministic comparison for a data-only Event Flow candidate.
+
+    baseline = committed flow definitions validate and the default registry
+    loads; candidate = the proposed version passes schema/graph/event checks.
+    The validation receipts are the machine evidence; no model verdict is used.
+    """
+
+    from pathlib import Path
+
+    from partner.kernel.ports import flow_definitions as _flow_definitions
+
+    workspace = Path(_workspace(ctx))
+    baseline_ok, baseline_problems = True, []
+    try:
+        active, _versions = _flow_definitions()
+        if not active:
+            baseline_ok = False
+            baseline_problems.append("no active flow definitions")
+    except Exception as exc:  # noqa: BLE001
+        baseline_ok = False
+        baseline_problems.append(f"{type(exc).__name__}: {exc}")
+    candidate_ok = bool(validation.get("ok"))
+    problems = list(validation.get("problems") or [])
+    improved = candidate_ok
+    regression_passed = baseline_ok
+    decision = ("promoted" if improved and regression_passed
+                else "rejected" if not candidate_ok
+                else "inconclusive")
+    isolation = isolate.get("isolation") if isinstance(isolate.get("isolation"), dict) else {}
+    evidence_refs = [str(isolation.get("stage_dir") or ""),
+                     str(isolation.get("document_path") or ""),
+                     str(isolation.get("manifest_path") or "")]
+    if not any(evidence_refs):
+        evidence_refs = [str(workspace / "state" / "event_runtime" / "isolated")]
+    evidence_refs = [row for row in evidence_refs if row]
+    return {
+        "decision": decision,
+        "improved": improved,
+        "regression_passed": regression_passed,
+        "candidate_valid": candidate_ok,
+        "baseline_ok": baseline_ok,
+        "problems": problems,
+        "baseline_problems": baseline_problems,
+        "evidence_refs": evidence_refs,
+        "metrics_before": {"flow_valid": 0 if not baseline_ok else 1},
+        "metrics_after": {"flow_valid": 1 if candidate_ok else 0},
+        "breakdown": {"workflow": {"ok": candidate_ok, "kind": "flow"}},
+        "summary": ("flow candidate validated" if candidate_ok
+                    else "flow candidate rejected: " + "; ".join(problems)[:300]),
+    }
 
 
 def _compare_workflow_candidate(ctx: Any, params: dict[str, Any],
@@ -690,10 +867,11 @@ def promotion_decide(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
         execution_contract = (registered or {}).get('execution_contract') or {}
         artifact_type = str((registered or {}).get('artifact_type') or "")
         isolation_experiment = str(execution_contract.get("isolation_experiment")
-                                   or execution_contract.get("workflow_experiment") or "")
+                                   or execution_contract.get("workflow_experiment")
+                                   or execution_contract.get("flow_experiment") or "")
         isolation_contract = bool(registered and execution_contract
                                   and isolation_experiment
-                                  and artifact_type in {"code_patch", "workflow"})
+                                  and artifact_type in {"code_patch", "workflow", "flow"})
         if not (registered and (contract_ready or isolation_contract)):
             requested = 'inconclusive'
             params = {**params, 'reason': (contract_reason or '') +
@@ -702,6 +880,7 @@ def promotion_decide(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
             criteria = dict(comparison.get("criteria_results") or {})
             criteria["execution_evidence"] = {
                 "kind": ("isolated_workflow" if artifact_type == "workflow"
+                         else "isolated_flow" if artifact_type == "flow"
                          else "isolated_code_patch"),
                 "experiment": isolation_experiment,
                 "manifest_sha256": (execution_contract.get("manifest_sha256")
@@ -884,9 +1063,34 @@ def promotion_decide(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
                             "production_effective": bool(apply_result.get("production_effective")),
                             "tests_ok": bool((apply_result.get("tests") or {}).get("ok")),
                             "business_status": (apply_result.get("business") or {}).get("status"),
+                            "artifact_type": str(candidate.get("artifact_type") or "code_patch"),
+                            "flow_name": str(((apply_result.get("flow") or {}).get("validation") or {}).get("name") or ""),
+                            "flow_version": str(((apply_result.get("flow") or {}).get("validation") or {}).get("version") or ""),
+                            "flow_sha256": str(((apply_result.get("flow") or {}).get("validation") or {}).get("sha256") or ""),
                             "reason": str(apply_result.get("reason") or "")[:500],
                         },
                     )
+                    if str(candidate.get("artifact_type") or "") == "flow":
+                        flow_validation = (apply_result.get("flow") or {}).get("validation") or {}
+                        append_evolution_event(
+                            _workspace(ctx),
+                            "flow/applied" if apply_result.get("applied") and not apply_result.get("rolled_back")
+                            else "flow/rolled_back",
+                            subject_id=str(candidate.get("candidate_id") or ""),
+                            project_id=str(params.get("project_id") or "agent_self_evolution"),
+                            payload={
+                                "candidate_id": candidate.get("candidate_id"),
+                                "flow_name": str(flow_validation.get("name") or ""),
+                                "flow_version": str(flow_validation.get("version") or ""),
+                                "base_version": str(flow_validation.get("base_version") or ""),
+                                "flow_sha256": str(flow_validation.get("sha256") or ""),
+                                "applied": bool(apply_result.get("applied")),
+                                "rolled_back": bool(apply_result.get("rolled_back")),
+                                "production_effective": bool(apply_result.get("production_effective")),
+                                "reason": str(apply_result.get("reason") or "")[:500],
+                            },
+                            idempotency_key=f"flow-apply:{candidate.get('candidate_id')}",
+                        )
                 except Exception:  # noqa: BLE001 - event ledger is bookkeeping
                     pass
             if not apply_result.get("applied"):
@@ -912,7 +1116,7 @@ def promotion_decide(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
     # governed registry (with the policy event as promotion decision id).  This
     # never applies the patch to production; production_effective stays False.
     if value.get("status") == "promoted" and registered and \
-            str(registered.get("artifact_type") or "") in {"code_patch", "workflow"}:
+            str(registered.get("artifact_type") or "") in {"code_patch", "workflow", "flow"}:
         try:
             policy_event_id = next(
                 (str(event.get("event_id") or "")

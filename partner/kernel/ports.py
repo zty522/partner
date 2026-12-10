@@ -218,6 +218,23 @@ def flow_registry(workspace: Any = None) -> Any:
     return _port("flows")["build_flow_registry"](workspace)
 
 
+def flow_candidate_validate(document: Any, *, repo_root: Any = None) -> Any:
+    return _port("flow_candidates")["validate"](repo_root=repo_root, document=document)
+
+
+def flow_candidate_stage(document: Any, *, repo_root: Any = None, stage_dir: Any = None) -> Any:
+    return _port("flow_candidates")["stage"](repo_root=repo_root, document=document,
+                                             stage_dir=stage_dir)
+
+
+def flow_candidate_files(document: Any, *, repo_root: Any = None) -> Any:
+    return _port("flow_candidates")["files"](repo_root=repo_root, document=document)
+
+
+def flow_definitions() -> Any:
+    return _port("flow_catalog")["definitions"]()
+
+
 def event_llm_call_model(ctx: Any, **kwargs: Any) -> Any:
     return _port("event_llm")["call_model"](ctx, **kwargs)
 
@@ -275,6 +292,10 @@ __all__ = [
     "flow_registry",
     "event_llm_call_model",
     "event_builtin_definitions",
+    "flow_candidate_files",
+    "flow_candidate_stage",
+    "flow_candidate_validate",
+    "flow_definitions",
     "event_orchestration_assess",
     "runtime_action_execute_inline",
     "runtime_cycle_enrich",
