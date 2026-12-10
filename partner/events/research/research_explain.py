@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from typing import Any
 import json
+import re
 from pathlib import Path
 
 from partner.event_fabric.catalog import EventDefinition
@@ -147,6 +148,14 @@ _REPORT_PROMPT = """你是 Partner 的“调研与改进建议报告”Event。�
 def report_pdf(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
     """Lightweight Chinese PDF for research/explain flows: concise, user-facing,
     built from the synthesize output + real retrieved sources."""
+    policy = str(params.get("report_policy")
+                 or (params.get("intent_contract") or {}).get("report_policy") or "")
+    request = str(params.get("request") or getattr(ctx, "request", "") or "")
+    if policy == "none" and not re.search(r"(?i)pdf|报告", request):
+        return {"ok": True, "status": "skipped",
+                "semantic_output": {"skipped": True,
+                                    "reason": "report_policy=none and user did not ask for a PDF"},
+                "summary": "未请求 PDF，跳过报告生成"}
     flow_outputs = params.get("flow_outputs") if isinstance(
         params.get("flow_outputs"), dict) else {}
     synth = _semantic(flow_outputs, "synthesize") or _pick(flow_outputs, "synthesize")
@@ -200,8 +209,11 @@ def synthesize(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
     # receipt metadata.  This is what lets it explain "这个项目在做什么" instead
     # of "确认文件存在".  Notes recall is trimmed so the source body gets the
     # token budget.
-    source_body = _source_body_text(research, total_limit=18000,
-                                    per_source_local=8000, per_source_remote=2500)
+    _fast = str((params.get("intent_contract") or {}).get("flow_hint") or "") == "research_explain"
+    source_body = _source_body_text(research,
+                                    total_limit=8000 if _fast else 18000,
+                                    per_source_local=4000 if _fast else 8000,
+                                    per_source_remote=1500 if _fast else 2500)
     prompt = _PROMPT.format(
         request=request,
         recall=json.dumps(recall, ensure_ascii=False)[:5000],

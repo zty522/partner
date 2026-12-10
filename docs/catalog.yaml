@@ -328,7 +328,7 @@ documents:
   owner: partner
   schema_ref: ''
   max_chars: 14000
-  chars: 1515
+  chars: 2023
 - id: rsi_interface_tool_pipeline
   path: docs/rsi/interfaces/tool_pipeline.md
   title: 工具执行流水线（关卡、审批、结果冻结）
