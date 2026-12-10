@@ -26,6 +26,8 @@ from partner.kernel import ports, storage
 logger = logging.getLogger("partner.boot.composer")
 
 _INSTALLED = False
+#: Declarative composition runtime when config/composition.json exists.
+_COMPOSITION: Any = None
 #: Environment override for the declarative provider-patch file.
 OVERRIDES_ENV = "PARTNER_COMPOSER_OVERRIDES"
 #: Optional repo-level patch layer (declarative composition).
@@ -303,9 +305,35 @@ def install(force: bool = False) -> None:
     providers = _providers()
     _apply_declarative_overrides(providers)
     storage.bind_defaults(providers.pop("_storage"))
+    _apply_composition(providers)
     for name, value in providers.items():
         ports.bind(name, value)
     _INSTALLED = True
+
+
+def _apply_composition(providers: dict[str, Any]) -> None:
+    """Start the optional declarative composition and merge its provides."""
+
+    global _COMPOSITION
+    try:
+        from partner.boot.composition import Composition
+
+        composition = Composition.default()
+        if composition is None:
+            return
+        composition.start()
+        bound = composition.bind_into(providers)
+        _COMPOSITION = composition
+        logger.info("declarative composition started: rows=%s bound=%s",
+                    len(composition.rows), bound)
+    except Exception:  # noqa: BLE001 - declarative layer must not break boot
+        logger.warning("declarative composition skipped", exc_info=True)
+
+
+def composition_runtime() -> Any:
+    """Return the started Composition, if a profile was configured."""
+
+    return _COMPOSITION
 
 
 def overrides_report() -> dict[str, Any]:
