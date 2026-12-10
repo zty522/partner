@@ -42,8 +42,16 @@ flow 生产应用（`apply_flow_candidate`）在写任何文件前：
 5. 通过后才写 JSON+index、刷新 frozen contracts、commit，并继续 benchmark fast + flow check；
    任一失败自动 revert。
 
+## 场景与多 attempt
+
+- 场景按 flow 分组：`scenarios_for_flow()` 返回全部匹配场景，apply 门禁要求全部通过；
+- 场景支持 `files`/`files_content`（文件可位于 workspace 任意子目录）与 `forbidden_files`
+  （防止伪造交付物）；
+- `attempts>1`：每侧运行多次，取“先 ok、再最快”的一次，降低模型波动误判；
+- held-out 场景 `research_brief_missing` 校验缺少证据时必须诚实 blocked、不得伪造 report.md。
+
 ## 已知限制
 
-- 单次 canary 受模型/网络波动影响；下一步需多 attempt/中位数与更细的质量断言；
-- 场景只覆盖 research_brief（其他 flow 加场景后才能应用候选）；
-- canary 使用真实模型/端点，不进 GitHub CI，只作为本地/自进化门禁。
+- canary 使用真实模型/端点，不进 GitHub CI，只作为本地/自进化门禁；
+- 场景仍以 research_brief 为主，其他 flow 需先补场景才能应用候选；
+- 稳定性依赖多 attempt，成本较高；下一步做中位数/置信区间与更细质量断言。
