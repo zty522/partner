@@ -1,5 +1,25 @@
 # Changelog
 
+## [1.3.5] - 2026-12-10 (research_brief flow)
+
+### Added
+
+- `research_brief` flow (10 nodes): understand → inspect → research → plan →
+  execute → verify → compose → critic → send → delivery_verify.  It is selected
+  for research requests scoped to evidence already in the workspace (named
+  existing paths such as `papers/` / `external/`, no external/latest/web/arXiv
+  wording), so a research deliverable no longer traverses project settlement /
+  evolution / promotion machinery.
+- `project.action_execute` honours a node-level `inline_execute` parameter so
+  bounded flows execute synchronously and `verify` sees a real receipt.
+- tests: flow registration/shape, local-evidence routing helper, `start_work`
+  pins `workstream_type=research_brief` for local-evidence research.
+
+Measured on agent_benchmark (same tasks, same wrapper): full 8-task total
+377s -> 302s; t3 paper reading 116s -> 70s; t5 honest failure ~66-81s (passes
+with file contract, honest blocked, citation gate; variance is model/tool path,
+not flow selection).
+
 ## [1.3.4] - 2026-12-10 (Research-turn latency: scope, planning, note promotion)
 
 ### Changed

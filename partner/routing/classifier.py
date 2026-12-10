@@ -100,6 +100,58 @@ def _local_file_targets(text: str) -> list[str]:
     return sorted(set(LOCAL_FILE_RE.findall(str(text or ""))))
 
 
+LOCAL_PATH_TOKEN_RE = re.compile(
+    r"(?<![A-Za-z0-9_.-])((?:[A-Za-z0-9_.-]+/)+|(?:[A-Za-z0-9_.-]+\.(?:md|markdown|txt|pdf|json|jsonl|csv|py|rst)))"
+)
+EXTERNAL_INTENT_RE = re.compile(
+    r"(?i)(https?://|arxiv|github|gitlab|最新|网上|在线|联网|检索|搜一下|查资料|找资料|调研|survey|literature)"
+)
+NO_EXTERNAL_RE = re.compile(
+    r"(?i)(不要|无需|不需要|禁止|别|不用).{0,16}(外部|网络|网上|在线)?(检索|调研|文献|论文|arxiv|搜索)"
+)
+
+
+def local_evidence_paths(text: str, root: str | Path) -> list[str]:
+    """Existing workspace paths explicitly named in the message.
+
+    Used for routing only: a research request that points at local evidence
+    (``papers/``, ``external/``, ``config/app.yaml``) should not be sent through
+    the project execution loop's settlement/evolution machinery.
+    """
+
+    base = Path(str(root)).expanduser()
+    found: list[str] = []
+    seen: set[str] = set()
+    for match in LOCAL_PATH_TOKEN_RE.finditer(str(text or "")):
+        token = match.group(1).strip().rstrip("/")
+        if not token or token in seen:
+            continue
+        seen.add(token)
+        candidate = (base / token).resolve()
+        try:
+            candidate.relative_to(base.resolve())
+        except ValueError:
+            continue
+        if candidate.exists():
+            found.append(token)
+    return found
+
+
+def local_evidence_research(text: str, root: str | Path) -> bool:
+    """True for a research-intent request scoped to existing local evidence.
+
+    External/latest/web wording disables the local scope; a negated
+    "不要外部检索" does not count as external intent.
+    """
+
+    raw = str(text or "")
+    if not raw or not local_evidence_paths(raw, root):
+        return False
+    if _hits(raw, _words(load_rules(), "research_words")) == []:
+        return False
+    return not (EXTERNAL_INTENT_RE.search(raw) and not NO_EXTERNAL_RE.search(raw))
+
+
 def classify_request(text: str, *, recent_messages: Iterable[Any] = (),
                      rules: Mapping[str, Any] | None = None) -> TurnDecision:
     """Classify one message into mode + execution profile.
@@ -208,5 +260,5 @@ __all__ = [
     "DEEP", "DIRECT_ANSWER", "MODES", "PROFILES", "PROJECT_ITERATION", "QUICK",
     "RULES_PATH", "TurnDecision", "classify_request", "intent_contract_of",
     "is_quick", "load_rules", "needs_external_retrieval", "profile_of",
-    "quick_enabled_flag",
+    "quick_enabled_flag", "local_evidence_paths", "local_evidence_research",
 ]

@@ -56,16 +56,15 @@ max_chars: 12000
 
 | 系统 | 通过 | 总耗时 |
 |---|---|---|
-| partner | 8/8 | 377s |
+| partner | 8/8 | 302s |
 | dsh | 8/8 | 204s |
 | codex | 8/8 | 187s |
 | hermes | 8/8 | 126s |
 | openclaw | 8/8 | 423s |
 
-partner 快题（目录/配置/冲突/门禁/记忆/租约）22–61s，与 dsh/codex 同档；t3 研究综合
-116s、t5 证据缺失 69s（已从 305s/261s 降下来，原因是本地证据范围、单轮确定性规划、
-研究轮跳过项目笔记晋升）。要再缩短应做正式的 research_brief flow，而不是按关键词或
-flow 类型增加时延特例。
+partner 快题（目录/配置/冲突/门禁/记忆/租约）19–31s，与 dsh/codex 同档；t3 研究综合
+70s、t5 证据缺失约 66–81s（已从 305s/261s 降下来：本地证据范围、单轮确定性规划、
+research_brief flow）。剩余时间集中在 execute/verify/compose/critic 真实模型调用。
 
 ## 验收
 

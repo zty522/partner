@@ -1266,6 +1266,14 @@ class PartnerApplicationService:
             intent_contract['execution_constraints']['evolution_cycle'] = False
             flow_name = 'learning_improvement_cycle'
             dispatch_target = dispatch_target or 'partner_learning_improvement'
+        elif str(intent_contract.get('workstream_type') or '') == 'research_brief':
+            # Bounded research brief over local evidence: retrieve/read the
+            # named sources, execute the file contract, verify, compose, deliver.
+            # No settlement/evolution/promotion machinery.
+            intent_contract.setdefault('execution_constraints', {})
+            intent_contract['execution_constraints']['evolution_cycle'] = False
+            flow_name = 'research_brief'
+            dispatch_target = dispatch_target or 'project_iteration'
         elif re.search(
                 r'调研|文献|论文|最新进展|代表性论文|综述|盘点|前沿|进展',
                 clean or '') and not re.search(
