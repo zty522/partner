@@ -13,6 +13,7 @@ default registry can be built without importing any flow-builder module.
 from __future__ import annotations
 
 import json
+import os
 import pathlib
 from typing import Any
 
@@ -21,6 +22,15 @@ from partner.event_fabric.flows import EventFlowDefinition, definition_from_dict
 SCHEMA_VERSION = 1
 INDEX_FILE = "index.json"
 DEFINITIONS_DIR = pathlib.Path(__file__).resolve().parent / "definitions"
+
+
+def definitions_dir() -> pathlib.Path:
+    """Active definitions directory (PARTNER_FLOWS_DIR overrides for canary runs)."""
+
+    override = str(os.environ.get("PARTNER_FLOWS_DIR") or "").strip()
+    if override:
+        return pathlib.Path(override).expanduser().resolve()
+    return DEFINITIONS_DIR
 
 
 class FlowDefinitionError(ValueError):
@@ -41,7 +51,7 @@ def load_flow_definitions(
     directory: str | pathlib.Path | None = None,
 ) -> tuple[dict[str, EventFlowDefinition], dict[tuple[str, str], EventFlowDefinition]]:
     """Return ``(active, versions)`` loaded from the definitions directory."""
-    root = pathlib.Path(directory) if directory else DEFINITIONS_DIR
+    root = pathlib.Path(directory) if directory else definitions_dir()
     if not root.is_dir():
         raise FlowDefinitionError(f"flow definitions directory not found: {root}")
     index = _load_json(root / INDEX_FILE)

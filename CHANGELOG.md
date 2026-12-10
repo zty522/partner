@@ -1,5 +1,33 @@
 # Changelog
 
+## [1.3.7] - 2026-12-11 (Flow canary: behavioural gate for flow candidates)
+
+### Added
+
+- `PARTNER_FLOWS_DIR` loader override so a candidate flow version can be
+  activated in an isolated definitions directory without touching the repo.
+- `partner/evolution/flow_canary.py` + repo-local scenario
+  `benchmark/flow_canary/scenarios/research_brief_papers`:
+  * installs the candidate definitions tree into a temp directory;
+  * starts a temporary partner web+executor with the scenario workspace/config;
+  * submits the scenario prompt via `/api/turn`, waits for terminal, checks
+    expected files and message substrings;
+  * runs baseline (current definitions) and candidate, writes a canary receipt
+    with status/seconds/missing evidence and a promoted/rejected/inconclusive
+    decision.
+- flow production apply now runs this behavioural canary before writing anything;
+  a failed/slower candidate is rejected and never committed.  Flow candidates
+  without a scenario are rejected rather than applied blind.
+- `tools/flow_canary.py` CLI (installs composer; canary lives in evolution and
+  does not import the boot layer).
+- fixed negated external-retrieval detection to accept “不做外部检索”, which the
+  canary scenario exposed; routing now selects research_brief correctly.
+
+Real canary run (baseline research_brief vs version-bumped candidate) verified
+the end-to-end path; candidate run was slower and its message was a gap report,
+so the canary correctly rejected it.  Canary stability/multi-attempt handling is
+the next step.
+
 ## [1.3.6] - 2026-12-11 (Governed flow evolution)
 
 ### Added

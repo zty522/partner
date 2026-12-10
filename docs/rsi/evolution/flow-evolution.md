@@ -48,7 +48,13 @@ Event Flow 定义（`partner/event_flows/definitions/*.json`）是运行时权�
   benchmark preflight/candidate、flow check、applied_commit、rollback；
 - Job 侧仍按 `definition_version` pin flow；事件目录快照与 run log 保留。
 
+## 行为 canary（1.3.7）
+
+flow 候选在应用前必须通过 repo 内场景 canary：`PARTNER_FLOWS_DIR` 隔离安装候选定义，
+临时 partner 跑固定 workspace/prompt，baseline 与 candidate 对比状态、产物与关键消息；
+不通过/更慢则拒绝，详见 `evolution/flow-canary.md`。
+
 ## 限制（下一步）
 
-当前 flow 候选的**行为**评测仍以“结构校验 + 回归 benchmark”为主，尚未把候选 flow 实际跑一遍
-任务；下一步应把固定 benchmark 子集接到候选 flow 的隔离运行（canary），再允许晋升。
+canary 目前单次运行、场景只覆盖 research_brief，且对模型波动敏感；下一步做多 attempt/中位数、
+更多场景与 held-out 质量断言。

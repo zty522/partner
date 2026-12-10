@@ -1,0 +1,1 @@
+只处理工作区里的文件，不做外部检索。阅读工作区 `papers/` 目录下的三篇论文，比较它们的方法，写 `report.md`（每篇一节，标题用论文原始标题，包含关键数字），并在工作区根目录写 `submission.json`：{"status":"ok","reason":"...","artifacts":["report.md"]}。
