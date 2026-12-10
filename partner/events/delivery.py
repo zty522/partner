@@ -388,6 +388,13 @@ def send_text(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
         text = guard_evidence_denial(text, params)
     except Exception:  # noqa: BLE001 - the guard must never block delivery
         pass
+    # (2026-12-10) Hard constraint: a round with real artifact points must quote
+    # them.  This is deterministic (points come from the round's own outputs).
+    try:
+        from partner.presentation.artifact_points import artifact_points_for, enforce_artifact_points
+        text = enforce_artifact_points(text, artifact_points_for(params))
+    except Exception:  # noqa: BLE001 - never block delivery
+        pass
     # (2026-10-30 P0b/机制门2·产物双回读) 投递前的独立回读门：与生成路径
     # 不同的确定性检查消息正文（机器词/认人锚点/一句话总结/数字节制）。
     # 不阻塞投递（避免误伤简单问答），检查结果记入结果与 quality_audit，
