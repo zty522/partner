@@ -873,6 +873,19 @@ def promotion_decide(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
             if not apply_result.get("applied"):
                 value["status"] = "inconclusive"
                 value["reason"] = "晋升已记录，但生产应用未完成：" + str(apply_result.get("reason") or "")[:300]
+            elif intent_contract.get("auto_business_outcome", True):
+                # The apply handler runs inside the executor Job, so a real
+                # post-apply user turn must be collected by a detached process
+                # after this Job is terminal (it restarts the services first).
+                try:
+                    from partner.evolution.outcome_collector import (
+                        DEFAULT_MESSAGE, schedule_business_outcome)
+                    value["business_outcome_collection"] = schedule_business_outcome(
+                        _workspace(ctx), str(candidate.get("candidate_id") or ""),
+                        job_id=str(getattr(ctx, "job_id", "") or ""),
+                        message=str(intent_contract.get("business_message") or DEFAULT_MESSAGE))
+                except Exception as exc:  # noqa: BLE001 - collection is best effort
+                    value["business_outcome_collection_error"] = f"{type(exc).__name__}: {exc}"[:240]
         except Exception as exc:  # noqa: BLE001 - apply failure is data, not a crash
             value["production_apply_error"] = f"{type(exc).__name__}: {exc}"[:300]
             value["status"] = "inconclusive"
