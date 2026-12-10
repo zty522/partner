@@ -192,6 +192,22 @@ def eval_task_runner() -> Any:
     return _port("eval_task")["run"]
 
 
+def node_step_executor() -> Any:
+    """Return the task-graph node step executor (P2b, bound by the composition root).
+
+    The runtime (kernel layer) must not import the orchestration capability, so
+    graph-node execution is reached through this port.
+    """
+
+    return _port("node_step_executor")["run"]
+
+
+def graph_run_recorder() -> Any:
+    """Return the scheduler-dispatched workflow run recorder (P3b port)."""
+
+    return _port("graph_run_recorder")["record"]
+
+
 def flow_registry(workspace: Any = None) -> Any:
     return _port("flows")["build_flow_registry"](workspace)
 

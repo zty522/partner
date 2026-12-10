@@ -159,6 +159,7 @@ class EventWorker:
         self.root_job_id = str(root_job_id or "")
         self.instance_workspace = self.root / "instances" / self.instance_id
         config = _agent_config(self.root, self.instance_workspace)
+        self.agent_model = str(config.get("model") or "")
         # Lazy imports keep the kernel import graph acyclic: adapters are a
         # capability provider and event_flows is a data/flow layer above this
         # runtime.  Both are resolved at worker start, never at module import.
@@ -276,8 +277,13 @@ class EventWorker:
     def _claim_scheduled_job(self) -> JobRecord | None:
         """Claim one ready task-graph task and load the Job it mirrors."""
         scheduler = self._task_scheduler()
-        lease = scheduler.claim_next(root_only=True)
+        lease = scheduler.claim_next()
         if lease is None:
+            return None
+        if lease.task_id != lease.root_job_id:
+            # (P2b/P3b, 2026-12-10) A non-root node of a scheduler-dispatched
+            # graph is executed here, not as a whole Job.
+            self._execute_graph_node(lease)
             return None
         job = self._load_job(self.jobs_dir / f"{lease.root_job_id}.json")
         if job is None:
@@ -313,6 +319,72 @@ class EventWorker:
             except Exception:  # noqa: BLE001
                 logger.debug("job save skipped for %s", job.job_id, exc_info=True)
         return job
+
+    def _execute_graph_node(self, lease: Any) -> None:
+        """Execute one claimed non-root graph node and complete its task (P2b)."""
+        scheduler = self._task_scheduler()
+        bridge = self._task_graph_bridge()
+        graph = bridge.store.load_task_graph(lease.root_job_id)
+        if graph is None:
+            try:
+                scheduler.complete(lease, status="failed",
+                                   error=f"graph missing for {lease.root_job_id}")
+            except Exception:  # noqa: BLE001
+                logger.debug("node completion failed for %s", lease.root_job_id, exc_info=True)
+            return
+        try:
+            task = graph.get(lease.task_id)
+        except Exception:  # noqa: BLE001 - task vanished
+            try:
+                scheduler.complete(lease, status="failed", error="task missing")
+            except Exception:  # noqa: BLE001
+                pass
+            return
+        from partner.kernel.ports import graph_run_recorder, node_step_executor
+        from partner.kernel.tasks import TaskEvidence
+
+        run_scheduled_step = node_step_executor()
+        record_scheduled_run = graph_run_recorder()
+
+        stop = threading.Event()
+
+        def heartbeat() -> None:
+            while not stop.wait(10):
+                try:
+                    if not scheduler.renew(lease):
+                        self._lease_lost = True
+                        return
+                except Exception:  # noqa: BLE001
+                    self._lease_lost = True
+                    return
+
+        thread = threading.Thread(target=heartbeat, daemon=True, name="partner-node-lease")
+        thread.start()
+        try:
+            status, output, evidence, error = run_scheduled_step(
+                self.root, task, model=self.agent_model)
+        except Exception as exc:  # noqa: BLE001 - a node failure is data
+            status, output, evidence, error = (
+                "failed", {}, {}, f"{type(exc).__name__}: {exc}")
+        finally:
+            stop.set()
+            thread.join(timeout=5)
+        if status not in {"succeeded", "failed", "skipped", "cancelled"}:
+            status, error = "failed", f"node executor returned invalid status {status!r}"
+        try:
+            scheduler.complete(
+                lease, status=status, output=output,
+                evidence=TaskEvidence(notes=json.dumps(evidence or {}, ensure_ascii=False)[:2000]),
+                error=error or "",
+            )
+        except Exception:  # noqa: BLE001 - lease already lost is fine
+            logger.debug("node completion failed for %s", lease.task_id, exc_info=True)
+        try:
+            fresh = bridge.store.load_task_graph(lease.root_job_id)
+            if fresh is not None and fresh.is_complete():
+                record_scheduled_run(self.root, lease.root_job_id)
+        except Exception:  # noqa: BLE001 - run record is bookkeeping
+            logger.debug("scheduled run record skipped for %s", lease.root_job_id, exc_info=True)
 
     def _finish_scheduled_job(self, job: JobRecord) -> None:
         """Finish the claimed task-graph task with the Job's terminal status."""

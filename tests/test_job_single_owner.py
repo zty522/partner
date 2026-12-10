@@ -42,11 +42,12 @@ class _FakeScheduler:
         self.released: list = []
         self.completed: list = []
 
-    def claim_next(self, *, root_only: bool = False):
+    def claim_next(self, *, root_only: bool = False, dispatch: str = "any"):
         from partner.orchestration.scheduler import TaskLease
 
         self.root_only = root_only
-        return TaskLease(root_job_id="job_1", graph_id="", task_id="task_1",
+        self.dispatch = dispatch
+        return TaskLease(root_job_id="job_1", graph_id="", task_id="job_1",
                          worker_id="w1", lease_seconds=120.0)
 
     def release(self, lease):
