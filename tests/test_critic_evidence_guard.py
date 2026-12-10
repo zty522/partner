@@ -98,3 +98,22 @@ def test_critic_uses_evidence_derived_message_when_it_keeps_denying(monkeypatch,
     assert result.get("format_degraded") is True
     assert "三条要点" in result["message"]
     assert "无法确认" not in result["message"]
+
+
+def test_guard_replaces_wholesale_evidence_denial():
+    text = "本次无法确认现有语料是否足以覆盖 coding agent 主题，暂不能可靠综述。"
+    guarded = module.guard_evidence_denial(text, _params())
+    assert "无法确认" not in guarded
+    assert "三条要点" in guarded
+
+
+def test_guard_keeps_partial_caution_and_plain_text():
+    # A single cautious claim is allowed while the round has other evidence.
+    partial = "三条要点已给出，但其中一条的样本量证据不足，无法确认其显著性。"
+    assert module.guard_evidence_denial(partial, _params()) == partial
+    # No execution evidence -> never invents a message.
+    assert module.guard_evidence_denial(
+        "无法确认现有语料是否足够。", {"flow_outputs": {}}) == "无法确认现有语料是否足够。"
+    # Already substantive text is untouched.
+    plain = "三条要点已整理，相关产物见附件。"
+    assert module.guard_evidence_denial(plain, _params()) == plain

@@ -340,51 +340,18 @@ class EventWorker:
             except Exception:  # noqa: BLE001
                 pass
             return
-        from partner.kernel.ports import graph_run_recorder, node_step_executor
-        from partner.kernel.tasks import TaskEvidence
+        from partner.runtime.graph_node import execute_claimed_node
 
-        run_scheduled_step = node_step_executor()
-        record_scheduled_run = graph_run_recorder()
+        result = execute_claimed_node(
+            workspace=self.root, scheduler=scheduler, bridge=bridge,
+            lease=lease, task=task, model=self.agent_model,
+            on_lease_lost=self._mark_node_lease_lost,
+        )
+        if result.get("lease_lost"):
+            self._lease_lost = True
 
-        stop = threading.Event()
-
-        def heartbeat() -> None:
-            while not stop.wait(10):
-                try:
-                    if not scheduler.renew(lease):
-                        self._lease_lost = True
-                        return
-                except Exception:  # noqa: BLE001
-                    self._lease_lost = True
-                    return
-
-        thread = threading.Thread(target=heartbeat, daemon=True, name="partner-node-lease")
-        thread.start()
-        try:
-            status, output, evidence, error = run_scheduled_step(
-                self.root, task, model=self.agent_model)
-        except Exception as exc:  # noqa: BLE001 - a node failure is data
-            status, output, evidence, error = (
-                "failed", {}, {}, f"{type(exc).__name__}: {exc}")
-        finally:
-            stop.set()
-            thread.join(timeout=5)
-        if status not in {"succeeded", "failed", "skipped", "cancelled"}:
-            status, error = "failed", f"node executor returned invalid status {status!r}"
-        try:
-            scheduler.complete(
-                lease, status=status, output=output,
-                evidence=TaskEvidence(notes=json.dumps(evidence or {}, ensure_ascii=False)[:2000]),
-                error=error or "",
-            )
-        except Exception:  # noqa: BLE001 - lease already lost is fine
-            logger.debug("node completion failed for %s", lease.task_id, exc_info=True)
-        try:
-            fresh = bridge.store.load_task_graph(lease.root_job_id)
-            if fresh is not None and fresh.is_complete():
-                record_scheduled_run(self.root, lease.root_job_id)
-        except Exception:  # noqa: BLE001 - run record is bookkeeping
-            logger.debug("scheduled run record skipped for %s", lease.root_job_id, exc_info=True)
+    def _mark_node_lease_lost(self) -> None:
+        self._lease_lost = True
 
     def _finish_scheduled_job(self, job: JobRecord) -> None:
         """Finish the claimed task-graph task with the Job's terminal status."""

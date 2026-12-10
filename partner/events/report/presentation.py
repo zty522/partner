@@ -535,6 +535,7 @@ def _fallback_result_message(ctx: Any, outputs: dict) -> str:
 from partner.presentation.critic_guard import (  # noqa: F401 - re-exported
     critic_downgrade_rejected as _critic_downgrade_rejected,
     evidence_derived_message as _evidence_derived_message,
+    guard_evidence_denial,
     has_execution_evidence as _has_execution_evidence,
 )
 
