@@ -1,0 +1,22 @@
+{
+  "name": "node_dispatch",
+  "version": "1.0.0",
+  "kind": "capability",
+  "summary": "任务图节点派发能力组件：说明哪些图节点可被 worker 认领、执行走哪些 kernel 端口。",
+  "api_version": 1,
+  "entrypoint": "component.py:build",
+  "docs": "README.md",
+  "provides": {
+    "node_dispatch": "scheduler@1"
+  },
+  "requires": {},
+  "emits": [],
+  "tags": [
+    "task",
+    "dispatch",
+    "worker",
+    "capability"
+  ],
+  "owner": "partner",
+  "enabled": true
+}
