@@ -157,7 +157,7 @@ documents:
   owner: partner
   schema_ref: ''
   max_chars: 40000
-  chars: 1853
+  chars: 2589
 - id: rsi_candidate_lifecycle
   path: docs/rsi/evolution/candidate-lifecycle.md
   title: 候选生命周期
@@ -382,7 +382,7 @@ documents:
   owner: partner
   schema_ref: ''
   max_chars: 14000
-  chars: 2023
+  chars: 1676
 - id: rsi_interface_tool_pipeline
   path: docs/rsi/interfaces/tool_pipeline.md
   title: 工具执行流水线（关卡、审批、结果冻结）
@@ -462,7 +462,7 @@ documents:
   owner: partner
   schema_ref: ''
   max_chars: 16000
-  chars: 1978
+  chars: 2026
 - id: rsi_reference_index
   path: docs/reference/README.md
   title: 生成参考目录

@@ -1,21 +1,21 @@
 {
   "schema_version": 1,
-  "updated_at": "2026-12-10T10:12:11+00:00",
+  "updated_at": "2026-12-10T11:45:04+00:00",
   "entries": [
     {
       "id": "kn_research_fast_flow",
-      "title": "RSI 经验：研究请求优先 9 节点快路径",
+      "title": "RSI 经验：研究时延不能靠流程特例换取",
       "tags": [
         "rsi",
         "research",
         "latency",
-        "fast-flow",
+        "lesson",
         "flow"
       ],
-      "source": "docs/rsi/interfaces/research_quality.md#研究快路径（g5-时延修复）",
-      "evaluation": "同题 e2e 2026-12-10：132.6s、4 个来源链接；tests/test_research_fast_path.py",
-      "version": 1,
-      "updated_at": "2026-12-10T10:12:11+00:00",
+      "source": "docs/rsi/interfaces/research_quality.md#关于时延",
+      "evaluation": "评审反馈 2026-12-10；移除 flow_hint 特例后全量 CI 与 e2e 复核",
+      "version": 2,
+      "updated_at": "2026-12-10T11:45:04+00:00",
       "path": "docs/rsi/knowledge/kn_research_fast_flow.md"
     }
   ]

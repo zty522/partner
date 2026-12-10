@@ -79,3 +79,82 @@ def test_source_must_be_https_directory(tmp_path):
         learner.learn(_source(url="ftp://example.com/x"))
     with pytest.raises(LearningError):
         learner.learn(_source(local_path=str(tmp_path / "missing")))
+
+
+def _tarball(files: dict[str, bytes]) -> bytes:
+    import io
+    import tarfile
+
+    buffer = io.BytesIO()
+    with tarfile.open(fileobj=buffer, mode="w:gz") as archive:
+        for name, data in files.items():
+            info = tarfile.TarInfo(name="repo-main/" + name)
+            info.size = len(data)
+            info.mode = 0o644
+            archive.addfile(info, io.BytesIO(data))
+    return buffer.getvalue()
+
+
+def test_fetch_github_source_downloads_and_extracts(tmp_path, monkeypatch):
+    from partner.research.external_learning import fetch_github_source
+
+    archive = _tarball({
+        "LICENSE": b"MIT License\nPermission is hereby granted, free of charge.\n",
+        "README.md": b"# Pattern\n\n## Contract\n\nA capability contract should expose a protocol.\n",
+        "src/a.py": b'"""doc."""\n\ndef f():\n    """A pattern should keep facts append-only."""\n',
+    })
+    calls = []
+
+    def download(url, timeout=30, max_bytes=40_000_000):
+        calls.append(url)
+        return archive
+
+    fetched = fetch_github_source("https://github.com/example/repo", ref="main",
+                                  download=download)
+    assert calls and calls[0].startswith("https://codeload.github.com/example/repo/tar.gz/main")
+    root = Path(fetched["root"])
+    assert (root / "LICENSE").is_file() and (root / "README.md").is_file()
+    assert (root / "src/a.py").is_file()
+    assert len(fetched["tarball_sha256"]) == 64
+    import shutil
+
+    shutil.rmtree(root, ignore_errors=True)
+
+
+def test_fetch_rejects_unsafe_archive_and_bad_url(tmp_path):
+    import io
+    import tarfile
+
+    from partner.research.external_learning import (LearningNetworkError,
+                                                    fetch_github_source)
+
+    buffer = io.BytesIO()
+    with tarfile.open(fileobj=buffer, mode="w:gz") as archive:
+        info = tarfile.TarInfo(name="../escape.txt")
+        data = b"x"
+        info.size = len(data)
+        archive.addfile(info, io.BytesIO(data))
+    with pytest.raises(LearningNetworkError):
+        fetch_github_source("https://github.com/example/repo",
+                            download=lambda *a, **k: buffer.getvalue())
+    with pytest.raises(LearningNetworkError):
+        fetch_github_source("https://gitlab.com/example/repo",
+                            download=lambda *a, **k: b"")
+
+
+def test_learn_from_url_end_to_end_with_injected_download(tmp_path):
+    archive = _tarball({
+        "LICENSE": b"MIT License\nPermission is hereby granted, free of charge.\n",
+        "README.md": b"# Guide\n\n## Reusable pattern\n\nEvery capability interface must expose a "
+                     b"structural protocol; consumers depend on the contract.\n",
+    })
+    learner = ExternalLearner(tmp_path)
+    result = learner.learn_from_url("https://github.com/example/guide", ref="main",
+                                    download=lambda *a, **k: archive)
+    assert result["ok"] is True
+    assert result["fetched"]["network"] is True
+    assert result["fetched"]["commit"] in {"", "main"} or len(result["fetched"]["commit"]) == 40
+    assert result["evidence"]["license"] == "MIT"
+    assert result["candidates"]
+    index = json.loads((tmp_path / "state/active_learning/index.json").read_text())
+    assert result["fetched"] in index["sources"]

@@ -1210,14 +1210,12 @@ def source_retrieve(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
                 query_texts = [max(en_phrases, key=len)]
             else:
                 query_texts = [request[:1200]]
-    _research_fast = str((params.get('intent_contract') or {}).get('flow_hint') or '') == 'research_explain'
-    if query_texts and len(query_texts) < (6 if not _research_fast else 4) and not params.get('user_sources'):
+    if query_texts and len(query_texts) < 6 and not params.get('user_sources'):
         # Deterministic fan-out: add risk/audit/benchmark angles so a single
         # narrow query cannot starve the synthesis table of independent sources.
-        # The research fast flow caps the fan-out to keep latency bounded.
         query_texts = expand_queries(
             str(params.get('request') or getattr(ctx, 'request', '') or ''),
-            query_texts, max_queries=5 if _research_fast else 8)
+            query_texts, max_queries=8)
     sources: list[dict[str, str]] = []
     # user_sources: URLs the user explicitly asked us to read, injected into
     # run_context by the intake router.  They are mandatory work, so they are
@@ -1690,10 +1688,8 @@ def source_retrieve(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
             # sources x five segments, ~60s per LLM call).  Cap it by default and
             # skip it when retrieval already used the wall-clock budget.
             _dr_sources = max(1, int(os.environ.get('PARTNER_DEEP_READ_MAX_SOURCES', '1')))
-            _dr_segments = max(1, int(os.environ.get('PARTNER_DEEP_READ_MAX_SEGMENTS',
-                                                    '1' if _research_fast else '2')))
-            _dr_budget = float(os.environ.get('PARTNER_DEEP_READ_BUDGET_SECONDS',
-                                              '20' if _research_fast else '180'))
+            _dr_segments = max(1, int(os.environ.get('PARTNER_DEEP_READ_MAX_SEGMENTS', '2')))
+            _dr_budget = float(os.environ.get('PARTNER_DEEP_READ_BUDGET_SECONDS', '180'))
             if _time.monotonic() - _t0 > _dr_budget:
                 deep_read = {}
                 failures.append({'url': 'deep_read',

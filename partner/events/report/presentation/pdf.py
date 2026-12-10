@@ -35,12 +35,6 @@ from partner.presentation.outbound_dedupe import (  # noqa: E402,F401 - re-expor
 def pdf_render(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
     _started = _time.monotonic()
     upstream = params.get("upstream") if isinstance(params.get("upstream"), dict) else {}
-    report_hint = upstream.get("report_pdf") if isinstance(upstream.get("report_pdf"), dict) else {}
-    if (report_hint.get("semantic_output") or {}).get("skipped"):
-        return {"ok": True, "status": "skipped",
-                "semantic_output": {"skipped": True,
-                                    "reason": "upstream report_pdf skipped (no PDF requested)"},
-                "summary": "未请求 PDF，跳过渲染"}
     review = upstream.get("claims") or {}
     if review and not review.get("ok"):
         return {"ok":False, "status":"failed", "error":"unsupported report claims; rendering refused"}

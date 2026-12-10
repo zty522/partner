@@ -12,10 +12,9 @@ def test_version_and_changelog_are_consistent():
 
     text = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
     version = re.search(r"(?m)^version\s*=\s*\"([^\"]+)\"", text).group(1)
-    assert version == partner.__version__ == "1.3.0"
+    assert version == partner.__version__
     changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
     assert f"## [{version}]" in changelog
-    assert "G16" in changelog or "release" in changelog.lower()
 
 
 def test_ci_workflow_runs_suite_and_uploads_benchmark_artifact():

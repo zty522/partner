@@ -604,13 +604,6 @@ def send_pdf(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
     prior = params.get("previous") if isinstance(params.get("previous"), dict) else {}
     upstream = params.get("upstream") if isinstance(params.get("upstream"), dict) else {}
     outputs = params.get('flow_outputs') if isinstance(params.get('flow_outputs'), dict) else {}
-    _render_hint = upstream.get("render") if isinstance(upstream.get("render"), dict) else {}
-    _render_sem = _render_hint.get("semantic_output") if isinstance(_render_hint.get("semantic_output"), dict) else {}
-    _render_sem = _render_sem or (((outputs.get("render") or {}).get("semantic_output") or {})
-                                  if isinstance(outputs.get("render"), dict) else {})
-    if isinstance(_render_sem, dict) and _render_sem.get("skipped"):
-        return {'ok': True, 'status': 'skipped', 'skipped': True,
-                'delivered': False, 'summary': '未请求 PDF，跳过 PDF 交付'}
     # PDF_REPORT 链：send 的直接 previous 可能是 quality（无 path），PDF 路径
     # 必须从上游 render 节点取。软编排可能重排 send 的依赖（upstream 缺 render），
     # 所以全候选扫描：params 显式字段 → prior → upstream 全部节点 → flow_outputs

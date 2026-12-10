@@ -1,5 +1,26 @@
 # Changelog
 
+## [1.3.1] - 2026-12-10 (Cleanups after review)
+
+### Changed
+
+- Removed the G5 research latency special case: research requests no longer select
+  `research_explain` through a keyword-based `flow_hint`, and handlers no longer carry
+  `research_explain`-only fast branches (deterministic input eligibility, reduced query
+  fan-out, reduced deep-read budget, PDF skipping, smaller synth body).  Task-type flow
+  routing remains the only flow-selection mechanism.
+- Removed the stale Windows desktop release workflow (`.github/workflows/main.yml`): the
+  desktop shells it built no longer exist in the product.
+- `scripts/release_check.py` version parsing no longer requires Python 3.11+ (`tomllib`).
+
+### Added
+
+- Active Learning can fetch public GitHub repositories over the network:
+  `python -m partner.research.external_learning --workspace <ws> --fetch-url <repo>`
+  (codeload tarball + commit API, optional `GITHUB_TOKEN`), with archive safety limits
+  and the same license/security/evidence gates; evidence records url/commit/license/
+  tarball sha256.  Verified against a public repository.
+
 ## [1.3.0] - 2026-12-10 (RSI interfaces, evolution loop and release engineering)
 
 ### Added

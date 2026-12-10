@@ -404,7 +404,7 @@ partner 的 `scripts/ci.sh` 是 compileall + pytest + flow drift + architecture�
 |---|---|
 | ⑧ 声明式组合缺 bundle/dump-config/patch CLI | G6 profiles/bundles/markers、`python -m partner.boot.dump_config`、`--patch` overlay、isolate-safe boot |
 | 生产应用/outcome 只有候选测试与通用 turn | G7 benchmark preflight+candidate 门禁、失败自动 revert、benchmark scorecard 写回 apply 回执 |
-| deep 气泡要点来自逐源笔记、无跨源综合/引用 | G5 claims table + 引用/模板门禁 + 9 节点研究快路径（e2e ≤3min） |
+| deep 气泡要点来自逐源笔记、无跨源综合/引用 | G5 claims table + 引用/模板门禁（与 flow 无关，任何 flow 无特例） |
 | event flow “JSON 单一真相”与 builder drift gate 矛盾 | G1 改为 JSON 权威 + schema/语义校验，builder 只做历史快照（CI drift check 针对 JSON 快照） |
 | 宿主协议只有网页内部 API | G10 token 鉴权 Host API + SDK |
 | docs/benchmark 只在本地、无 CI artifact | G1/G9 公开 docs/rsi 与 benchmark、生成目录/校验、G16 CI workflow 上传 benchmark artifact |
