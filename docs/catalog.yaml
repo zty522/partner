@@ -302,19 +302,21 @@ documents:
   chars: 747
 - id: rsi_interface_host_api
   path: docs/rsi/interfaces/host_api.md
-  title: Host API v1（宿主协议）
+  title: 本地 Host API 与 Python SDK
   tier: L2
   authority: canonical
   tags:
   - rsi
-  - host-api
+  - host
+  - api
   - sdk
-  - protocol
+  - integration
+  - interfaces
   updated_at: '2026-12-10'
   owner: partner
   schema_ref: ''
-  max_chars: 40000
-  chars: 546
+  max_chars: 16000
+  chars: 2163
 - id: rsi_interface_kernel
   path: docs/rsi/interfaces/kernel_ports.md
   title: Kernel Port 契约（生成视图）

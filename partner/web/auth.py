@@ -163,6 +163,10 @@ def install_auth(app: Any) -> None:
             # Exception: /login carries an operator token via Authorization.
             if request.path == "/login":
                 return None
+            # Host API clients authenticate with a bearer host token, not a
+            # browser session/CSRF pair; its routes enforce their own token.
+            if request.path.startswith("/api/host/"):
+                return None
             abort(403, description="missing or invalid CSRF token")
 
     @app.get("/login")
