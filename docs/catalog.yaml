@@ -173,6 +173,23 @@ documents:
   schema_ref: ''
   max_chars: 40000
   chars: 778
+- id: rsi_evolution_daemon
+  path: docs/rsi/evolution/daemon.md
+  title: 后台自主进化运行时（daemon / lease / quiet gate）
+  tier: L2
+  authority: canonical
+  tags:
+  - rsi
+  - evolution
+  - daemon
+  - autonomy
+  - lease
+  - checkpoint
+  updated_at: '2026-12-10'
+  owner: partner
+  schema_ref: ''
+  max_chars: 16000
+  chars: 2290
 - id: rsi_gates
   path: docs/rsi/evolution/gates.md
   title: 晋升门禁清单
