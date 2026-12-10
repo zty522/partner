@@ -208,6 +208,12 @@ def graph_run_recorder() -> Any:
     return _port("graph_run_recorder")["record"]
 
 
+def workflow_runner() -> Any:
+    """Return the workflow document runner (capability layer, bound at boot)."""
+
+    return _port("workflow_runner")["run_document"]
+
+
 def flow_registry(workspace: Any = None) -> Any:
     return _port("flows")["build_flow_registry"](workspace)
 

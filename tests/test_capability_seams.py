@@ -228,10 +228,12 @@ def test_builtin_tools_share_injected_seams(tmp_path: Path) -> None:
         "fs_list",
         "shell_exec",
         "http_get",
+        "workflow_list",
     ]
     assert all(tool.fs is fs for tool in tools[:4])
     assert tools[3].shell is shell
     assert isinstance(tools[4], HttpGetTool)
+    assert tools[5].descriptor.name == "workflow_list"
 
 
 def test_tool_errors_keep_stable_codes_for_seam_failures(tmp_path: Path) -> None:

@@ -175,7 +175,7 @@ def _run_agent_turn(session: SessionLog, workspace: Path, provider: str,
     """Build all three seams (LLM, tools, session) and run one synchronous turn."""
     llm = build_provider(workspace, str(provider or ""))
     registry = ToolRegistry()
-    registry.register_many(builtin_tools(workspace))
+    registry.register_many(builtin_tools(workspace, allow_workflow_run=True))
     pipeline = ToolPipeline(
         registry,
         session_log=session,
