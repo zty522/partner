@@ -184,35 +184,12 @@ def apply_promoted_candidate(
 
 
 def _finish(receipt: Dict[str, Any], receipt_dir: Path) -> Dict[str, Any]:
+    # The apply/outcome_recorded Event is appended by the caller (self-evolution
+    # Event layer), keeping capability (evolution) free of product (governance)
+    # imports so the package graph stays acyclic.
     receipt["finished_at"] = _now()
     _write_json(receipt_dir / "apply.json", receipt)
-    try:
-        _append_event(receipt)
-    except Exception:  # noqa: BLE001 - event ledger is bookkeeping
-        pass
     return receipt
-
-
-def _append_event(receipt: Dict[str, Any]) -> None:
-    workspace = receipt.get("_workspace")
-    if not workspace:
-        return
-    from partner.governance.evolution_events import append_evolution_event
-
-    append_evolution_event(
-        workspace,
-        "apply/outcome_recorded",
-        subject_id=str(receipt.get("candidate_id") or ""),
-        payload={
-            "candidate_id": receipt.get("candidate_id"),
-            "applied": bool(receipt.get("applied")),
-            "rolled_back": bool(receipt.get("rolled_back")),
-            "production_effective": bool(receipt.get("production_effective")),
-            "tests_ok": bool((receipt.get("tests") or {}).get("ok")),
-            "business_status": (receipt.get("business") or {}).get("status"),
-            "reason": str(receipt.get("reason") or "")[:500],
-        },
-    )
 
 
 __all__ = ["APPLIED_REL", "apply_promoted_candidate", "repo_root_from_workspace"]
