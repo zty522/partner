@@ -24,6 +24,7 @@ from partner.routing.classifier import (
     is_quick,
     load_rules,
     needs_external_retrieval,
+    research_fast_request,
     profile_of,
     quick_enabled_flag,
 )

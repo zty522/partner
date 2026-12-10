@@ -228,7 +228,7 @@ def table_from_outputs(flow_outputs: Any) -> Dict[str, Any] | None:
 
     if not isinstance(flow_outputs, dict):
         return None
-    for node_id in ("research_synthesize", "synthesize", "source_retrieve"):
+    for node_id in ("research_synthesize", "synthesize", "source_retrieve", "research"):
         node = flow_outputs.get(node_id)
         if not isinstance(node, dict):
             continue
