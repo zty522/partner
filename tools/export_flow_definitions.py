@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """Export every registered Event Flow definition to JSON (Phase 4).
 
-The Python builders stay in the tree as the authoring source during the
-migration; this script materialises their output into
-``partner/event_flows/definitions/`` so flows become reviewable, versionable
-data (and the default registry loads that data instead).
+Single source of truth (2026-12-10): the committed JSON under
+``partner/event_flows/definitions/`` is authoritative; runtime only loads it.
+The Python builders are now a **legacy authoring input** kept only for this
+exporter and the historical parity test.  ``--check`` fails when builders and
+committed JSON drift, so the only supported way to change a flow is to edit the
+JSON (self-evolution can do that as data, not code).
 
 Usage (on the server, from the repository root):
     python tools/export_flow_definitions.py [--check]
