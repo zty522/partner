@@ -37,6 +37,7 @@ from partner.kernel.tasks import (
 )
 from partner.kernel.ports import eval_task_runner
 from partner.orchestration.subagent import SubagentRunner
+from partner.orchestration.task_store import TaskStoreError
 
 WORKFLOW_API_VERSION = 1
 DEFAULT_WORKFLOW_DIR = "workflows"
@@ -240,31 +241,76 @@ def list_workflows(directory: Union[str, Path]) -> List[Workflow]:
 # ---------------------------------------------------------------------------
 
 
+def run_scheduled_step(workspace: Union[str, Path], task: TaskRecord,
+                       *, model: str = "") -> Tuple[str, Dict[str, Any], Dict[str, Any], str]:
+    """Execute one task-graph step (P2b/P3b shared by inline and dispatched runs)."""
+
+    kind = str(task.kind)
+    if kind == "eval":
+        return eval_task_runner()(Path(workspace), dict(task.input or {}))
+    if kind in ("agent_turn", "subagent"):
+        prompt = str((task.input or {}).get("prompt") or "").strip()
+        if not prompt:
+            return ("failed", {}, {}, "prompt is required")
+        try:
+            result = SubagentRunner(Path(workspace), model=model).run(
+                prompt, title=str(task.title or "")
+            )
+        except Exception as exc:  # noqa: BLE001 - per-step failure is data
+            return ("failed", {}, {}, f"{type(exc).__name__}: {exc}")
+        status = "succeeded" if result["status"] == "done" else "failed"
+        output = {"status": result["status"], "text": result["text"]}
+        evidence = {"session_id": result["session_id"], "steps": result["steps"]}
+        error = "" if status == "succeeded" else str(result["error"] or result["status"])
+        return (status, output, evidence, error)
+    return ("failed", {}, {}, f"unsupported step kind: {kind}")
+
+
 def _default_step_runner(workspace: Path, *, model: str = "") -> StepRunner:
     """Execute supported step kinds with read-only subagents and the eval gate."""
 
     def run_step(task: TaskRecord) -> Tuple[str, Dict[str, Any], Dict[str, Any], str]:
-        kind = str(task.kind)
-        if kind == "eval":
-            return eval_task_runner()(workspace, dict(task.input or {}))
-        if kind in ("agent_turn", "subagent"):
-            prompt = str((task.input or {}).get("prompt") or "").strip()
-            if not prompt:
-                return ("failed", {}, {}, "prompt is required")
-            try:
-                result = SubagentRunner(workspace, model=model).run(
-                    prompt, title=str(task.title or "")
-                )
-            except Exception as exc:  # noqa: BLE001 - per-step failure is data
-                return ("failed", {}, {}, f"{type(exc).__name__}: {exc}")
-            status = "succeeded" if result["status"] == "done" else "failed"
-            output = {"status": result["status"], "text": result["text"]}
-            evidence = {"session_id": result["session_id"], "steps": result["steps"]}
-            error = "" if status == "succeeded" else str(result["error"] or result["status"])
-            return (status, output, evidence, error)
-        return ("failed", {}, {}, f"unsupported step kind: {kind}")
+        return run_scheduled_step(workspace, task, model=model)
 
     return run_step
+
+
+def record_scheduled_run(workspace: Union[str, Path], run_id: str) -> Optional[Dict[str, Any]]:
+    """Persist the final run record after a scheduler-dispatched workflow finishes."""
+
+    try:
+        from partner.orchestration.task_store import JsonTaskStore
+
+        store = JsonTaskStore(workspace)
+        graph = store.load_task_graph(run_id)
+        if graph is None:
+            return None
+        name = str((graph.metadata or {}).get("workflow") or "")
+        doc_path = Path(workspace) / DEFAULT_WORKFLOW_DIR / f"{name}.json"
+        try:
+            workflow = load_workflow(doc_path) if name else None
+        except WorkflowError:
+            workflow = None
+        record = {
+            "run_id": run_id,
+            "workflow": workflow.to_dict() if workflow else {"name": name},
+            "graph": graph.to_dict(),
+            "status": graph.rollup_status(),
+            "steps": {
+                task_id: {"kind": task.kind, "status": task.status,
+                          "error": task.error, "output": dict(task.output or {})}
+                for task_id, task in graph.tasks.items()
+            },
+            "created_at": graph.created_at,
+            "dispatched": True,
+        }
+        path = Path(workspace) / DEFAULT_RUNS_DIR / f"{run_id}.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(record, ensure_ascii=False, indent=2) + "\n",
+                        encoding="utf-8")
+        return record
+    except (OSError, ValueError, TaskStoreError) as exc:  # noqa: BLE001 - best effort
+        return {"error": str(exc)[:200]}
 
 
 class WorkflowRunner:
@@ -287,17 +333,29 @@ class WorkflowRunner:
         )
         self.max_steps = max(1, int(max_steps))
 
-    def run(self, workflow: Workflow) -> Dict[str, Any]:
+    def run(self, workflow: Workflow, *, dispatch: str = "inline") -> Dict[str, Any]:
+        """Compile + run a workflow.
+
+        ``dispatch="inline"`` runs the steps synchronously here (default).
+        ``dispatch="scheduler"`` persists the graph as ``execution=scheduled`` and
+        returns immediately; the Job worker claims and executes the steps through
+        the same scheduler/executor path as any other task node (P2b).
+        """
         run_id = f"wf_{uuid4().hex[:12]}"
         graph = workflow.to_graph(root_job_id=run_id)
         # (P3, 2026-12-09) Workflow runs are real task graphs too: persist them
         # under state/tasks so the console's task-graph view and self-evolution
-        # can read every eval/subagent step.  ``execution=inline`` marks the graph
-        # as owned by this synchronous runner, so the Job worker never claims its
-        # step nodes.
+        # can read every eval/subagent step.
+        mode = "scheduled" if str(dispatch) == "scheduler" else "inline"
         graph.metadata.update({"kind": "workflow", "workflow": workflow.name,
-                               "execution": "inline"})
+                               "execution": mode,
+                               "model": self.model})
         self._save_graph(graph)
+        if mode == "scheduled":
+            record = self._record_from_graph(run_id, workflow, graph)
+            record["status"] = "queued"
+            self._persist(record)
+            return record
         executed = 0
         while not graph.is_complete():
             if executed >= self.max_steps:
@@ -343,7 +401,14 @@ class WorkflowRunner:
             self._save_graph(graph)
             executed += 1
 
-        record = {
+        record = self._record_from_graph(run_id, workflow, graph)
+        self._persist(record)
+        self._save_graph(graph)
+        return record
+
+    @staticmethod
+    def _record_from_graph(run_id: str, workflow: Workflow, graph: TaskGraph) -> Dict[str, Any]:
+        return {
             "run_id": run_id,
             "workflow": workflow.to_dict(),
             "graph": graph.to_dict(),
@@ -359,9 +424,6 @@ class WorkflowRunner:
             },
             "created_at": graph.created_at,
         }
-        self._persist(record)
-        self._save_graph(graph)
-        return record
 
     def _save_graph(self, graph: TaskGraph) -> None:
         """Best-effort durable projection of the workflow run into the task store."""
@@ -395,4 +457,6 @@ __all__ = [
     "WorkflowStep",
     "list_workflows",
     "load_workflow",
+    "record_scheduled_run",
+    "run_scheduled_step",
 ]

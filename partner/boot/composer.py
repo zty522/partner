@@ -60,6 +60,22 @@ def _run_eval_task(*args: Any, **kwargs: Any) -> Any:
     return run_eval_task(*args, **kwargs)
 
 
+def _run_node_step(*args: Any, **kwargs: Any) -> Any:
+    """Lazy wrapper: orchestration capability behind the kernel port (P2b)."""
+
+    from partner.orchestration.workflow import run_scheduled_step
+
+    return run_scheduled_step(*args, **kwargs)
+
+
+def _record_graph_run(*args: Any, **kwargs: Any) -> Any:
+    """Lazy wrapper: scheduler-dispatched workflow run recorder (P3b)."""
+
+    from partner.orchestration.workflow import record_scheduled_run
+
+    return record_scheduled_run(*args, **kwargs)
+
+
 def _build_task_scheduler(
     workspace: Any, *, worker_id: str = "", lease_seconds: float = 120.0
 ) -> Any:
@@ -183,6 +199,8 @@ def _providers() -> "dict[str, Any]":
         "optional_adapters": _optional_adapters(),
         "benchmark": {"evaluate_run": _benchmark_acceptance},
         "eval_task": {"run": _run_eval_task},
+        "node_step_executor": {"run": _run_node_step},
+        "graph_run_recorder": {"record": _record_graph_run},
         "_storage": dict(kernel_bridge.PROVIDERS),
     }
 

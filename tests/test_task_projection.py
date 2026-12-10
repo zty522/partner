@@ -157,3 +157,12 @@ def test_bridge_repairs_terminal_job_graph(tmp_path):
     assert bridge.repair_terminal_job(terminal) is False
     # A still-running Job is left alone.
     assert bridge.repair_terminal_job(dict(vars(_job("job_stale", status="running")))) is False
+
+
+def test_isolated_evaluator_accepts_existing_test_trees():
+    from partner.runtime.matched_execution import test_path_allowed
+
+    assert test_path_allowed("tests/test_message_closing_summary.py")
+    assert test_path_allowed("benchmark/candidates/test_x.py::test_case")
+    assert not test_path_allowed("partner/quality/dod.py")
+    assert not test_path_allowed("docs/test_x.py")

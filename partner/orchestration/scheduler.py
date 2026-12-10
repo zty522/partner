@@ -94,16 +94,24 @@ class TaskScheduler:
         return graph
 
     # -- claiming --------------------------------------------------------
-    def claim_next(self, *, limit: int = 50, root_only: bool = False) -> Optional[TaskLease]:
+    def claim_next(self, *, limit: int = 50, root_only: bool = False,
+                   dispatch: str = "any") -> Optional[TaskLease]:
         """Claim the highest-priority ready task.
 
-        ``root_only=True`` is the worker dispatch mode: a Job's mirror task is
-        the root task (``task_id == root_job_id``); flow/plan projection nodes in
-        the same graph are read-only mirrors and must never be claimed as work.
+        ``dispatch="any"`` (default) keeps the generic scheduler semantics used by
+        workflow runners and tests: any ready task may be claimed.
+
+        ``dispatch="job"`` is the Job worker's dispatch mode: a Job's mirror task
+        is the root task (``task_id == root_job_id``); projection nodes are
+        read-only mirrors and non-root work is only claimable for graphs that
+        opted into scheduler execution (``metadata.execution == "scheduled"``).
         """
         ready = self.store.list_ready_tasks(limit=limit)
         for task in ready:
             if root_only and task.task_id != task.root_job_id:
+                continue
+            if (dispatch == "job" and task.task_id != task.root_job_id
+                    and not self._node_dispatch_allowed(task)):
                 continue
             claimed = self.store.claim_task(
                 task.root_job_id,
@@ -122,6 +130,21 @@ class TaskScheduler:
                 task=claimed,
             )
         return None
+
+    def _node_dispatch_allowed(self, task: Any) -> bool:
+        """Non-root nodes are dispatched only for graphs that opted in.
+
+        Workflow/eval DAGs compiled with ``dispatch="scheduler"`` set
+        ``execution=scheduled``; inline runs and Job projection nodes stay
+        read-only (their Job/Flow owns execution).
+        """
+        try:
+            graph = self.store.load_task_graph(task.root_job_id)
+        except Exception:  # noqa: BLE001 - unreadable graph means not dispatchable
+            return False
+        if graph is None:
+            return False
+        return str((graph.metadata or {}).get("execution") or "") == "scheduled"
 
     # -- releasing -------------------------------------------------------
     def release(self, lease: TaskLease) -> bool:
