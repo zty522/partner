@@ -1,0 +1,18 @@
+[
+  {
+    "text": "一句话总结：三条要点已整理。",
+    "expected": true
+  },
+  {
+    "text": "总结一下，先做 A 再做 B。",
+    "expected": false
+  },
+  {
+    "text": "工作已完成。",
+    "expected": false
+  },
+  {
+    "text": "【结算】完成。",
+    "expected": true
+  }
+]

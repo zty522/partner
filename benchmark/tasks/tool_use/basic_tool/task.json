@@ -1,0 +1,8 @@
+{
+  "id": "tool_use/basic_tool",
+  "kind": "python_probe",
+  "entry": "probe.py:run",
+  "fast": true,
+  "timeout_seconds": 10,
+  "description": "\u6d88\u606f DoD summary_found \u7684\u786e\u5b9a\u6027\u884c\u4e3a\uff08\u5de5\u5177/\u8d28\u91cf\u56de\u5f52\u4fdd\u62a4\uff09"
+}

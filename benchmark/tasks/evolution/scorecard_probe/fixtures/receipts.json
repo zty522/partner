@@ -1,0 +1,23 @@
+[
+  {
+    "task_id": "evolution/ok_a",
+    "ok": true,
+    "score": 1.0,
+    "seconds": 0.1,
+    "details": {}
+  },
+  {
+    "task_id": "evolution/ok_b",
+    "ok": true,
+    "score": 0.8,
+    "seconds": 0.2,
+    "details": {}
+  },
+  {
+    "task_id": "evolution/broken",
+    "ok": false,
+    "score": 0.0,
+    "seconds": 0.1,
+    "details": {}
+  }
+]

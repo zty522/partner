@@ -1,0 +1,41 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "id",
+    "kind",
+    "entry",
+    "fast",
+    "timeout_seconds",
+    "description"
+  ],
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_/.-]{2,80}$"
+    },
+    "kind": {
+      "type": "string",
+      "enum": [
+        "python_probe"
+      ]
+    },
+    "entry": {
+      "type": "string",
+      "pattern": "^probe\\.py:[a-z_][a-z0-9_]*$"
+    },
+    "fast": {
+      "type": "boolean"
+    },
+    "timeout_seconds": {
+      "type": "number",
+      "minimum": 1,
+      "maximum": 120
+    },
+    "description": {
+      "type": "string",
+      "minLength": 8,
+      "maxLength": 240
+    }
+  }
+}

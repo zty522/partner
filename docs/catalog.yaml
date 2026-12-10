@@ -1,0 +1,339 @@
+version: 1
+updated_at: '2026-12-10'
+authority_order:
+- canonical
+- current
+- reference
+- historical
+tiers:
+  L1: RSI invariants and interfaces
+  L2: RSI protocols, evolution, evidence
+  L3: generated reference
+  L4: historical/archived (never loaded by default)
+documents:
+- id: rsi_docs_index
+  path: docs/README.md
+  title: partner RSI 文档入口
+  tier: L1
+  authority: canonical
+  tags:
+  - rsi
+  - docs
+  - index
+  updated_at: '2026-12-10'
+  owner: partner
+  schema_ref: ''
+  max_chars: 40000
+  chars: 1016
+- id: rsi_autonomy
+  path: docs/rsi/autonomy.md
+  title: 后台自主进化：触发、静默、预算与恢复
+  tier: L1
+  authority: canonical
+  tags:
+  - rsi
+  - autonomy
+  - daemon
+  - quiescence
+  - budget
+  updated_at: '2026-12-10'
+  owner: partner
+  schema_ref: ''
+  max_chars: 40000
+  chars: 974
+- id: rsi_charter
+  path: docs/rsi/charter.md
+  title: RSI 宪章：partner 的自进化定义与不变量
+  tier: L1
+  authority: canonical
+  tags:
+  - rsi
+  - governance
+  - promotion
+  - invariants
+  updated_at: '2026-12-10'
+  owner: partner
+  schema_ref: ''
+  max_chars: 40000
+  chars: 918
+- id: rsi_usage
+  path: docs/rsi/usage.md
+  title: 使用档案：记录、脱敏、保留期与 RSI 读取
+  tier: L1
+  authority: canonical
+  tags:
+  - rsi
+  - usage
+  - conversation
+  - privacy
+  - read-api
+  updated_at: '2026-12-10'
+  owner: partner
+  schema_ref: ''
+  max_chars: 40000
+  chars: 781
+- id: adr_0115_public
+  path: docs/rsi/adr/0115-task-graph-node-dispatch-and-isolation.md
+  title: 0115 — 任务图节点派发与隔离执行
+  tier: L2
+  authority: canonical
+  tags:
+  - adr
+  - rsi
+  - architecture
+  updated_at: '2026-12-10'
+  owner: partner
+  schema_ref: ''
+  max_chars: 80000
+  chars: 1513
+- id: adr_0116_public
+  path: docs/rsi/adr/0116-dsh-borrowables-benchmarks-and-reply-gap.md
+  title: 0116 — DSH 可借鉴点、docs/benchmark 对比与回复差距
+  tier: L2
+  authority: canonical
+  tags:
+  - adr
+  - rsi
+  - architecture
+  updated_at: '2026-12-10'
+  owner: partner
+  schema_ref: ''
+  max_chars: 80000
+  chars: 21177
+- id: adr_0117_public
+  path: docs/rsi/adr/0117-rsi-goals-and-rsi-docs-benchmark-redesign.md
+  title: 0117 — RSI 目标制路线与 docs/benchmark RSI 化
+  tier: L2
+  authority: canonical
+  tags:
+  - adr
+  - rsi
+  - architecture
+  updated_at: '2026-12-10'
+  owner: partner
+  schema_ref: ''
+  max_chars: 80000
+  chars: 10493
+- id: rsi_adr_index
+  path: docs/rsi/adr/README.md
+  title: 公开 ADR 索引
+  tier: L2
+  authority: canonical
+  tags:
+  - adr
+  - decisions
+  updated_at: '2026-12-10'
+  owner: partner
+  schema_ref: ''
+  max_chars: 40000
+  chars: 432
+- id: rsi_evidence
+  path: docs/rsi/evidence/receipts.md
+  title: 证据与回执引用规范
+  tier: L2
+  authority: canonical
+  tags:
+  - rsi
+  - evidence
+  - receipt
+  - sha256
+  updated_at: '2026-12-10'
+  owner: partner
+  schema_ref: ''
+  max_chars: 40000
+  chars: 653
+- id: rsi_active_learning
+  path: docs/rsi/evolution/active-learning.md
+  title: Active Learning：外部学习（初版）
+  tier: L2
+  authority: canonical
+  tags:
+  - rsi
+  - active-learning
+  - github
+  - external-sources
+  - license
+  updated_at: '2026-12-10'
+  owner: partner
+  schema_ref: ''
+  max_chars: 40000
+  chars: 794
+- id: rsi_candidate_lifecycle
+  path: docs/rsi/evolution/candidate-lifecycle.md
+  title: 候选生命周期
+  tier: L2
+  authority: canonical
+  tags:
+  - rsi
+  - candidate
+  - lifecycle
+  - promotion
+  updated_at: '2026-12-10'
+  owner: partner
+  schema_ref: ''
+  max_chars: 40000
+  chars: 778
+- id: rsi_gates
+  path: docs/rsi/evolution/gates.md
+  title: 晋升门禁清单
+  tier: L2
+  authority: canonical
+  tags:
+  - rsi
+  - gates
+  - benchmark
+  - safety
+  updated_at: '2026-12-10'
+  owner: partner
+  schema_ref: ''
+  max_chars: 40000
+  chars: 574
+- id: rsi_knowledge_protocol
+  path: docs/rsi/evolution/knowledge.md
+  title: 知识发布协议
+  tier: L2
+  authority: canonical
+  tags:
+  - rsi
+  - knowledge
+  - publish
+  - memory
+  updated_at: '2026-12-10'
+  owner: partner
+  schema_ref: ''
+  max_chars: 40000
+  chars: 583
+- id: rsi_lab_runbook
+  path: docs/rsi/evolution/lab-runbook.md
+  title: Lab 与后台 daemon 共用运行手册
+  tier: L2
+  authority: canonical
+  tags:
+  - rsi
+  - lab
+  - daemon
+  - runbook
+  - rollback
+  updated_at: '2026-12-10'
+  owner: partner
+  schema_ref: ''
+  max_chars: 40000
+  chars: 859
+- id: rsi_interface_components
+  path: docs/rsi/interfaces/component_protocol.md
+  title: 组件协议（manifest）
+  tier: L2
+  authority: canonical
+  tags:
+  - rsi
+  - components
+  - manifest
+  - interfaces
+  updated_at: '2026-12-10'
+  owner: partner
+  schema_ref: ''
+  max_chars: 40000
+  chars: 560
+- id: rsi_interface_events
+  path: docs/rsi/interfaces/event_schema.md
+  title: 会话事件 Schema 与版本迁移
+  tier: L2
+  authority: canonical
+  tags:
+  - rsi
+  - events
+  - schema
+  - migration
+  updated_at: '2026-12-10'
+  owner: partner
+  schema_ref: ''
+  max_chars: 40000
+  chars: 602
+- id: rsi_interface_evolution_api
+  path: docs/rsi/interfaces/evolution_api.md
+  title: 进化运行时与控制台 API
+  tier: L2
+  authority: canonical
+  tags:
+  - rsi
+  - evolution
+  - api
+  - sse
+  - console
+  updated_at: '2026-12-10'
+  owner: partner
+  schema_ref: ''
+  max_chars: 40000
+  chars: 747
+- id: rsi_interface_host_api
+  path: docs/rsi/interfaces/host_api.md
+  title: Host API v1（宿主协议）
+  tier: L2
+  authority: canonical
+  tags:
+  - rsi
+  - host-api
+  - sdk
+  - protocol
+  updated_at: '2026-12-10'
+  owner: partner
+  schema_ref: ''
+  max_chars: 40000
+  chars: 546
+- id: rsi_interface_kernel
+  path: docs/rsi/interfaces/kernel_ports.md
+  title: Kernel Port 契约（生成视图）
+  tier: L2
+  authority: canonical
+  tags:
+  - rsi
+  - kernel
+  - ports
+  - interfaces
+  updated_at: '2026-12-10'
+  owner: partner
+  schema_ref: ''
+  max_chars: 40000
+  chars: 719
+- id: rsi_interface_usage_api
+  path: docs/rsi/interfaces/usage_read_api.md
+  title: 使用档案只读接口（RSI）
+  tier: L2
+  authority: canonical
+  tags:
+  - rsi
+  - usage
+  - read-api
+  - privacy
+  updated_at: '2026-12-10'
+  owner: partner
+  schema_ref: ''
+  max_chars: 40000
+  chars: 645
+- id: rsi_knowledge_index_doc
+  path: docs/rsi/knowledge/README.md
+  title: RSI 知识库
+  tier: L2
+  authority: canonical
+  tags:
+  - rsi
+  - knowledge
+  - memory
+  updated_at: '2026-12-10'
+  owner: partner
+  schema_ref: ''
+  max_chars: 40000
+  chars: 488
+- id: rsi_reference_index
+  path: docs/reference/README.md
+  title: 生成参考目录
+  tier: L3
+  authority: reference
+  tags:
+  - reference
+  - generated
+  updated_at: '2026-12-10'
+  owner: partner
+  schema_ref: ''
+  max_chars: 40000
+  chars: 314

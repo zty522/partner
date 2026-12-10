@@ -1,0 +1,8 @@
+{
+  "id": "deep_research/citation_probe",
+  "kind": "python_probe",
+  "entry": "probe.py:run",
+  "fast": true,
+  "timeout_seconds": 10,
+  "description": "\u7814\u7a76\u578b\u56de\u7b54\u7684\u5f15\u7528/\u53cd\u8bc1/\u7ed3\u6784\u57fa\u7ebf\uff08G5/G9 \u7684\u79cd\u5b50\u8bc4\u6d4b\uff09"
+}

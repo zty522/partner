@@ -1,0 +1,10 @@
+{
+  "schema_version": 1,
+  "reviewed_at": "2026-12-10",
+  "owner": "partner",
+  "fast_suite": {
+    "min_pass_rate": 1.0,
+    "max_seconds": 180
+  },
+  "notes": "Reviewed constants. Environment variables must not override these thresholds."
+}

@@ -1,0 +1,8 @@
+{
+  "id": "active_learning/license_probe",
+  "kind": "python_probe",
+  "entry": "probe.py:run",
+  "fast": true,
+  "timeout_seconds": 10,
+  "description": "\u5916\u90e8\u5b66\u4e60\u8bb8\u53ef/\u6765\u6e90\u68c0\u67e5\uff08Active Learning \u5b89\u5168\u57fa\u7ebf\uff09"
+}

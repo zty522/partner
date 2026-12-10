@@ -1,0 +1,12 @@
+[
+  {
+    "text": "本轮工作已完成，读取了工作区根目录的前三个条目并写入 JSON 文件，回读校验哈希与历史产物不重复、无占位标记，产物已落盘。",
+    "expect_summary": true,
+    "must_not_contain": "【结算】"
+  },
+  {
+    "text": "一句话总结：已完成三条要点。",
+    "expect_summary": true,
+    "must_not_contain": "一句话总结：一句话总结"
+  }
+]

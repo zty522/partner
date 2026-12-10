@@ -2,9 +2,10 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, Iterable, Optional
 
 import yaml
 
@@ -14,11 +15,24 @@ from .storage import append_jsonl, governance_log, latest_receipt
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_CATALOG = REPO_ROOT / "docs" / "catalog.yaml"
+LOCAL_CATALOG = REPO_ROOT / "docs-local" / "catalog.yaml"
 MANDATORY_IDS = ("current_status", "self_awareness", "verification_rules")
 AUTHORITY_SCORE = {"canonical": 40, "current": 30, "reference": 10, "historical": 0}
 
 
-def load_catalog(path: str | Path = DEFAULT_CATALOG) -> dict[str, Any]:
+def default_catalog_path() -> Path:
+    """Runtime knowledge catalog: local docs-local first, public RSI docs fallback."""
+
+    override = str(os.environ.get("PARTNER_CATALOG") or "").strip()
+    if override:
+        return Path(override).expanduser()
+    if LOCAL_CATALOG.is_file():
+        return LOCAL_CATALOG
+    return DEFAULT_CATALOG
+
+
+def load_catalog(path: str | Path = DEFAULT_CATALOG,
+                 required_ids: Optional[Iterable[str]] = MANDATORY_IDS) -> dict[str, Any]:
     data = yaml.safe_load(Path(path).read_text(encoding="utf-8")) or {}
     if not isinstance(data.get("documents"), list):
         raise ValueError("catalog documents must be a list")
@@ -30,9 +44,10 @@ def load_catalog(path: str | Path = DEFAULT_CATALOG) -> dict[str, Any]:
         if item.get("tier") not in {"L1", "L2", "L3", "L4"}:
             raise ValueError(f"invalid tier for {doc_id}")
         seen.add(doc_id)
-    missing = set(MANDATORY_IDS) - seen
-    if missing:
-        raise ValueError(f"catalog missing mandatory documents: {sorted(missing)}")
+    if required_ids is not None:
+        missing = set(required_ids) - seen
+        if missing:
+            raise ValueError(f"catalog missing mandatory documents: {sorted(missing)}")
     return data
 
 
@@ -98,11 +113,15 @@ def select_context(
     reserve_receipt_chars: int = 0,
     allow_history: bool = False,
     semantic_selector: Callable[[str], str] | None = None,
-    catalog_path: str | Path = DEFAULT_CATALOG,
+    catalog_path: str | Path | None = None,
 ) -> tuple[ContextSelection, str]:
     """Select context and return a trace record plus a provenance-marked bundle."""
     budget_chars = max(1000, min(int(budget_chars), 100_000))
-    catalog = load_catalog(catalog_path)
+    resolved = Path(catalog_path) if catalog_path is not None else default_catalog_path()
+    # The public RSI catalog has no runtime-mandatory docs; only enforce them for
+    # the private knowledge catalog.
+    required = MANDATORY_IDS if resolved == LOCAL_CATALOG or str(resolved).endswith("docs-local/catalog.yaml") else None
+    catalog = load_catalog(resolved, required_ids=required)
     requested = {str(value) for value in requested_ids or []}
     boosted = {str(value) for value in boosted_ids or []}
     query_tokens = _tokens(query)
