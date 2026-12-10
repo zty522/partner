@@ -39,6 +39,8 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--evidence", nargs="*", default=[])
     parser.add_argument("--workflow-file", default="",
                         help="workflow JSON document to evaluate as a candidate artifact")
+    parser.add_argument("--run-workflow-isolated", action="store_true",
+                        help="execute a validated workflow candidate inside a repo snapshot (real step execution)")
     parser.add_argument("--apply-production", action="store_true",
                         help="after a promoted decision, apply the patch to the production repo, run tests and revert on failure")
     parser.add_argument("--business-delta", action="store_true",
@@ -98,6 +100,7 @@ def main(argv: list[str] | None = None) -> int:
         regression_tests=args.regression_test,
         business_delta=bool(args.business_delta),
         apply_production=bool(args.apply_production),
+        run_workflow_isolated=bool(args.run_workflow_isolated),
         outcome_evidence=args.outcome_evidence,
         instance_id=args.instance_id,
     )

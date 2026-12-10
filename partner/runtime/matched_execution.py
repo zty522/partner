@@ -49,6 +49,53 @@ def test_path_allowed(name):
     return file.endswith('.py') and file.startswith(ISOLATED_TEST_TREES)
 
 
+def snapshot_repo(workspace, repo=None):
+    """Create a hardlink snapshot of the production repo for isolated runs.
+
+    Used by workflow-candidate isolation (2026-12-10): the candidate workflow is
+    executed inside this snapshot so its subagent/eval steps cannot touch the
+    live repository.  Same ignore rules as ``isolate`` (never copy credentials,
+    web build output or runtime state).
+    """
+    import os
+    import shutil
+    from uuid import uuid4
+
+    repo = Path(repo or Path(__file__).resolve().parents[2]).resolve()
+    directory = root(workspace) / 'state/event_runtime/isolated' / ('experiment_wf_' + uuid4().hex)
+    directory.mkdir(parents=True)
+    base_ignore = shutil.ignore_patterns('__pycache__', '*.pyc', '.pytest_cache',
+                                         '.secrets', '*.token', '*.pem', '.env', 'credentials*')
+
+    def ignore(current, names):
+        skipped = set(base_ignore(current, names))
+        if Path(current).name == 'web' and 'static' in names:
+            skipped.add('static')
+        return skipped
+
+    def link_or_copy(src, dst):
+        try:
+            os.link(src, dst)
+        except OSError:
+            shutil.copy2(src, dst)
+
+    copy = directory / 'repo'
+    copy.mkdir()
+    for name in ('partner', 'tests', 'benchmark', 'scripts', 'shells'):
+        if (repo / name).is_dir():
+            shutil.copytree(repo / name, copy / name, ignore=ignore, copy_function=link_or_copy)
+    for name in ('pyproject.toml', 'pytest.ini', 'setup.cfg', 'conftest.py'):
+        if (repo / name).is_file():
+            shutil.copy2(repo / name, copy / name)
+    for name in ('docs', 'fixtures', 'data', 'catalog.yaml'):
+        p_src = repo / name
+        if p_src.is_dir():
+            shutil.copytree(p_src, copy / name, ignore=ignore)
+        elif p_src.is_file():
+            shutil.copy2(p_src, copy / name)
+    return copy
+
+
 def isolate(workspace, candidate, repo=None):
     from partner.kernel.ports import code_patch_helpers
     _apply_exact_unified_diff, _patch_paths = code_patch_helpers()
