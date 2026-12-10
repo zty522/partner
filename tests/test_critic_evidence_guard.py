@@ -11,6 +11,7 @@ from types import SimpleNamespace
 import pytest
 
 from partner.events.report import presentation as module
+from partner.events.report.presentation import messages as presentation_messages
 
 
 DRAFT = ("你好，2026 年 RSI 在 coding agent 上的代表工作走了两条互补路线："
@@ -80,7 +81,7 @@ def test_critic_retries_after_evidence_denial(monkeypatch, tmp_path):
                 '"本次无法确认现有语料是否足以覆盖，暂不能可靠综述。",'
                 '"unsupported_claims":["缺少证据"]}', {})
 
-    monkeypatch.setattr(module, "call_model", fake_call)
+    monkeypatch.setattr(presentation_messages, "call_model", fake_call)
     result = module.message_critic(_ctx(tmp_path), _params())
     assert calls["n"] >= 2
     assert "无法确认现有语料" not in result["message"]
@@ -93,7 +94,7 @@ def test_critic_uses_evidence_derived_message_when_it_keeps_denying(monkeypatch,
                 '"本次无法确认现有语料是否足以覆盖，暂不能可靠综述。",'
                 '"unsupported_claims":["缺少证据"]}', {})
 
-    monkeypatch.setattr(module, "call_model", fake_call)
+    monkeypatch.setattr(presentation_messages, "call_model", fake_call)
     result = module.message_critic(_ctx(tmp_path), _params())
     assert result.get("format_degraded") is True
     assert "三条要点" in result["message"]
