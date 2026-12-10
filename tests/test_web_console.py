@@ -161,4 +161,6 @@ def test_bubble_artifacts_keep_deliverables_only():
     ]
     artifacts = _bubble_artifacts(rows)
     names = [row["name"] for row in artifacts]
-    assert names == ["report.md", "review.json"]
+    # 执行结果.md is a generic run summary but is the only deliverable of a
+    # quick action turn, so it is kept; evidence_*/source_* stay filtered.
+    assert names == ["report.md", "执行结果.md", "review.json"]
