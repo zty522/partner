@@ -1,0 +1,1 @@
+{"id":"active_learning/external_learning","kind":"python_probe","entry":"probe.py:run","fast":true,"timeout_seconds":20,"description":"外部学习：许可/安全门禁、证据(url/commit/license/sha256)、候选不写生产"}

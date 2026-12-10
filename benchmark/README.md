@@ -27,7 +27,7 @@ python benchmark/runners/run_suite.py --fast --out benchmark/.report
 python benchmark/runners/run_task.py --task benchmark/tasks/tool_use/basic_tool --out /tmp/bench
 ```
 
-## 任务集（G9：11 个 fast 任务，6 个 domain）
+## 任务集（G13：12 个 fast 任务，6 个 domain）
 
 | domain | 任务 | 验证点 |
 |---|---|---|
@@ -35,7 +35,7 @@ python benchmark/runners/run_task.py --task benchmark/tasks/tool_use/basic_tool 
 | deep_research | `citation_probe` / `synthesis_gate` | 引用要求；claims 强弱证据/引用门禁/模板剥离 |
 | code_patch | `closing_summary` / `exact_patch` | 收尾总结；exact unified diff 唯一上下文 + allowlist |
 | evolution | `scorecard_probe` / `benchmark_gate` | scorecard 数学；整体/domain 门禁判定 |
-| active_learning | `license_probe` / `adoption_contract` | 许可门禁；执行契约 ready/event/instances |
+| active_learning | `license_probe` / `adoption_contract` / `external_learning` | 许可门禁；执行契约；外部学习证据/候选不写生产 |
 | domain | `outcome_gate` | 下游 outcome 产物 + business delta |
 
 门禁规则（`rsi/gates.evaluate_report`）：整体 pass_rate ≥ baseline、总时延 ≤ baseline，
