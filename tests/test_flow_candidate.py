@@ -118,6 +118,11 @@ def _ok_check(root):
     return {"ok": True, "returncode": 0, "output": "flow definitions valid"}
 
 
+def _ok_canary(*args, **kwargs):
+    return {"ok": True, "decision": "promoted", "baseline_ok": True,
+            "candidate_ok": True, "speedup_ratio": 0.1}
+
+
 def test_flow_candidate_applies_and_keeps_commit(tmp_path):
     from partner.evolution.production_apply import apply_flow_candidate
 
@@ -126,7 +131,8 @@ def test_flow_candidate_applies_and_keeps_commit(tmp_path):
     receipt = apply_flow_candidate(
         str(tmp_path / "ws"), {"candidate_id": "cand_flow_ok", "artifact_type": "flow",
                                "flow_document": document},
-        repo_root=repo, benchmark_runner=_ok_bench, flow_check_runner=_ok_check)
+        repo_root=repo, benchmark_runner=_ok_bench, flow_check_runner=_ok_check,
+        canary_runner=_ok_canary)
     assert receipt["applied"] is True and receipt["production_effective"] is True
     assert receipt["flow"]["validation"]["ok"] is True
     assert receipt["benchmark"]["candidate"]["ok"] is True
@@ -146,7 +152,7 @@ def test_flow_candidate_rolls_back_when_flow_check_fails(tmp_path):
     receipt = apply_flow_candidate(
         str(tmp_path / "ws"), {"candidate_id": "cand_flow_bad", "artifact_type": "flow",
                                "flow_document": document},
-        repo_root=repo, benchmark_runner=_ok_bench,
+        repo_root=repo, benchmark_runner=_ok_bench, canary_runner=_ok_canary,
         flow_check_runner=lambda root: {"ok": False, "output": "index mismatch", "returncode": 1})
     assert receipt["applied"] is True and receipt["rolled_back"] is True
     assert receipt["production_effective"] is False
@@ -165,7 +171,8 @@ def test_flow_candidate_rejects_invalid_document_before_apply(tmp_path):
     receipt = apply_flow_candidate(
         str(tmp_path / "ws"), {"candidate_id": "cand_flow_invalid", "artifact_type": "flow",
                                "flow_document": bad},
-        repo_root=repo, benchmark_runner=_ok_bench, flow_check_runner=_ok_check)
+        repo_root=repo, benchmark_runner=_ok_bench, flow_check_runner=_ok_check,
+        canary_runner=_ok_canary)
     assert receipt["applied"] is False
     assert "flow validation failed" in receipt["reason"]
     assert json.loads((repo / "partner/event_flows/definitions/index.json").read_text())[
@@ -264,3 +271,83 @@ def test_flow_candidate_compare_promotes_validation(tmp_path):
     assert comparison["improved"] is True
     assert comparison["regression_passed"] is True
     assert comparison["evidence_refs"]
+
+
+def test_partner_flows_dir_env_override_selects_canary_definitions(tmp_path, monkeypatch):
+    import shutil
+
+    from partner.event_flows.loader import definitions_dir, load_flow_definitions
+
+    candidate_dir = tmp_path / "definitions"
+    candidate_dir.mkdir()
+    shutil.copy2(DEFS / "research_brief__1.0.0.json",
+                 candidate_dir / "research_brief__1.0.0.json")
+    (candidate_dir / "index.json").write_text(json.dumps({
+        "schema_version": 1,
+        "active": {"research_brief": "1.0.0"},
+        "files": ["research_brief__1.0.0.json"],
+    }), encoding="utf-8")
+    monkeypatch.setenv("PARTNER_FLOWS_DIR", str(candidate_dir))
+    assert definitions_dir() == candidate_dir.resolve()
+    active, versions = load_flow_definitions()
+    assert set(active) == {"research_brief"}
+    monkeypatch.delenv("PARTNER_FLOWS_DIR")
+    assert "research_brief" in load_flow_definitions()[0]
+
+
+def test_flow_candidate_canary_gate_rejects_before_apply(tmp_path):
+    from partner.evolution.production_apply import apply_flow_candidate
+
+    repo = _temp_repo(tmp_path)
+    document = _base_document(version="1.0.4")
+    def _bad_canary(*args, **kwargs):
+        return {"ok": False, "decision": "inconclusive",
+                "baseline_ok": True, "candidate_ok": False,
+                "baseline": {"ok": True}, "candidate_run": {"ok": False}}
+    receipt = apply_flow_candidate(
+        str(tmp_path / "ws"), {"candidate_id": "cand_flow_canary_bad",
+                               "artifact_type": "flow", "flow_document": document},
+        repo_root=repo, benchmark_runner=_ok_bench, flow_check_runner=_ok_check,
+        canary_runner=_bad_canary)
+    assert receipt["applied"] is False
+    assert "behavioural canary" in receipt["reason"]
+    assert json.loads((repo / "partner/event_flows/definitions/index.json").read_text())[
+        "active"]["research_brief"] == "1.0.0"
+
+
+def test_canary_compares_baseline_and_candidate_and_writes_receipt(tmp_path):
+    from partner.evolution.flow_canary import evaluate_flow_candidate
+
+    document = _base_document(version="1.0.1")
+    calls = []
+
+    def runner(repo, scenario, *, workspace, flows_dir=None, timeout_seconds=600):
+        calls.append({"flows_dir": flows_dir, "workspace": str(workspace)})
+        return {"ok": True, "status": "done", "seconds": 40.0 if flows_dir else 50.0,
+                "flow_type": "research_brief"}
+
+    receipt = evaluate_flow_candidate(
+        ROOT, document, scenario_id="research_brief_papers",
+        workspace_root=tmp_path, runner=runner)
+    assert receipt["ok"] is True
+    assert receipt["decision"] == "promoted"
+    assert receipt["speedup_ratio"] == 0.2
+    assert len(calls) == 2
+    assert calls[0]["flows_dir"] is None
+    assert calls[1]["flows_dir"]
+    assert (tmp_path / "state/evolution/canary").is_dir()
+    saved = list((tmp_path / "state/evolution/canary").glob("*/canary.json"))
+    assert saved and json.loads(saved[0].read_text())["scenario"] == "research_brief_papers"
+
+
+def test_canary_rejects_invalid_candidate_without_running(tmp_path):
+    from partner.evolution.flow_canary import evaluate_flow_candidate
+
+    bad = _base_document(version="1.0.0")  # same version: invalid
+    calls = []
+    receipt = evaluate_flow_candidate(
+        ROOT, bad, workspace_root=tmp_path,
+        runner=lambda *a, **k: calls.append(1) or {"ok": True, "seconds": 1.0})
+    assert receipt["ok"] is False and receipt["decision"] == "rejected"
+    assert calls == []
+    assert receipt["validation"]["ok"] is False

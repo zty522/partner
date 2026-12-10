@@ -164,6 +164,8 @@ def _flow_check(repo_root: Path) -> Dict[str, Any]:
 def apply_flow_candidate(workspace: str, candidate: Dict[str, Any], *,
                          repo_root: str | os.PathLike[str] | None = None,
                          benchmark_gate: bool = True,
+                         canary_gate: bool = True,
+                         canary_runner: Callable[..., Dict[str, Any]] | None = None,
                          benchmark_runner: Callable[..., Dict[str, Any]] | None = None,
                          flow_check_runner: Callable[[Path], Dict[str, Any]] | None = None,
                          test_timeout: int = MAX_TEST_SECONDS) -> Dict[str, Any]:
@@ -206,6 +208,26 @@ def apply_flow_candidate(workspace: str, candidate: Dict[str, Any], *,
         receipt["reason"] = "flow validation failed: " + "; ".join(validation.get("problems") or [])[:400]
         _write_json(receipt_dir / "apply.json", receipt)
         return receipt
+    if canary_gate:
+        from partner.evolution.flow_canary import (evaluate_flow_candidate,
+                                                   scenario_for_flow)
+
+        scenario_id = scenario_for_flow(str(validation.get("name") or ""))
+        if not scenario_id:
+            receipt["reason"] = ("no behavioural canary scenario for flow "
+                                 f"{validation.get('name')!r}; candidate requires one")
+            _write_json(receipt_dir / "apply.json", receipt)
+            return receipt
+        canary_runner = canary_runner or evaluate_flow_candidate
+        canary = canary_runner(root, document, scenario_id=scenario_id,
+                               workspace_root=Path(workspace).expanduser(),
+                               config_source=Path(workspace).expanduser())
+        receipt["canary"] = canary
+        if not canary.get("ok") or canary.get("decision") != "promoted":
+            receipt["reason"] = ("behavioural canary gate failed: "
+                                 + str(canary.get("decision") or canary.get("reason") or "")[:300])
+            _write_json(receipt_dir / "apply.json", receipt)
+            return receipt
     files = flow_candidate_files(root, document)
     targets = sorted(files)
     clean, reason = _clean_targets(root, targets)
@@ -283,6 +305,8 @@ def apply_promoted_candidate(
     repo_root: str | os.PathLike[str] | None = None,
     test_timeout: int = MAX_TEST_SECONDS,
     benchmark_gate: bool = True,
+    canary_gate: bool = True,
+    canary_runner: Callable[..., Dict[str, Any]] | None = None,
     benchmark_runner: Callable[..., Dict[str, Any]] | None = None,
 ) -> Dict[str, Any]:
     """Apply + verify + commit (or revert) one promoted code-patch candidate."""
@@ -314,6 +338,8 @@ def apply_promoted_candidate(
     if str(candidate.get("artifact_type") or "") == "flow":
         return apply_flow_candidate(workspace, candidate, repo_root=root,
                                     benchmark_gate=benchmark_gate,
+                                    canary_gate=canary_gate,
+                                    canary_runner=canary_runner,
                                     benchmark_runner=benchmark_runner)
     if not patch.strip():
         receipt["reason"] = "candidate has no unified_diff (workflow/docs candidates are not auto-applied)"

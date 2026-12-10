@@ -107,7 +107,7 @@ EXTERNAL_INTENT_RE = re.compile(
     r"(?i)(https?://|arxiv|github|gitlab|最新|网上|在线|联网|检索|搜一下|查资料|找资料|调研|survey|literature)"
 )
 NO_EXTERNAL_RE = re.compile(
-    r"(?i)(不要|无需|不需要|禁止|别|不用).{0,16}(外部|网络|网上|在线)?(检索|调研|文献|论文|arxiv|搜索)"
+    r"(?i)(不要|不做|不进行|无需|不需要|禁止|别|不用).{0,16}(外部|网络|网上|在线)?(检索|调研|文献|论文|arxiv|搜索)"
 )
 
 

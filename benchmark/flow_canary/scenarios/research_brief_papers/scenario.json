@@ -1,0 +1,13 @@
+{
+  "id": "research_brief_papers",
+  "description": "local papers -> report.md via research_brief flow",
+  "prompt_file": "prompt.txt",
+  "workspace": "workspace",
+  "flow": "research_brief",
+  "timeout_seconds": 600,
+  "expect": {
+    "status": "done",
+    "files": ["report.md"],
+    "message_contains": ["38%", "41%", "27%"]
+  }
+}
