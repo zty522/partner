@@ -91,3 +91,37 @@ def test_report_decision_quick_is_deterministic():
     out = cycle.report_decision(None, _quick_params())
     assert out["ok"] is True
     assert out["semantic_output"]["report_requested"] is False
+
+
+def test_notes_promote_research_turn_skips_project_ledger(monkeypatch, tmp_path):
+    from partner.events import notes
+
+    def _boom(*args, **kwargs):  # noqa: ANN002, ANN003
+        raise AssertionError("research turn must not run the note-promotion LLM")
+
+    monkeypatch.setattr(notes, "call_model", _boom)
+    ctx = SimpleNamespace(workspace=str(tmp_path), job_id="job_research")
+    out = notes.notes_promote(ctx, {
+        "intent_contract": {"profile": "deep", "research_intent": True,
+                            "request": "阅读 external/ 里的论文并比较"},
+    })
+    assert out["ok"] is True
+    assert out["semantic_output"]["skipped"] is True
+    assert "research turn" in out["semantic_output"]["reason"]
+
+
+def test_round_plan_research_turn_is_deterministic(tmp_path):
+    params = {
+        "intent_contract": {
+            "profile": "deep", "research_intent": True,
+            "request": "阅读 external/ 里的论文并比较",
+            "precomputed_plan": ["读取 external/ 目录", "比较论文并给出结论"],
+        },
+        "round": 1,
+    }
+    ctx = SimpleNamespace(workspace=str(tmp_path), job_id="job_research_plan")
+    out = supervision.round_plan(ctx, params)
+    assert out["semantic_output"]["model_usage"]["model_calls"] == 0
+    assert out["semantic_output"]["model_usage"]["source"] == "routing.research_round_plan"
+    assert out["semantic_output"]["acceptance_criteria"][:2] == ["读取 external/ 目录", "比较论文并给出结论"]
+    assert out["files"][0].endswith("round_001.json")

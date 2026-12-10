@@ -1,5 +1,24 @@
 # Changelog
 
+## [1.3.4] - 2026-12-10 (Research-turn latency: scope, planning, note promotion)
+
+### Changed
+
+- `source_retrieve` now respects explicit local evidence: when the request names
+  existing workspace paths (`papers/`, `external/`, `config/app.yaml`) and does
+  not ask for external/latest/web/arXiv content, it scopes to those local
+  sources and does not call search providers.  Negated wording ("不要外部检索")
+  is honoured instead of being treated as research intent.
+- Single-round research turns use a deterministic round plan derived from the
+  entry decision's plan (no second planning LLM, no project-note topic leakage);
+  multi-round / explicitly budgeted runs keep the LLM planner.
+- `notes.promote` no longer runs the project-note promotion LLM on
+  research/Q&A turns without explicit note ids.
+
+Measured on agent_benchmark (8-task full run): partner total 734s -> 377s,
+t3 paper reading 305s -> 116s, t5 honest failure 261s -> 69s, all 8 tasks PASS
+with the workspace file contract and honest-blocked behaviour.  Full CI unchanged.
+
 ## [1.3.3] - 2026-12-10 (Benchmark bridge + local-file quick routing)
 
 ### Added
