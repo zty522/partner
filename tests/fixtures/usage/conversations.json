@@ -1,0 +1,30 @@
+{
+  "conversations": [
+    {
+      "conversation_id": "conv_signals_aaaaaaaa",
+      "updated_at": "2026-12-10T10:00:00+00:00",
+      "messages": [
+        {"role": "user", "text": "帮我总结这个项目"},
+        {"role": "assistant", "text": "这是总结。"},
+        {"role": "user", "text": "不对，应该是先讲风险"},
+        {"role": "assistant", "text": "风险如下。"},
+        {"role": "user", "text": "不对，应该是先讲风险"},
+        {"role": "assistant", "text": "已调整。"},
+        {"role": "user", "text": "再补充一下时延问题，太慢了，admin@example.com"},
+        {"role": "user", "text": "继续把这个结论落到代码里"}
+      ]
+    },
+    {
+      "conversation_id": "conv_signals_bbbbbbbb",
+      "updated_at": "2026-12-10T11:00:00+00:00",
+      "messages": [
+        {"role": "user", "text": "普通问题"},
+        {"role": "assistant", "text": "普通回答。"}
+      ]
+    }
+  ],
+  "jobs": [
+    {"job_id": "job_failed_signal", "status": "failed", "error": "boom"},
+    {"job_id": "job_slow_signal", "status": "completed", "elapsed_seconds": 900}
+  ]
+}
