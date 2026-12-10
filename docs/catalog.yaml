@@ -99,7 +99,7 @@ documents:
   owner: partner
   schema_ref: ''
   max_chars: 80000
-  chars: 21177
+  chars: 21935
 - id: adr_0117_public
   path: docs/rsi/adr/0117-rsi-goals-and-rsi-docs-benchmark-redesign.md
   title: 0117 — RSI 目标制路线与 docs/benchmark RSI 化
@@ -446,6 +446,23 @@ documents:
   schema_ref: ''
   max_chars: 16000
   chars: 1946
+- id: rsi_release_engineering
+  path: docs/rsi/release.md
+  title: 发布与版本工程（版本 / CHANGELOG / tag / CI report）
+  tier: L2
+  authority: canonical
+  tags:
+  - rsi
+  - release
+  - versioning
+  - changelog
+  - ci
+  - github
+  updated_at: '2026-12-10'
+  owner: partner
+  schema_ref: ''
+  max_chars: 16000
+  chars: 1978
 - id: rsi_reference_index
   path: docs/reference/README.md
   title: 生成参考目录

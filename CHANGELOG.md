@@ -1,5 +1,36 @@
 # Changelog
 
+## [1.3.0] - 2026-12-10 (RSI interfaces, evolution loop and release engineering)
+
+### Added
+
+- Public RSI assets: `docs/rsi/**` (contracts, ADRs, evolution protocol, knowledge) and
+  `benchmark/**` (deterministic fast suite) with generated docs catalog and CI checks.
+- Session-log fact source + projections/migration, bounded usage read API with receipts.
+- Fixed tool pipeline stages, fail-closed approval providers, frozen tool results and `cap.*`
+  capability audit events; structural filesystem/shell/LLM seams.
+- Research quality pipeline: query fan-out, claims table, citation/template gate and the
+  deterministic 9-node research fast flow (same-question e2e under 3 minutes).
+- Declarative composition profiles/bundles, deterministic `dump-config`, `--patch` overlays
+  and isolate-safe boot.
+- Benchmark-gated production apply with automatic rollback and benchmark-scorecard outcome.
+- Governed RSI knowledge memory (`research.knowledge_publish/search`) consumed by context
+  selection; benchmark domain scorecards/gates wired into promotion.
+- Local Host API + stdlib Python SDK (`/api/host/*`).
+- Security/ops baseline: credential refs, confined argv, output spill, compaction seam,
+  local telemetry, doctor and startup error attribution.
+- Usage signals + evidence-ranked candidate backlog (background refresh).
+- Active Learning initial version: licensed external sources -> gated knowledge candidates.
+- Background evolution daemon (lease, quiet gate, checkpoint/resume, budget) and the
+  evolution console panel (snapshot, SSE, pause/run/approve/instruct actions).
+- CI workflow for tests/docs/benchmark with benchmark report artifact; release gate script.
+
+### Changed
+
+- Version bumped to `1.3.0`; release process documented in `docs/rsi/release.md`.
+- README public/private asset boundary updated (`docs/rsi/**`, `benchmark/**` public).
+- ADR 0116 contradictions closed by ADR 0117 implementation (G1-G16 mapping).
+
 ## [0.7.0] - 2026-06-05 (Event-driven Partner runtime)
 
 ### Added

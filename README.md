@@ -10,9 +10,9 @@ Partner 是一个面向长期项目的单用户智能体工作台：**一个网�
 直接对话或有界工作；执行过程由持久化的 **Job + 任务图（TaskGraph）** 驱动，每一步 Event、
 工具调用、证据和产物都留痕；系统还能在隔离环境里验证自己的改进，由晋升门禁决定是否采纳。
 
-仓库是公开仓库。本地私有数据（`docs/`、`benchmark/`、`config/`、运行工作区）不入库；
-**push 前必须运行 `scripts/security/prepush_check.sh`**，任何密钥、令牌、内网地址、
-个人标识都不得提交。
+仓库是公开仓库。`docs/rsi/**` 与 `benchmark/**` 是**公开、可发布**的 RSI 契约与确定性评测资产；
+本地私有数据（`docs-local/`、`benchmark/local/`、`config/`、运行工作区）不入库。
+**push 前必须运行 `scripts/security/prepush_check.sh`**，任何密钥、令牌、内网地址、个人标识都不得提交。
 
 ---
 
