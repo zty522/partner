@@ -20,6 +20,9 @@ echo "== compileall =="
 echo "== tests =="
 "$PY" -m pytest tests -q
 
+echo "== flow definitions (JSON is the single source) =="
+"$PY" tools/export_flow_definitions.py --check
+
 echo "== architecture =="
 "$PY" scripts/check_architecture.py
 
