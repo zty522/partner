@@ -61,6 +61,18 @@ _SENSITIVE_KEY_RE = re.compile(
 )
 _MAX_LOGGED_STRING = 512
 
+#: The fixed, non-reorderable tool-call stages (see docs/spec/tool_pipeline.md).
+PIPELINE_STAGES = (
+    "call_logged",
+    "pre_execute",
+    "monotonic_guards",
+    "approval",
+    "execute",
+    "post_execute",
+    "normalize",
+    "result_frozen",
+)
+
 
 # ---------------------------------------------------------------------------
 # Data structures (spec §2)
@@ -321,6 +333,36 @@ def _truncate_result(result: ToolResult, max_bytes: int) -> ToolResult:
     return replace(result, content=content, meta=meta)
 
 
+def _json_safe(value: Any) -> Any:
+    """Snapshot a value into JSON-serializable data (tool results may contain
+    bytes/objects; the frozen result must always be storable/loggable)."""
+    import json
+
+    def _default(item: Any) -> str:
+        if isinstance(item, (bytes, bytearray)):
+            return "<bytes:%d>" % len(item)
+        return str(item)
+
+    try:
+        return json.loads(json.dumps(value, ensure_ascii=False, default=_default))
+    except (TypeError, ValueError):
+        return str(value)
+
+
+def _freeze_result(result: ToolResult) -> ToolResult:
+    """Normalize -> frozen JSON snapshot.  Only ``content`` may change downstream
+    (post-hooks); after this stage the result is immutable data."""
+    content = _json_safe(result.content)
+    if not isinstance(content, list):
+        content = [{"type": "text", "text": str(content)}]
+    meta = _json_safe(result.meta or {})
+    if not isinstance(meta, dict):
+        meta = {}
+    meta["frozen"] = True
+    meta["is_error"] = not bool(result.ok)
+    return replace(result, content=content, meta=meta)
+
+
 def _coerce_hook_outcome(raw: Any) -> HookOutcome:
     if isinstance(raw, HookOutcome):
         outcome = raw
@@ -355,13 +397,24 @@ class ToolPipeline:
         hooks: Any = None,
         approval: Approval | None = None,
         max_output_bytes: int = DEFAULT_MAX_OUTPUT_BYTES,
+        stage_observer: Callable[[str], None] | None = None,
     ) -> None:
         self.registry = registry
         self.session_log = session_log
         self.hooks = hooks
         self.approval = approval
         self.max_output_bytes = int(max_output_bytes)
+        self.stage_observer = stage_observer
         self._result_call_ids: set[str] = set()
+
+    def _stage(self, name: str) -> None:
+        """Notify the optional observer; never let observation break a call."""
+        if self.stage_observer is None:
+            return
+        try:
+            self.stage_observer(name)
+        except Exception:  # noqa: BLE001 - observability must not break tools
+            logger.debug("stage observer failed for %s", name, exc_info=True)
 
     # -- public API ---------------------------------------------------------
 
@@ -369,6 +422,7 @@ class ToolPipeline:
         """Run the full pipeline; never raises for tool failures."""
         started = time.perf_counter()
         self._log_call(call)
+        self._stage("call_logged")
         try:
             result = await self._run(call)
         except asyncio.CancelledError:
@@ -450,7 +504,9 @@ class ToolPipeline:
         }
 
         # Stage 2: pre-execute waterfall + monotonic guard.
+        self._stage("pre_execute")
         outcome = await self._run_pre_hooks(call, ctx)
+        self._stage("monotonic_guards")
         if outcome.arguments is not None and outcome.action == "replace":
             # A policy rewrote the arguments: re-validate them and re-run the
             # policy chain once so a later guard always sees the final args
@@ -492,10 +548,11 @@ class ToolPipeline:
             )
 
         # Stage 3: approval (one-shot; no approver == deny).
+        self._stage("approval")
         approval_needed = bool(descriptor.requires_approval) or outcome.action == "ask"
         approval_state = "auto"
         if approval_needed:
-            granted, reason = await self._request_approval(call)
+            granted, reason = await self._request_approval(call, descriptor)
             if not granted:
                 message = "approval unavailable" if not reason else reason
                 if outcome.action == "ask" and outcome.reason:
@@ -506,19 +563,24 @@ class ToolPipeline:
             approval_state = "granted"
 
         # Stage 4: execute (or take the pre-hook-provided result).
+        self._stage("execute")
         if outcome.result is not None:
             result = self._normalize_tool_result(outcome.result, call)
             attempts = 0
         else:
             result, attempts = await self._execute(tool, call, ctx, descriptor, call.arguments)
+        self._stage("post_execute")
         post_result = await self._run_post_hooks(call, result, ctx)
-        trimmed = _truncate_result(post_result, self.max_output_bytes)
+        self._stage("normalize")
+        normalized = _truncate_result(post_result, self.max_output_bytes)
 
-        meta = dict(trimmed.meta or {})
+        meta = dict(normalized.meta or {})
         meta["attempts"] = attempts
         meta.setdefault("truncated", False)
         meta["approval"] = approval_state
-        return replace(trimmed, meta=meta)
+        final = replace(normalized, meta=meta)
+        self._stage("result_frozen")
+        return _freeze_result(final)
 
     # -- hooks --------------------------------------------------------------
 
@@ -631,13 +693,17 @@ class ToolPipeline:
 
     # -- approval / execution ----------------------------------------------
 
-    async def _request_approval(self, call: ToolCall) -> tuple[bool, str]:
+    async def _request_approval(self, call: ToolCall, descriptor: Any = None) -> tuple[bool, str]:
         approval = self.approval
         request = getattr(approval, "request", None)
         if request is None:
             return False, ""
         try:
-            outcome = request(call)
+            try:
+                outcome = request(call, descriptor)
+            except TypeError:
+                # Older/one-arg providers (e.g. partner.web approvals).
+                outcome = request(call)
             if inspect.isawaitable(outcome):
                 outcome = await outcome
             return bool(outcome), ""
@@ -811,6 +877,7 @@ class ToolPipeline:
 
 __all__ = [
     "DEFAULT_MAX_OUTPUT_BYTES",
+    "PIPELINE_STAGES",
     "Approval",
     "HookOutcome",
     "ToolCall",

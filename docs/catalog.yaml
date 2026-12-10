@@ -295,6 +295,23 @@ documents:
   schema_ref: ''
   max_chars: 40000
   chars: 719
+- id: rsi_interface_tool_pipeline
+  path: docs/rsi/interfaces/tool_pipeline.md
+  title: 工具执行流水线（关卡、审批、结果冻结）
+  tier: L2
+  authority: canonical
+  tags:
+  - rsi
+  - tools
+  - pipeline
+  - approval
+  - safety
+  - interfaces
+  updated_at: '2026-12-10'
+  owner: partner
+  schema_ref: ''
+  max_chars: 12000
+  chars: 1704
 - id: rsi_interface_usage_api
   path: docs/rsi/interfaces/usage_read_api.md
   title: 使用档案只读接口（RSI）
