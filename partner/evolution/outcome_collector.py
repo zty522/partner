@@ -5,13 +5,13 @@ executor to load the patched code (that would kill the Job collecting the
 outcome).  Instead it schedules this collector as a detached process:
 
 1. wait until the current Job is terminal (poll the workspace job file);
-2. restart the partner services so the patched code is loaded;
-3. issue a real user-facing turn through the web entry (loopback autologin);
-4. wait for that turn, read the bubble, and write the measured outcome into the
-   candidate's apply.json receipt + an apply/outcome_recorded Event.
+2. run the deterministic benchmark fast suite against the patched production
+   code (fresh subprocess, no service restart needed);
+3. write the scorecard/report into the candidate's apply.json receipt.
 
-This replaces the operator-asserted business_delta with a machine-collected
-turn result (status/duration/artifact count) for the post-apply build.
+This replaces the operator-asserted business_delta (and the fragile "restart
+executor then run a generic turn" step) with a machine-collected benchmark
+outcome that is reproducible and comparable across candidates.
 """
 from __future__ import annotations
 
@@ -51,6 +51,35 @@ def _wait_job_terminal(workspace: str, job_id: str, timeout: float) -> str:
             return status
         time.sleep(3)
     return _job_status(workspace, job_id)
+
+
+def run_benchmark_outcome(workspace: str, candidate_id: str) -> Dict[str, Any]:
+    """Run the benchmark fast suite in the production repo (patched code)."""
+
+    started = time.time()
+    out_dir = (Path(workspace).expanduser() / "state" / "evolution" / "applied"
+               / candidate_id / "benchmark" / "outcome")
+    command = [sys.executable, str(REPO_ROOT / "benchmark" / "runners" / "run_suite.py"),
+               "--fast", "--out", str(out_dir)]
+    try:
+        proc = subprocess.run(command, cwd=str(REPO_ROOT), capture_output=True,
+                              text=True, timeout=300)
+        report_path = out_dir / "report.json"
+        report = json.loads(report_path.read_text(encoding="utf-8")) if report_path.is_file() else {}
+        from benchmark.rsi import gates
+
+        ok, reason = gates.fast_suite_passed(report) if report else (False, "no benchmark report")
+        return {"ok": bool(ok and proc.returncode == 0),
+                "reason": "" if ok and proc.returncode == 0 else (reason or (proc.stderr or "")[-300:]),
+                "seconds": round(time.time() - started, 2),
+                "summary": report.get("summary") or {},
+                "task_ids": [str(row.get("task_id")) for row in report.get("tasks") or []],
+                "report": str(report_path),
+                "exit_code": proc.returncode}
+    except Exception as exc:  # noqa: BLE001 - outcome failure is recorded, not raised
+        return {"ok": False, "reason": f"{type(exc).__name__}: {exc}"[:400],
+                "seconds": round(time.time() - started, 2),
+                "summary": {}, "task_ids": [], "report": ""}
 
 
 def _http(method: str, url: str, *, body: dict | None = None,
@@ -139,24 +168,32 @@ def _write_outcome(receipt_path: Path, business: Dict[str, Any]) -> None:
     receipt_path.write_text(json.dumps(receipt, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
-def collect_business_outcome(workspace: str, candidate_id: str, *, job_id: str = "",
+def collect_business_outcome(workspace: str, candidate_id: str, *,
+                             job_id: str = "",
                              message: str = DEFAULT_MESSAGE,
                              wait_job_seconds: float = 240.0,
-                             turn_timeout: float = 300.0) -> Dict[str, Any]:
-    """Detached collector body (see module docstring)."""
+                             turn_timeout: float = 300.0,
+                             benchmark_runner: Any = None) -> Dict[str, Any]:
+    """Detached collector body: wait for the Job, then run the benchmark gate."""
 
+    del message, turn_timeout  # kept for CLI compatibility; benchmark mode ignores them
     receipt_path = Path(workspace) / "state" / "evolution" / "applied" / candidate_id / "apply.json"
     business: Dict[str, Any] = {
-        "status": "failed", "job_id": job_id, "message": message,
-        "wait_job_status": "", "restart": {}, "turn": {}, "error": "",
+        "kind": "benchmark",
+        "status": "failed",
+        "job_id": job_id,
+        "wait_job_status": "",
+        "benchmark": {},
+        "error": "",
     }
     try:
         if job_id:
             business["wait_job_status"] = _wait_job_terminal(workspace, job_id, wait_job_seconds)
-        business["restart"] = _restart_services()
-        business["turn"] = run_business_turn(workspace, message, timeout=turn_timeout)
-        business["status"] = ("completed" if business["turn"].get("status") == "completed"
-                              else "failed")
+        runner = benchmark_runner or run_benchmark_outcome
+        result = runner(workspace, candidate_id)
+        business["benchmark"] = result
+        business["scorecard"] = result.get("summary") or {}
+        business["status"] = "completed" if result.get("ok") else "failed"
     except Exception as exc:  # noqa: BLE001 - outcome collection is best effort
         business["error"] = f"{type(exc).__name__}: {exc}"[:500]
     _write_outcome(receipt_path, business)
@@ -184,5 +221,5 @@ def schedule_business_outcome(workspace: str, candidate_id: str, *, job_id: str 
             "candidate_id": candidate_id}
 
 
-__all__ = ["DEFAULT_MESSAGE", "collect_business_outcome", "run_business_turn",
-           "schedule_business_outcome"]
+__all__ = ["DEFAULT_MESSAGE", "collect_business_outcome", "run_benchmark_outcome",
+           "run_business_turn", "schedule_business_outcome"]

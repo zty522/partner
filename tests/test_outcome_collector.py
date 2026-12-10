@@ -35,15 +35,15 @@ def test_collect_writes_measured_business_outcome(tmp_path, monkeypatch):
     receipt_path = receipt_dir / "apply.json"
     receipt_path.write_text(json.dumps({"candidate_id": "cand_ok", "applied": True}),
                             encoding="utf-8")
-    monkeypatch.setattr(collector, "_restart_services", lambda: {"partner_start.sh": {"ok": True}})
-    monkeypatch.setattr(collector, "run_business_turn", lambda workspace, message, timeout=300: {
-        "status": "completed", "job_id": "job_turn", "conversation_id": "conv_1",
-        "seconds": 12.5, "artifacts": ["执行结果.md"], "message_head": "完成"})
-    outcome = collector.collect_business_outcome(str(tmp_path), "cand_ok", message="做点事")
+    def bench(workspace, candidate_id):
+        return {"ok": True, "summary": {"pass_rate": 1.0, "passed": 6},
+                "task_ids": ["tool_use/basic_tool"], "report": "report.json"}
+    outcome = collector.collect_business_outcome(str(tmp_path), "cand_ok", benchmark_runner=bench)
     assert outcome["status"] == "completed"
     saved = json.loads(receipt_path.read_text(encoding="utf-8"))
     assert saved["business"]["status"] == "completed"
-    assert saved["business"]["turn"]["job_id"] == "job_turn"
+    assert saved["business"]["kind"] == "benchmark"
+    assert saved["business"]["scorecard"]["pass_rate"] == 1.0
     assert saved["business_collected_at"]
 
 
@@ -52,11 +52,10 @@ def test_collect_records_failure_honestly(tmp_path, monkeypatch):
     receipt_dir.mkdir(parents=True)
     receipt_path = receipt_dir / "apply.json"
     receipt_path.write_text(json.dumps({"candidate_id": "cand_bad"}), encoding="utf-8")
-    monkeypatch.setattr(collector, "_restart_services", lambda: {"partner_start.sh": {"ok": False}})
-    monkeypatch.setattr(collector, "run_business_turn",
-                        lambda workspace, message, timeout=300: {"status": "failed",
-                                                                 "job_id": "job_bad"})
-    outcome = collector.collect_business_outcome(str(tmp_path), "cand_bad")
+    outcome = collector.collect_business_outcome(
+        str(tmp_path), "cand_bad",
+        benchmark_runner=lambda workspace, candidate_id: {
+            "ok": False, "summary": {"pass_rate": 0.0}, "task_ids": ["x"], "report": ""})
     assert outcome["status"] == "failed"
     saved = json.loads(receipt_path.read_text(encoding="utf-8"))
     assert saved["business"]["status"] == "failed"

@@ -27,6 +27,8 @@ max_chars: 40000
 - daemon 遵守静默门槛；周期状态与控制见 `rsi/autonomy.md` 与进化控制台。
 - 生产应用仅在静默期；应用前检查工作树干净，失败自动回滚。
 - 每次周期结束写 `evolution/run_finished` 与用户可见摘要。
+- 生产应用：`apply_promoted_candidate` 先跑 benchmark 预检，apply 后再跑候选 benchmark；
+  全过才保留 commit，否则自动 revert；detached collector 再跑 benchmark 并把 scorecard 写回回执。
 
 ## 安全
 
