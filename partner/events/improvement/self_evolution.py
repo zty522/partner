@@ -839,6 +839,25 @@ def promotion_decide(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
         "evidence": list(comparison.get("evidence_refs") or []),
         "reason": str(params.get("reason") or "matched Event Flow decision"),
     })
+    # G9: benchmark scorecard is part of the promotion evidence.  A supplied
+    # report gates the promotion; ``require_benchmark_gate`` makes a missing
+    # report an automatic downgrade.  Production apply enforces its own gate too.
+    intent_contract = params.get("intent_contract") if isinstance(params.get("intent_contract"), dict) else {}
+    _constraints = intent_contract.get("execution_constraints") if isinstance(
+        intent_contract.get("execution_constraints"), dict) else {}
+    _require_gate = bool(params.get("require_benchmark_gate")
+                         or _constraints.get("require_benchmark_gate"))
+    _benchmark_report = (params.get("benchmark_report")
+                         or candidate.get("benchmark_report")
+                         or intent_contract.get("benchmark_report"))
+    if str(value.get("status") or "") == "promoted" and (
+            isinstance(_benchmark_report, dict) or _require_gate):
+        from partner.evolution.benchmark_gate import apply_gate
+
+        value = apply_gate(value, _benchmark_report if isinstance(_benchmark_report, dict) else None,
+                           require=_require_gate)
+        if isinstance(value.get("benchmark_gate"), dict):
+            criteria["benchmark_gate"] = value["benchmark_gate"]
     value["production_effective"] = False  # shadow approval does not apply code to production
     value["evolution_delta"] = bool(value.get("status") == "promoted")
     intent_contract = params.get("intent_contract") if isinstance(params.get("intent_contract"), dict) else {}

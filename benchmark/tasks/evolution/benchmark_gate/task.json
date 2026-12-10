@@ -1,0 +1,1 @@
+{"id":"evolution/benchmark_gate","kind":"python_probe","entry":"probe.py:run","fast":true,"timeout_seconds":10,"description":"benchmark 门禁：整体/领域阈值与 scorecard 判定"}

@@ -1,0 +1,1 @@
+{"id":"code_patch/exact_patch","kind":"python_probe","entry":"probe.py:run","fast":true,"timeout_seconds":15,"description":"exact unified diff：唯一上下文匹配才写入，allowlist 外目标拒绝"}

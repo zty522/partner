@@ -10,11 +10,11 @@ benchmark 服务自进化（RSI），不是产品功能演示：
 ## 结构
 
 ```
-tasks/{tool_use,deep_research,code_patch,evolution,active_learning}/
+tasks/{tool_use,deep_research,code_patch,evolution,active_learning,domain}/
 runners/run_task.py     # 单任务 → receipt JSON
 runners/run_suite.py    # 套件 → report.json/html（--fast 进 CI）
 rsi/scorecard.py        # 通过率/提升/回归/时延/成本
-rsi/gates.py            # 门禁阈值（promotion/daemon 调用）
+rsi/gates.py            # 门禁阈值：整体 pass_rate/时延 + 每个 domain 的 pass_rate
 rsi/baselines.json      # 人工审阅基线
 support/{schemas,fixtures}
 local/                  # gitignored：大录制/真实运行/私有数据
@@ -27,4 +27,20 @@ python benchmark/runners/run_suite.py --fast --out benchmark/.report
 python benchmark/runners/run_task.py --task benchmark/tasks/tool_use/basic_tool --out /tmp/bench
 ```
 
-规则见 `AGENTS.md`。任务集在 G9 扩展；G1 先保证 runner/schema/CI 骨架可跑通。
+## 任务集（G9：11 个 fast 任务，6 个 domain）
+
+| domain | 任务 | 验证点 |
+|---|---|---|
+| tool_use | `basic_tool` / `approval_gate` | 工具调用回执；审批 provider fail-closed/read-only |
+| deep_research | `citation_probe` / `synthesis_gate` | 引用要求；claims 强弱证据/引用门禁/模板剥离 |
+| code_patch | `closing_summary` / `exact_patch` | 收尾总结；exact unified diff 唯一上下文 + allowlist |
+| evolution | `scorecard_probe` / `benchmark_gate` | scorecard 数学；整体/domain 门禁判定 |
+| active_learning | `license_probe` / `adoption_contract` | 许可门禁；执行契约 ready/event/instances |
+| domain | `outcome_gate` | 下游 outcome 产物 + business delta |
+
+门禁规则（`rsi/gates.evaluate_report`）：整体 pass_rate ≥ baseline、总时延 ≤ baseline，
+且 `baselines.fast_suite.domains` 声明的每个 domain 都必须存在并达到阈值（缺任务=回归）。
+`scorecard.summarize` 输出 `domains` 分域通过率/分数/回归；promotion decision 可用
+`partner.evolution.benchmark_gate.apply_gate` 把 benchmark scorecard 作为晋升证据。
+
+规则见 `AGENTS.md`。
