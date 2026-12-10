@@ -1,0 +1,15 @@
+[
+  {"url": "https://example.org/a", "title": "Paper A", "source_kind": "paper",
+   "deep_read": {"notes": {"findings": [
+      "history-guided collection improves resolution over independent sampling",
+      "train-test mismatch may reduce downstream performance"]}}},
+  {"url": "https://example.org/b", "title": "Paper B", "source_kind": "paper",
+   "deep_read": {"notes": {"findings": [
+      "history-guided collection improves resolution over independent sampling",
+      "held-out audits shrink reported gains"]}}},
+  {"url": "https://example.org/c", "title": "Paper C", "source_kind": "paper",
+   "deep_read": {"notes": {"findings": [
+      "placebo controls and audits reveal regressions in self-improvement"]}}},
+  {"url": "https://example.org/d", "title": "Paper D", "source_kind": "paper",
+   "deep_read": {"notes": {"findings": ["rollback gates lower drawdown"]}}}
+]

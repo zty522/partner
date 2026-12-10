@@ -389,12 +389,29 @@ def send_text(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
     except Exception:  # noqa: BLE001 - the guard must never block delivery
         pass
     # (2026-12-10) Hard constraint: a round with real artifact points must quote
-    # them.  This is deterministic (points come from the round's own outputs).
+    # them.  Research rounds get a richer claims table instead (skip the generic
+    # append so the bubble does not carry two "要点" blocks).
+    _research_table = None
     try:
-        from partner.presentation.artifact_points import artifact_points_for, enforce_artifact_points
-        text = enforce_artifact_points(text, artifact_points_for(
-            params, workspace=str(getattr(ctx, "workspace", "") or ""),
-            job_id=str(getattr(ctx, "job_id", "") or "")))
+        from partner.events.research.quality import table_from_outputs
+        _research_table = table_from_outputs(flow_outputs)
+    except Exception:  # noqa: BLE001
+        _research_table = None
+    if not _research_table:
+        try:
+            from partner.presentation.artifact_points import artifact_points_for, enforce_artifact_points
+            text = enforce_artifact_points(text, artifact_points_for(
+                params, workspace=str(getattr(ctx, "workspace", "") or ""),
+                job_id=str(getattr(ctx, "job_id", "") or "")))
+        except Exception:  # noqa: BLE001 - never block delivery
+            pass
+    # (2026-12-10) Research citation/template gate: a synthesized round must
+    # carry source links and must not leak internal process templates.
+    try:
+        from partner.events.research.quality import enforce_message, table_from_outputs
+        table = table_from_outputs(flow_outputs if 'flow_outputs' in locals() else params.get("flow_outputs"))
+        if table:
+            text = enforce_message(text, table)
     except Exception:  # noqa: BLE001 - never block delivery
         pass
     # (2026-10-30 P0b/机制门2·产物双回读) 投递前的独立回读门：与生成路径
@@ -413,6 +430,12 @@ def send_text(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
             text = ensure_closing_summary(text)
     except Exception:  # noqa: BLE001
         _dod_audit = {"ok": True, "issues": ["quality.dod 不可用"], "machine_terms": [], "summary_found": False}
+    if _research_table:
+        try:
+            from partner.events.research.quality import enforce_message
+            text = enforce_message(text, _research_table)
+        except Exception:  # noqa: BLE001
+            pass
     # (2026-10-25) 双回执去重：受理类消息（"已收到…任务/指令/消息"）同一
     # 实例 60 秒内只投递一条（实例级 .ack_recent_<inst>.lock O_EXCL 原子锁）。
     # st82 实证：msg-*（原文）与 flow/lifecycle 受理通知（LLM 精简重写文本）

@@ -836,7 +836,21 @@ _message_critic_impl = message_critic
 _summary_message_compose_impl = summary_message_compose
 
 def message_compose(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
-    return _dedupe_outbound(_message_compose_impl(ctx, params))
+    out = _dedupe_outbound(_message_compose_impl(ctx, params))
+    # Research replies must carry source links / evidence points and must not
+    # dump internal process templates (G5 citation/template gate).
+    try:
+        from partner.events.research.quality import enforce_message, table_from_outputs
+
+        table = table_from_outputs(params.get("flow_outputs"))
+        if isinstance(out, dict) and table:
+            message = out.get("message")
+            if isinstance(message, str) and message.strip():
+                out = dict(out)
+                out["message"] = enforce_message(message, table)
+    except Exception:  # noqa: BLE001 - the gate must never break composing
+        pass
+    return out
 
 def message_critic(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
     from partner.routing import is_quick
