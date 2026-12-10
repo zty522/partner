@@ -28,11 +28,14 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from .layers import apply_layers
+from .profiles import load_profile
 from .rows import CompositionError, PluginRow
 
 logger = logging.getLogger("partner.boot.composition.runtime")
 
 ENV_COMPOSITION = "PARTNER_COMPOSITION"
+ENV_PROFILE = "PARTNER_PROFILE"
+ENV_PROFILE_PATCH = "PARTNER_COMPOSITION_PATCH"
 
 
 def _resolve_symbol(spec: Any) -> Any:
@@ -111,8 +114,29 @@ class Composition:
         return composition
 
     @classmethod
+    def load_profile(cls, name: str, *, extra_layers: Optional[List[Dict[str, Any]]] = None) -> "Composition":
+        rows, applied, bundles = load_profile(name, extra_layers=extra_layers or ())
+        composition = cls(profile_path=f"profile:{name}", rows=rows,
+                          groups=[{"name": f"profile.{name}", "ids": bundles}],
+                          applied_layers=applied, source_files=[])
+        composition._capture_mtimes()
+        return composition
+
+    @classmethod
     def default(cls, workspace: Optional[str] = None) -> Optional["Composition"]:
+        profile = str(os.environ.get(ENV_PROFILE) or "").strip()
         path = str(os.environ.get(ENV_COMPOSITION) or "").strip()
+        if profile:
+            layers: List[Dict[str, Any]] = []
+            for patch_path in str(os.environ.get(ENV_PROFILE_PATCH) or "").split(os.pathsep):
+                patch_path = patch_path.strip()
+                if not patch_path:
+                    continue
+                try:
+                    layers.append(json.loads(Path(patch_path).read_text(encoding="utf-8")))
+                except (OSError, ValueError) as exc:
+                    raise CompositionError(f"cannot read profile patch {patch_path}: {exc}") from exc
+            return cls.load_profile(profile, extra_layers=layers)
         if path:
             return cls.load(path)
         candidates = []

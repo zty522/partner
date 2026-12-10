@@ -12,9 +12,13 @@ deployments, in which case this layer is a no-op.
 """
 from __future__ import annotations
 
+from .bundles import BUNDLES, bundle_rows
+from .dump_config import dump_config
 from .layers import apply_layers
+from .profiles import PROFILES, load_profile, profile_names
 from .rows import CompositionError, PluginRow
-from .runtime import ENV_COMPOSITION, Composition
+from .runtime import ENV_COMPOSITION, ENV_PROFILE, Composition
 
-__all__ = ["Composition", "CompositionError", "ENV_COMPOSITION", "PluginRow",
-           "apply_layers"]
+__all__ = ["BUNDLES", "Composition", "CompositionError", "ENV_COMPOSITION",
+           "ENV_PROFILE", "PROFILES", "PluginRow", "apply_layers", "bundle_rows",
+           "dump_config", "load_profile", "profile_names"]

@@ -251,6 +251,24 @@ documents:
   schema_ref: ''
   max_chars: 40000
   chars: 560
+- id: rsi_interface_composition
+  path: docs/rsi/interfaces/composition.md
+  title: 声明式组合（profile / bundle / patch / dump-config）
+  tier: L2
+  authority: canonical
+  tags:
+  - rsi
+  - composition
+  - profile
+  - bundle
+  - patch
+  - dump-config
+  - interfaces
+  updated_at: '2026-12-10'
+  owner: partner
+  schema_ref: ''
+  max_chars: 16000
+  chars: 1949
 - id: rsi_interface_events
   path: docs/rsi/interfaces/event_schema.md
   title: 会话事件 Schema 与版本迁移
