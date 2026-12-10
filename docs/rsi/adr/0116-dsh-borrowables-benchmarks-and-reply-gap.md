@@ -12,7 +12,7 @@ max_chars: 80000
 
 # 0116 — DSH 可借鉴点 · docs/benchmark 对比 · 同一问题的回复差距
 
-> 状态：analysis（本地决策文档，未入库；`docs/` 按 AGENTS.md 为本地知识库）
+> 状态：**closed / superseded** — ADR 0117 的 G1–G16 已实现并关闭本文件差距项（2026-12-10）。
 > 日期：2026-12-10 · 作者：DSH/partner 编码会话
 > 依据：GitHub `deepseek-ai/deepseek-harness`（master，本地安装 0.2.2-rc.5 的 `docs/` 同源）、
 > 安装包源码、本轮 partner e2e（job_<redacted> / job_<redacted> 等），
@@ -397,3 +397,15 @@ partner 的 `scripts/ci.sh` 是 compileall + pytest + flow drift + architecture�
 3. 做 `dump_config` + profile/bundle（组合根可诊断）作为桌面/多端第一步。
 
 > 附：本文件的 docs catalog 登记见 `docs/catalog.yaml`（id `adr_0116_dsh_borrowables`）。
+
+## 结项：0116 差距项关闭（2026-12-10）
+
+| 0116 差距 | 关闭方式 |
+|---|---|
+| ⑧ 声明式组合缺 bundle/dump-config/patch CLI | G6 profiles/bundles/markers、`python -m partner.boot.dump_config`、`--patch` overlay、isolate-safe boot |
+| 生产应用/outcome 只有候选测试与通用 turn | G7 benchmark preflight+candidate 门禁、失败自动 revert、benchmark scorecard 写回 apply 回执 |
+| deep 气泡要点来自逐源笔记、无跨源综合/引用 | G5 claims table + 引用/模板门禁 + 9 节点研究快路径（e2e ≤3min） |
+| event flow “JSON 单一真相”与 builder drift gate 矛盾 | G1 改为 JSON 权威 + schema/语义校验，builder 只做历史快照（CI drift check 针对 JSON 快照） |
+| 宿主协议只有网页内部 API | G10 token 鉴权 Host API + SDK |
+| docs/benchmark 只在本地、无 CI artifact | G1/G9 公开 docs/rsi 与 benchmark、生成目录/校验、G16 CI workflow 上传 benchmark artifact |
+| 无使用信号/候选 backlog/后台自主进化/控制台 | G12/G13/G14/G15 |
