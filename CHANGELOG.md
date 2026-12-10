@@ -1,5 +1,23 @@
 # Changelog
 
+## [1.3.3] - 2026-12-10 (Benchmark bridge + local-file quick routing)
+
+### Added
+
+- `benchmark/rsi/agent_benchmark.py`: ingest external `agent_benchmark` report
+  JSON (outside the repo) into the RSI scorecard/gate vocabulary: latest run per
+  system, pass rate/regressions/seconds, optional strict gate.  Optional in
+  `scripts/ci.sh` (informational unless `PARTNER_AGENT_BENCHMARK_STRICT=1`).
+- `tests/test_agent_benchmark_bridge.py`.
+
+### Changed
+
+- Routing: a message that names concrete local files (`config/app.yaml`,
+  `memory/notes.jsonl`, ...) and asks to edit/read them is now classified as a
+  bounded quick action even without a short action keyword; research wording
+  still takes precedence.  This removes an accidental 29-node project run for a
+  simple config fix (benchmark t7).
+
 ## [1.3.2] - 2026-12-10 (Knowledge archive)
 
 ### Added

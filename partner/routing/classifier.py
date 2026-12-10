@@ -14,6 +14,7 @@ plain conversation, and which execution profile applies.
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Iterable, Mapping
@@ -87,6 +88,18 @@ def needs_external_retrieval(text: str, *, rules: Mapping[str, Any] | None = Non
     return bool(_hits(str(text or ""), _words(rules, "research_words")))
 
 
+LOCAL_FILE_RE = re.compile(
+    r"(?:[A-Za-z0-9_.-]+/)*[A-Za-z0-9_.-]+\.(?:json|jsonl|yaml|yml|md|py|txt|csv|toml|ini)"
+)
+EDIT_HINT_RE = re.compile(r"(修复|更新|改成|改为|调整为|写入|写一个|补充|删除|移动|重命名)")
+
+
+def _local_file_targets(text: str) -> list[str]:
+    """Concrete local file paths in a message (relative or nested)."""
+
+    return sorted(set(LOCAL_FILE_RE.findall(str(text or ""))))
+
+
 def classify_request(text: str, *, recent_messages: Iterable[Any] = (),
                      rules: Mapping[str, Any] | None = None) -> TurnDecision:
     """Classify one message into mode + execution profile.
@@ -120,6 +133,18 @@ def classify_request(text: str, *, recent_messages: Iterable[Any] = (),
         return TurnDecision(
             PROJECT_ITERATION, QUICK, False,
             reason="short imperative: " + ", ".join(actions[:3]),
+        )
+
+    # A message that names concrete local files and asks for an edit/read is a
+    # bounded local action even when it does not contain one of the short
+    # action words ("修复 config/base.yaml 的端口").  Research intent was
+    # already handled above, so a paper path plus "论文" stays deep.
+    local_files = _local_file_targets(raw)
+    if local_files and (actions or EDIT_HINT_RE.search(raw)) and not _hits(
+            raw, _words(rules, "research_words")):
+        return TurnDecision(
+            PROJECT_ITERATION, QUICK, False,
+            reason="local file target: " + ", ".join(local_files[:2]),
         )
 
     markers = _hits(raw, _words(rules, "chat_markers"))

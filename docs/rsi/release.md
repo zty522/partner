@@ -16,7 +16,7 @@ max_chars: 16000
 
 - 单一版本源：`pyproject.toml`、`partner/__init__.py` 必须一致（`release_check` 强制）；
 - 语义版本：公开接口/协议变化升 minor；只有兼容修复升 patch；
-- 当前 `1.3.2`：G2–G16 能力、评审后清理（移除研究时延特例、旧 Windows 发布 workflow、Active Learning 真实网络抓取）与知识归档能力。
+- 当前 `1.3.3`：G2–G16 能力、评审后清理与知识归档；新增外部 agent_benchmark 报告桥接、本地文件目标的 quick 路由。
 
 ## CHANGELOG
 
