@@ -236,6 +236,22 @@ documents:
   schema_ref: ''
   max_chars: 40000
   chars: 1010
+- id: rsi_interface_agent_benchmark
+  path: docs/rsi/interfaces/agent_benchmark.md
+  title: 外部 agent_benchmark 报告桥接
+  tier: L2
+  authority: canonical
+  tags:
+  - rsi
+  - benchmark
+  - agent
+  - scorecard
+  - gate
+  updated_at: '2026-12-10'
+  owner: partner
+  schema_ref: ''
+  max_chars: 12000
+  chars: 1484
 - id: rsi_interface_capability_seams
   path: docs/rsi/interfaces/capability_seams.md
   title: 能力 seam（llm / fs / shell）与 cap.* 事件
@@ -462,7 +478,7 @@ documents:
   owner: partner
   schema_ref: ''
   max_chars: 16000
-  chars: 2030
+  chars: 2016
 - id: rsi_reference_index
   path: docs/reference/README.md
   title: 生成参考目录

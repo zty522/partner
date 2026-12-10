@@ -33,6 +33,21 @@ echo "== public RSI docs =="
 echo "== benchmark (deterministic fast suite) =="
 "$PY" benchmark/runners/run_suite.py --fast --out benchmark/.report
 
+echo "== agent_benchmark report bridge (optional) =="
+AGENT_BENCHMARK_ROOT="${PARTNER_AGENT_BENCHMARK_DIR:-$HOME/agent_benchmark}"
+if [ -d "$AGENT_BENCHMARK_ROOT/results" ]; then
+  if ! "$PY" benchmark/rsi/agent_benchmark.py --root "$AGENT_BENCHMARK_ROOT" \
+      --out benchmark/.report/agent_benchmark.json --name partner; then
+    if [ "${PARTNER_AGENT_BENCHMARK_STRICT:-0}" = "1" ]; then
+      echo "agent_benchmark gate failed (strict)" >&2
+      exit 1
+    fi
+    echo "agent_benchmark gate not strict; report written for review" >&2
+  fi
+else
+  echo "skip: no $AGENT_BENCHMARK_ROOT/results (external benchmark not installed)"
+fi
+
 echo "== flow definitions (JSON is the single source) =="
 "$PY" tools/export_flow_definitions.py --check
 

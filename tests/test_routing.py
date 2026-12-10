@@ -86,3 +86,16 @@ def test_plan_builders():
     assert payload["source"] == "routing.plan"
     assert payload["profile"] == QUICK
     assert plan_action(payload["steps"]) == payload["steps"][0]
+
+
+def test_local_file_edit_without_short_action_word_is_quick():
+    decision = classify_request(
+        "`memory/notes.jsonl` 里有之前踩坑的经验；当前 `config/app.yaml` 的 base_url "
+        "端口是 8081，请修复配置并写 answer.json。"
+    )
+    assert decision.mode == PROJECT_ITERATION
+    assert decision.profile == QUICK
+    assert "local file target" in decision.reason
+    # research wording still wins over the local-file hint
+    research = classify_request("阅读 papers/p1.md 这篇论文并写综述")
+    assert research.profile == DEEP and research.research_intent is True
