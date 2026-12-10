@@ -63,3 +63,23 @@ def test_short_round_is_unchanged():
     assert enforce_artifact_points("普通回答。", extract_artifact_points(outputs)) == "普通回答。"
     assert artifact_points_for({"flow_outputs": {}}) == []
     json.dumps({"ok": True})
+
+
+def test_points_fall_back_to_job_deep_read(tmp_path):
+    work = tmp_path / "state" / "event_runtime" / "work" / "job_deep"
+    work.mkdir(parents=True)
+    (work / "deep_read.json").write_text(json.dumps({"sources": {"src.txt": {"notes": {
+        "findings": "独立采样多条轨迹会越来越冗余，早期轨迹可指导后续采集投入（依据：segment 1 points）。",
+        "transferable": [
+            "方法要点：历史不暴露给编码智能体，仅用于定位额外采集可能有用的状态（依据：segment 1）。",
+            "实验要点：SWE-Trail 相比独立采样提升平均解决率 2.33 和 1.60 个百分点（依据：segment 1）。",
+            "局限要点：将历史作为建议训练会使模型依赖测试时不可用的建议（依据：segment 1）。",
+        ],
+    }}}}, ensure_ascii=False), encoding="utf-8")
+    points = extract_artifact_points({}, workspace=str(tmp_path), job_id="job_deep")
+    assert len(points) == 3
+    assert points[0].startswith("方法要点：历史不暴露")
+    assert "（依据" not in points[0]
+    out = enforce_artifact_points("本轮调研已完成。", points)
+    assert "要点（来自本轮产物回读）" in out
+    assert "方法要点" in out and "局限要点" in out

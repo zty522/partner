@@ -392,7 +392,9 @@ def send_text(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
     # them.  This is deterministic (points come from the round's own outputs).
     try:
         from partner.presentation.artifact_points import artifact_points_for, enforce_artifact_points
-        text = enforce_artifact_points(text, artifact_points_for(params))
+        text = enforce_artifact_points(text, artifact_points_for(
+            params, workspace=str(getattr(ctx, "workspace", "") or ""),
+            job_id=str(getattr(ctx, "job_id", "") or "")))
     except Exception:  # noqa: BLE001 - never block delivery
         pass
     # (2026-10-30 P0b/机制门2·产物双回读) 投递前的独立回读门：与生成路径
