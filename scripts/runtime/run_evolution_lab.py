@@ -39,6 +39,11 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--evidence", nargs="*", default=[])
     parser.add_argument("--workflow-file", default="",
                         help="workflow JSON document to evaluate as a candidate artifact")
+    parser.add_argument("--no-auto-business-outcome", dest="auto_business_outcome",
+                        action="store_false", default=True,
+                        help="skip the detached post-apply business turn collector")
+    parser.add_argument("--business-message", default="",
+                        help="user message used by the post-apply business outcome turn")
     parser.add_argument("--run-workflow-isolated", action="store_true",
                         help="execute a validated workflow candidate inside a repo snapshot (real step execution)")
     parser.add_argument("--apply-production", action="store_true",
@@ -100,6 +105,8 @@ def main(argv: list[str] | None = None) -> int:
         regression_tests=args.regression_test,
         business_delta=bool(args.business_delta),
         apply_production=bool(args.apply_production),
+        auto_business_outcome=bool(args.auto_business_outcome),
+        business_message=str(args.business_message or ""),
         run_workflow_isolated=bool(args.run_workflow_isolated),
         outcome_evidence=args.outcome_evidence,
         instance_id=args.instance_id,
