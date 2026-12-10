@@ -99,7 +99,7 @@ def summary_found(text: str) -> bool:
         return False
     # 1) 结尾句以总结前缀开头（或靠近结尾的句首命中）。
     if any(lowered.rstrip().endswith(p) or
-           re.search(rf"(^|[\n。；]){p}", lowered[-220:])
+           re.search(rf"(^|[\n。；]){p}\s*(?:[：:]|$)", lowered[-220:])
            for p in _SUMMARY_PREFIXES):
         return True
     # 2) 放宽：整条消息任意位置出现"一句话总结/总结：" 也算。
