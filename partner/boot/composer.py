@@ -14,11 +14,92 @@ Adding a new capability for the kernel:
 
 from __future__ import annotations
 
+import importlib
+import json
+import logging
+import os
+from pathlib import Path
 from typing import Any
 
 from partner.kernel import ports, storage
 
+logger = logging.getLogger("partner.boot.composer")
+
 _INSTALLED = False
+#: Environment override for the declarative provider-patch file.
+OVERRIDES_ENV = "PARTNER_COMPOSER_OVERRIDES"
+#: Optional repo-level patch layer (declarative composition).
+DEFAULT_OVERRIDES = Path(__file__).resolve().parents[2] / "config" / "composer_overrides.json"
+_OVERRIDE_REPORT: dict[str, Any] = {"path": "", "applied": [], "skipped": [], "error": ""}
+
+
+def _resolve_symbol(spec: Any) -> Any:
+    """Resolve ``"package.module:function"`` into the callable/object."""
+
+    text = str(spec or "").strip()
+    if ":" not in text:
+        raise ValueError(f"override spec must look like 'module:attr', got {text!r}")
+    module_name, _, attr = text.partition(":")
+    module = importlib.import_module(module_name.strip())
+    return getattr(module, attr.strip())
+
+
+def _apply_declarative_overrides(providers: dict[str, Any]) -> dict[str, Any]:
+    """Apply a declarative provider patch layer over the composed providers.
+
+    The composition root stays the place that knows both layers; a JSON patch can
+    re-bind one provider entry to another implementation without editing Python:
+
+        {"bind": {"eval_task": {"run": "my_module:my_run"},
+                  "task_scheduler": {"factory": "my_module:my_factory"}}}
+    """
+
+    global _OVERRIDE_REPORT
+    report: dict[str, Any] = {"path": "", "applied": [], "skipped": [], "error": ""}
+    raw_path = str(os.environ.get(OVERRIDES_ENV) or "").strip()
+    path = Path(raw_path).expanduser() if raw_path else DEFAULT_OVERRIDES
+    report["path"] = str(path)
+    if not path.is_file():
+        _OVERRIDE_REPORT = report
+        return report
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        report["error"] = f"{type(exc).__name__}: {exc}"
+        logger.warning("composer override file unreadable: %s", report["error"])
+        _OVERRIDE_REPORT = report
+        return report
+    bindings = data.get("bind") if isinstance(data, dict) else None
+    if not isinstance(bindings, dict):
+        report["error"] = "override file requires an object field 'bind'"
+        _OVERRIDE_REPORT = report
+        return report
+    for port_name, entries in bindings.items():
+        port_name = str(port_name)
+        if port_name not in providers:
+            report["skipped"].append(f"{port_name}: unknown port")
+            continue
+        if not isinstance(entries, dict):
+            report["skipped"].append(f"{port_name}: entries must be an object")
+            continue
+        base = providers[port_name]
+        provider = dict(base) if isinstance(base, dict) else {"run": base}
+        changed = False
+        for key, spec in entries.items():
+            key = str(key)
+            try:
+                provider[key] = _resolve_symbol(spec)
+                report["applied"].append(f"{port_name}.{key}")
+                changed = True
+            except Exception as exc:  # noqa: BLE001 - keep the default binding
+                report["skipped"].append(f"{port_name}.{key}: {type(exc).__name__}: {exc}")
+        if changed:
+            providers[port_name] = provider
+    if report["applied"] or report["skipped"]:
+        logger.info("composer overrides %s: applied=%s skipped=%s",
+                    report["path"], report["applied"], report["skipped"])
+    _OVERRIDE_REPORT = report
+    return report
 
 
 def _optional_adapters() -> "dict[str, Any]":
@@ -220,10 +301,17 @@ def install(force: bool = False) -> None:
     if _INSTALLED and not force:
         return
     providers = _providers()
+    _apply_declarative_overrides(providers)
     storage.bind_defaults(providers.pop("_storage"))
     for name, value in providers.items():
         ports.bind(name, value)
     _INSTALLED = True
+
+
+def overrides_report() -> dict[str, Any]:
+    """Last declarative patch-layer report (path, applied, skipped, error)."""
+
+    return dict(_OVERRIDE_REPORT)
 
 
 def ensure_installed() -> None:
