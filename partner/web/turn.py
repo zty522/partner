@@ -133,7 +133,7 @@ _BUBBLE_EVIDENCE_NAMES = {
     "context.json", "prompt.txt", "response.txt", "deep_read_summary.json",
 }
 _BUBBLE_EVIDENCE_PREFIXES = (
-    "receipt", "source_excerpt", "deep_read", "business_snapshot",
+    "receipt", "source_", "source_excerpt", "deep_read", "business_snapshot",
     "execution_contract", "input_consumption", "manifest", "run_receipt",
     "token_ledger", "job_terminal", "baseline_", "candidate_",
 )

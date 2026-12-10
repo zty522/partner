@@ -12,7 +12,9 @@ explicit "三条要点：..." list).
 """
 from __future__ import annotations
 
+import json
 import re
+from pathlib import Path
 from typing import Any, Dict, Iterable, List
 
 _HEADER = "要点（来自本轮产物回读）："
@@ -62,7 +64,45 @@ def _points_from_value(value: Any) -> List[str]:
     return points
 
 
-def extract_artifact_points(flow_outputs: Any, limit: int = 3) -> List[str]:
+def _clean_note(value: Any) -> str:
+    text = str(value or "")
+    text = re.split(r"（依据[:：]", text, maxsplit=1)[0]
+    text = re.sub(r"\s+", " ", text).strip(" 　-•·。；;")
+    return text[:160]
+
+
+def _points_from_deep_read(workspace: str, job_id: str) -> List[str]:
+    """Read the job-level deep_read.json produced by the deep research flow."""
+
+    if not workspace or not job_id:
+        return []
+    path = Path(workspace) / "state" / "event_runtime" / "work" / str(job_id) / "deep_read.json"
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    sources = data.get("sources") if isinstance(data, dict) else None
+    if not isinstance(sources, dict):
+        return []
+    points: List[str] = []
+    for info in sources.values():
+        notes = info.get("notes") if isinstance(info, dict) else None
+        if not isinstance(notes, dict):
+            continue
+        transferable = notes.get("transferable")
+        rows = transferable if isinstance(transferable, list) else [
+            notes.get("findings"), notes.get("method"), notes.get("mechanism")]
+        for row in rows:
+            point = _clean_note(row)
+            if point and point not in points:
+                points.append(point)
+            if len(points) >= 3:
+                return points
+    return points
+
+
+def extract_artifact_points(flow_outputs: Any, limit: int = 3, *,
+                            workspace: str = "", job_id: str = "") -> List[str]:
     """Return up to ``limit`` artifact points from the round's node outputs."""
 
     if not isinstance(flow_outputs, dict):
@@ -86,6 +126,12 @@ def extract_artifact_points(flow_outputs: Any, limit: int = 3) -> List[str]:
                 points.append(point)
         if len(points) >= limit:
             break
+    if len(points) < limit:
+        for point in _points_from_deep_read(workspace, job_id):
+            if point not in points:
+                points.append(point)
+            if len(points) >= limit:
+                break
     return points[:limit]
 
 
@@ -112,9 +158,11 @@ def enforce_artifact_points(text: str, points: Iterable[str], *, minimum: int = 
     return value.rstrip() + "\n\n" + _HEADER + "\n" + lines
 
 
-def artifact_points_for(params: Dict[str, Any], limit: int = 3) -> List[str]:
+def artifact_points_for(params: Dict[str, Any], limit: int = 3, *,
+                        workspace: str = "", job_id: str = "") -> List[str]:
     flow_outputs = params.get("flow_outputs") if isinstance(params.get("flow_outputs"), dict) else {}
-    return extract_artifact_points(flow_outputs, limit=limit)
+    return extract_artifact_points(flow_outputs, limit=limit,
+                                   workspace=workspace, job_id=job_id)
 
 
 __all__ = ["artifact_points_for", "enforce_artifact_points", "extract_artifact_points"]
