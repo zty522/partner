@@ -27,34 +27,6 @@ def _markdown_body(text):
     return wrapped.group(1).strip() if wrapped else text
 
 
-def _normalize_unsupported_claims(value: Any) -> list[Any]:
-    """Discard malformed audit rows that explicitly say the claim is supported.
-
-    Some providers return a claim/reason object for every reviewed claim even
-    though the requested schema is a list containing unsupported claims only.
-    A positive support explanation must not poison an otherwise clean review;
-    ambiguous objects and all string findings remain fail-closed.
-    """
-    findings = value if isinstance(value, list) else []
-    unsupported = []
-    positive = re.compile(r"(?:有|由|得到|可以|可被|已经|已获|直接)?支持|符合事实|基本符合|不构成.*(?:错误|问题)|可接受")
-    negative = re.compile(r"不支持|未支持|证据不足|不足以|缺少|无依据|无法推出|捏造")
-    for finding in findings:
-        if not isinstance(finding, dict):
-            unsupported.append(finding)
-            continue
-        if finding.get("supported") is True or finding.get("unsupported") is False:
-            continue
-        if finding.get("supported") is False or finding.get("unsupported") is True:
-            unsupported.append(finding)
-            continue
-        reason = str(finding.get("reason") or "")
-        if positive.search(reason) and not negative.search(reason):
-            continue
-        unsupported.append(finding)
-    return unsupported
-
-
 def _verified_benchmark_fallback(params: dict[str, Any]) -> str:
     """Build a minimal delivery message only from verified benchmark terminals."""
     outputs = params.get("flow_outputs") if isinstance(params.get("flow_outputs"), dict) else {}
@@ -3515,54 +3487,11 @@ def pdf_quality_review(_ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
 # 所有最终出站文本（message / candidate_message）在离开本模块前统一去重，
 # 只保留一次结尾总结。
 # ---------------------------------------------------------------------------
-def _tail_norm(sentence: str) -> str:
-    cleaned = re.sub(r'^\s*一句话总结\s*[：:]\s*', '', sentence or '')
-    return re.sub(r'[\s。！？!?；;，,、：:]+', '', cleaned)
-
-
-def _dedupe_message_tail(text: str) -> str:
-    """Drop a duplicated closing summary from an outbound message."""
-    if not isinstance(text, str) or len(text.strip()) < 4:
-        return text
-    # 1) 「一句话总结：…」重复出现：只保留最后一次（最完整、最靠近结尾）。
-    while True:
-        hits = list(re.finditer(r'一句话总结\s*[：:]', text))
-        if len(hits) <= 1:
-            break
-        first = hits[0]
-        end = first.end()
-        while end < len(text) and text[end] not in '。！？!?\n':
-            end += 1
-        if end < len(text) and text[end] in '。！？!?':
-            end += 1
-        start = first.start()
-        while start > 0 and text[start - 1] in '\r\n ':
-            start -= 1
-        text = text[:start] + text[end:]
-    # 2) 结尾两段完全相同：只保留一段。
-    paragraphs = text.rstrip().split('\n\n')
-    if len(paragraphs) >= 2 and _tail_norm(paragraphs[-1]) and \
-            _tail_norm(paragraphs[-1]) == _tail_norm(paragraphs[-2]):
-        text = '\n\n'.join(paragraphs[:-1])
-    # 3) 最后一句与倒数第二句完全相同：只保留一句。
-    spans = [m.span() for m in re.finditer(r'[^。！？!?；;\n]+[。！？!?；;]?', text)
-             if m.group(0).strip()]
-    if len(spans) >= 2:
-        last, prev = spans[-1], spans[-2]
-        if _tail_norm(text[last[0]:last[1]]) == _tail_norm(text[prev[0]:prev[1]]):
-            text = (text[:prev[0]] + text[last[0]:]).rstrip()
-    return text
-
-
-def _dedupe_outbound(out: Any) -> Any:
-    if isinstance(out, dict):
-        for key in ("message", "candidate_message"):
-            value = out.get(key)
-            if isinstance(value, str) and value:
-                cleaned = _dedupe_message_tail(value)
-                if cleaned != value:
-                    out[key] = cleaned
-    return out
+from partner.presentation.claim_audit import normalize_unsupported_claims as _normalize_unsupported_claims  # noqa: E402,F401
+from partner.presentation.outbound_dedupe import (  # noqa: E402,F401 - re-exported
+    dedupe_message_tail as _dedupe_message_tail,
+    dedupe_outbound as _dedupe_outbound,
+)
 
 
 # Wrap the final-message producers so every outbound text gets tail dedupe.
