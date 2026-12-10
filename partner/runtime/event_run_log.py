@@ -103,10 +103,17 @@ def sanitize(value: Any, *, _depth: int = 0, _key: str = "") -> Any:
     if isinstance(value, bytes):
         return {"binary": True, "bytes": len(value),
                 "sha256": hashlib.sha256(value).hexdigest()}
-    if isinstance(value, str) and len(value) > _MAX_STRING:
-        return value[:_MAX_STRING] + (
-            f"\n...[TRUNCATED {len(value)-_MAX_STRING} chars; {_digest(value)}]")
-    if value is None or isinstance(value, (str, int, float, bool)):
+    if isinstance(value, str):
+        # Free-text secrets (api_key=..., sk-..., Bearer ...) are scrubbed even
+        # when the enclosing key does not look secret; log rows never carry values.
+        from partner.ops.credentials import redact as _redact_secret
+
+        value = _redact_secret(value)
+        if len(value) > _MAX_STRING:
+            return value[:_MAX_STRING] + (
+                f"\n...[TRUNCATED {len(value)-_MAX_STRING} chars; {_digest(value)}]")
+        return value
+    if value is None or isinstance(value, (int, float, bool)):
         return value
     return str(value)
 
