@@ -133,6 +133,19 @@ def candidate_propose(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
                 "semantic_output": {"boundary_violation": boundary,
                                     "decision": "boundary_violation"},
                 "summary": f"candidate touches frozen layer: {boundary.get('target')}"}
+    explicit = contract.get("source_candidate") if isinstance(contract.get("source_candidate"), dict) else {}
+    if explicit.get("unified_diff") and explicit.get("reproducer_tests") and explicit.get("regression_tests"):
+        # (2026-12-10) Explicit lab candidate: the operator supplied a patch and
+        # its reproducer/regression tests.  Do not ask the model to invent a
+        # patch again — pass the supplied candidate straight to the critic and
+        # the isolated runner so the evidence chain is real.
+        return {
+            "ok": True,
+            "status": "completed",
+            "semantic_output": dict(explicit),
+            "summary": "explicit lab candidate with operator patch and tests",
+            "token_usage": {"model_calls": 0},
+        }
     root = Path(__file__).resolve().parents[2]
     context = {}
     for relative in target_files[:3]:

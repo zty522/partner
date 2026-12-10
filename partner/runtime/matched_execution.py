@@ -37,6 +37,18 @@ def inside(base, relative):
     return p
 
 
+#: Existing pytest trees the isolated evaluator may execute.  ``tests/`` is the
+#: repository's real regression suite; ``benchmark/`` stays for local-only
+#: reliability checks.  Only these *existing* files are hashed and run — a
+#: candidate can never supply or modify them (its patch targets ``partner/``).
+ISOLATED_TEST_TREES = ('tests/', 'benchmark/')
+
+
+def test_path_allowed(name):
+    file = str(name).split('::', 1)[0]
+    return file.endswith('.py') and file.startswith(ISOLATED_TEST_TREES)
+
+
 def isolate(workspace, candidate, repo=None):
     from partner.kernel.ports import code_patch_helpers
     _apply_exact_unified_diff, _patch_paths = code_patch_helpers()
@@ -54,8 +66,8 @@ def isolate(workspace, candidate, repo=None):
     hashes = {}
     for name in tests + regression:
         file = str(name).split('::', 1)[0]
-        if not file.startswith('benchmark/') or not file.endswith('.py'):
-            raise ValueError('only existing pytest tests can be executed')
+        if not test_path_allowed(file):
+            raise ValueError('only existing pytest tests under tests/ or benchmark/ can be executed')
         hashes[file] = file_hash(inside(repo, file))
     extra_tests = dict(candidate.get('extra_tests') or {})
     extra_names = []
@@ -74,14 +86,45 @@ def isolate(workspace, candidate, repo=None):
     # (2026-09-16) Expand snapshot to cover docs/catalog fixtures and resources that
     # some tests assume live next to the package. Keep ignoring secrets and large
     # runtime artefacts.
-    ignore = shutil.ignore_patterns('__pycache__', '*.pyc', '.pytest_cache', 'workspace',
-                                    '.secrets', '*.token', '*.pem', '.env', 'credentials*')
+    # (2026-12-10) Do NOT ignore the name "workspace" here: it also matches the
+    # real package ``partner/workspace/``, and dropping it made every isolated
+    # test import fail with ``No module named 'partner.workspace'``.  Runtime
+    # workspace data lives outside the repository snapshot.
+    base_ignore = shutil.ignore_patterns('__pycache__', '*.pyc', '.pytest_cache',
+                                         '.secrets', '*.token', '*.pem', '.env', 'credentials*')
+
+    def ignore(directory, names):
+        skipped = set(base_ignore(directory, names))
+        # (2026-12-10) Web static assets are build output (65MB of small files):
+        # copying them made isolation exceed the 300s event budget on this host.
+        if Path(directory).name == 'web' and 'static' in names:
+            skipped.add('static')
+        return skipped
+
+    def link_or_copy(src, dst):
+        # Hardlink the snapshot when possible: same inode, no data copy.  The
+        # patched targets are copied for real before the diff is applied, so
+        # the live repository can never be written through an isolation snapshot.
+        try:
+            os.link(src, dst)
+        except OSError:
+            shutil.copy2(src, dst)
+
     for kind in ('baseline', 'candidate'):
         copy = directory / kind
         copy.mkdir()
-        for name in ('partner', 'benchmark', 'scripts', 'shells'):
+        for name in ('partner', 'tests', 'benchmark', 'scripts', 'shells'):
             if (repo / name).is_dir():
-                shutil.copytree(repo / name, copy / name, ignore=ignore)
+                shutil.copytree(repo / name, copy / name, ignore=ignore,
+                                copy_function=link_or_copy)
+        if kind == 'candidate':
+            for target in targets:
+                source = repo / target
+                destination = copy / target
+                destination.parent.mkdir(parents=True, exist_ok=True)
+                if destination.exists():
+                    destination.unlink()
+                shutil.copy2(source, destination)
         for name in ('pyproject.toml', 'pytest.ini', 'setup.cfg', 'conftest.py'):
             if (repo / name).is_file(): shutil.copy2(repo / name, copy / name)
         # Optional resources (docs, fixtures) — copy if they exist; absence is non-fatal.
