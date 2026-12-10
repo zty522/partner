@@ -54,7 +54,8 @@
       "workspace",
       "operations",
       "projections",
-      "routing"
+      "routing",
+      "ops"
     ],
     "legacy": [
       "benchmark",

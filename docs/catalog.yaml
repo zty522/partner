@@ -395,6 +395,23 @@ documents:
   schema_ref: ''
   max_chars: 40000
   chars: 1591
+- id: rsi_operations_security_ops
+  path: docs/rsi/operations/security_ops.md
+  title: 安全与可运维基线（凭据/沙箱/spill/诊断）
+  tier: L2
+  authority: canonical
+  tags:
+  - rsi
+  - security
+  - operations
+  - credentials
+  - sandbox
+  - diagnostics
+  updated_at: '2026-12-10'
+  owner: partner
+  schema_ref: ''
+  max_chars: 16000
+  chars: 1946
 - id: rsi_reference_index
   path: docs/reference/README.md
   title: 生成参考目录
