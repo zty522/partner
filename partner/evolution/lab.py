@@ -106,7 +106,8 @@ def latest_evidence(workspace: str | Path, limit: int = 5) -> list[str]:
 def _candidate_from_args(*, reason: str, hypothesis: str, target_files: Iterable[str],
                          improvement_focus: str, rollback: str, risk: str,
                          patch: str = "", reproducer_tests: Iterable[str] = (),
-                         regression_tests: Iterable[str] = ()) -> dict[str, Any]:
+                         regression_tests: Iterable[str] = (),
+                         workflow_document: dict[str, Any] | None = None) -> dict[str, Any]:
     files = [str(item) for item in (target_files or []) if str(item).strip()]
     tests = [str(item) for item in (reproducer_tests or []) if str(item).strip()]
     regression = [str(item) for item in (regression_tests or []) if str(item).strip()]
@@ -118,7 +119,22 @@ def _candidate_from_args(*, reason: str, hypothesis: str, target_files: Iterable
         "risk": str(risk or "isolated candidate, never promoted without a passing comparison")[:800],
         "reason": str(reason or "manual lab run")[:800],
     }
-    if str(patch or "").strip():
+    if isinstance(workflow_document, dict) and workflow_document:
+        name = str(workflow_document.get("name") or "candidate_workflow")[:60]
+        candidate.update({
+            "candidate_id": f"cand_wf_{uuid.uuid4().hex[:12]}",
+            "artifact_type": "workflow",
+            "target_files": [f"workflows/{name}.json"],
+            "change": f"workflow candidate: {name}",
+            "workflow_document": dict(workflow_document),
+            "reproducer_tests": [],
+            "regression_tests": [],
+            "success_criteria": [
+                "workflow 文档通过校验并能编译成 TaskGraph",
+                "已有 workspace workflow 仍然有效（无回归）",
+            ],
+        })
+    elif str(patch or "").strip():
         # (2026-12-10) Explicit lab patches make the isolate -> baseline ->
         # candidate_run chain produce real evidence instead of "inconclusive
         # because no accepted executable patch with preexisting tests".
@@ -141,6 +157,7 @@ def start_lab(workspace: str | Path, *, reason: str = "manual lab run",
               hypothesis: str = "", target_files: Iterable[str] = (),
               improvement_focus: str = "", rollback: str = "", risk: str = "",
               patch: str = "", patch_file: str = "",
+              workflow_document: dict[str, Any] | None = None,
               reproducer_tests: Iterable[str] = (),
               regression_tests: Iterable[str] = (),
               business_delta: bool = False,
@@ -168,6 +185,7 @@ def start_lab(workspace: str | Path, *, reason: str = "manual lab run",
         improvement_focus=improvement_focus, rollback=rollback, risk=risk,
         patch=str(patch or ""), reproducer_tests=reproducer_tests,
         regression_tests=regression_tests,
+        workflow_document=workflow_document,
     )
     outcome_refs = [str(item) for item in (outcome_evidence or []) if str(item).strip()]
     refs = [str(item) for item in (evidence or []) if str(item).strip()] or latest_evidence(ws)
@@ -184,6 +202,7 @@ def start_lab(workspace: str | Path, *, reason: str = "manual lab run",
         "business_delta": bool(business_delta),
         "outcome_evidence": outcome_refs[:10],
         "source_candidate": candidate,
+        "artifact_type": str(candidate.get("artifact_type") or "code_patch"),
         "reproducer_tests": list(candidate.get("reproducer_tests") or []),
         "regression_tests": list(candidate.get("regression_tests") or []),
         "evidence_refs": refs[:10],

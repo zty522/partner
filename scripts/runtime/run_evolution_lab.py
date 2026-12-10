@@ -37,6 +37,8 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--risk", default="")
     parser.add_argument("--target-files", nargs="*", default=[])
     parser.add_argument("--evidence", nargs="*", default=[])
+    parser.add_argument("--workflow-file", default="",
+                        help="workflow JSON document to evaluate as a candidate artifact")
     parser.add_argument("--business-delta", action="store_true",
                         help="operator confirms a downstream business delta (C3 outcome gate)")
     parser.add_argument("--outcome-evidence", nargs="*", default=[],
@@ -61,6 +63,23 @@ def main(argv: list[str] | None = None) -> int:
     ensure_installed()
     from partner.evolution.lab import start_lab
 
+    workflow_document = None
+    if str(args.workflow_file or "").strip():
+        import json as _json
+
+        from partner.orchestration.workflow import Workflow, WorkflowError
+
+        try:
+            raw_doc = _json.loads(Path(args.workflow_file).expanduser().read_text(encoding="utf-8"))
+            workflow_document = Workflow.from_dict(raw_doc).to_dict()
+            problems = Workflow.from_dict(raw_doc).validate()
+            if problems:
+                print("invalid workflow candidate: " + "; ".join(problems), file=sys.stderr)
+                return 2
+        except (OSError, ValueError, WorkflowError) as exc:
+            print(f"cannot read workflow candidate: {exc}", file=sys.stderr)
+            return 2
+
     result = start_lab(
         args.workspace,
         reason=args.reason,
@@ -72,6 +91,7 @@ def main(argv: list[str] | None = None) -> int:
         risk=args.risk,
         evidence=args.evidence,
         patch_file=args.patch_file,
+        workflow_document=workflow_document,
         reproducer_tests=args.reproducer_test,
         regression_tests=args.regression_test,
         business_delta=bool(args.business_delta),
