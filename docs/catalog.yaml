@@ -157,7 +157,7 @@ documents:
   owner: partner
   schema_ref: ''
   max_chars: 40000
-  chars: 794
+  chars: 1853
 - id: rsi_candidate_lifecycle
   path: docs/rsi/evolution/candidate-lifecycle.md
   title: 候选生命周期
