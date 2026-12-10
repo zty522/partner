@@ -1682,38 +1682,24 @@ class EventWorker:
         return False
 
     def _ensure_task_projection(self, job: JobRecord) -> int:
-        """Compile the bound flow DAG (and the plan) into the task graph (P2).
+        """Compile the bound flow DAG (and the plan) into the task graph (P2)."""
+        from partner.runtime.task_projection import compile_job_projection
 
-        The Job stays the executor; the graph becomes a real multi-node DAG and
-        is reconciled from the persisted EventFlowState after every checkpoint.
-        """
         try:
             state = self.store.load(job.flow_id)
             definition = self.flows.get(
                 state.flow_type, version=state.definition_version or "")
-            flow_nodes = [
-                {"node_id": node.node_id, "event_type": node.event_type,
-                 "depends_on": list(node.depends_on)}
-                for node in definition.nodes
-            ]
-            action_node = next(
-                (node.node_id for node in definition.nodes
-                 if node.event_type == "project.action_execute"), "")
-            contract = job.intent_contract if isinstance(job.intent_contract, dict) else {}
-            plan_steps = [str(step).strip()
-                          for step in (contract.get("precomputed_plan") or [])
-                          if str(step).strip()]
-            return self._task_graph_bridge().ensure_flow_nodes(
-                job, flow_nodes, plan_steps=plan_steps,
-                action_node_id=action_node)
+            return compile_job_projection(self._task_graph_bridge(), job, definition)
         except Exception:
             logger.debug("task projection skipped for %s", job.job_id, exc_info=True)
             return 0
 
     def _sync_task_projection(self, job: JobRecord) -> int:
+        from partner.runtime.task_projection import sync_job_projection
+
         try:
             state = self.store.load(job.flow_id)
-            return self._task_graph_bridge().sync_progress(job, state)
+            return sync_job_projection(self._task_graph_bridge(), job, state)
         except Exception:
             logger.debug("task projection sync skipped for %s", job.job_id, exc_info=True)
             return 0
