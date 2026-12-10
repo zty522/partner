@@ -10,7 +10,7 @@
     "SELF_EVOLUTION": "continue",
     "WAITING": "complete"
   },
-  "event_catalog_version": "56b3bd479752f506",
+  "event_catalog_version": "a3aa69b3cfb1cc84",
   "event_names": [
     "acceptance.echo",
     "active_learning.adoption_candidate",
@@ -235,6 +235,7 @@
     "project.outcome_verify",
     "project.plan_propose",
     "project.state_inspect",
+    "research.synthesize",
     "research_explain.report_pdf",
     "research_explain.synthesize",
     "scheduler.fair",

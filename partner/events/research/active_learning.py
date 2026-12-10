@@ -10,6 +10,7 @@ import re
 
 from partner.event_fabric.catalog import EventDefinition
 from partner.events._llm import call_model, json_object
+from .quality import build_claims_table, expand_queries, synthesize_research
 from partner.runtime.action_execution import write_json
 
 
@@ -1209,6 +1210,12 @@ def source_retrieve(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
                 query_texts = [max(en_phrases, key=len)]
             else:
                 query_texts = [request[:1200]]
+    if query_texts and len(query_texts) < 6 and not params.get('user_sources'):
+        # Deterministic fan-out: add risk/audit/benchmark angles so a single
+        # narrow query cannot starve the synthesis table of independent sources.
+        query_texts = expand_queries(
+            str(params.get('request') or getattr(ctx, 'request', '') or ''),
+            query_texts, max_queries=8)
     sources: list[dict[str, str]] = []
     # user_sources: URLs the user explicitly asked us to read, injected into
     # run_context by the intake router.  They are mandatory work, so they are
@@ -1713,8 +1720,17 @@ def source_retrieve(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
                 failures.append({'url': 'deep_read_write', 'error': str(exc)[:160]})
 
 
+    synthesis = build_claims_table(downloaded)
+    _synth_path = ''
+    try:
+        from partner.runtime.action_execution import write_json as _write_json2
+        _synth_path = str(Path(str(getattr(ctx, 'working_dir', '') or '.')) / 'synthesis.json')
+        _write_json2(Path(_synth_path), synthesis)
+    except Exception:
+        _synth_path = ''
     return {"ok": True, "status": "completed",
             "semantic_output": {"sources": downloaded, 'retrieval_failures':failures,
+                                'synthesis': synthesis, 'synthesis_path': _synth_path,
                                 'external_planned': len(unique), 'external_fetched': sum(1 for r in downloaded if r.get('source_kind') in ('paper','code','doc','search_fallback')),
                                 'search_mirrors': sum(1 for r in downloaded if r.get('source_kind') == 'search_fallback'),
                                 'retrieval_skipped': not bool(downloaded),
@@ -2412,6 +2428,7 @@ DEFINITIONS = [
     EventDefinition("active_learning.source_read", "active_learning", "深入阅读已登记来源", source_read, external_call=True, reads_existing_artifact=True, timeout_seconds=900),
     EventDefinition("active_learning.claim_crosscheck", "active_learning", "主张级证据绑定和跨源反驳", claim_crosscheck, execution_method="llm"),
     EventDefinition("active_learning.synthesize", "active_learning", "形成影响项目决策的新知识", synthesize, execution_method="llm"),
+    EventDefinition("research.synthesize", "research", "确定性综合：claims_table + 来源链接 + 强弱证据", synthesize_research),
     EventDefinition("active_learning.adoption_candidate", "active_learning", "形成外部知识采用 Candidate", adoption_candidate, execution_method="llm"),
     EventDefinition("active_learning.matched_verify", "active_learning", "基线/候选匹配验证知识采用价值", matched_verify),
     EventDefinition("active_learning.handoff_freeze", "active_learning", "冻结有来源的采用候选并等待下游改善验证", handoff_freeze, reads_existing_artifact=True, produces_artifact=True),

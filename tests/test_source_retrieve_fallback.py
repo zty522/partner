@@ -60,7 +60,7 @@ def test_source_retrieve_uses_openalex_when_arxiv_returns_nothing(tmp_path, monk
     assert result["ok"] is True
     output = result["semantic_output"]
     assert output["arxiv"]["queries"] >= 1
-    assert output["arxiv"]["openalex_queries"] == 1
+    assert output["arxiv"]["openalex_queries"] >= 1
     assert output["arxiv"]["openalex_used"] is True
     assert [row["source_kind"] for row in output["sources"]] == ["paper", "paper"]
     assert {row["url"] for row in output["sources"]} == {
@@ -80,5 +80,5 @@ def test_source_retrieve_records_openalex_failure_honestly(tmp_path, monkeypatch
     result = module.source_retrieve(_ctx(tmp_path), _params())
     output = result["semantic_output"]
     assert output["sources"] == []
-    assert output["arxiv"]["openalex_queries"] == 1
+    assert output["arxiv"]["openalex_queries"] >= 1
     assert output["arxiv"]["openalex_used"] is False

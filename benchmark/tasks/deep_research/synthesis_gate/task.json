@@ -1,0 +1,8 @@
+{
+  "id": "deep_research/synthesis_gate",
+  "kind": "python_probe",
+  "entry": "probe.py:run",
+  "fast": true,
+  "timeout_seconds": 10,
+  "description": "研究综合：claims 强弱证据、引用门禁、模板剥离的确定性基线"
+}

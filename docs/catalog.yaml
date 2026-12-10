@@ -312,6 +312,23 @@ documents:
   schema_ref: ''
   max_chars: 40000
   chars: 719
+- id: rsi_interface_research_quality
+  path: docs/rsi/interfaces/research_quality.md
+  title: 研究回复质量流水线（检索 fan-out / claims / 引用门禁）
+  tier: L2
+  authority: canonical
+  tags:
+  - rsi
+  - research
+  - quality
+  - citations
+  - synthesis
+  - benchmark
+  updated_at: '2026-12-10'
+  owner: partner
+  schema_ref: ''
+  max_chars: 14000
+  chars: 1515
 - id: rsi_interface_tool_pipeline
   path: docs/rsi/interfaces/tool_pipeline.md
   title: 工具执行流水线（关卡、审批、结果冻结）
