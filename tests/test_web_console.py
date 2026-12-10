@@ -154,6 +154,10 @@ def test_bubble_artifacts_keep_deliverables_only():
          "kind": "result_summary", "byte_size": 60},
         {"artifact_id": "a8", "path": "/w/source_metrics_evt_x.csv",
          "kind": "result_summary", "byte_size": 70},
+        {"artifact_id": "a9", "path": "/w/evidence_extract.txt",
+         "kind": "result_summary", "byte_size": 80},
+        {"artifact_id": "a10", "path": "/w/执行结果.md",
+         "kind": "report_markdown", "byte_size": 90},
     ]
     artifacts = _bubble_artifacts(rows)
     names = [row["name"] for row in artifacts]
