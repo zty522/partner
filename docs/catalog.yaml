@@ -251,7 +251,7 @@ documents:
   owner: partner
   schema_ref: ''
   max_chars: 12000
-  chars: 1843
+  chars: 1880
 - id: rsi_interface_capability_seams
   path: docs/rsi/interfaces/capability_seams.md
   title: 能力 seam（llm / fs / shell）与 cap.* 事件
@@ -398,7 +398,7 @@ documents:
   owner: partner
   schema_ref: ''
   max_chars: 14000
-  chars: 1676
+  chars: 2213
 - id: rsi_interface_tool_pipeline
   path: docs/rsi/interfaces/tool_pipeline.md
   title: 工具执行流水线（关卡、审批、结果冻结）
@@ -478,7 +478,7 @@ documents:
   owner: partner
   schema_ref: ''
   max_chars: 16000
-  chars: 2016
+  chars: 1999
 - id: rsi_reference_index
   path: docs/reference/README.md
   title: 生成参考目录

@@ -152,6 +152,65 @@ def _classify_source_kind(url: str) -> str:
     return 'doc'
 
 
+LOCAL_TARGET_RE = re.compile(
+    r"(?<![A-Za-z0-9_.-])((?:[A-Za-z0-9_.-]+/)+|(?:[A-Za-z0-9_.-]+\.(?:md|markdown|txt|pdf|json|jsonl|csv|py|rst)))"
+)
+_EXTERNAL_INTENT_RE = re.compile(
+    r"(?i)(https?://|arxiv|github|gitlab|最新|网上|在线|联网|检索|搜一下|查资料|找资料|调研|survey|literature)"
+)
+_NO_EXTERNAL_RE = re.compile(
+    r"(?i)(不要|无需|不需要|禁止|别|不用).{0,16}(外部|网络|网上|在线)?(检索|调研|文献|论文|arxiv|搜索)"
+)
+
+
+def _local_source_targets(request: str, ctx: Any, params: dict[str, Any]) -> list[dict[str, Any]]:
+    """Existing local files/directories the request explicitly names.
+
+    A request that points at concrete local evidence (``papers/``, ``external/``,
+    ``config/app.yaml``) should not be silently replaced by web search results.
+    This is a scope decision, not a latency shortcut: the same rule applies to
+    any flow and only to paths that actually exist in the workspace.
+    """
+
+    roots: list[Path] = []
+    for value in (getattr(ctx, 'working_dir', ''),
+                  getattr(ctx, 'workspace', ''),
+                  params.get('workspace'),
+                  Path.cwd()):
+        if not value:
+            continue
+        candidate = Path(str(value)).expanduser()
+        if candidate.is_dir() and candidate not in roots:
+            roots.append(candidate)
+    found: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for match in LOCAL_TARGET_RE.finditer(str(request or '')):
+        token = match.group(1).strip().rstrip('/')
+        if not token or token in seen:
+            continue
+        seen.add(token)
+        for root in roots:
+            candidate = (root / token).resolve()
+            try:
+                candidate.relative_to(root.resolve())
+            except ValueError:
+                continue
+            if candidate.is_dir():
+                try:
+                    children = sorted(item.name for item in candidate.iterdir()
+                                      if not item.name.startswith('.'))
+                except OSError:
+                    children = []
+                found.append({'path': str(token), 'kind': 'dir', 'resolved': str(candidate),
+                              'files': children[:50], 'count': len(children)})
+                break
+            if candidate.is_file():
+                found.append({'path': str(token), 'kind': 'file', 'resolved': str(candidate),
+                              'files': [candidate.name], 'count': 1})
+                break
+    return found
+
+
 def _expand_arxiv_url(url: str) -> str:
     """Convert arXiv abs page URL to PDF URL."""
     import re
@@ -1175,6 +1234,34 @@ def source_retrieve(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
     constraints = ((params.get('intent_contract') or {}).get('execution_constraints') or {})
     local_value = str(constraints.get('local_learning_root') or '').strip()
     local_root = Path(local_value).expanduser() if local_value else Path('/__partner_no_local_source__')
+    # Scope decision: explicit existing local evidence wins over implicit research
+    # keywords.  "阅读 papers/ 目录下的论文" is a local-file task; fetching arXiv
+    # instead is both slower and wrong.  External retrieval still runs when the
+    # user names a URL/arXiv/GitHub or asks for 最新/网上/检索, or when no local
+    # target exists.
+    _request_text = str(params.get('request') or getattr(ctx, 'request', '') or '')
+    _local_targets = _local_source_targets(_request_text, ctx, params)
+    _external_requested = bool(_EXTERNAL_INTENT_RE.search(_request_text)
+                               and not _NO_EXTERNAL_RE.search(_request_text))
+    if (_local_targets and not _external_requested and not local_value
+            and not (params.get('user_sources') or [])):
+        _scope_path = Path(getattr(ctx, 'working_dir', '') or getattr(ctx, 'workspace', '') or Path.cwd())
+        try:
+            _scope_path = Path(_scope_path)
+        except Exception:  # noqa: BLE001
+            _scope_path = Path.cwd()
+        return {"ok": True, "status": "completed",
+                "semantic_output": {
+                    "sources": [],
+                    "local_sources": _local_targets,
+                    "skipped": True,
+                    "skipped_reason": "explicit local sources named; external retrieval not requested",
+                    "synthesis": build_claims_table([]),
+                },
+                "evidence_refs": [row["resolved"] for row in _local_targets],
+                "summary": ("按请求只使用本地来源：" +
+                            "、".join(f"{row['path']}（{row['count']} 项）" for row in _local_targets[:4]) +
+                            "；未发起外部检索")}
     queries = previous.get("queries") or params.get("queries") or []
     if isinstance(queries, str):
         queries = [queries]

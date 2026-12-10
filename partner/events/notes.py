@@ -301,6 +301,19 @@ def notes_promote(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
                 "summary": "quick 档跳过笔记晋升扫描（确定性流程）"}
     store = NoteStore(_workspace(ctx))
     note_ids = params.get("note_ids") or None
+    if note_ids is None:
+        # Research/Q&A turns consume external content; they do not produce
+        # project-side evidence that should promote the project note ledger.
+        # Running an LLM promotion scan here is unrelated work (and can be slow
+        # when the ledger is large), so only project rounds without a research
+        # intent promote notes implicitly.
+        contract = params.get("intent_contract") if isinstance(params.get("intent_contract"), dict) else {}
+        if contract.get("research_intent"):
+            return {"ok": True, "status": "completed",
+                    "semantic_output": {"promoted": [], "kept": [], "dismissed": [],
+                                        "skipped": True,
+                                        "reason": "research turn: no project note promotion"},
+                    "summary": "研究/问答轮不触发项目笔记晋升（确定性跳过）"}
     if note_ids:
         targets = [store.by_id(nid) for nid in note_ids]
         targets = [n for n in targets if n]

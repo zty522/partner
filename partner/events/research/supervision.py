@@ -611,6 +611,59 @@ def _quick_round_plan(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
             "semantic_output": plan}
 
 
+def _research_round_plan(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
+    """Deterministic first-round plan for a research/evidence turn.
+
+    The entry decision already produced the executable plan.  A single research
+    turn does not need a second round-level LLM call whose job is to combine
+    project notes into a multi-flow plan; that call is both expensive and prone
+    to pulling unrelated project/self-evolution topics into the goal.  Multi-round
+    or explicitly budgeted runs still use the LLM planner.
+    """
+
+    from partner.routing import build_plan, intent_contract_of
+
+    contract = intent_contract_of(params)
+    request = str(contract.get("request") or contract.get("original_request")
+                  or params.get("request") or getattr(ctx, "request", "") or "").strip()
+    steps = [str(step).strip() for step in (contract.get("precomputed_plan") or [])
+             if str(step).strip()]
+    if not steps:
+        steps = build_plan(request, "deep", research_intent=True)
+    engine_id = str(params.get("engine_id") or "engine_default")
+    round_no = int(params.get("round") or 1)
+    mode = str(params.get("mode") or "project_iteration")
+    ws = Path(str(getattr(ctx, "workspace", "") or getattr(ctx, "workspace_root", "")))
+    plan = {
+        "round": round_no,
+        "mode": mode,
+        "goal": (f"完成一次研究/证据任务：{request[:300]}" if request else "完成一次研究/证据任务"),
+        "flows": [{"flow": "project_iteration", "goal": request[:300],
+                   "acceptance": steps[:4], "order": 1}],
+        "acceptance_criteria": steps[:6] or ["引用真实来源，证据不足时如实说明"],
+        "stop_conditions": ["完成来源读取/检索并给出带来源的结论，或如实说明证据不足"],
+        "critique": "", "exploration_plan": "", "novel_approach": "",
+        "deferred_questions": [], "notes_consumed": [],
+        "expected_outputs": ["研究结论或证据缺口说明", "来源引用"],
+        "notes_total": 0,
+        "planning_ts": time.strftime("%Y-%m-%dT%H:%M:%S"),
+        "model_usage": {"model_calls": 0, "source": "routing.research_round_plan"},
+        "notes_snapshot": [],
+    }
+    plan_dir = ws / SUPERVISION_DIR / "round_plans" / engine_id
+    plan_dir.mkdir(parents=True, exist_ok=True)
+    path = plan_dir / f"round_{round_no:03d}.json"
+    write_json(path, plan)
+    try:
+        ctx.round_plan = plan
+        ctx.note_injection = "【本轮规划（研究轮确定性规划，无模型调用）】\n" + "\n".join(steps[:6])
+    except Exception:  # noqa: BLE001 - ctx may be a plain test stub
+        pass
+    return {"ok": True, "status": "completed", "path": str(path), "files": [str(path)],
+            "summary": f"研究轮确定性规划完成（round {round_no}）：{steps[0][:120] if steps else ''}",
+            "semantic_output": plan}
+
+
 def round_plan(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
     """Round Planner: read the FULL note ledger, let the LLM plan this round's
     flow combination, and persist a round expectation document.
@@ -629,6 +682,12 @@ def round_plan(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
         return _quick_round_plan(ctx, params)
     from partner.routing import intent_contract_of
     _contract = intent_contract_of(params)
+    _constraints = _contract.get("execution_constraints") if isinstance(
+        _contract.get("execution_constraints"), dict) else {}
+    _single_round = int(params.get("round") or 1) == 1 and not any(
+        _constraints.get(key) for key in ("max_rounds", "run_duration_seconds", "run_until_epoch"))
+    if _contract.get("research_intent") and _single_round:
+        return _research_round_plan(ctx, params)
     _user_request = str(_contract.get("request")
                         or _contract.get("original_request")
                         or params.get("request")
