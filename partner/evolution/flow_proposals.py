@@ -151,11 +151,65 @@ def propose_flow_from_evidence(repo_root: str | Path, flow_name: str, *,
     return proposal
 
 
+def collect_proposal_evidence(repo_root: str | Path, workspace: str | Path,
+                              flow_name: str) -> Dict[str, Any]:
+    """Run-log latency + deterministic benchmark + usage backlog + knowledge refs."""
+
+    repo = Path(repo_root).expanduser()
+    ws = Path(workspace).expanduser()
+    evidence = node_latency_profile(ws, flow_name)
+    benchmark: Dict[str, Any] = {}
+    report_path = repo / "benchmark" / ".report" / "report.json"
+    try:
+        report = json.loads(report_path.read_text(encoding="utf-8"))
+        summary = report.get("summary") if isinstance(report.get("summary"), dict) else {}
+        benchmark = {"path": str(report_path),
+                     "pass_rate": summary.get("pass_rate"),
+                     "total": summary.get("total"),
+                     "regressions": summary.get("regressions") or []}
+    except (OSError, ValueError):
+        benchmark = {}
+    usage: List[Dict[str, Any]] = []
+    try:
+        backlog = json.loads((ws / "state" / "usage" / "backlog.json").read_text(encoding="utf-8"))
+        for row in (backlog.get("candidates") or [])[:5]:
+            if isinstance(row, dict):
+                usage.append({"candidate_id": row.get("candidate_id"),
+                              "kind": row.get("kind"), "score": row.get("score")})
+    except (OSError, ValueError):
+        usage = []
+    knowledge: List[Dict[str, Any]] = []
+    for index_path in (repo / "docs" / "rsi" / "knowledge" / "index.json",
+                       ws / "state" / "active_learning" / "index.json"):
+        try:
+            data = json.loads(index_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        rows = data.get("entries") if isinstance(data, dict) else None
+        if not isinstance(rows, list):
+            continue
+        for row in rows[:5]:
+            if isinstance(row, dict):
+                knowledge.append({"source": str(index_path),
+                                  "id": row.get("id") or row.get("candidate_id"),
+                                  "title": row.get("title"),
+                                  "tags": row.get("tags") or []})
+    evidence["benchmark"] = benchmark
+    evidence["usage_backlog"] = usage
+    evidence["knowledge_refs"] = knowledge
+    return evidence
+
+
 def propose_for_flow(repo_root: str | Path, workspace: str | Path, flow_name: str,
                      *, node_id: str = "", rationale: str = "") -> Dict[str, Any]:
-    evidence = node_latency_profile(workspace, flow_name)
-    return propose_flow_from_evidence(repo_root, flow_name, evidence=evidence,
-                                      node_id=node_id, rationale=rationale)
+    evidence = collect_proposal_evidence(repo_root, workspace, flow_name)
+    proposal = propose_flow_from_evidence(repo_root, flow_name, evidence=evidence,
+                                          node_id=node_id, rationale=rationale)
+    proposal["evidence"]["benchmark"] = evidence.get("benchmark") or {}
+    proposal["evidence"]["usage_backlog"] = evidence.get("usage_backlog") or []
+    proposal["evidence"]["knowledge_refs"] = evidence.get("knowledge_refs") or []
+    return proposal
 
 
-__all__ = ["node_latency_profile", "propose_flow_from_evidence", "propose_for_flow"]
+__all__ = ["collect_proposal_evidence", "node_latency_profile",
+           "propose_flow_from_evidence", "propose_for_flow"]

@@ -34,7 +34,7 @@ Event Flow 定义（`partner/event_flows/definitions/*.json`）是运行时权�
 3. **stage**：在隔离目录写定义 + index 预览 + `receipt.json`（document sha256、base version、
    touched files）。
 4. **compare**（deterministic）：候选校验通过 + 现有定义仍可加载 = improved/regression_passed；
-   证据为校验/隔离回执，无模型裁决。
+   证据为校验/隔离回执，无模型裁决。晋升还需行为 canary 报告（见下）。
 5. **apply**（显式生产应用）：写 JSON + index → 刷新 `scripts/frozen_contracts.json` →
    git commit → 跑 flow check + benchmark fast；任一失败自动 revert。
 6. **rollback**：git revert 该提交，index/flow 定义回到应用前。
@@ -47,6 +47,13 @@ Event Flow 定义（`partner/event_flows/definitions/*.json`）是运行时权�
 - 生产应用回执 `state/evolution/applied/<candidate>/apply.json` 记录 validation、frozen refresh、
   benchmark preflight/candidate、flow check、applied_commit、rollback；
 - Job 侧仍按 `definition_version` pin flow；事件目录快照与 run log 保留。
+
+## 晋升行为门禁（1.3.9）
+
+`promotion_decide` 对 `artifact_type=flow` 增加 fail-closed 检查：必须提供
+`canary_report`（或 intent_contract.flow_canary），且 `decision=promoted`；
+缺失或未通过 → 降级 inconclusive，并写 `criteria.flow_canary`。结构校验不再是
+晋升的充分条件。
 
 ## 行为 canary（1.3.7）
 

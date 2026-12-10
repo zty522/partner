@@ -34,7 +34,9 @@ partner web+executor，跑 repo 内固定场景，比较 baseline（当前定义
 
 ## 门禁
 
-flow 生产应用（`apply_flow_candidate`）在写任何文件前：
+- **晋升门禁**：`promotion_decide` 对 flow 候选要求 canary report 且
+  `decision=promoted`；缺失/失败即 inconclusive，不允许仅凭结构校验晋升。
+- **生产应用**（`apply_flow_candidate`）在写任何文件前：
 1. 结构校验（schema/版本/依赖/事件/交付节点）；
 2. 必须存在匹配 `flow` 的 canary 场景，否则拒绝；
 3. baseline 与 candidate 都必须完成场景（状态、产物、关键消息内容）；

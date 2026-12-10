@@ -849,6 +849,35 @@ def _compare_workflow_candidate(ctx: Any, params: dict[str, Any],
     }
 
 
+def flow_canary_gate(requested: str, report: Any) -> tuple[str, str, Dict[str, Any]]:
+    """Fail-closed promotion gate for Event Flow candidates.
+
+    A flow candidate may be promoted only when a behavioural canary report says
+    promoted (all scenarios passed and candidate is not slower).
+    """
+
+    if str(requested) != "promoted":
+        return requested, "", {}
+    if not isinstance(report, dict) or not report:
+        return ("inconclusive",
+                "事件流候选必须提供行为 canary 报告（promotion 不接收无行为证据的 flow 晋升）",
+                {"ok": False, "reason": "missing canary report"})
+    summary = {
+        "ok": bool(report.get("ok")),
+        "decision": str(report.get("decision") or ""),
+        "scenario_ids": list(report.get("scenario_ids") or []),
+        "baseline_seconds": report.get("baseline_seconds"),
+        "candidate_seconds": report.get("candidate_seconds"),
+        "speedup_ratio": report.get("speedup_ratio"),
+        "evidence_refs": list(report.get("evidence_refs") or [])[:5],
+    }
+    if not summary["ok"] or summary["decision"] != "promoted":
+        return ("inconclusive",
+                "事件流行为 canary 未通过：decision=" + (summary["decision"] or "unknown"),
+                summary)
+    return requested, "", summary
+
+
 def promotion_decide(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
     if ((params.get('intent_contract') or {}).get('execution_constraints') or {}).get('proposal_only'):
         return {'ok':False,'status':'blocked','error':'用户仅授权研究方案，不能晋升或应用修改。'}
@@ -889,6 +918,15 @@ def promotion_decide(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
             }
             params = {**params, 'criteria_results': criteria}
     criteria = dict(params.get("criteria_results") or comparison.get("criteria_results") or {})
+    if requested == "promoted" and str((registered or {}).get("artifact_type") or "") == "flow":
+        intent_contract = params.get("intent_contract") if isinstance(params.get("intent_contract"), dict) else {}
+        canary_report = (params.get("canary_report") or params.get("flow_canary")
+                         or intent_contract.get("flow_canary"))
+        requested, canary_reason, canary_summary = flow_canary_gate(requested, canary_report)
+        if canary_summary:
+            criteria["flow_canary"] = canary_summary
+        if canary_reason:
+            params = {**params, "reason": ((params.get("reason") or "") + "；" + canary_reason).strip("；")}
     # E1: promotion depends on deterministic evidence, not on the model's self-
     # assessment.  Expose an explicit deterministic-pass summary: regression
     # tests passed (machine run) + evidence files actually exist.
