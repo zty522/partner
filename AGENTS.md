@@ -32,17 +32,29 @@ Every human or coding agent working here must follow this file.
   state. Never overwrite an earlier bubble; never drop the trace.
 - `project_iteration_max_rounds` defaults to 3; raising it requires a config change plus evidence.
 
+## RSI public assets (2026-12-10)
+
+- `docs/rsi/**` and `benchmark/**` are **public, committed, GitHub-publishable** RSI assets:
+  contracts/interfaces, evolution protocol, knowledge, and deterministic benchmark tasks.
+- `docs-local/**` and `benchmark/local/**` are **local-only** (gitignored): current status,
+  handoffs, sprints, audits, raw experiments, recordings, private/user data.
+- Public docs are generated-verified: run `python tools/build_docs_catalog.py` after editing
+  front matter; `scripts/check_docs.py` (in CI) rejects stale catalog, broken links, oversize docs,
+  and secret patterns. Never put user conversations, credentials, internal hostnames or absolute
+  private paths into `docs/rsi/**` or `benchmark/**`.
+- RSI knowledge (`docs/rsi/knowledge/**`) is written only through the `knowledge.publish` gate.
+
 ## Required reading order
 
-1. `docs/README.md`
-2. `docs/current_status.md`
-3. `docs/handoff/reading_order.md`
-4. The architecture and project documents selected by `docs/catalog.yaml`
-5. `docs/architecture/event_flow_placement.md` — before adding or moving any Event handler or Event Flow definition
+1. `docs/README.md` — public RSI contract index
+2. `docs-local/current_status.md` — current working state (local)
+3. `docs-local/handoff/reading_order.md` — local handoff reading order
+4. The architecture/project documents selected by `docs-local/catalog.yaml`
+5. `docs-local/architecture/event_flow_placement.md` — before adding or moving any Event handler or Event Flow definition
 6. Relevant tests and implementation files
 
 Historical sprint documents are evidence, not current truth. When documents conflict, prefer the
-non-deprecated document with the highest authority and newest `updated_at` in `docs/catalog.yaml`.
+non-deprecated document with the highest authority and newest `updated_at` in `docs-local/catalog.yaml`.
 
 ## Non-negotiable completion rules
 
@@ -50,7 +62,7 @@ non-deprecated document with the highest authority and newest `updated_at` in `d
   It must produce an immediate receipt, one bounded plan, visible start/finish for every real step,
   and a truthful final result. Separately, `runtime.instance_native_autonomy=true` may authorize
   the single instance to continue its own project from authoritative task terminals. It must use the state machine
-  in `docs/architecture/instance_native_runtime.md`; Campaign, Research Loop, automatic iteration,
+  in `docs-local/architecture/instance_native_runtime.md`; Campaign, Research Loop, automatic iteration,
   self-heal and autonomous cron remain off.
 - Never route a normal user message through a Campaign-specific fast path or replace its established
   message sequence with a report-only/fixed-template protocol. Shared infrastructure may be reused;
@@ -102,8 +114,8 @@ non-deprecated document with the highest authority and newest `updated_at` in `d
 - Never commit `.env`, API keys/tokens, internal hostnames or absolute cluster paths, or
   third-party usernames. Sanitize public snapshots with
   `scripts/security/sanitize_public_snapshot.py`.
-- `docs/` and `benchmark/` remain local-only (`.gitignore`) and are never pushed as part of a
-  snapshot.
+- `docs/rsi/**` and `benchmark/**` are public assets and are pushed with code (after sanitization);
+  `docs-local/**` and `benchmark/local/**` remain local-only and are never pushed.
 - Keep commits small and scoped to one concern; never `git add -A` while another agent has
   in-progress edits in the same tree.
 
@@ -113,19 +125,20 @@ non-deprecated document with the highest authority and newest `updated_at` in `d
 - System defects produce an `IssueRecord`.
 - Evolution attempts produce an `EvolutionExperiment` and `PromotionDecision`.
 - Context selection records document IDs, reasons, versions, and token/character budget usage.
-- Important architecture decisions are recorded under `docs/decisions/`.
+- Important architecture decisions are recorded under `docs-local/decisions/`; public-safe ADRs are
+  copied (sanitized) to `docs/rsi/adr/`.
 - The single instance run produces durable state under the workspace root plus append-only native
   transition events. The Campaign records (CampaignState, WorkItem, InstanceLease, CampaignReport) are
   historical; new work does not create them.
 
-See `docs/handoff/change_protocol.md` and `docs/handoff/verification_rules.md` for the full workflow.
+See `docs-local/handoff/change_protocol.md` and `docs-local/handoff/verification_rules.md` for the full workflow.
 
 
 ## Production read discipline
 
 The runtime uses a SQLite-backed indexed resource layer for jobs,
 history, documents, code, memory, artifacts, and external sources
-(see `docs/architecture/indexed_resource_access.md`).  When a
+(see `docs-local/architecture/indexed_resource_access.md`).  When a
 production Event needs history, knowledge, code, or docs:
 
 1. Prefer the indexed query (the `partner/index/*_repository.py`
@@ -170,5 +183,5 @@ before every push, secrets/internal paths/third-party names never committed.
   (`PARTNER_EXECUTOR_CONCURRENCY` / `runtime.executor_concurrency`, default 2, max 16).
   Do not reintroduce a fleet of worker processes or user-visible worker counts.
   The web console stays a separate process so restarting it never interrupts a Job.
-- Terminology lives in `docs/architecture/glossary.md`; keep it current when adding
+- Terminology lives in `docs-local/architecture/glossary.md`; keep it current when adding
   scheduling concepts.

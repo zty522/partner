@@ -125,6 +125,9 @@ release_v0.4.0.md
 # Runtime evidence belongs in the external workspace, never in the source tree
 /share/
 
-# Local-only knowledge base and legacy benchmark suite (owner decision 2026-12-08)
-/docs/
-/benchmark/
+# RSI public assets are tracked: docs/rsi/** and benchmark/** (public, sanitized).
+# Private working notes and recorded/large benchmark data stay local-only.
+/docs-local/
+/benchmark/local/
+/benchmark/.report/
+/benchmark/.dsh-build/

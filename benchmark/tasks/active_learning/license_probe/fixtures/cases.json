@@ -1,0 +1,24 @@
+{
+  "allowed": [
+    "MIT",
+    "Apache-2.0",
+    "BSD-3-Clause"
+  ],
+  "denied": [
+    "GPL-3.0",
+    "UNKNOWN",
+    ""
+  ],
+  "good_record": {
+    "url": "https://example.org/repo",
+    "commit": "abc123",
+    "license": "MIT",
+    "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+  },
+  "bad_record": {
+    "url": "",
+    "commit": "abc123",
+    "license": "MIT",
+    "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+  }
+}

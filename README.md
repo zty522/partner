@@ -177,9 +177,14 @@ partner/
 - 新能力应先成为可声明、可校验的组件（`partner/components/<name>/`）或数据化 workflow，
   自进化才能安全地读写和替换它。
 - 公开仓库安全：`scripts/security/prepush_check.sh` 在每次 push 前运行；
-  `docs/`、`benchmark/`、`config/` 与运行工作区保持本地。
+  `docs/rsi/**` 与 `benchmark/**` 是可发布的公开资产（脱敏后）；
+  `docs-local/`、`benchmark/local/`、`config/` 与运行工作区保持本地。
 - 更细的设计约定见仓库根 `AGENTS.md`。
 
 ## License
 
 Apache-2.0，见 [LICENSE](LICENSE)。
+
+## RSI assets (public)
+
+See `docs/README.md` (contracts) and `benchmark/README.md` (evaluation).

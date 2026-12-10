@@ -1,0 +1,13 @@
+{
+  "min_links": 3,
+  "required_sections": [
+    "检索说明",
+    "要点",
+    "含义"
+  ],
+  "counter_evidence_keywords": [
+    "审计",
+    "held-out",
+    "反证"
+  ]
+}

@@ -20,6 +20,12 @@ echo "== compileall =="
 echo "== tests =="
 "$PY" -m pytest tests -q
 
+echo "== public RSI docs =="
+"$PY" scripts/check_docs.py
+
+echo "== benchmark (deterministic fast suite) =="
+"$PY" benchmark/runners/run_suite.py --fast --out benchmark/.report
+
 echo "== flow definitions (JSON is the single source) =="
 "$PY" tools/export_flow_definitions.py --check
 

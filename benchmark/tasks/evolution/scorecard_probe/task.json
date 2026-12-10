@@ -1,0 +1,8 @@
+{
+  "id": "evolution/scorecard_probe",
+  "kind": "python_probe",
+  "entry": "probe.py:run",
+  "fast": true,
+  "timeout_seconds": 10,
+  "description": "RSI scorecard/gate \u5bf9\u901a\u8fc7/\u56de\u5f52\u7684\u786e\u5b9a\u6027\u5224\u5b9a"
+}

@@ -1,0 +1,32 @@
+{
+  "type": "object",
+  "additionalProperties": true,
+  "required": [
+    "schema_version",
+    "suite",
+    "fast",
+    "generated_at",
+    "tasks",
+    "summary"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "suite": {
+      "type": "string"
+    },
+    "fast": {
+      "type": "boolean"
+    },
+    "generated_at": {
+      "type": "string"
+    },
+    "tasks": {
+      "type": "array"
+    },
+    "summary": {
+      "type": "object"
+    }
+  }
+}

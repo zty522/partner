@@ -1,0 +1,8 @@
+{
+  "id": "code_patch/closing_summary",
+  "kind": "python_probe",
+  "entry": "probe.py:run",
+  "fast": true,
+  "timeout_seconds": 10,
+  "description": "ensure_closing_summary \u7684\u5e42\u7b49\u4e0e\u4e0d\u8bef\u4f24\u884c\u4e3a"
+}
