@@ -53,6 +53,7 @@
       "api_log",
       "workspace",
       "operations",
+      "projections",
       "routing"
     ],
     "legacy": [
@@ -81,6 +82,7 @@
       "application",
       "commitment",
       "eval",
+      "usage",
       "events",
       "evolution",
       "governance",

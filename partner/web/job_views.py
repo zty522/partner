@@ -104,84 +104,28 @@ def _run_log_dir(workspace: Path, job_id: str) -> Path:
 
 
 def _delivery_text(workspace: Path, job_id: str) -> str:
-    """Last real delivery message recorded in ``events.jsonl``.
+    """Delegates to the single bubble projection (no second implementation)."""
+    from partner.projections.bubble import delivery_text
 
-    Lifecycle acknowledgement flows (``flow_id`` starting with ``notify_``)
-    also emit ``delivery.send_text``; those are receipts, not the answer, so
-    they are skipped.
-    """
-    path = _run_log_dir(workspace, job_id) / "events.jsonl"
-    try:
-        lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
-    except OSError:
-        return ""
-    for line in reversed(lines):
-        line = line.strip()
-        if not line or "delivery.send_text" not in line:
-            continue
-        try:
-            event = json.loads(line)
-        except ValueError:
-            continue
-        if str(event.get("event_type") or "") != "delivery.send_text":
-            continue
-        if str(event.get("phase") or "") != "finished":
-            continue
-        if str(event.get("flow_id") or "").startswith("notify_"):
-            continue
-        output = event.get("output")
-        if not isinstance(output, dict):
-            continue
-        message = str(output.get("message") or output.get("text") or "").strip()
-        if message:
-            return message
-    return ""
+    return delivery_text(workspace, job_id)
 
 
 def _summary_text(workspace: Path, job_id: str) -> str:
-    directory = _run_log_dir(workspace, job_id)
-    try:
-        candidates = [p for p in directory.glob("*SUMMARY.md")
-                      if "notify" not in p.name]
-    except OSError:
-        return ""
-    candidates.sort(key=lambda p: p.stat().st_mtime, reverse=True)
-    for path in candidates:
-        try:
-            text = path.read_text(encoding="utf-8", errors="replace").strip()
-        except OSError:
-            continue
-        if text:
-            return text[-4000:]
-    return ""
+    from partner.projections.bubble import summary_text
+
+    return summary_text(workspace, job_id)
 
 
 def _run_log_tail(workspace: Path, job_id: str) -> str:
-    path = _run_log_dir(workspace, job_id) / "RUN_LOG.md"
-    try:
-        text = path.read_text(encoding="utf-8", errors="replace").strip()
-    except OSError:
-        return ""
-    return text[-4000:]
+    from partner.projections.bubble import run_log_tail
+
+    return run_log_tail(workspace, job_id)
 
 
 def job_assistant_text(workspace: Path, record: dict) -> str:
-    status = str(record.get("status") or "")
-    job_id = str(record.get("job_id") or "")
-    if status not in TERMINAL_STATUSES:
-        label = _STATUS_LABELS.get(status) or (status or "处理中")
-        event_id = str(record.get("current_event_id") or "")
-        suffix = f"（当前事件 {event_id}）" if event_id else ""
-        return f"任务{label}{suffix}，完成后这里会显示最终回复。"
-    if status in {"failed", "cancelled", "blocked"}:
-        error = str(record.get("error") or "").strip()
-        prefix = {"failed": "任务执行失败", "cancelled": "任务已取消",
-                  "blocked": "任务受阻"}.get(status, f"任务状态 {status}")
-        return f"{prefix}：{error}" if error else f"{prefix}。"
-    return (_delivery_text(workspace, job_id)
-            or _summary_text(workspace, job_id)
-            or _run_log_tail(workspace, job_id)
-            or "任务已完成；本次运行没有记录可见的文字交付。")
+    from partner.projections.bubble import assistant_text
+
+    return assistant_text(workspace, record)
 
 
 # ---------------------------------------------------------------------------
@@ -200,15 +144,12 @@ def _task_graph_projection(workspace: Path, job_id: str) -> dict:
         graph = JsonTaskStore(workspace).load_task_graph(job_id)
         if graph is None:
             return {}
+        from partner.projections.task_board import task_rows
+
         return {
             "graph_id": graph.graph_id,
             "rollup": graph.rollup_status(),
-            "tasks": [
-                {"task_id": task.task_id, "kind": task.kind, "status": task.status,
-                 "projection": (task.metadata or {}).get("projection", ""),
-                 "depends_on": list(task.depends_on), "error": task.error}
-                for task in graph.tasks.values()
-            ],
+            "tasks": task_rows(graph),
         }
     except Exception:  # noqa: BLE001 - the view must never fail on bookkeeping
         return {}
