@@ -1,0 +1,1 @@
+{"id":"active_learning/adoption_contract","kind":"python_probe","entry":"probe.py:run","fast":true,"timeout_seconds":10,"description":"学习落地契约：操作/目标文件/回滚齐备才可执行"}

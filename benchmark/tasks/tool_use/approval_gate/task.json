@@ -1,0 +1,1 @@
+{"id":"tool_use/approval_gate","kind":"python_probe","entry":"probe.py:run","fast":true,"timeout_seconds":10,"description":"审批 provider fail-closed：headless 全拒、read-only 仅读、callback 可注入"}

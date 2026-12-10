@@ -18,9 +18,13 @@ def test_fast_suite_runs_and_writes_report(tmp_path: Path):
     report = json.loads((out / "report.json").read_text(encoding="utf-8"))
     assert report["schema_version"] == 1
     assert report["fast"] is True
-    assert len(report["tasks"]) >= 5
+    assert len(report["tasks"]) >= 11
     assert report["summary"]["pass_rate"] == 1.0
     assert all(row["ok"] for row in report["tasks"])
+    domains = report["summary"]["domains"]
+    assert {"tool_use", "deep_research", "code_patch", "evolution",
+            "active_learning", "domain"} <= set(domains)
+    assert all(row["pass_rate"] == 1.0 for row in domains.values())
     assert (out / "report.html").is_file()
     # receipts must carry a frozen task spec hash for auditability
     assert all(len(row["spec_sha256"]) == 64 for row in report["tasks"])

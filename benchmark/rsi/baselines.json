@@ -4,7 +4,15 @@
   "owner": "partner",
   "fast_suite": {
     "min_pass_rate": 1.0,
-    "max_seconds": 180
+    "max_seconds": 180,
+    "domains": {
+      "active_learning": 1.0,
+      "code_patch": 1.0,
+      "deep_research": 1.0,
+      "domain": 1.0,
+      "evolution": 1.0,
+      "tool_use": 1.0
+    }
   },
   "notes": "Reviewed constants. Environment variables must not override these thresholds."
 }

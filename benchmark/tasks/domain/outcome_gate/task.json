@@ -1,0 +1,1 @@
+{"id":"domain/outcome_gate","kind":"python_probe","entry":"probe.py:run","fast":true,"timeout_seconds":10,"description":"下游 outcome 门禁：过程/测试证据不能替代业务产物 + delta"}
