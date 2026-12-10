@@ -532,6 +532,13 @@ def _fallback_result_message(ctx: Any, outputs: dict) -> str:
         return ''
 
 
+from partner.presentation.critic_guard import (  # noqa: F401 - re-exported
+    critic_downgrade_rejected as _critic_downgrade_rejected,
+    evidence_derived_message as _evidence_derived_message,
+    has_execution_evidence as _has_execution_evidence,
+)
+
+
 def message_critic(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
     from partner.presentation.notifications import waiting_message,with_report_context,with_waiting_context
     params=with_waiting_context(ctx,with_report_context(ctx,params))
@@ -575,7 +582,12 @@ def message_critic(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
                 # 文本型产物一并纳入权威证据，并同时覆盖 flow 目录与 job 目录。
                 _patterns = ('grouped_metrics*.json', '*metrics*.json', '*comparison*.json',
                              '*attribution*.json', '*summary*.json',
-                             'deep_read*.json', '*analysis*.json', '*readings*.json')
+                             'deep_read*.json', '*analysis*.json', '*readings*.json',
+                             # (2026-12-10) deep 调研的结论产物此前不在权威证据里，
+                             # 审稿器因此把「两条代表路线/3 条要点」判成无依据并改写成
+                             # 「无法确认语料是否足够」——产物存在、气泡却否定它。
+                             '*review*.json', '*digest*.json', '*three_points*.json',
+                             '*triage*.json', '*conclusion*.json')
                 _roots = [_dir, _os.path.join(ctx.workspace, 'event_runtime', 'work', str(ctx.job_id))]
                 _seen = set()
                 for _root in _roots:
@@ -593,6 +605,29 @@ def message_critic(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
                             _num.append({_os.path.basename(_fp): (_data if len(_txt) < 3000 else _txt[:800])})
                 if _num:
                     facts = facts + '\n本轮execute产物摘要(权威，以此为准)=' + _json.dumps(_num, ensure_ascii=False)[:8000]
+        except Exception:
+            pass
+        try:
+            # The reviewer must judge claims against this round's execution and
+            # retrieval evidence, not only against the message text.
+            _outputs = params.get('flow_outputs') or {}
+            _evidence_lines = []
+            for _node in ('source_retrieve', 'execute', 'verify'):
+                _row = _outputs.get(_node) or {}
+                if not isinstance(_row, dict):
+                    continue
+                _summary = str(_row.get('summary') or '').strip()
+                if _summary:
+                    _evidence_lines.append(f'{_node}: {_summary[:800]}')
+                _sem = _row.get('semantic_output') if isinstance(_row.get('semantic_output'), dict) else {}
+                if _node == 'source_retrieve':
+                    _titles = [str(_s.get('title') or _s.get('url') or '')
+                               for _s in (_sem.get('sources') or [])[:6] if isinstance(_s, dict)]
+                    if _titles:
+                        _evidence_lines.append('检索来源: ' + ' | '.join(_titles)[:1200])
+            if _evidence_lines:
+                facts = (facts + '\n本轮执行与来源证据（权威，修订稿不得否认已发生的执行/产物）=\n'
+                         + '\n'.join(_evidence_lines)[:6000])
         except Exception:
             pass
     if params.get('flow_id') and getattr(ctx,'workspace',None):
@@ -636,6 +671,7 @@ def message_critic(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
     limit=400 if (params.get('flow_outputs') or {}).get('answer') or (params.get('intent_contract') or {}).get('message_detail')=='detailed' else 180
     instructions += f'本条消息上限{limit}字。以用户能一眼读懂为准；非详细问答不出现代码调用、params、patch_application或字段清单。格式检查中任何超限或违规为true时，必须返回accepted=false及消除该问题的revised_message，不能只口头判定通过。数字超限时删除次要数值，不通过改写成中文数字规避。\n'
     usage = {}; reviews = []; accepted = False; start_attempt = 0; cached_audit = None
+    downgrade_note = ''
     tool_payload = False; plain_language_violations = []
     checkpoint = None
     if params.get('flow_id') and getattr(ctx, 'workspace', None) and getattr(ctx, 'job_id', None):
@@ -677,7 +713,7 @@ def message_critic(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
         tool_payload = bool(re.search(r'mcp__\w+|<bash>|<tool_call>|"arguments"\s*:', message))
         plain_language_violations = re.findall(r'`|\bparams\b|patch_application|getattr\(|production_effective|exit_code|manifest_sha256|inner_future|\d{12,}|\bDOM\b|落盘|校验指纹|已诚实标记|完整收口|\b[a-z]+(?:_[a-z0-9]+)+\b|\b[a-z_]+\.py\b|\bjson\.(?:dumps?|loads?)\b|\b(?:fsync|POSIX|PDBQT)\b|落槌',message)
         try:
-            raw, extra = call_model(ctx, purpose='message_critic', prompt=(instructions + facts
+            raw, extra = call_model(ctx, purpose='message_critic', prompt=(instructions + downgrade_note + facts
                 + '\n独立事实审计（本次审查同时做事实依据审计：只针对待审消息本身，不审查来源全文，不把来源中未在消息出现的句子列为问题。'
                 '逐个检查消息新增的具体事实或机制：来源是否提供足以推出它的条件？区分通用概念与对当前对象具体处理方式的断言，'
                 '常见做法不代表本次就是如此；数值单位、记录类别、相对与绝对误差必须有对应证据；纯本地Event的文件回读与哈希也是实际执行回执，'
@@ -736,6 +772,16 @@ def message_critic(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
             if isinstance(claimed, list):
                 fact_audit['unsupported_claims'] = _normalize_unsupported_claims(
                     fact_audit.get('unsupported_claims', []) + claimed)
+        if _critic_downgrade_rejected(value, params):
+            downgrade_note = (
+                '\n【更正】上一版修订稿把本轮**已发生**的执行/检索证据改写成'
+                '「无法确认/缺少证据」。<source_facts> 显示 execute/source_retrieve 有真实产物与来源，'
+                '禁止否认；只允许删减到字数上限内，保留核心结论、来源与真实数字。\n')
+            value = {**value, 'accepted': False, 'revised_message': '',
+                     'downgrade_rejected': True, 'fact_audit': fact_audit}
+            reviews.append(value)
+            save_message_review(attempt + 1, None)
+            continue
         value['fact_audit'] = fact_audit
         reviews.append(value)
         revised = str(value.get('revised_message') or '').strip()
@@ -746,6 +792,16 @@ def message_critic(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
         accepted = bool(value.get('accepted')) and not value.get('problems') and not fact_audit.get('unsupported_claims') and not template and not tool_payload and 0 < len(message) <= limit
         if accepted: break
         save_message_review(attempt+1, None)
+    if reviews and (reviews[-1] or {}).get('downgrade_rejected') and not accepted:
+        derived = _evidence_derived_message(params, limit=max(limit, 200))
+        if derived:
+            return {'ok': True, 'status': 'completed', 'format_degraded': True,
+                    'semantic_output': {'downgrade_rejected': True,
+                                        'evidence_derived': True,
+                                        'reviews': reviews},
+                    'candidate_message': derived, 'message': derived,
+                    'summary': '审稿多次否认已完成的执行证据；使用产物摘要生成消息',
+                    'token_usage': usage}
     # A rewrite produced on the last critic attempt has not itself been fact
     # checked yet.  Give that final candidate one bounded fact-only review;
     # otherwise the previous draft's unsupported claims incorrectly poison a
