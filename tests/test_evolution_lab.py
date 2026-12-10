@@ -84,3 +84,59 @@ def test_operator_script_boots_composition_root(tmp_path):
     )
     assert result.returncode == 0, result.stderr[-800:]
     assert "self-evolution lab" in result.stdout.lower()
+
+
+# ---------------------------------------------------------------------------
+# 2026-12-10: explicit lab candidate patch chain
+# ---------------------------------------------------------------------------
+
+def test_lab_candidate_carries_explicit_patch_and_tests(tmp_path):
+    from partner.evolution.lab import _candidate_from_args
+
+    candidate = _candidate_from_args(
+        reason="r", hypothesis="h", target_files=["partner/quality/dod.py"],
+        improvement_focus="i", rollback="", risk="",
+        patch="--- a/partner/quality/dod.py\n+++ b/partner/quality/dod.py\n",
+        reproducer_tests=["benchmark/x.py::test_case"],
+        regression_tests=["tests/test_message_closing_summary.py"],
+    )
+    assert candidate["candidate_id"].startswith("cand_lab_")
+    assert candidate["unified_diff"].startswith("--- a/")
+    assert candidate["reproducer_tests"] == ["benchmark/x.py::test_case"]
+    assert candidate["regression_tests"] == ["tests/test_message_closing_summary.py"]
+
+
+def test_start_lab_accepts_patch_file(tmp_path):
+    _write_job(tmp_path, {"job_id": "job_failed3", "status": "failed",
+                          "title": "t", "error": "boom"})
+    patch = tmp_path / "candidate.patch"
+    patch.write_text("--- a/partner/x.py\n+++ b/partner/x.py\n@@ -1 +1 @@\n-a\n+b\n",
+                     encoding="utf-8")
+    result = start_lab(str(tmp_path), reason="r", target_files=["partner/x.py"],
+                       patch_file=str(patch),
+                       reproducer_tests=["benchmark/x.py::test_case"],
+                       regression_tests=["tests/test_ok.py"])
+    assert result["started"] is True
+    job = json.loads((tmp_path / "state/application/jobs" / f"{result['job_id']}.json")
+                     .read_text(encoding="utf-8"))
+    source = job["intent_contract"]["source_candidate"]
+    assert source["unified_diff"].startswith("--- a/")
+    assert job["intent_contract"]["reproducer_tests"] == ["benchmark/x.py::test_case"]
+
+
+def test_candidate_propose_uses_explicit_lab_candidate(tmp_path):
+    from types import SimpleNamespace
+
+    from partner.events.improvement.self_evolution import candidate_propose
+
+    explicit = {"candidate_id": "cand_lab_x", "unified_diff": "--- a/x\n+++ b/x\n",
+                "reproducer_tests": ["benchmark/x.py::t"],
+                "regression_tests": ["tests/ok.py"], "target_files": ["partner/x.py"]}
+    ctx = SimpleNamespace(workspace=str(tmp_path), job_id="job_x", flow_id="flow_x",
+                          request="r")
+    params = {"intent_contract": {"source_candidate": explicit,
+                                  "target_files": ["partner/x.py"]}}
+    out = candidate_propose(ctx, params)
+    assert out["status"] == "completed"
+    assert out["semantic_output"]["candidate_id"] == "cand_lab_x"
+    assert out["token_usage"]["model_calls"] == 0

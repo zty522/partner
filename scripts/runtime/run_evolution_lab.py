@@ -37,6 +37,12 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--risk", default="")
     parser.add_argument("--target-files", nargs="*", default=[])
     parser.add_argument("--evidence", nargs="*", default=[])
+    parser.add_argument("--patch-file", default="",
+                        help="unified diff to hand to the isolated evaluator (real evidence)")
+    parser.add_argument("--reproducer-test", action="append", default=[],
+                        help="existing pytest path that fails before the patch (repeatable)")
+    parser.add_argument("--regression-test", action="append", default=[],
+                        help="existing pytest path that must keep passing (repeatable)")
     parser.add_argument("--instance-id", default="self_evolution")
     return parser
 
@@ -61,6 +67,9 @@ def main(argv: list[str] | None = None) -> int:
         rollback=args.rollback,
         risk=args.risk,
         evidence=args.evidence,
+        patch_file=args.patch_file,
+        reproducer_tests=args.reproducer_test,
+        regression_tests=args.regression_test,
         instance_id=args.instance_id,
     )
     print(json.dumps(result, ensure_ascii=False, indent=2))

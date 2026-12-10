@@ -104,9 +104,13 @@ def latest_evidence(workspace: str | Path, limit: int = 5) -> list[str]:
 
 
 def _candidate_from_args(*, reason: str, hypothesis: str, target_files: Iterable[str],
-                         improvement_focus: str, rollback: str, risk: str) -> dict[str, Any]:
+                         improvement_focus: str, rollback: str, risk: str,
+                         patch: str = "", reproducer_tests: Iterable[str] = (),
+                         regression_tests: Iterable[str] = ()) -> dict[str, Any]:
     files = [str(item) for item in (target_files or []) if str(item).strip()]
-    return {
+    tests = [str(item) for item in (reproducer_tests or []) if str(item).strip()]
+    regression = [str(item) for item in (regression_tests or []) if str(item).strip()]
+    candidate = {
         "target_files": files,
         "causal_hypothesis": str(hypothesis or f"explicit lab run: {reason}")[:2000],
         "expected_improvement": str(improvement_focus or reason)[:1000],
@@ -114,12 +118,31 @@ def _candidate_from_args(*, reason: str, hypothesis: str, target_files: Iterable
         "risk": str(risk or "isolated candidate, never promoted without a passing comparison")[:800],
         "reason": str(reason or "manual lab run")[:800],
     }
+    if str(patch or "").strip():
+        # (2026-12-10) Explicit lab patches make the isolate -> baseline ->
+        # candidate_run chain produce real evidence instead of "inconclusive
+        # because no accepted executable patch with preexisting tests".
+        candidate.update({
+            "candidate_id": f"cand_lab_{uuid.uuid4().hex[:12]}",
+            "change": str(hypothesis or reason)[:1000],
+            "unified_diff": str(patch),
+            "reproducer_tests": tests,
+            "regression_tests": regression,
+            "success_criteria": [
+                "候选补丁在隔离副本中通过全部 reproducer 测试",
+                "regression 测试在候选与基线均通过（无新回归）",
+            ],
+        })
+    return candidate
 
 
 def start_lab(workspace: str | Path, *, reason: str = "manual lab run",
               aspect: str = DEFAULT_ASPECT, evidence: Iterable[str] | None = None,
               hypothesis: str = "", target_files: Iterable[str] = (),
               improvement_focus: str = "", rollback: str = "", risk: str = "",
+              patch: str = "", patch_file: str = "",
+              reproducer_tests: Iterable[str] = (),
+              regression_tests: Iterable[str] = (),
               instance_id: str = "self_evolution",
               sender_id: str = "evolution_lab") -> dict[str, Any]:
     """Create one explicit self-evolution run.  Returns a small receipt dict."""
@@ -136,9 +159,13 @@ def start_lab(workspace: str | Path, *, reason: str = "manual lab run",
     if running:
         return {"started": False, "reason": "already_running", "job_ids": running}
 
+    if not str(patch or "").strip() and str(patch_file or "").strip():
+        patch = Path(str(patch_file)).expanduser().read_text(encoding="utf-8")
     candidate = _candidate_from_args(
         reason=reason, hypothesis=hypothesis, target_files=target_files,
         improvement_focus=improvement_focus, rollback=rollback, risk=risk,
+        patch=str(patch or ""), reproducer_tests=reproducer_tests,
+        regression_tests=regression_tests,
     )
     refs = [str(item) for item in (evidence or []) if str(item).strip()] or latest_evidence(ws)
     if not refs:
@@ -152,6 +179,8 @@ def start_lab(workspace: str | Path, *, reason: str = "manual lab run",
         "risk": candidate["risk"],
         "aspect": str(aspect or DEFAULT_ASPECT),
         "source_candidate": candidate,
+        "reproducer_tests": list(candidate.get("reproducer_tests") or []),
+        "regression_tests": list(candidate.get("regression_tests") or []),
         "evidence_refs": refs[:10],
         "failure_class": "event",
         "severity": "medium",
