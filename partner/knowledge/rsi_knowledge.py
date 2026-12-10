@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import sys
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
@@ -60,6 +61,7 @@ class RSIKnowledgeStore:
         self.repo_root = Path(repo_root).expanduser().resolve() if repo_root else repo_root_from_workspace()
         self.directory = self.repo_root / KNOWLEDGE_REL
         self.index_path = self.directory / "index.json"
+        self.archive_path = self.directory / "archive.json"
 
     # ── read ──────────────────────────────────────────────────────────
     def index(self) -> Dict[str, Any]:
@@ -79,6 +81,28 @@ class RSIKnowledgeStore:
             if str(row.get("id")) == str(knowledge_id):
                 return row
         return None
+
+    def archived(self) -> List[Dict[str, Any]]:
+        """Tombstones of archived knowledge entries (metadata only, no content)."""
+
+        try:
+            data = json.loads(self.archive_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return []
+        rows = data.get("entries") if isinstance(data, dict) else None
+        return [dict(row) for row in rows or [] if isinstance(row, dict)]
+
+    def archived_entry(self, knowledge_id: str) -> Optional[Dict[str, Any]]:
+        for row in self.archived():
+            if str(row.get("id")) == str(knowledge_id):
+                return row
+        return None
+
+    def _save_archive(self, rows: List[Dict[str, Any]]) -> None:
+        payload = {"schema_version": 1, "updated_at": _now(),
+                   "entries": sorted(rows, key=lambda row: str(row.get("id")))}
+        _atomic_write(self.archive_path,
+                      json.dumps(payload, ensure_ascii=False, indent=2) + "\n")
 
     def documents(self) -> List[Dict[str, Any]]:
         """Catalog-style rows for the context selector (documents to load)."""
@@ -168,6 +192,12 @@ class RSIKnowledgeStore:
                 workspace: str | None = None) -> Dict[str, Any]:
         entry = self.validate(candidate)
         existing = self.get(entry["id"])
+        tombstone = self.archived_entry(entry["id"])
+        if existing is None and tombstone is not None:
+            archived_version = int(tombstone.get("version") or 1)
+            if entry["version"] <= archived_version:
+                raise KnowledgeError(
+                    f"entry is archived at v{archived_version}; publish a newer version to restore")
         if existing is not None:
             old_version = int(existing.get("version") or 1)
             if entry["version"] < old_version:
@@ -194,9 +224,66 @@ class RSIKnowledgeStore:
         rows.sort(key=lambda row: str(row.get("id")))
         index.update({"schema_version": 1, "updated_at": _now(), "entries": rows})
         _atomic_write(self.index_path, json.dumps(index, ensure_ascii=False, indent=2) + "\n")
+        if tombstone is not None:
+            # Restoring a previously archived id: keep the tombstone as history
+            # and record which version restored it.
+            rows = [row for row in self.archived() if str(row.get("id")) != entry["id"]]
+            rows.append({**tombstone, "restored_at": _now(),
+                         "restored_version": entry["version"]})
+            self._save_archive(rows)
         self._log_publish(entry, workspace)
         return {"ok": True, "status": "published", "entry": entry,
                 "path": knowledge_path.relative_to(self.repo_root).as_posix()}
+
+    def archive(self, knowledge_id: str, *, reason: str,
+                workspace: str | None = None) -> Dict[str, Any]:
+        """Retire an active entry: delete its Markdown, drop it from the index and
+        keep a metadata-only tombstone for audit/version monotonicity."""
+
+        knowledge_id = str(knowledge_id or "").strip()
+        reason = str(reason or "").strip()
+        if len(reason) < 4:
+            raise KnowledgeError("archive reason must be at least 4 characters")
+        entry = self.get(knowledge_id)
+        if entry is None:
+            if self.archived_entry(knowledge_id) is not None:
+                raise KnowledgeError(f"knowledge entry is already archived: {knowledge_id}")
+            raise KnowledgeError(f"knowledge entry not found: {knowledge_id}")
+        path = self.directory / f"{knowledge_id}.md"
+        try:
+            if path.is_file():
+                path.unlink()
+        except OSError as exc:
+            raise KnowledgeError(f"cannot delete {path}: {exc}") from exc
+        index = self.index()
+        rows = [row for row in index.get("entries") or []
+                if str(row.get("id")) != knowledge_id]
+        index.update({"schema_version": 1, "updated_at": _now(), "entries": rows})
+        _atomic_write(self.index_path, json.dumps(index, ensure_ascii=False, indent=2) + "\n")
+        tombstone = {
+            "id": knowledge_id,
+            "title": str(entry.get("title") or ""),
+            "version": int(entry.get("version") or 1),
+            "source": str(entry.get("source") or ""),
+            "evaluation": str(entry.get("evaluation") or ""),
+            "archived_at": _now(),
+            "reason": reason[:500],
+        }
+        self._save_archive([row for row in self.archived()
+                            if str(row.get("id")) != knowledge_id] + [tombstone])
+        self._log_archive(tombstone, workspace)
+        return {"ok": True, "status": "archived", "entry": entry,
+                "tombstone": tombstone, "path": ""}
+
+    def _log_archive(self, tombstone: Dict[str, Any], workspace: str | None) -> None:
+        if not workspace:
+            return
+        path = Path(workspace).expanduser() / "state" / "knowledge" / "publish_log.jsonl"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        row = {"ts": _now(), "event": "archive", "id": tombstone["id"],
+               "version": tombstone["version"], "reason": tombstone["reason"]}
+        with open(path, "a", encoding="utf-8") as handle:
+            handle.write(json.dumps(row, ensure_ascii=False) + "\n")
 
     @staticmethod
     def _render(entry: Dict[str, Any]) -> str:
@@ -229,5 +316,32 @@ def new_knowledge_id(prefix: str = "kn") -> str:
     return f"{prefix}_{uuid.uuid4().hex[:8]}"
 
 
+def main(argv: Optional[List[str]] = None) -> int:
+    import argparse
+
+    parser = argparse.ArgumentParser(description="RSI knowledge store operations")
+    parser.add_argument("--workspace", default=os.environ.get("PARTNER_WORKSPACE", ""))
+    parser.add_argument("--repo-root", default="")
+    parser.add_argument("--archive", default="", help="knowledge id to archive")
+    parser.add_argument("--reason", default="", help="required archive reason")
+    args = parser.parse_args(argv)
+    store = RSIKnowledgeStore(args.repo_root or None)
+    if args.archive:
+        try:
+            value = store.archive(args.archive, reason=args.reason,
+                                 workspace=args.workspace or None)
+        except KnowledgeError as exc:
+            print(f"archive failed: {exc}", file=sys.stderr)
+            return 1
+        print(json.dumps(value, ensure_ascii=False, indent=2))
+        return 0
+    print(json.dumps({"entries": store.entries(), "archived": store.archived()},
+                     ensure_ascii=False, indent=2))
+    return 0
+
+
 __all__ = ["KNOWLEDGE_REL", "KnowledgeError", "RSIKnowledgeStore",
-           "new_knowledge_id", "repo_root_from_workspace"]
+           "new_knowledge_id", "repo_root_from_workspace", "main"]
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -428,7 +428,7 @@ documents:
   owner: partner
   schema_ref: ''
   max_chars: 40000
-  chars: 1591
+  chars: 2064
 - id: rsi_operations_security_ops
   path: docs/rsi/operations/security_ops.md
   title: 安全与可运维基线（凭据/沙箱/spill/诊断）
@@ -462,7 +462,7 @@ documents:
   owner: partner
   schema_ref: ''
   max_chars: 16000
-  chars: 2026
+  chars: 2030
 - id: rsi_reference_index
   path: docs/reference/README.md
   title: 生成参考目录
