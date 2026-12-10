@@ -1,5 +1,33 @@
 # Changelog
 
+## [1.3.6] - 2026-12-11 (Governed flow evolution)
+
+### Added
+
+- Event Flow JSON is now the single authoritative source for CI as well:
+  `tools/export_flow_definitions.py --check` validates schema/index/graph
+  consistency instead of requiring builder equality, so a data-only flow change
+  (including a self-evolution candidate) can pass CI.
+- Self-evolution flow candidates (`artifact_type: "flow"`):
+  * `partner/evolution/flow_candidate.py` validates a new flow version
+    (schema, version bump, duplicate nodes, dependencies/cycles, registered
+    event types, delivery node) and stages the definition + index preview with
+    receipts (document sha256, base version, touched files);
+  * lab accepts `flow_definition`; candidate isolate validates/stages/registers
+    the flow candidate (`execution_contract.kind=flow`);
+  * deterministic compare uses validation receipts as evidence;
+  * production apply writes the JSON + index, refreshes
+    `scripts/frozen_contracts.json`, commits, runs the flow check + benchmark
+    gate, and reverts on failure;
+  * evolution ledger records `flow/candidate_validated`, `flow/applied`,
+    `flow/rolled_back` (and `apply/outcome_recorded` is now a valid event type).
+- tests: flow validator/staging/apply/rollback, candidate isolate/registration,
+  deterministic compare; flow governance tests updated for JSON authority.
+
+Behavioural benchmark of a flow candidate is still structural + regression only
+(validation + benchmark fast); exercising the candidate flow end-to-end is the
+next step.
+
 ## [1.3.5] - 2026-12-10 (research_brief flow)
 
 ### Added

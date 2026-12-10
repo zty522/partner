@@ -126,6 +126,156 @@ def _run_benchmark(repo_root: Path, workspace: str, candidate_id: str,
                 "summary": {}, "task_ids": [], "report": ""}
 
 
+def _sync_frozen_contracts(repo_root: Path) -> Dict[str, Any]:
+    """Refresh scripts/frozen_contracts.json after a flow definition change."""
+
+    tool = repo_root / "tools/freeze_contracts.py"
+    if not tool.is_file():
+        return {"ok": True, "skipped": True, "reason": "freeze_contracts tool unavailable"}
+    try:
+        proc = subprocess.run([sys.executable, str(tool), "--write"],
+                              cwd=str(repo_root), capture_output=True, text=True, timeout=180)
+        return {"ok": proc.returncode == 0, "returncode": proc.returncode,
+                "output": ((proc.stdout or "") + (proc.stderr or ""))[-1500:]}
+    except Exception as exc:  # noqa: BLE001
+        return {"ok": False, "reason": f"{type(exc).__name__}: {exc}"}
+
+
+def _flow_check(repo_root: Path) -> Dict[str, Any]:
+    started = time.time()
+    try:
+        checks = {}
+        proc = subprocess.run([sys.executable, "tools/export_flow_definitions.py", "--check"],
+                              cwd=str(repo_root), capture_output=True, text=True, timeout=120)
+        checks["definitions"] = {"ok": proc.returncode == 0,
+                                 "output": ((proc.stdout or "") + (proc.stderr or ""))[-1000:]}
+        frozen = subprocess.run([sys.executable, "-m", "pytest", "-q", "tests/test_frozen_contracts.py"],
+                                cwd=str(repo_root), capture_output=True, text=True, timeout=180)
+        checks["frozen_contracts"] = {"ok": frozen.returncode == 0,
+                                      "output": ((frozen.stdout or "") + (frozen.stderr or ""))[-1000:]}
+        return {"ok": all(row["ok"] for row in checks.values()),
+                "checks": checks, "output": checks["definitions"]["output"][-800:],
+                "seconds": round(time.time() - started, 2)}
+    except Exception as exc:  # noqa: BLE001 - a failed check is a gate failure
+        return {"ok": False, "returncode": -1,
+                "output": f"{type(exc).__name__}: {exc}", "seconds": 0.0}
+
+
+def apply_flow_candidate(workspace: str, candidate: Dict[str, Any], *,
+                         repo_root: str | os.PathLike[str] | None = None,
+                         benchmark_gate: bool = True,
+                         benchmark_runner: Callable[..., Dict[str, Any]] | None = None,
+                         flow_check_runner: Callable[[Path], Dict[str, Any]] | None = None,
+                         test_timeout: int = MAX_TEST_SECONDS) -> Dict[str, Any]:
+    """Apply one promoted Event Flow candidate (JSON + index), gated/reverted."""
+
+    root = Path(repo_root).expanduser().resolve() if repo_root else repo_root_from_workspace(workspace)
+    candidate_id = str(candidate.get("candidate_id") or "")
+    document = candidate.get("flow_document")
+    receipt_dir = Path(workspace).expanduser() / APPLIED_REL / candidate_id
+    receipt: Dict[str, Any] = {
+        "_workspace": str(Path(workspace).expanduser()),
+        "candidate_id": candidate_id,
+        "repo_root": str(root),
+        "artifact_type": "flow",
+        "started_at": _now(),
+        "applied": False,
+        "rolled_back": False,
+        "production_effective": False,
+        "benchmark": {},
+        "flow": {},
+    }
+    if not candidate_id:
+        receipt["reason"] = "candidate_id is required"
+        _write_json(receipt_dir / "apply.json", receipt)
+        return receipt
+    if not isinstance(document, dict) or not document:
+        receipt["reason"] = "flow candidate has no flow_document"
+        _write_json(receipt_dir / "apply.json", receipt)
+        return receipt
+    try:
+        from partner.evolution.flow_candidate import (flow_candidate_files,
+                                                      validate_flow_candidate)
+    except Exception as exc:  # noqa: BLE001
+        receipt["reason"] = f"flow candidate module unavailable: {exc}"
+        _write_json(receipt_dir / "apply.json", receipt)
+        return receipt
+    validation = validate_flow_candidate(root, document)
+    receipt["flow"]["validation"] = validation
+    if not validation.get("ok"):
+        receipt["reason"] = "flow validation failed: " + "; ".join(validation.get("problems") or [])[:400]
+        _write_json(receipt_dir / "apply.json", receipt)
+        return receipt
+    files = flow_candidate_files(root, document)
+    targets = sorted(files)
+    clean, reason = _clean_targets(root, targets)
+    if not clean:
+        receipt["reason"] = reason
+        _write_json(receipt_dir / "apply.json", receipt)
+        return receipt
+    runner = benchmark_runner or _run_benchmark
+    check = flow_check_runner or _flow_check
+    if benchmark_gate:
+        preflight = runner(root, workspace, candidate_id, "preflight")
+        receipt["benchmark"] = {"preflight": preflight}
+        if not preflight.get("ok"):
+            receipt["reason"] = "benchmark preflight failed: " + str(preflight.get("reason") or "")[:300]
+            return _finish(receipt, receipt_dir)
+    code, _, err = _git(["rev-parse", "HEAD"], root)
+    pre_commit = (code == 0 and _.strip()) or ""
+    applied_commit = ""
+    try:
+        for rel, text in files.items():
+            path = root / rel
+            path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = path.with_suffix(path.suffix + ".tmp")
+            tmp.write_text(text, encoding="utf-8")
+            os.replace(tmp, path)
+        frozen = _sync_frozen_contracts(root)
+        receipt["flow"]["frozen_contracts"] = frozen
+        if not frozen.get("ok"):
+            raise RuntimeError("frozen contract refresh failed: " + str(frozen.get("output") or frozen.get("reason") or "")[:300])
+        if not frozen.get("skipped"):
+            frozen_path = "scripts/frozen_contracts.json"
+            if frozen_path not in targets:
+                targets.append(frozen_path)
+        code, _, err = _git(["add", "--", *targets], root)
+        if code != 0:
+            raise RuntimeError(f"git add failed: {err.strip()[:300]}")
+        message = (f"evolution(flow-apply): {candidate_id} -> "
+                   f"{validation['name']} v{validation['version']}")
+        code, _, err = _git(["commit", "--no-verify", "-m", message], root)
+        if code != 0:
+            raise RuntimeError(f"git commit failed: {err.strip()[:300]}")
+        code, out, _ = _git(["rev-parse", "HEAD"], root)
+        applied_commit = out.strip() if code == 0 else ""
+        receipt.update({"applied": True, "pre_commit": pre_commit,
+                        "applied_commit": applied_commit, "target_files": targets})
+        candidate_bench = runner(root, workspace, candidate_id, "candidate") if benchmark_gate else {"ok": True, "skipped": True}
+        receipt["benchmark"]["candidate"] = candidate_bench
+        flow_check = check(root)
+        receipt["flow"]["check"] = flow_check
+        if not candidate_bench.get("ok") or not flow_check.get("ok"):
+            code, _, err = _git(["revert", "--no-edit", applied_commit], root)
+            receipt.update({"rolled_back": code == 0, "production_effective": False,
+                            "reason": ("flow check failed; candidate reverted" if not flow_check.get("ok")
+                                       else "benchmark gate failed; candidate reverted")})
+        else:
+            receipt["reason"] = "flow check + benchmark gate pass; candidate stays applied"
+            receipt["production_effective"] = True
+    except Exception as exc:  # noqa: BLE001 - never leave a half-applied tree
+        receipt["reason"] = f"{type(exc).__name__}: {exc}"[:400]
+        try:
+            if applied_commit:
+                _git(["revert", "--no-edit", applied_commit], root)
+                receipt["rolled_back"] = True
+            else:
+                _git(["reset", "--hard", pre_commit or "HEAD"], root)
+        except Exception:  # noqa: BLE001
+            pass
+    return _finish(receipt, receipt_dir)
+
+
 def apply_promoted_candidate(
     workspace: str,
     candidate: Dict[str, Any],
@@ -161,6 +311,10 @@ def apply_promoted_candidate(
         receipt["reason"] = "candidate_id is required"
         _write_json(receipt_dir / "apply.json", receipt)
         return receipt
+    if str(candidate.get("artifact_type") or "") == "flow":
+        return apply_flow_candidate(workspace, candidate, repo_root=root,
+                                    benchmark_gate=benchmark_gate,
+                                    benchmark_runner=benchmark_runner)
     if not patch.strip():
         receipt["reason"] = "candidate has no unified_diff (workflow/docs candidates are not auto-applied)"
         _write_json(receipt_dir / "apply.json", receipt)
@@ -249,5 +403,5 @@ def _finish(receipt: Dict[str, Any], receipt_dir: Path) -> Dict[str, Any]:
     return receipt
 
 
-__all__ = ["APPLIED_REL", "_run_benchmark", "apply_promoted_candidate",
-           "repo_root_from_workspace"]
+__all__ = ["APPLIED_REL", "_run_benchmark", "apply_flow_candidate",
+           "apply_promoted_candidate", "repo_root_from_workspace"]

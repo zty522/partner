@@ -1,0 +1,266 @@
+"""Governed flow candidates: schema/graph validation + isolated staging."""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+
+from partner.evolution.flow_candidate import (FlowCandidateError,
+                                              flow_candidate_files,
+                                              stage_flow_candidate,
+                                              validate_flow_candidate)
+
+ROOT = Path(__file__).resolve().parents[1]
+DEFS = ROOT / "partner/event_flows/definitions"
+
+
+def _base_document(name: str = "research_brief", version: str = "1.0.1") -> dict:
+    active = json.loads((DEFS / "index.json").read_text(encoding="utf-8"))["active"]
+    current = json.loads((DEFS / f"{name}__{active[name]}.json").read_text(encoding="utf-8"))
+    document = dict(current)
+    document["version"] = version
+    return document
+
+
+def test_valid_bumped_flow_candidate_is_accepted():
+    document = _base_document()
+    result = validate_flow_candidate(ROOT, document)
+    assert result["ok"] is True, result["problems"]
+    assert result["name"] == "research_brief"
+    assert result["base_version"] == "1.0.0"
+    assert result["nodes"] > 0
+    assert len(result["sha256"]) == 64
+    assert "delivery.send_text" in result["events"]
+
+
+def test_candidate_must_bump_version_and_keep_delivery():
+    current = json.loads((DEFS / "research_brief__1.0.0.json").read_text(encoding="utf-8"))
+    same = validate_flow_candidate(ROOT, dict(current))
+    assert same["ok"] is False
+    assert any("must be greater" in problem for problem in same["problems"])
+    no_send = _base_document()
+    no_send["nodes"] = [node for node in no_send["nodes"]
+                        if node["event_type"] != "delivery.send_text"]
+    missing = validate_flow_candidate(ROOT, no_send)
+    assert missing["ok"] is False
+    assert any("delivery.send_text" in problem for problem in missing["problems"])
+
+
+def test_graph_cycle_unknown_event_and_duplicate_nodes_are_rejected():
+    cycle = _base_document(version="1.0.2")
+    for node in cycle["nodes"]:
+        if node["node_id"] == "understand":
+            node["depends_on"] = ["delivery_verify"]
+    result = validate_flow_candidate(ROOT, cycle)
+    assert result["ok"] is False
+    assert any("graph" in problem.lower() or "cycle" in problem.lower()
+               for problem in result["problems"])
+    unknown = _base_document(version="1.0.3")
+    unknown["nodes"][0]["event_type"] = "no.such_event"
+    assert validate_flow_candidate(ROOT, unknown)["ok"] is False
+    duplicate = _base_document(version="1.0.4")
+    duplicate["nodes"][1]["node_id"] = duplicate["nodes"][0]["node_id"]
+    assert validate_flow_candidate(ROOT, duplicate)["ok"] is False
+
+
+def test_staging_writes_definition_index_preview_and_receipt(tmp_path):
+    document = _base_document(version="1.0.5")
+    receipt = stage_flow_candidate(ROOT, document, stage_dir=tmp_path / "stage")
+    assert receipt["ok"] is True and receipt["status"] == "staged"
+    assert (tmp_path / "stage" / "research_brief__1.0.5.json").is_file()
+    index = json.loads((tmp_path / "stage/index.json").read_text(encoding="utf-8"))
+    assert index["active"]["research_brief"] == "1.0.5"
+    assert "research_brief__1.0.5.json" in index["files"]
+    assert (tmp_path / "stage/receipt.json").is_file()
+    assert receipt["document_sha256"] == receipt["validation"]["sha256"]
+
+
+def test_candidate_files_do_not_touch_the_repo(tmp_path):
+    document = _base_document(version="1.0.6")
+    before = (DEFS / "index.json").read_text(encoding="utf-8")
+    files = flow_candidate_files(ROOT, document)
+    assert set(files) == {
+        "partner/event_flows/definitions/research_brief__1.0.6.json",
+        "partner/event_flows/definitions/index.json",
+    }
+    assert files["partner/event_flows/definitions/index.json"].count('"research_brief": "1.0.6"') == 1
+    assert (DEFS / "index.json").read_text(encoding="utf-8") == before
+    with pytest.raises(FlowCandidateError):
+        flow_candidate_files(ROOT, {"name": "x", "version": "1.0.0", "nodes": []})
+
+
+def _temp_repo(tmp_path: Path) -> Path:
+    import shutil
+    import subprocess
+
+    repo = tmp_path / "repo"
+    (repo / "partner/spec/schemas").mkdir(parents=True)
+    shutil.copy2(ROOT / "partner/spec/schemas/flow.schema.json",
+                 repo / "partner/spec/schemas/flow.schema.json")
+    definitions = repo / "partner/event_flows/definitions"
+    definitions.mkdir(parents=True)
+    shutil.copy2(DEFS / "index.json", definitions / "index.json")
+    shutil.copy2(DEFS / "research_brief__1.0.0.json", definitions / "research_brief__1.0.0.json")
+    subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
+    subprocess.run(["git", "config", "user.email", "test@example.com"], cwd=repo, check=True)
+    subprocess.run(["git", "config", "user.name", "test"], cwd=repo, check=True)
+    subprocess.run(["git", "add", "-A"], cwd=repo, check=True)
+    subprocess.run(["git", "commit", "-q", "-m", "baseline"], cwd=repo, check=True)
+    return repo
+
+
+def _ok_bench(*args, **kwargs):
+    return {"ok": True, "reason": "", "summary": {"pass_rate": 1.0}, "report": ""}
+
+
+def _ok_check(root):
+    return {"ok": True, "returncode": 0, "output": "flow definitions valid"}
+
+
+def test_flow_candidate_applies_and_keeps_commit(tmp_path):
+    from partner.evolution.production_apply import apply_flow_candidate
+
+    repo = _temp_repo(tmp_path)
+    document = _base_document(version="1.0.1")
+    receipt = apply_flow_candidate(
+        str(tmp_path / "ws"), {"candidate_id": "cand_flow_ok", "artifact_type": "flow",
+                               "flow_document": document},
+        repo_root=repo, benchmark_runner=_ok_bench, flow_check_runner=_ok_check)
+    assert receipt["applied"] is True and receipt["production_effective"] is True
+    assert receipt["flow"]["validation"]["ok"] is True
+    assert receipt["benchmark"]["candidate"]["ok"] is True
+    assert (repo / "partner/event_flows/definitions/research_brief__1.0.1.json").is_file()
+    index = json.loads((repo / "partner/event_flows/definitions/index.json").read_text())
+    assert index["active"]["research_brief"] == "1.0.1"
+    log = __import__("subprocess").run(["git", "log", "--oneline", "-2"], cwd=repo,
+                                       capture_output=True, text=True).stdout
+    assert "evolution(flow-apply)" in log
+
+
+def test_flow_candidate_rolls_back_when_flow_check_fails(tmp_path):
+    from partner.evolution.production_apply import apply_flow_candidate
+
+    repo = _temp_repo(tmp_path)
+    document = _base_document(version="1.0.2")
+    receipt = apply_flow_candidate(
+        str(tmp_path / "ws"), {"candidate_id": "cand_flow_bad", "artifact_type": "flow",
+                               "flow_document": document},
+        repo_root=repo, benchmark_runner=_ok_bench,
+        flow_check_runner=lambda root: {"ok": False, "output": "index mismatch", "returncode": 1})
+    assert receipt["applied"] is True and receipt["rolled_back"] is True
+    assert receipt["production_effective"] is False
+    assert "flow check failed" in receipt["reason"]
+    index = json.loads((repo / "partner/event_flows/definitions/index.json").read_text())
+    assert index["active"]["research_brief"] == "1.0.0"
+    assert not (repo / "partner/event_flows/definitions/research_brief__1.0.2.json").exists()
+
+
+def test_flow_candidate_rejects_invalid_document_before_apply(tmp_path):
+    from partner.evolution.production_apply import apply_flow_candidate
+
+    repo = _temp_repo(tmp_path)
+    bad = _base_document(version="1.0.3")
+    bad["nodes"] = []
+    receipt = apply_flow_candidate(
+        str(tmp_path / "ws"), {"candidate_id": "cand_flow_invalid", "artifact_type": "flow",
+                               "flow_document": bad},
+        repo_root=repo, benchmark_runner=_ok_bench, flow_check_runner=_ok_check)
+    assert receipt["applied"] is False
+    assert "flow validation failed" in receipt["reason"]
+    assert json.loads((repo / "partner/event_flows/definitions/index.json").read_text())[
+        "active"]["research_brief"] == "1.0.0"
+
+
+def test_lab_candidate_from_flow_definition_has_flow_artifact():
+    from partner.evolution.lab import _candidate_from_args
+
+    document = _base_document(version="1.0.7")
+    candidate = _candidate_from_args(
+        reason="flow candidate test", hypothesis="research_brief critic latency",
+        target_files=[], improvement_focus="latency", rollback="revert flow",
+        risk="low", flow_definition=document)
+    assert candidate["artifact_type"] == "flow"
+    assert candidate["flow_document"]["version"] == "1.0.7"
+    assert candidate["target_files"][0].startswith("partner/event_flows/definitions/")
+    assert candidate["candidate_id"].startswith("cand_flow_")
+
+
+def _flow_candidate_payload(document: dict, candidate_id: str = "cand_flow_1") -> dict:
+    return {
+        "candidate_id": candidate_id,
+        "artifact_type": "flow",
+        "flow_document": document,
+        "target_files": [f"partner/event_flows/definitions/{document['name']}__{document['version']}.json",
+                         "partner/event_flows/definitions/index.json"],
+        "causal_hypothesis": "bounded research flow can be tuned via data",
+        "success_criteria": ["flow validates", "benchmark gate passes"],
+        "change": "flow candidate",
+    }
+
+
+def test_flow_candidate_isolate_validates_stages_and_registers(tmp_path):
+    from types import SimpleNamespace
+
+    from partner.events.improvement.self_evolution import candidate_isolate
+    from partner.governance.candidate_execution import load_candidate
+
+    document = _base_document(version="1.0.1")
+    candidate = _flow_candidate_payload(document)
+    ctx = SimpleNamespace(workspace=str(tmp_path), job_id="job_flow", request="r")
+    params = {
+        "intent_contract": {"allowed_instances": ["01"], "evidence_refs": ["job_failed: boom"]},
+        "flow_outputs": {
+            "observe": {"issue": {"issue_id": "issue_flow"}},
+            "candidate": {"semantic_output": dict(candidate)},
+            "critic": {"semantic_output": {"accepted": True}},
+        },
+    }
+    value = candidate_isolate(ctx, params)
+    assert value.get("candidate_registration_error") is None, value.get("candidate_registration_error")
+    assert value["flow_validation"]["ok"] is True, value["flow_validation"]["problems"]
+    assert value["isolation"]["kind"] == "flow_candidate"
+    assert Path(value["isolation"]["stage_dir"]).is_dir()
+    registered = load_candidate(str(tmp_path), "cand_flow_1")
+    assert registered is not None
+    assert registered["artifact_type"] == "flow"
+    assert registered["execution_contract"]["kind"] == "flow"
+    assert registered["execution_contract"]["flow_experiment"] == value["isolation"]["experiment_id"]
+
+
+def test_flow_candidate_isolate_rejects_same_version(tmp_path):
+    from types import SimpleNamespace
+
+    from partner.events.improvement.self_evolution import candidate_isolate
+    from partner.governance.candidate_execution import load_candidate
+
+    document = _base_document(version="1.0.0")  # same as active
+    candidate = _flow_candidate_payload(document, candidate_id="cand_flow_bad")
+    ctx = SimpleNamespace(workspace=str(tmp_path), job_id="job_flow_bad", request="r")
+    params = {"intent_contract": {"allowed_instances": ["01"]},
+              "flow_outputs": {"observe": {"issue": {"issue_id": "issue_flow"}},
+                               "candidate": {"semantic_output": dict(candidate)}}}
+    value = candidate_isolate(ctx, params)
+    assert value["flow_validation"]["ok"] is False
+    assert "isolation" not in value
+    assert load_candidate(str(tmp_path), "cand_flow_bad") is None
+
+
+def test_flow_candidate_compare_promotes_validation(tmp_path):
+    from types import SimpleNamespace
+
+    from partner.events.improvement.self_evolution import matched_compare
+
+    document = _base_document(version="1.0.1")
+    validation = validate_flow_candidate(ROOT, document)
+    isolation = {"experiment_id": "experiment_flow_x", "stage_dir": str(tmp_path / "stage"),
+                 "manifest_path": str(tmp_path / "stage/receipt.json")}
+    params = {"flow_outputs": {"isolate": {"flow_validation": validation,
+                                           "isolation": isolation}}}
+    out = matched_compare(SimpleNamespace(workspace=str(tmp_path), job_id="job_flow_cmp",
+                                          request="r", flow_id="flow_flow_cmp"), params)
+    comparison = out["semantic_output"]
+    assert comparison["decision"] == "promoted"
+    assert comparison["improved"] is True
+    assert comparison["regression_passed"] is True
+    assert comparison["evidence_refs"]

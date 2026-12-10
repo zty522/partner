@@ -1,5 +1,5 @@
 version: 1
-updated_at: '2026-12-10'
+updated_at: '2026-12-11'
 authority_order:
 - canonical
 - current
@@ -190,6 +190,23 @@ documents:
   schema_ref: ''
   max_chars: 16000
   chars: 2290
+- id: rsi_evolution_flow_evolution
+  path: docs/rsi/evolution/flow-evolution.md
+  title: 受控 flow 自进化（flow 候选 / 校验 / 应用 / 回滚）
+  tier: L2
+  authority: canonical
+  tags:
+  - rsi
+  - evolution
+  - flow
+  - governance
+  - candidate
+  - rollback
+  updated_at: '2026-12-11'
+  owner: partner
+  schema_ref: ''
+  max_chars: 16000
+  chars: 1933
 - id: rsi_gates
   path: docs/rsi/evolution/gates.md
   title: 晋升门禁清单
@@ -494,7 +511,7 @@ documents:
   owner: partner
   schema_ref: ''
   max_chars: 16000
-  chars: 2024
+  chars: 2059
 - id: rsi_reference_index
   path: docs/reference/README.md
   title: 生成参考目录

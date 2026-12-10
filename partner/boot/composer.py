@@ -189,6 +189,10 @@ def _providers() -> "dict[str, Any]":
     from partner.adapters.adapter import DirectAdapter, create_adapter
     from partner.application.service import PartnerApplicationService
     from partner.application.submit_client import SubmitPayload, submit
+    from partner.event_flows.governed import (flow_candidate_files as _flow_candidate_files,
+                                              stage_flow_candidate as _stage_flow_candidate,
+                                              validate_flow_candidate as _validate_flow_candidate)
+    from partner.event_flows.loader import load_flow_definitions as _load_flow_definitions
     from partner.event_flows.registry import build_flow_registry
     from partner.events import builtin_definitions
     from partner.events._llm import call_model
@@ -253,6 +257,12 @@ def _providers() -> "dict[str, Any]":
         "job_task_bridge": {"factory": JobTaskBridge},
         "task_scheduler": {"factory": _build_task_scheduler},
         "flows": {"build_flow_registry": build_flow_registry},
+        "flow_candidates": {
+            "validate": _validate_flow_candidate,
+            "stage": _stage_flow_candidate,
+            "files": _flow_candidate_files,
+        },
+        "flow_catalog": {"definitions": _load_flow_definitions},
         "event_llm": {"call_model": call_model},
         "events_definitions": {
             "builtin_definitions": builtin_definitions,

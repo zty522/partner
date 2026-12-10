@@ -22,15 +22,47 @@ sys.path.insert(0, ROOT)
 OUT = os.path.join(ROOT, "scripts", "frozen_contracts.json")
 
 
+def _flow_registry():
+    """Data registry without requiring composer/kernel ports (CI/self-evolution)."""
+
+    try:
+        from partner.event_flows.registry import build_flow_registry
+
+        return build_flow_registry("")
+    except Exception:
+        from partner.event_flows.loader import load_flow_definitions
+        from partner.event_flows.registry import EventFlowRegistry
+
+        active, versions = load_flow_definitions()
+        registry = EventFlowRegistry()
+        for name in sorted(active):
+            registry.register(active[name])
+        for key, definition in versions.items():
+            registry._versions.setdefault(key, definition)
+        return registry
+
+
+def _event_catalog():
+    try:
+        from partner.event_fabric.catalog import build_catalog
+
+        return build_catalog()
+    except Exception:
+        from partner.event_fabric.catalog import EventCatalog
+        from partner.events import builtin_definitions
+
+        catalog = EventCatalog()
+        catalog.register_many(builtin_definitions())
+        return catalog.freeze()
+
+
 def snapshot() -> dict:
-    from partner.event_flows.registry import build_flow_registry
-    from partner.event_fabric.catalog import build_catalog
     from partner.events import decision, delivery
     from partner.events import core_v1
     from partner.application import models
 
-    flows = build_flow_registry("")
-    catalog = build_catalog()
+    flows = _flow_registry()
+    catalog = _event_catalog()
     routes = getattr(decision, "ALLOWED_ROUTES", None)
     canonical = getattr(core_v1, "_CANONICAL_ROUTE", None)
     data = {
