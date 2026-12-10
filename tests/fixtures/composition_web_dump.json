@@ -1,0 +1,77 @@
+{
+  "applied_layers": [],
+  "bundles": [
+    "base",
+    "web-app"
+  ],
+  "profile": "web",
+  "rows": [
+    {
+      "config": {
+        "name": "base.events"
+      },
+      "disabled": false,
+      "factory": "build",
+      "id": "base.events",
+      "inject": [],
+      "isolate": true,
+      "module": "partner.boot.composition.markers",
+      "name": "base: event catalog + ledger",
+      "provides": {}
+    },
+    {
+      "config": {
+        "name": "base.tools"
+      },
+      "disabled": false,
+      "factory": "build",
+      "id": "base.tools",
+      "inject": [],
+      "isolate": true,
+      "module": "partner.boot.composition.markers",
+      "name": "base: tool pipeline",
+      "provides": {}
+    },
+    {
+      "config": {
+        "name": "base.storage"
+      },
+      "disabled": false,
+      "factory": "build",
+      "id": "base.storage",
+      "inject": [],
+      "isolate": true,
+      "module": "partner.boot.composition.markers",
+      "name": "base: index/storage",
+      "provides": {}
+    },
+    {
+      "config": {
+        "name": "web.routes"
+      },
+      "disabled": false,
+      "factory": "build",
+      "id": "web.routes",
+      "inject": [],
+      "isolate": true,
+      "module": "partner.boot.composition.markers",
+      "name": "web: HTTP routes",
+      "provides": {}
+    },
+    {
+      "config": {
+        "name": "web.console"
+      },
+      "disabled": false,
+      "factory": "build",
+      "id": "web.console",
+      "inject": [],
+      "isolate": true,
+      "module": "partner.boot.composition.markers",
+      "name": "web: console UI",
+      "provides": {}
+    }
+  ],
+  "schema_version": 1,
+  "warnings": []
+}
