@@ -200,3 +200,37 @@ def test_job_view_projects_task_graph(tmp_path):
     assert [task["task_id"] for task in projection["tasks"]] == ["job_view"]
     # Unknown job degrades to an empty projection, never an exception.
     assert _task_graph_projection(tmp_path, "missing") == {}
+
+
+# ---------------------------------------------------------------------------
+# 2026-12-10: workflow step budget (6 was too small for multi-file reads)
+# ---------------------------------------------------------------------------
+
+def test_workflow_step_budget_is_configurable(monkeypatch, tmp_path):
+    from partner.kernel.tasks import TaskRecord
+    from partner.orchestration import workflow as wf
+
+    captured: dict = {}
+
+    class FakeRunner:
+        def __init__(self, workspace, *, model="", max_steps=12, **_kw):
+            captured["model"] = model
+            captured["max_steps"] = max_steps
+
+        def run(self, prompt, *, title=""):
+            return {"status": "done", "text": "ok", "session_id": "sess", "steps": 1}
+
+    monkeypatch.setattr(wf, "SubagentRunner", FakeRunner)
+    status, output, _evidence, error = wf.run_scheduled_step(
+        tmp_path,
+        TaskRecord(task_id="t", kind="agent_turn",
+                   input={"prompt": "read files", "max_steps": 20}),
+    )
+    assert (status, output.get("text"), error) == ("succeeded", "ok", "")
+    assert captured["max_steps"] == 20
+
+    monkeypatch.setenv("PARTNER_WORKFLOW_STEP_MAX_STEPS", "18")
+    wf.run_scheduled_step(
+        tmp_path, TaskRecord(task_id="t2", kind="agent_turn", input={"prompt": "hi"})
+    )
+    assert captured["max_steps"] == 18

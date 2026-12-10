@@ -21,6 +21,7 @@ which the workflow layer must not duplicate.
 from __future__ import annotations
 
 import json
+import os
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Tuple, Union
@@ -246,14 +247,22 @@ def run_scheduled_step(workspace: Union[str, Path], task: TaskRecord,
     """Execute one task-graph step (P2b/P3b shared by inline and dispatched runs)."""
 
     kind = str(task.kind)
+    budget = dict(task.input or {})
     if kind == "eval":
-        return eval_task_runner()(Path(workspace), dict(task.input or {}))
+        return eval_task_runner()(Path(workspace), budget)
     if kind in ("agent_turn", "subagent"):
-        prompt = str((task.input or {}).get("prompt") or "").strip()
+        prompt = str(budget.get("prompt") or "").strip()
         if not prompt:
             return ("failed", {}, {}, "prompt is required")
+        # Workflow steps often read several files; the chat subagent default was
+        # too small (6) and made legitimate steps fail with max_steps.
+        max_steps = budget.get("max_steps") or os.environ.get("PARTNER_WORKFLOW_STEP_MAX_STEPS", 14)
         try:
-            result = SubagentRunner(Path(workspace), model=model).run(
+            max_steps = max(1, int(max_steps))
+        except (TypeError, ValueError):
+            max_steps = 14
+        try:
+            result = SubagentRunner(Path(workspace), model=model, max_steps=max_steps).run(
                 prompt, title=str(task.title or "")
             )
         except Exception as exc:  # noqa: BLE001 - per-step failure is data
