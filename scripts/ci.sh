@@ -20,6 +20,13 @@ echo "== compileall =="
 echo "== tests =="
 "$PY" -m pytest tests -q
 
+echo "== web frontend tests (optional) =="
+if command -v npm >/dev/null 2>&1 && [ -d partner/web/frontend_src/node_modules ]; then
+  (cd partner/web/frontend_src && npm test --silent)
+else
+  echo "skip: npm or frontend node_modules unavailable"
+fi
+
 echo "== public RSI docs =="
 "$PY" scripts/check_docs.py
 

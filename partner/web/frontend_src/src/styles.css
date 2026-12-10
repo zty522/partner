@@ -2447,3 +2447,18 @@ a.artifact-row:hover {
   background: var(--surface-soft);
   color: var(--muted);
 }
+
+/* G15 evolution console additions */
+.evolution-actions { display: flex; gap: 8px; margin: 10px 0 6px; }
+.evolution-instruct { display: flex; gap: 8px; margin: 8px 0; }
+.evolution-instruct input {
+  flex: 1; min-width: 220px; padding: 6px 8px;
+  border: 1px solid var(--border, #d8d8d8); border-radius: 6px;
+}
+.evolution-list { list-style: none; margin: 0; padding: 0; }
+.evolution-list li {
+  display: flex; justify-content: space-between; align-items: center; gap: 12px;
+  padding: 6px 0; border-bottom: 1px dashed var(--border, #eee);
+}
+.evolution-timeline { list-style: none; margin: 0; padding: 0; max-height: 240px; overflow: auto; }
+.evolution-timeline li { padding: 4px 0; border-bottom: 1px dashed var(--border, #eee); }

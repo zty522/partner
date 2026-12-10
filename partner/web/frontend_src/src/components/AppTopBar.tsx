@@ -5,11 +5,13 @@ export function AppTopBar({
   onNewChat,
   onOpenSidebar,
   onOpenSystem,
+  onOpenEvolution,
 }: {
   backendLabel: string;
   onNewChat: () => void;
   onOpenSidebar: () => void;
   onOpenSystem: () => void;
+  onOpenEvolution: () => void;
 }) {
   return (
     <header className="app-topbar">
@@ -34,6 +36,15 @@ export function AppTopBar({
             {backendLabel}
           </span>
         ) : null}
+        <button
+          type="button"
+          className="ghost topbar-evolution"
+          onClick={onOpenEvolution}
+          aria-label="打开进化控制台"
+          title="进化控制台：后台自进化状态 / 候选 / 已应用变更 / 知识"
+        >
+          <span aria-hidden="true">◎</span> 进化
+        </button>
         <button
           type="button"
           className="ghost topbar-system"

@@ -121,6 +121,21 @@ class CandidateBacklog:
         return {"ok": True, "path": str(self.path), "candidates": len(merged),
                 "top": merged[0] if merged else None}
 
+    def set_status(self, candidate_id: str, status: str, *, notes: str = "") -> Dict[str, Any]:
+        payload = self.load()
+        rows = [row for row in payload.get("candidates") or [] if isinstance(row, dict)]
+        found = next((row for row in rows if str(row.get("candidate_id")) == str(candidate_id)), None)
+        if found is None:
+            raise KeyError(f"candidate not found: {candidate_id}")
+        found["status"] = str(status)
+        if notes:
+            found["notes"] = str(notes)[:1000]
+        found["updated_at"] = _now()
+        payload["candidates"] = rows
+        payload["updated_at"] = _now()
+        self.save(payload)
+        return {"ok": True, "candidate": found}
+
     def query(self, *, status: str = "", limit: int = 20, min_score: float = 0.0) -> Dict[str, Any]:
         rows = [row for row in self.load().get("candidates") or []
                 if isinstance(row, dict) and float(row.get("score") or 0) >= float(min_score)]

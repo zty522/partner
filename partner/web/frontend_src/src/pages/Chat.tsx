@@ -9,6 +9,7 @@ import { AppTopBar } from "../components/AppTopBar";
 import { ModelSelect } from "../components/ModelSelect";
 import type { ModelPickerState } from "../components/ModelSelect";
 import { SystemPanel } from "../components/SystemPanel";
+import { EvolutionPanel } from "../components/EvolutionPanel";
 import { WorkBubble } from "../components/WorkBubble";
 import { api } from "../lib/api";
 import type { ApprovalRecord, BackendInfo, ConversationSummary, RawConversation } from "../lib/api";
@@ -209,6 +210,7 @@ export function Chat({ csrf, backend }: { csrf: string; backend?: BackendInfo })
   const [healthOk, setHealthOk] = useState<boolean | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [systemOpen, setSystemOpen] = useState(false);
+  const [evolutionOpen, setEvolutionOpen] = useState(false);
   const [approvals, setApprovals] = useState<ApprovalRecord[]>([]);
   const [approvalsError, setApprovalsError] = useState("");
   const [deciding, setDeciding] = useState<Record<string, boolean>>({});
@@ -516,6 +518,7 @@ export function Chat({ csrf, backend }: { csrf: string; backend?: BackendInfo })
         onNewChat={newChat}
         onOpenSidebar={() => setSidebarOpen(true)}
         onOpenSystem={() => setSystemOpen(true)}
+        onOpenEvolution={() => setEvolutionOpen(true)}
       />
       <div className="app-body">
         <aside className={"sidebar" + (sidebarOpen ? " open" : "")}>
@@ -741,6 +744,7 @@ export function Chat({ csrf, backend }: { csrf: string; backend?: BackendInfo })
         </main>
       </div>
       <SystemPanel open={systemOpen} onClose={() => setSystemOpen(false)} />
+      <EvolutionPanel open={evolutionOpen} onClose={() => setEvolutionOpen(false)} csrf={csrf} />
     </div>
   );
 }
