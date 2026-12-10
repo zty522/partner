@@ -131,9 +131,11 @@ _BUBBLE_EVIDENCE_NAMES = {
     "snapshot.json", "reply_reconciliation.json", "events.jsonl",
     "job_terminal_state.json", "verified_project_artifacts.json",
     "context.json", "prompt.txt", "response.txt", "deep_read_summary.json",
+    "evidence_extract.txt", "执行结果.md", "调研结论.md",
 }
 _BUBBLE_EVIDENCE_PREFIXES = (
     "receipt", "source_", "source_excerpt", "deep_read", "business_snapshot",
+    "evidence_",
     "execution_contract", "input_consumption", "manifest", "run_receipt",
     "token_ledger", "job_terminal", "baseline_", "candidate_",
 )
