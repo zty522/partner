@@ -187,7 +187,7 @@ documents:
   owner: partner
   schema_ref: ''
   max_chars: 40000
-  chars: 574
+  chars: 835
 - id: rsi_knowledge_protocol
   path: docs/rsi/evolution/knowledge.md
   title: 知识发布协议
@@ -218,7 +218,7 @@ documents:
   owner: partner
   schema_ref: ''
   max_chars: 40000
-  chars: 859
+  chars: 1010
 - id: rsi_interface_capability_seams
   path: docs/rsi/interfaces/capability_seams.md
   title: 能力 seam（llm / fs / shell）与 cap.* 事件

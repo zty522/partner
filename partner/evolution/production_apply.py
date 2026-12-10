@@ -25,7 +25,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
-from typing import Any, Dict, Iterable, List
+from typing import Any, Callable, Dict, Iterable, List
 
 APPLIED_REL = Path("state") / "evolution" / "applied"
 MAX_TEST_SECONDS = int(os.environ.get("PARTNER_APPLY_TEST_TIMEOUT", "600"))
@@ -86,12 +86,54 @@ def _run_pytest(repo_root: Path, node_ids: List[str], timeout: int = MAX_TEST_SE
     }
 
 
+def _run_benchmark(repo_root: Path, workspace: str, candidate_id: str,
+                   phase: str) -> Dict[str, Any]:
+    """Run the deterministic benchmark fast suite in the production repo.
+
+    The benchmark task set is the RSI gate: a candidate that breaks it must never
+    stay applied.  Preflight runs before the patch, candidate runs after it.
+    """
+
+    out_dir = (Path(workspace).expanduser() / APPLIED_REL / candidate_id
+               / "benchmark" / phase)
+    command = [sys.executable, str(repo_root / "benchmark" / "runners" / "run_suite.py"),
+               "--fast", "--out", str(out_dir)]
+    started = time.time()
+    try:
+        proc = subprocess.run(command, cwd=str(repo_root), capture_output=True,
+                              text=True, timeout=300)
+        report_path = out_dir / "report.json"
+        report = json.loads(report_path.read_text(encoding="utf-8")) if report_path.is_file() else {}
+        from benchmark.rsi import gates
+
+        ok, reason = gates.fast_suite_passed(report) if report else (False, "no benchmark report")
+        summary = report.get("summary") or {}
+        return {
+            "ok": bool(ok and proc.returncode == 0),
+            "reason": "" if ok and proc.returncode == 0 else (reason or (proc.stderr or "")[-300:]),
+            "phase": phase,
+            "exit_code": proc.returncode,
+            "seconds": round(time.time() - started, 2),
+            "summary": summary,
+            "task_ids": [str(row.get("task_id")) for row in report.get("tasks") or []],
+            "report": str(report_path),
+            "tail": ((proc.stdout or "") + (proc.stderr or ""))[-2000:],
+        }
+    except Exception as exc:  # noqa: BLE001 - a benchmark failure is a gate failure
+        return {"ok": False, "phase": phase,
+                "reason": f"{type(exc).__name__}: {exc}"[:400],
+                "seconds": round(time.time() - started, 2),
+                "summary": {}, "task_ids": [], "report": ""}
+
+
 def apply_promoted_candidate(
     workspace: str,
     candidate: Dict[str, Any],
     *,
     repo_root: str | os.PathLike[str] | None = None,
     test_timeout: int = MAX_TEST_SECONDS,
+    benchmark_gate: bool = True,
+    benchmark_runner: Callable[..., Dict[str, Any]] | None = None,
 ) -> Dict[str, Any]:
     """Apply + verify + commit (or revert) one promoted code-patch candidate."""
 
@@ -109,10 +151,10 @@ def apply_promoted_candidate(
         "rolled_back": False,
         "production_effective": False,
         "tests": {},
+        "benchmark": {},
         "business": {
             "status": "deferred",
-            "reason": "executor/service restart is required to run a user-facing "
-                      "turn with the applied candidate; recorded as the next action",
+            "reason": "outcome collector runs the benchmark task set after the Job is terminal",
         },
     }
     if not candidate_id:
@@ -128,6 +170,14 @@ def apply_promoted_candidate(
         receipt["reason"] = reason
         _write_json(receipt_dir / "apply.json", receipt)
         return receipt
+    runner = benchmark_runner or _run_benchmark
+    if benchmark_gate:
+        preflight = runner(root, workspace, candidate_id, "preflight")
+        receipt["benchmark"] = {"preflight": preflight}
+        if not preflight.get("ok"):
+            receipt["reason"] = ("benchmark preflight failed: "
+                                + str(preflight.get("reason") or "")[:300])
+            return _finish(receipt, receipt_dir)
     code, _, err = _git(["rev-parse", "HEAD"], root)
     pre_commit = (code == 0 and _.strip()) or ""
     sidecar = root / ".partner_apply_candidate.patch"
@@ -160,13 +210,20 @@ def apply_promoted_candidate(
                             [str(v) for v in candidate.get("regression_tests") or []],
                             timeout=test_timeout)
         receipt["tests"] = tests
+        candidate_bench = runner(root, workspace, candidate_id, "candidate") if benchmark_gate else {"ok": True, "skipped": True}
+        receipt["benchmark"]["candidate"] = candidate_bench
         if not tests["ok"]:
             code, _, err = _git(["revert", "--no-edit", applied_commit], root)
             receipt.update({"rolled_back": code == 0,
                             "production_effective": False,
                             "reason": "post-apply tests failed; candidate reverted"})
+        elif not candidate_bench.get("ok"):
+            code, _, err = _git(["revert", "--no-edit", applied_commit], root)
+            receipt.update({"rolled_back": code == 0,
+                            "production_effective": False,
+                            "reason": "benchmark gate failed; candidate reverted"})
         else:
-            receipt["reason"] = "production tests pass; candidate stays applied"
+            receipt["reason"] = "production tests + benchmark gate pass; candidate stays applied"
     except Exception as exc:  # noqa: BLE001 - never leave a half-applied tree
         receipt["reason"] = f"{type(exc).__name__}: {exc}"
         try:
@@ -192,4 +249,5 @@ def _finish(receipt: Dict[str, Any], receipt_dir: Path) -> Dict[str, Any]:
     return receipt
 
 
-__all__ = ["APPLIED_REL", "apply_promoted_candidate", "repo_root_from_workspace"]
+__all__ = ["APPLIED_REL", "_run_benchmark", "apply_promoted_candidate",
+           "repo_root_from_workspace"]
