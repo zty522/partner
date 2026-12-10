@@ -40,22 +40,14 @@ source_retrieve/source_read/read 来源，输出 claims table（无模型调用�
 `benchmark/tasks/deep_research/synthesis_gate`：固定 fixtures 断言强/弱证据、反证、模板剥离、
 来源数 ≥3；进 CI fast suite。
 
-## 研究快路径（G5 时延修复）
+## 关于时延
 
-纯研究/综述请求（`research_fast_request`）在提交时确定性选择 9 节点 `research_explain` flow，
-而不是 29 节点 `project_iteration`；同时：
-
-- `cycle.input_eligibility` 在 research fast 下确定性通过（不调用模型，省 30–120s）；
-- `source_retrieve` 的 fan-out 上限 5、deep-read 1 源/1 段/20s 预算；
-- 未请求 PDF 时 `report_pdf → pdf_render → send_pdf` 确定性 skipped（不生成/不交付 PDF）；
-- `research_explain.synthesize` 在 fast 模式下缩小来源正文预算。
-
-实测（同题 e2e `job_acfef9733c5c47a1`）：**132.6 秒**（2 分 12 秒），气泡含 4 个来源链接、
-无内部模板/重复要点；此前为 8–10 分钟。
+研究请求与其它任务走同一条 flow 选择与执行路径，不存在“按关键词选短流程”或
+“按 flow 类型跳过判断/压缩预算”的时延特例。回复质量门禁（claims/引用/模板）位于
+compose 与 delivery，对任何 flow 一视同仁；e2e 时延取决于实际检索与模型调用，不做特例承诺。
 
 ## 验收
 
-- 同题 e2e ≤3 分钟（实测 2 分 12 秒）；
 - 同题回复：≥5 有效来源（来源侧通过 fan-out 与检索增强）、每条强证据 ≥2 来源、至少 1 条反证；
 - 正文含 ≥3 个来源链接；无内部过程词/一句话总结模板；
 - 单元测试与 benchmark fast suite 通过；实际时延以 e2e 记录为准（目标 ≤3min，受检索网络与模型影响）。

@@ -454,39 +454,6 @@ def input_eligibility(ctx, params):
     """Classify concrete inputs before a hypothesis can treat them as data."""
     outputs = params.get('flow_outputs') or {}
     resolved = ((outputs.get('input_resolve') or {}).get('semantic_output') or {}).get('resolved_inputs') or []
-    _flow_hint = str((params.get('intent_contract') or {}).get('flow_hint') or '')
-    if _flow_hint == 'research_explain':
-        # The research fast flow does not use local-corpus eligibility decisions
-        # downstream; classify deterministically instead of paying 30-120s LLM.
-        decisions = [{'path': str(row.get('path') or ''), 'eligible': True,
-                      'role': 'reference',
-                      'reason': 'research fast flow: local inputs are references, not corpus'}
-                     for row in resolved]
-        value = {
-            'schema_version': 1, 'decisions': decisions,
-            'eligible_inputs': list(resolved), 'eligible_count': len(decisions),
-            'rejected_count': 0, 'corpus_ready': bool(decisions),
-            'missing_inputs': [], 'reused': True,
-            'rule': 'research fast flow: deterministic eligibility (no corpus gate)',
-        }
-        return {**result(value, '输入准入（research fast：确定性通过）', []),
-                'token_usage': {}}
-    if not resolved:
-        # Deterministic fast path: with zero resolved inputs there is nothing to
-        # classify, so a 50-120s LLM call cannot change the outcome.  This is
-        # especially important for the research fast flow, which consumes
-        # external sources rather than local corpus.
-        from partner.routing import needs_external_retrieval
-        request = str(params.get('request') or getattr(ctx, 'request', '') or '')
-        if needs_external_retrieval(request) or str((params.get('intent_contract') or {}).get('flow_hint') or '') == 'research_explain':
-            value = {
-                'schema_version': 1, 'decisions': [], 'eligible_inputs': [],
-                'eligible_count': 0, 'rejected_count': 0, 'corpus_ready': False,
-                'missing_inputs': [], 'reused': True,
-                'rule': 'no resolved local inputs; external-research flow does not require local corpus',
-            }
-            return {**result(value, '输入准入（无本地输入，研究流程直接通过）', []),
-                    'token_usage': {}}
     preflight = read(folder(ctx) / 'research_preflight.json')
     samples = []
     for row in resolved[:30]:

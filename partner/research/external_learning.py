@@ -15,12 +15,19 @@ Scope and limits are deliberate:
 from __future__ import annotations
 
 import hashlib
+import io
 import json
+import os
 import re
+import shutil
+import tarfile
+import tempfile
+import urllib.error
+import urllib.request
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, Iterable, List, Optional
+from typing import Any, Callable, Dict, Iterable, List, Optional
 
 LICENSE_ALLOWLIST = {
     "MIT", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "ISC",
@@ -49,6 +56,135 @@ def _now() -> str:
 
 def _sha256_bytes(raw: bytes) -> str:
     return hashlib.sha256(raw).hexdigest()
+
+
+GITHUB_URL_RE = re.compile(r"^https://github\.com/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+?)(?:\.git)?/?$")
+MAX_TARBALL_BYTES = 40_000_000
+MAX_EXTRACTED_BYTES = 80_000_000
+MAX_TARBALL_MEMBERS = 5000
+FETCH_TIMEOUT = 30.0
+
+
+class LearningNetworkError(LearningError):
+    """The source could not be fetched or its archive is unsafe."""
+
+
+def _http_get(url: str, *, timeout: float = FETCH_TIMEOUT,
+              max_bytes: int = MAX_TARBALL_BYTES,
+              accept: str = "") -> bytes:
+    headers = {"User-Agent": "partner-active-learning/1.3"}
+    token = str(os.environ.get("GITHUB_TOKEN") or "").strip()
+    if "api.github.com" in url and token:
+        headers["Authorization"] = f"Bearer {token}"
+    if accept:
+        headers["Accept"] = accept
+    request = urllib.request.Request(url, headers=headers)
+    try:
+        with urllib.request.urlopen(request, timeout=float(timeout)) as response:
+            data = response.read(max_bytes + 1)
+    except (urllib.error.URLError, urllib.error.HTTPError, OSError) as exc:
+        raise LearningNetworkError(f"fetch failed for {url}: {exc}") from exc
+    if len(data) > max_bytes:
+        raise LearningNetworkError(f"source exceeds {max_bytes} bytes: {url}")
+    return data
+
+
+def _safe_extract(tarball: bytes, destination: Path) -> int:
+    """Extract a gzipped tarball without path traversal/symlinks; return files."""
+
+    total = 0
+    extracted = 0
+    try:
+        archive = tarfile.open(fileobj=io.BytesIO(tarball), mode="r:gz")
+    except tarfile.TarError as exc:
+        raise LearningNetworkError(f"invalid tarball: {exc}") from exc
+    with archive:
+        for member in archive:
+            if extracted >= MAX_TARBALL_MEMBERS:
+                raise LearningNetworkError("archive has too many members")
+            name = member.name
+            if name.startswith("/") or ".." in Path(name).parts:
+                raise LearningNetworkError(f"unsafe archive member: {name}")
+            if member.issym() or member.islnk() or member.isdev():
+                continue
+            if member.isdir():
+                (destination / name).mkdir(parents=True, exist_ok=True)
+                continue
+            if not member.isfile():
+                continue
+            total += int(member.size or 0)
+            if total > MAX_EXTRACTED_BYTES:
+                raise LearningNetworkError("archive expands beyond safety limit")
+            target = destination / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            source = archive.extractfile(member)
+            if source is None:
+                continue
+            target.write_bytes(source.read())
+            extracted += 1
+    # GitHub tarballs put everything under <repo>-<sha>/; strip that root.
+    roots = [child for child in destination.iterdir() if child.is_dir()]
+    top_files = [child for child in destination.iterdir() if child.is_file()]
+    if len(roots) == 1 and not top_files:
+        return _flatten_single_root(destination, roots[0])
+    return extracted
+
+
+def _flatten_single_root(destination: Path, root: Path) -> int:
+    for child in list(root.iterdir()):
+        shutil.move(str(child), str(destination / child.name))
+    root.rmdir()
+    return len([path for path in destination.rglob("*") if path.is_file()])
+
+
+def fetch_github_source(url: str, *, ref: str = "", timeout: float = FETCH_TIMEOUT,
+                        download: Optional[Callable[..., bytes]] = None,
+                        workdir: Optional[str | Path] = None) -> Dict[str, Any]:
+    """Download a public GitHub repository tarball and resolve its commit.
+
+    Returns ``{root, url, commit, tarball_sha256, files}``; the caller owns
+    ``root`` (``cleanup`` removes it).  Network is optional at the type level:
+    tests inject ``download(url, timeout=...) -> bytes``.
+    """
+
+    match = GITHUB_URL_RE.match(str(url or "").strip())
+    if not match:
+        raise LearningNetworkError("url must look like https://github.com/<owner>/<repo>")
+    owner, repo = match.group(1), match.group(2)
+    fetcher = download or _http_get
+    commit = ""
+    if fetcher is _http_get:
+        try:
+            payload = _http_get(
+                f"https://api.github.com/repos/{owner}/{repo}/commits/{ref or 'HEAD'}",
+                timeout=timeout, max_bytes=200_000,
+                accept="application/vnd.github+json")
+            data = json.loads(payload.decode("utf-8", errors="replace"))
+            commit = str(data.get("sha") or "")
+        except (LearningNetworkError, ValueError):
+            commit = ""
+    if not ref:
+        ref = commit or "HEAD"
+    tarball = fetcher(f"https://codeload.github.com/{owner}/{repo}/tar.gz/{ref}",
+                      timeout=timeout, max_bytes=MAX_TARBALL_BYTES)
+    if not isinstance(tarball, (bytes, bytearray)):
+        raise LearningNetworkError("download must return bytes")
+    root = Path(tempfile.mkdtemp(prefix="partner-ext-src-"))
+    try:
+        files = _safe_extract(bytes(tarball), root)
+    except Exception:
+        shutil.rmtree(root, ignore_errors=True)
+        raise
+    if workdir is not None:
+        target = Path(workdir)
+        target.mkdir(parents=True, exist_ok=True)
+        for child in list(root.iterdir()):
+            shutil.move(str(child), str(target / child.name))
+        shutil.rmtree(root, ignore_errors=True)
+        root = target
+    return {"root": root, "url": url, "commit": commit,
+            "tarball_sha256": hashlib.sha256(bytes(tarball)).hexdigest(),
+            "files": files}
 
 
 @dataclass
@@ -252,6 +388,31 @@ class ExternalLearner:
                 "candidate_ids": [row["candidate_id"] for row in candidates],
                 "production_effect": False, "requires_approval": True}
 
+    def learn_from_url(self, url: str, *, ref: str = "", timeout: float = FETCH_TIMEOUT,
+                       download: Optional[Callable[..., bytes]] = None) -> Dict[str, Any]:
+        """Fetch a public GitHub repo over the network, then learn from it."""
+
+        fetched = fetch_github_source(url, ref=ref, timeout=timeout, download=download)
+        root = Path(fetched["root"])
+        try:
+            result = self.learn(LearningSource(local_path=root, url=url,
+                                               commit=str(fetched.get("commit") or ""),
+                                               kind="github"))
+        finally:
+            shutil.rmtree(root, ignore_errors=True)
+        result["fetched"] = {"url": url, "commit": fetched.get("commit") or "",
+                             "tarball_sha256": fetched.get("tarball_sha256") or "",
+                             "network": True}
+        index_path = self.workspace / "state" / "active_learning" / "index.json"
+        try:
+            index = json.loads(index_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            index = {}
+        index.setdefault("sources", []).append(result["fetched"])
+        index_path.write_text(json.dumps(index, ensure_ascii=False, indent=2) + "\n",
+                              encoding="utf-8")
+        return result
+
     def load_candidate(self, candidate_id: str) -> Dict[str, Any]:
         path = (self.workspace / "state" / "active_learning" / "candidates"
                 / f"{candidate_id}.json")
@@ -288,8 +449,10 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(description="Active Learning external source learner")
     parser.add_argument("--workspace", required=True)
     parser.add_argument("--repo-root", default="")
-    parser.add_argument("--path", required=True, help="local source directory (fixture or clone)")
-    parser.add_argument("--url", required=True)
+    parser.add_argument("--path", default="", help="local source directory (fixture or clone)")
+    parser.add_argument("--fetch-url", default="", help="public GitHub repo URL to download")
+    parser.add_argument("--ref", default="", help="branch/tag/sha for --fetch-url")
+    parser.add_argument("--url", default="")
     parser.add_argument("--commit", default="")
     parser.add_argument("--license", default="")
     parser.add_argument("--promote", default="")
@@ -300,14 +463,19 @@ def main(argv: Optional[List[str]] = None) -> int:
         print(json.dumps(learner.promote_candidate(args.promote, approved=args.approve),
                          ensure_ascii=False, indent=2))
         return 0
-    result = learner.learn({"local_path": args.path, "url": args.url,
-                            "commit": args.commit, "license": args.license})
+    if args.fetch_url:
+        result = learner.learn_from_url(args.fetch_url, ref=args.ref or args.commit)
+    else:
+        if not args.path:
+            raise SystemExit("--path or --fetch-url is required")
+        result = learner.learn({"local_path": args.path, "url": args.url,
+                                "commit": args.commit, "license": args.license})
     print(json.dumps(result, ensure_ascii=False, indent=2))
     return 0
 
 
-__all__ = ["ExternalLearner", "LICENSE_ALLOWLIST", "LearningError", "LearningSource",
-           "detect_license", "main"]
+__all__ = ["ExternalLearner", "LICENSE_ALLOWLIST", "LearningError", "LearningNetworkError",
+           "LearningSource", "detect_license", "fetch_github_source", "main"]
 
 if __name__ == "__main__":
     raise SystemExit(main())

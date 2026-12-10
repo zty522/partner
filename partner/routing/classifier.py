@@ -179,48 +179,9 @@ def quick_enabled_flag(params: Mapping[str, Any] | None, key: str) -> bool:
     return bool(flags.get(key, False))
 
 
-# Words that mean the user wants us to act on the project/code, not merely
-# review external literature.  "改进" alone must NOT exclude research: it is part
-# of the topic itself ("recursive self-improvement" / 递归自我改进).
-_RESEARCH_FAST_EXCLUDE = None
-
-
-def _research_fast_exclude_pattern():
-    global _RESEARCH_FAST_EXCLUDE
-    if _RESEARCH_FAST_EXCLUDE is None:
-        import re as _re
-
-        _RESEARCH_FAST_EXCLUDE = _re.compile(
-            r"学习|借鉴|吸收|落地|实现|修复|部署|代码|项目迭代|继续推进"
-            r"|改进(?:项目|代码|系统|实现|方案)",
-            _re.I,
-        )
-    return _RESEARCH_FAST_EXCLUDE
-
-
-def research_fast_request(text: str, research_intent: bool = False, *,
-                          rules: Mapping[str, Any] | None = None) -> bool:
-    """True when a pure research/review turn may use the 9-node fast flow.
-
-    Requires research intent and rejects requests that ask us to act on the
-    project (learn/land/fix/deploy/code/project-iterate).  Deterministic; used at
-    submission time so latency does not depend on an LLM classification.
-    """
-    raw = str(text or "").strip()
-    if not raw:
-        return False
-    if not research_intent:
-        try:
-            rules = rules or load_rules()
-            research_intent = bool(_hits(raw, _words(rules, "research_words")))
-        except Exception:  # noqa: BLE001 - classification must not crash submit
-            research_intent = False
-    return bool(research_intent) and not _research_fast_exclude_pattern().search(raw)
-
-
 __all__ = [
     "DEEP", "DIRECT_ANSWER", "MODES", "PROFILES", "PROJECT_ITERATION", "QUICK",
     "RULES_PATH", "TurnDecision", "classify_request", "intent_contract_of",
     "is_quick", "load_rules", "needs_external_retrieval", "profile_of",
-    "quick_enabled_flag", "research_fast_request",
+    "quick_enabled_flag",
 ]

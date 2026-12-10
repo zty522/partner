@@ -46,6 +46,23 @@ max_chars: 40000
 - 评测：`benchmark/tasks/active_learning/external_learning`（MIT 通过/GPL 拒绝/证据/候选 gated/
   不写生产）。
 
+## 真实网络抓取（GitHub）
+
+```bash
+python -m partner.research.external_learning --workspace <ws> --fetch-url https://github.com/<owner>/<repo>
+python -m partner.research.external_learning --workspace <ws> --fetch-url <repo> --ref <branch|tag|sha>
+```
+
+- 通过 `https://codeload.github.com/<owner>/<repo>/tar.gz/<ref>` 下载公开仓库 tarball；
+  用 GitHub commit API 解析真实 commit sha（`GITHUB_TOKEN` 可选，用于限流）；
+- 归档安全：拒绝绝对路径/`..`/设备/硬链接、symlink 跳过、成员数与解压总量上限、
+  下载大小上限；隔离临时目录，学习完成后删除源文件（只保留文本证据与候选）；
+- 许可/安全/证据门禁与本地源一致；`fetched` 记录 `{url, commit, tarball_sha256, network:true}`；
+- 网络失败/归档不安全 → `LearningNetworkError`，不会半写入候选。
+
+真实验证（2026-12-10）：`https://github.com/npm/ini`（ISC）抓取成功，commit
+`3c96c74f…`、tarball sha256、4 个文本文件与 2 个知识候选，`production_effect=false`。
+
 ## 后续方向
 
 学习→候选→benchmark→隔离验证→晋升的自动化；负知识（学而无用/有害）也保留，

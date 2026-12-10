@@ -1103,11 +1103,6 @@ class PartnerApplicationService:
         job_id = preallocated_job_id if preallocated_job_id else f"job_{uuid.uuid4().hex[:16]}"
         assigned = persona_hint or ""
         intent_contract = dict(synth_sem) if synth_sem else {}
-        # Preserve deterministic entry hints from the web turn.  The LLM intent
-        # synthesis must not silently drop flow_hint: it selects the 9-node
-        # research_explain fast path instead of the 29-node project loop.
-        if explicit.get('flow_hint'):
-            intent_contract['flow_hint'] = str(explicit['flow_hint'])
         if explicit.get('research_intent'):
             intent_contract['research_intent'] = True
         intent_contract['original_request'] = clean
@@ -1228,22 +1223,12 @@ class PartnerApplicationService:
         read_link_request = bool(user_urls) and (
             mode in {'learning_improvement', 'active_learning'}
             or workstream_type in {'active_learning', 'learning_improvement'})
-        flow_hint = str(intent_contract.get('flow_hint') or '').strip()
         if mode == 'benchmark':
             flow_name = ('v4_benchmark_suite'
                          if benchmark_protocol_id == 'v4_longitudinal_closed_loop_v1'
                          else 'v5_research_study'
                          if benchmark_protocol_id == 'v5_open_generalization_study_v1'
                          else 'benchmark_experiment')
-        elif flow_hint == 'research_explain':
-            # Explicit research fast path from the web entry: 9-node
-            # research_explain flow (retrieve -> synthesize -> send), not the
-            # 29-node project loop.  PDF nodes short-circuit unless requested.
-            intent_contract.setdefault('workstream_type', 'research_explain')
-            intent_contract.setdefault('execution_constraints', {})
-            intent_contract['execution_constraints']['evolution_cycle'] = False
-            flow_name = 'research_explain'
-            dispatch_target = dispatch_target or 'research_explain'
         elif read_link_request:
             flow_name = 'content_read_reply'
         elif (re.search(r'项目数据根|results/[A-Za-z0-9_./-]+|读取.{0,20}\.csv|读取.{0,20}CSV'

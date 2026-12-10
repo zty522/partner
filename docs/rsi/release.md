@@ -16,7 +16,7 @@ max_chars: 16000
 
 - 单一版本源：`pyproject.toml`、`partner/__init__.py` 必须一致（`release_check` 强制）；
 - 语义版本：公开接口/协议变化升 minor；只有兼容修复升 patch；
-- 当前 `1.3.0`：G2–G16 的接口、自进化闭环、控制台与发布工程。
+- 当前 `1.3.1`：G2–G16 能力 + 评审后的清理（移除研究时延特例、旧 Windows 发布 workflow、Active Learning 真实网络抓取）。
 
 ## CHANGELOG
 
