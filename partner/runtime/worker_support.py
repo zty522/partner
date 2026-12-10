@@ -97,6 +97,7 @@ def _is_placeholder_job(job: JobRecord) -> bool:
     return False
 
 
+@dataclass
 class EventContext:
     workspace: str
     instance_workspace: str
