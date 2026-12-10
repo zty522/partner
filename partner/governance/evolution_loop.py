@@ -199,9 +199,11 @@ def decide_experiment(workspace: str, params: dict[str, Any]) -> dict[str, Any]:
                 # equivalent execution evidence and was already gated by the
                 # isolated comparison before we get here.
                 execution_contract = candidate_record.get("execution_contract") or {}
+                artifact_type = str(candidate_record.get("artifact_type") or "")
                 isolation_ok = (
-                    str(candidate_record.get("artifact_type") or "") == "code_patch"
-                    and bool(execution_contract.get("isolation_experiment")))
+                    artifact_type in {"code_patch", "workflow"}
+                    and bool(execution_contract.get("isolation_experiment")
+                             or execution_contract.get("workflow_experiment")))
                 if not isolation_ok:
                     return {"ok": False, "status": "candidate_not_executable",
                             "error": execution_reason, "candidate_id": candidate_id,

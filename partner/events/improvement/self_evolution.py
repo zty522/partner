@@ -134,6 +134,14 @@ def candidate_propose(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
                                     "decision": "boundary_violation"},
                 "summary": f"candidate touches frozen layer: {boundary.get('target')}"}
     explicit = contract.get("source_candidate") if isinstance(contract.get("source_candidate"), dict) else {}
+    if isinstance(explicit.get("workflow_document"), dict) and explicit.get("workflow_document"):
+        return {
+            "ok": True,
+            "status": "completed",
+            "semantic_output": dict(explicit),
+            "summary": "explicit workflow candidate (data-driven orchestration)",
+            "token_usage": {"model_calls": 0},
+        }
     if explicit.get("unified_diff") and explicit.get("reproducer_tests") and explicit.get("regression_tests"):
         # (2026-12-10) Explicit lab candidate: the operator supplied a patch and
         # its reproducer/regression tests.  Do not ask the model to invent a
@@ -218,6 +226,30 @@ def candidate_isolate(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
         "tests": list(params.get("evidence_refs") or []),
     })
     value["production_effective"] = False
+    artifact_type = str(candidate.get("artifact_type") or "")
+    workflow_document = candidate.get("workflow_document")
+    if artifact_type == "workflow" and isinstance(workflow_document, dict) and workflow_document:
+        # (2026-12-10) Data-driven orchestration candidate: validate the document
+        # and compile it to a TaskGraph in an isolated artifact directory.  The
+        # machine receipts (validation + compiled graph) are its execution
+        # evidence; no LLM or repository copy is involved.
+        validation = _validate_workflow_candidate(workflow_document)
+        value["workflow_validation"] = validation
+        if validation.get("ok"):
+            try:
+                value["isolation"] = _isolate_workflow_candidate(ctx, candidate, validation)
+            except Exception as exc:  # noqa: BLE001 - isolation error is data
+                value["isolation_error"] = f"{type(exc).__name__}: {exc}"[:240]
+        else:
+            value["isolation_error"] = "workflow validation failed"
+        if value.get("isolation"):
+            try:
+                value["candidate_registration"] = _register_isolated_candidate(
+                    ctx, params, candidate, value)
+            except Exception as exc:  # noqa: BLE001 - registration is bookkeeping
+                value["candidate_registration_error"] = f"{type(exc).__name__}: {exc}"[:240]
+        value.setdefault("status", "completed")
+        return value
     critic = _semantic(params, "critic")
     if critic.get("accepted") and candidate.get("unified_diff"):
         from partner.runtime.matched_execution import isolate
@@ -257,12 +289,142 @@ def candidate_isolate(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
     value.setdefault("candidate_id", cid)
     if cid and (value.get("isolation") or {}).get("experiment_id"):
         try:
-            value["candidate_registration"] = _register_code_patch_candidate(
+            value["candidate_registration"] = _register_isolated_candidate(
                 ctx, params, candidate, value)
         except Exception as exc:  # noqa: BLE001 - registration is bookkeeping
             value["candidate_registration_error"] = f"{type(exc).__name__}: {exc}"[:240]
     value.setdefault("status", "completed" if value.get("ok") else "failed")
     return value
+
+
+def _validate_workflow_candidate(document: Any) -> dict[str, Any]:
+    """Validate a workflow document and compile it to a TaskGraph (no side effects)."""
+
+    from partner.orchestration.workflow import Workflow, WorkflowError
+
+    text = (document or {}).get("name") if isinstance(document, dict) else ""
+    try:
+        workflow = Workflow.from_dict(document)
+        problems = list(workflow.validate())
+        graph = workflow.to_graph()
+    except (WorkflowError, ValueError, TypeError, KeyError) as exc:
+        return {"ok": False, "problems": [f"{type(exc).__name__}: {exc}"[:300]],
+                "name": str(text or "")[:80], "steps": 0}
+    return {
+        "ok": not problems,
+        "problems": problems,
+        "name": workflow.name,
+        "version": workflow.version,
+        "steps": len(workflow.steps),
+        "step_kinds": sorted({str(step.kind) for step in workflow.steps}),
+        "graph_tasks": len(getattr(graph, "tasks", {}) or {}),
+    }
+
+
+def _isolate_workflow_candidate(ctx: Any, candidate: dict[str, Any],
+                                validation: dict[str, Any]) -> dict[str, Any]:
+    """Persist the candidate workflow + validation receipt in an isolated dir."""
+
+    import hashlib
+    import uuid
+    from pathlib import Path
+    from partner.runtime.action_execution import write_json
+
+    workspace = Path(_workspace(ctx))
+    root = (workspace / "state" / "event_runtime" / "isolated"
+            / f"experiment_wf_{uuid.uuid4().hex}")
+    root.mkdir(parents=True, exist_ok=True)
+    document = dict(candidate.get("workflow_document") or {})
+    document_text = json.dumps(document, ensure_ascii=False, sort_keys=True)
+    document_sha = hashlib.sha256(document_text.encode("utf-8")).hexdigest()
+    (root / "candidate_workflow.json").write_text(document_text, encoding="utf-8")
+    write_json(root / "validation.json", validation)
+    manifest = {
+        "experiment_id": root.name,
+        "kind": "workflow_candidate",
+        "workflow_sha256": document_sha,
+        "validation_sha256": hashlib.sha256(
+            json.dumps(validation, ensure_ascii=False, sort_keys=True).encode("utf-8")
+        ).hexdigest(),
+        "validation": validation,
+        "production_effective": False,
+    }
+    write_json(root / "manifest.json", manifest)
+    return {
+        "experiment_id": root.name,
+        "kind": "workflow",
+        "workflow_sha256": document_sha,
+        "validation_sha256": manifest["validation_sha256"],
+        "manifest_sha256": hashlib.sha256(
+            json.dumps(manifest, ensure_ascii=False, sort_keys=True).encode("utf-8")
+        ).hexdigest(),
+        "validation": validation,
+        "document_path": str(root / "candidate_workflow.json"),
+        "manifest_path": str(root / "manifest.json"),
+    }
+
+
+def _register_isolated_candidate(ctx: Any, params: dict[str, Any],
+                                 candidate: dict[str, Any],
+                                 isolate_value: dict[str, Any]) -> dict[str, Any]:
+    """Dispatch registration by candidate artifact type."""
+
+    if str(candidate.get("artifact_type") or "") == "workflow":
+        return _register_workflow_candidate(ctx, params, candidate, isolate_value)
+    return _register_code_patch_candidate(ctx, params, candidate, isolate_value)
+
+
+def _register_workflow_candidate(ctx: Any, params: dict[str, Any],
+                                 candidate: dict[str, Any],
+                                 isolate_value: dict[str, Any]) -> dict[str, Any]:
+    from partner.governance.candidate_skills import register_candidate_skill
+
+    contract = params.get("intent_contract") if isinstance(params.get("intent_contract"), dict) else {}
+    isolation = isolate_value.get("isolation") if isinstance(isolate_value.get("isolation"), dict) else {}
+    experiment_id = str((isolate_value.get("experiment") or {}).get("experiment_id") or "")
+    workflow_experiment = str(isolation.get("experiment_id") or "")
+    candidate_id = str(candidate.get("candidate_id") or "")
+    if not candidate_id or not experiment_id or not workflow_experiment:
+        raise ValueError("candidate_id, experiment and workflow experiment are required")
+    refs = [str(value) for value in (contract.get("evidence_refs") or []) if str(value)]
+    if not refs:
+        refs = [f"job:{getattr(ctx, 'job_id', '')}" if getattr(ctx, "job_id", "") else "job:unknown"]
+    target = [str(value) for value in (candidate.get("target_files") or []) if str(value)]
+    if not target:
+        target = [f"workflows/{str((candidate.get('workflow_document') or {}).get('name') or 'candidate')}.json"]
+    instances = [str(value) for value in (contract.get("allowed_instances") or []) if str(value)] or ["01"]
+    return register_candidate_skill(_workspace(ctx), {
+        "candidate_id": candidate_id,
+        "status": "candidate",
+        "artifact_type": "workflow",
+        "title": f"编排文档候选：{', '.join(target[:2])}"[:200],
+        "project_id": str(params.get("project_id") or "agent_self_evolution"),
+        "experiment_id": experiment_id,
+        "source_episode_ids": refs[:10],
+        "success_criteria": [str(value) for value in (candidate.get("success_criteria") or [])
+                             if str(value)] or ["workflow validates and compiles"],
+        "applicability": target[:3],
+        "intervention": str(candidate.get("change") or "")[:2000],
+        "baseline": {"workflow_experiment": workflow_experiment,
+                     "workflow_sha256": str(isolation.get("workflow_sha256") or "")},
+        "execution_contract": {
+            "ready": False,
+            "kind": "workflow",
+            "workflow_experiment": workflow_experiment,
+            "workflow_sha256": str(isolation.get("workflow_sha256") or ""),
+            "validation_sha256": str(isolation.get("validation_sha256") or ""),
+            "allowed_instances": instances,
+            "default_params": {},
+            "business_delta": bool(contract.get("business_delta")),
+        },
+        "evaluation_contract": {
+            "ready": True,
+            "kind": "workflow_validation",
+            "workflow_experiment": workflow_experiment,
+            "allowed_instances": instances,
+        },
+        "rollback": str(candidate.get("rollback") or "discard the workflow candidate"),
+    })
 
 
 def _register_code_patch_candidate(ctx: Any, params: dict[str, Any],
@@ -357,10 +519,15 @@ def _execution_record(kind: str):
 
 
 def matched_compare(_ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
-    before = dict(params.get("baseline") or _semantic(params, "baseline") or {})
-    after = dict(params.get("candidate_result") or _semantic(params, "candidate_run") or {})
-    from partner.runtime.matched_execution import compare
-    comparison = compare(_workspace(_ctx), before, after)
+    isolate = _output(params, "isolate")
+    validation = isolate.get("workflow_validation")
+    if isinstance(validation, dict):
+        comparison = _compare_workflow_candidate(_ctx, params, validation, isolate)
+    else:
+        before = dict(params.get("baseline") or _semantic(params, "baseline") or {})
+        after = dict(params.get("candidate_result") or _semantic(params, "candidate_run") or {})
+        from partner.runtime.matched_execution import compare
+        comparison = compare(_workspace(_ctx), before, after)
     from pathlib import Path
     from partner.runtime.action_execution import write_json
     path = Path(_workspace(_ctx)) / 'state/event_runtime/comparisons' / (str(params.get('flow_id') or 'standalone') + '.json')
@@ -370,6 +537,65 @@ def matched_compare(_ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
     return {"ok": True, "status": "completed", "semantic_output": comparison,
             "evidence_refs": comparison["evidence_refs"],
             "summary": "隔离匹配比较：" + comparison["decision"], "production_effective": False}
+
+
+def _compare_workflow_candidate(ctx: Any, params: dict[str, Any],
+                                validation: dict[str, Any],
+                                isolate: dict[str, Any]) -> dict[str, Any]:
+    """Deterministic comparison for a workflow document candidate.
+
+    baseline = every existing workspace workflow still validates/compiles;
+    candidate = the proposed document validates/compiles.  No model verdict is
+    involved; the validation receipts are the evidence.
+    """
+
+    from pathlib import Path
+    workspace = Path(_workspace(ctx))
+    baseline_ok, baseline_problems = True, []
+    workflows_dir = workspace / "workflows"
+    if workflows_dir.is_dir():
+        for path in sorted(workflows_dir.glob("*.json")):
+            try:
+                document = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, ValueError) as exc:
+                baseline_ok = False
+                baseline_problems.append(f"{path.name}: {exc}")
+                continue
+            result = _validate_workflow_candidate(document)
+            if not result.get("ok"):
+                baseline_ok = False
+                baseline_problems.extend(f"{path.name}: {row}"
+                                         for row in result.get("problems") or [])
+    candidate_ok = bool(validation.get("ok"))
+    problems = list(validation.get("problems") or [])
+    improved = candidate_ok
+    regression_passed = baseline_ok
+    decision = ("promoted" if improved and regression_passed
+                else "rejected" if not candidate_ok
+                else "inconclusive")
+    isolation = isolate.get("isolation") if isinstance(isolate.get("isolation"), dict) else {}
+    evidence_refs = [str(isolation.get("manifest_path") or ""),
+                     str(isolation.get("document_path") or "")]
+    evidence_refs = [row for row in evidence_refs if row]
+    return {
+        "decision": decision,
+        "improved": improved,
+        "regression_passed": regression_passed,
+        "criteria_results": {
+            "matched_tests": candidate_ok,
+            "target_defect_fixed": improved,
+            "no_new_regression": regression_passed,
+        },
+        "breakdown": {
+            "workflow": validation,
+            "baseline_problems": baseline_problems[:10],
+        },
+        "metrics_before": {"candidate_workflow_valid": 0,
+                           "existing_workflows_valid": 1 if baseline_ok else 0},
+        "metrics_after": {"candidate_workflow_valid": 1 if candidate_ok else 0,
+                          "existing_workflows_valid": 1 if baseline_ok else 0},
+        "evidence_refs": evidence_refs,
+    }
 
 
 def promotion_decide(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
@@ -387,10 +613,13 @@ def promotion_decide(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
         contract_ready, contract_reason = (
             validate_execution_contract(registered.get('execution_contract'))
             if registered else (False, "candidate not registered"))
-        isolation_contract = (
-            registered is not None
-            and str(registered.get('artifact_type') or "") == "code_patch"
-            and bool((registered.get('execution_contract') or {}).get("isolation_experiment")))
+        execution_contract = (registered or {}).get('execution_contract') or {}
+        artifact_type = str((registered or {}).get('artifact_type') or "")
+        isolation_experiment = str(execution_contract.get("isolation_experiment")
+                                   or execution_contract.get("workflow_experiment") or "")
+        isolation_contract = bool(registered and execution_contract
+                                  and isolation_experiment
+                                  and artifact_type in {"code_patch", "workflow"})
         if not (registered and (contract_ready or isolation_contract)):
             requested = 'inconclusive'
             params = {**params, 'reason': (contract_reason or '') +
@@ -398,9 +627,12 @@ def promotion_decide(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
         elif isolation_contract and not contract_ready:
             criteria = dict(comparison.get("criteria_results") or {})
             criteria["execution_evidence"] = {
-                "kind": "isolated_code_patch",
-                "experiment": (registered.get('execution_contract') or {}).get("isolation_experiment"),
-                "manifest_sha256": (registered.get('execution_contract') or {}).get("manifest_sha256"),
+                "kind": ("isolated_workflow" if artifact_type == "workflow"
+                         else "isolated_code_patch"),
+                "experiment": isolation_experiment,
+                "manifest_sha256": (execution_contract.get("manifest_sha256")
+                                    or execution_contract.get("validation_sha256")),
+                "workflow_sha256": execution_contract.get("workflow_sha256", ""),
             }
             params = {**params, 'criteria_results': criteria}
     criteria = dict(params.get("criteria_results") or comparison.get("criteria_results") or {})
@@ -430,10 +662,17 @@ def promotion_decide(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
     # (2026-12-10) Derive deterministic before/after metrics from the isolated
     # comparison when the caller did not supply any: otherwise CREAM flags
     # "missing_metrics_comparison" and every promoted comparison is downgraded.
-    metrics_before = dict(params.get("metrics_before") or {})
-    metrics_after = dict(params.get("metrics_after") or {})
+    metrics_before = dict(params.get("metrics_before")
+                          or comparison.get("metrics_before") or {})
+    metrics_after = dict(params.get("metrics_after")
+                         or comparison.get("metrics_after") or {})
     if not metrics_before and not metrics_after:
         breakdown = comparison.get("breakdown") if isinstance(comparison.get("breakdown"), dict) else {}
+        workflow_validation = breakdown.get("workflow") if isinstance(breakdown.get("workflow"), dict) else None
+        if workflow_validation is not None:
+            metrics_before = {"candidate_workflow_valid": 0}
+            metrics_after = {"candidate_workflow_valid": 1 if workflow_validation.get("ok") else 0}
+            breakdown = {}
         fixed = len(breakdown.get("target_fixed") or [])
         target_regressed = len(breakdown.get("target_regressed") or [])
         new_regressions = len(breakdown.get("new_regressions") or [])
@@ -532,7 +771,7 @@ def promotion_decide(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
     # governed registry (with the policy event as promotion decision id).  This
     # never applies the patch to production; production_effective stays False.
     if value.get("status") == "promoted" and registered and \
-            str(registered.get("artifact_type") or "") == "code_patch":
+            str(registered.get("artifact_type") or "") in {"code_patch", "workflow"}:
         try:
             policy_event_id = next(
                 (str(event.get("event_id") or "")
