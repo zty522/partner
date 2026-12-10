@@ -851,6 +851,25 @@ def promotion_decide(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
             apply_result = apply_promoted_candidate(_workspace(ctx), candidate)
             value["production_apply"] = apply_result
             value["production_effective"] = bool(apply_result.get("production_effective"))
+            if append_evolution_event is not None:
+                try:
+                    append_evolution_event(
+                        _workspace(ctx),
+                        "apply/outcome_recorded",
+                        subject_id=str(candidate.get("candidate_id") or ""),
+                        project_id=str(params.get("project_id") or "agent_self_evolution"),
+                        payload={
+                            "candidate_id": candidate.get("candidate_id"),
+                            "applied": bool(apply_result.get("applied")),
+                            "rolled_back": bool(apply_result.get("rolled_back")),
+                            "production_effective": bool(apply_result.get("production_effective")),
+                            "tests_ok": bool((apply_result.get("tests") or {}).get("ok")),
+                            "business_status": (apply_result.get("business") or {}).get("status"),
+                            "reason": str(apply_result.get("reason") or "")[:500],
+                        },
+                    )
+                except Exception:  # noqa: BLE001 - event ledger is bookkeeping
+                    pass
             if not apply_result.get("applied"):
                 value["status"] = "inconclusive"
                 value["reason"] = "晋升已记录，但生产应用未完成：" + str(apply_result.get("reason") or "")[:300]
