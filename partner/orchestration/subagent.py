@@ -32,7 +32,7 @@ SUBAGENT_SYSTEM_PROMPT = (
     "and finish with a concise result. You cannot write files or run commands."
 )
 
-DEFAULT_MAX_STEPS = 6
+DEFAULT_MAX_STEPS = 12
 DEFAULT_TOOL_TIMEOUT_SECONDS = 300.0
 MAX_PROMPT_SECONDS = 180.0
 
