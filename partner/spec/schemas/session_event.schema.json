@@ -28,7 +28,8 @@
         "tool/result",
         "component/registered",
         "component/error",
-        "error"
+        "error",
+        "job/event"
       ]
     },
     "actor": { "type": "string", "enum": ["user", "assistant", "worker", "system", "component"] },

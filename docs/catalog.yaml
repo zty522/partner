@@ -71,7 +71,7 @@ documents:
   owner: partner
   schema_ref: ''
   max_chars: 40000
-  chars: 781
+  chars: 1079
 - id: adr_0115_public
   path: docs/rsi/adr/0115-task-graph-node-dispatch-and-isolation.md
   title: 0115 — 任务图节点派发与隔离执行
@@ -248,7 +248,7 @@ documents:
   owner: partner
   schema_ref: ''
   max_chars: 40000
-  chars: 602
+  chars: 1123
 - id: rsi_interface_evolution_api
   path: docs/rsi/interfaces/evolution_api.md
   title: 进化运行时与控制台 API

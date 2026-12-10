@@ -20,5 +20,14 @@ max_chars: 40000
 4. 版本只做相邻迁移 `vN → vN+1`；已提交 generation 不重命名/替换/删除；
 5. 读取者用同一投影函数，禁止 UI 与模型各拼一套。
 
-目标文件：`partner/session/schema.py`、`partner/session/log.py`、`partner/projections/*`、
-`partner/session/migrations/*`（G2 交付）。
+已落地（G2）：
+
+- 事件模型/校验：`partner/session/events.py`；机器契约 `partner/spec/schemas/session_event.schema.json`；
+- 日志：`partner/session/log.py`（`sessions/<session_id>/session.v1.jsonl`，header + 单写 flock + 单调 seq）；
+- 投影：`partner/session/projection.py`（`chat_bubbles` / `model_messages` / `session_summary`），
+  web 的 chat/agent API 直接消费；
+- **Job 档案并入同一格式**：`partner/session/runlog.py` 把旧 `state/run_logs/<job>/events.jsonl`
+  逐行迁移为 `job/event` 事件（lossless，旧文件不动），一个 Job 对应确定性 `sess_<job>` 会话；
+- 读取：`partner/session/runlog.read_job_events()` 按需迁移并返回原始字段；
+  `partner/projections/bubble.py` 是 Job 气泡的唯一投影（web `job_views` 委托）；
+- 迁移只支持 v0→v1（相邻），已迁移不重复，未来版本拒绝。

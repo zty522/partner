@@ -41,6 +41,9 @@ EVENT_TYPES = frozenset(
         "component/registered",
         "component/error",
         "error",
+        # Legacy Job run-log rows migrated into the session log (one event per
+        # row; the original fields are preserved under ``data``).
+        "job/event",
     }
 )
 

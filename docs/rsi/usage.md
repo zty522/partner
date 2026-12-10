@@ -33,4 +33,8 @@ max_chars: 40000
 - `usage_signals(since_seq)`：确定性规则/受控 LLM 抽取的信号；
 - `search_usage(query)`：按主题/失败类型检索，返回引用与 seq。
 
-所有读取带 ReadPlan/ReadReceipt，便于审计“自进化看到了什么”。
+实现（G2）：`partner/usage/read_api.py::UsageReadAPI`，方法
+`recent_conversations / conversation / usage_signals / search_usage / recent_jobs / job`。
+所有返回先脱敏（密钥、绝对路径、邮箱、第三方标识），默认保留 180 天、单次行数/字符预算；
+每次调用追加 `state/usage/read_receipts.jsonl`（subject/method/params_digest/returned/chars），
+便于审计“自进化看到了什么”。Job 事件通过 `partner/session/runlog.py` 并入 v1 会话档案。
