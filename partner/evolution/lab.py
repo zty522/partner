@@ -143,6 +143,8 @@ def start_lab(workspace: str | Path, *, reason: str = "manual lab run",
               patch: str = "", patch_file: str = "",
               reproducer_tests: Iterable[str] = (),
               regression_tests: Iterable[str] = (),
+              business_delta: bool = False,
+              outcome_evidence: Iterable[str] = (),
               instance_id: str = "self_evolution",
               sender_id: str = "evolution_lab") -> dict[str, Any]:
     """Create one explicit self-evolution run.  Returns a small receipt dict."""
@@ -167,6 +169,7 @@ def start_lab(workspace: str | Path, *, reason: str = "manual lab run",
         patch=str(patch or ""), reproducer_tests=reproducer_tests,
         regression_tests=regression_tests,
     )
+    outcome_refs = [str(item) for item in (outcome_evidence or []) if str(item).strip()]
     refs = [str(item) for item in (evidence or []) if str(item).strip()] or latest_evidence(ws)
     if not refs:
         return {"started": False, "reason": "no_evidence",
@@ -178,6 +181,8 @@ def start_lab(workspace: str | Path, *, reason: str = "manual lab run",
         "rollback": candidate["rollback"],
         "risk": candidate["risk"],
         "aspect": str(aspect or DEFAULT_ASPECT),
+        "business_delta": bool(business_delta),
+        "outcome_evidence": outcome_refs[:10],
         "source_candidate": candidate,
         "reproducer_tests": list(candidate.get("reproducer_tests") or []),
         "regression_tests": list(candidate.get("regression_tests") or []),

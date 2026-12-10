@@ -37,6 +37,10 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--risk", default="")
     parser.add_argument("--target-files", nargs="*", default=[])
     parser.add_argument("--evidence", nargs="*", default=[])
+    parser.add_argument("--business-delta", action="store_true",
+                        help="operator confirms a downstream business delta (C3 outcome gate)")
+    parser.add_argument("--outcome-evidence", nargs="*", default=[],
+                        help="downstream outcome artifacts proving the business delta (paths)")
     parser.add_argument("--patch-file", default="",
                         help="unified diff to hand to the isolated evaluator (real evidence)")
     parser.add_argument("--reproducer-test", action="append", default=[],
@@ -70,6 +74,8 @@ def main(argv: list[str] | None = None) -> int:
         patch_file=args.patch_file,
         reproducer_tests=args.reproducer_test,
         regression_tests=args.regression_test,
+        business_delta=bool(args.business_delta),
+        outcome_evidence=args.outcome_evidence,
         instance_id=args.instance_id,
     )
     print(json.dumps(result, ensure_ascii=False, indent=2))
