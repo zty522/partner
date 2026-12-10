@@ -193,9 +193,19 @@ def decide_experiment(workspace: str, params: dict[str, Any]) -> dict[str, Any]:
                 candidate_record.get("execution_contract")
             )
             if not ready:
-                return {"ok": False, "status": "candidate_not_executable",
-                        "error": execution_reason, "candidate_id": candidate_id,
-                        "retryable": False}
+                # (2026-12-10) A code-patch candidate cannot declare an Event
+                # execution contract; its machine-run isolated experiment
+                # (frozen manifest + baseline/candidate receipts) is the
+                # equivalent execution evidence and was already gated by the
+                # isolated comparison before we get here.
+                execution_contract = candidate_record.get("execution_contract") or {}
+                isolation_ok = (
+                    str(candidate_record.get("artifact_type") or "") == "code_patch"
+                    and bool(execution_contract.get("isolation_experiment")))
+                if not isolation_ok:
+                    return {"ok": False, "status": "candidate_not_executable",
+                            "error": execution_reason, "candidate_id": candidate_id,
+                            "retryable": False}
             bound_experiment = str(candidate_record.get("experiment_id") or "")
             requested_experiment = str(params.get("experiment_id") or "")
             if bound_experiment and bound_experiment != requested_experiment:

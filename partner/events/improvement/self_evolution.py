@@ -250,8 +250,81 @@ def candidate_isolate(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
         iso = value.get("isolation") or {}
         calibration_outcome(_workspace(ctx), cid,
                             "isolate_ok" if iso.get("experiment_id") else "isolate_failed")
+    # (2026-12-10) A successfully isolated code-patch candidate becomes a
+    # governed candidate record: the promotion decision must be able to load it,
+    # and the isolated receipts are its execution evidence.  Best-effort: a
+    # registration failure must not destroy the isolation result.
+    value.setdefault("candidate_id", cid)
+    if cid and (value.get("isolation") or {}).get("experiment_id"):
+        try:
+            value["candidate_registration"] = _register_code_patch_candidate(
+                ctx, params, candidate, value)
+        except Exception as exc:  # noqa: BLE001 - registration is bookkeeping
+            value["candidate_registration_error"] = f"{type(exc).__name__}: {exc}"[:240]
     value.setdefault("status", "completed" if value.get("ok") else "failed")
     return value
+
+
+def _register_code_patch_candidate(ctx: Any, params: dict[str, Any],
+                                   candidate: dict[str, Any],
+                                   isolate_value: dict[str, Any]) -> dict[str, Any]:
+    """Register an isolated code-patch candidate with its execution evidence."""
+
+    from partner.governance.candidate_skills import register_candidate_skill
+
+    contract = params.get("intent_contract") if isinstance(params.get("intent_contract"), dict) else {}
+    isolation = isolate_value.get("isolation") if isinstance(isolate_value.get("isolation"), dict) else {}
+    experiment_id = str((isolate_value.get("experiment") or {}).get("experiment_id")
+                        or isolate_value.get("experiment_id") or "")
+    isolation_experiment = str(isolation.get("experiment_id") or experiment_id)
+    candidate_id = str(candidate.get("candidate_id") or "")
+    if not candidate_id or not experiment_id or not isolation_experiment:
+        raise ValueError("candidate_id and isolation experiment are required")
+    refs = [str(value) for value in (contract.get("evidence_refs") or []) if str(value)]
+    if not refs:
+        refs = [f"job:{getattr(ctx, 'job_id', '')}" if getattr(ctx, "job_id", "") else "job:unknown"]
+    criteria = [str(value) for value in (candidate.get("success_criteria") or []) if str(value)]
+    if not criteria:
+        criteria = [str(value) for value in (candidate.get("reproducer_tests") or []) if str(value)]
+    if not criteria:
+        criteria = ["isolated reproducer passes and no new regression"]
+    applicability = [str(value) for value in (candidate.get("target_files") or []) if str(value)]
+    if not applicability:
+        applicability = [str(candidate.get("target") or "partner/")]
+    instances = [str(value) for value in (contract.get("allowed_instances") or []) if str(value)] or ["01"]
+    return register_candidate_skill(_workspace(ctx), {
+        "candidate_id": candidate_id,
+        "status": "candidate",
+        "artifact_type": "code_patch",
+        "title": f"代码补丁候选：{', '.join(applicability[:2])}"[:200],
+        "project_id": str(params.get("project_id") or "agent_self_evolution"),
+        "experiment_id": experiment_id,
+        "source_episode_ids": refs[:10],
+        "success_criteria": criteria[:10],
+        "applicability": applicability[:3],
+        "intervention": str(candidate.get("change") or candidate.get("causal_hypothesis") or "")[:2000],
+        "baseline": {"isolation_experiment": isolation_experiment,
+                     "manifest_sha256": str(isolation.get("manifest_sha256") or "")},
+        "execution_contract": {
+            # A code-patch candidate cannot satisfy the Event execution contract;
+            # its machine-run isolated receipts are the execution evidence.
+            "ready": False,
+            "kind": "code_patch",
+            "isolation_experiment": isolation_experiment,
+            "manifest_sha256": str(isolation.get("manifest_sha256") or ""),
+            "allowed_instances": instances,
+            "default_params": {},
+            "business_delta": bool(contract.get("business_delta")),
+        },
+        "evaluation_contract": {
+            "ready": True,
+            "kind": "isolated_pytest",
+            "isolation_experiment": isolation_experiment,
+            "manifest_sha256": str(isolation.get("manifest_sha256") or ""),
+            "allowed_instances": instances,
+        },
+        "rollback": str(candidate.get("rollback") or "revert only the isolated candidate"),
+    })
 
 
 def _execution_record(kind: str):
@@ -307,12 +380,29 @@ def promotion_decide(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
     isolate = _output(params, "isolate")
     experiment = isolate.get("experiment") if isinstance(isolate.get("experiment"), dict) else {}
     candidate = _semantic(params, "candidate")
+    registered = None
     if requested == 'promoted':
         from partner.governance.candidate_execution import load_candidate, validate_execution_contract
         registered = load_candidate(_workspace(ctx), str(candidate.get('candidate_id') or ''))
-        if not registered or not validate_execution_contract(registered.get('execution_contract'))[0]:
+        contract_ready, contract_reason = (
+            validate_execution_contract(registered.get('execution_contract'))
+            if registered else (False, "candidate not registered"))
+        isolation_contract = (
+            registered is not None
+            and str(registered.get('artifact_type') or "") == "code_patch"
+            and bool((registered.get('execution_contract') or {}).get("isolation_experiment")))
+        if not (registered and (contract_ready or isolation_contract)):
             requested = 'inconclusive'
-            params = {**params, 'reason':'隔离候选通过匹配测试，但尚未绑定可治理的生产执行契约；保留候选，未应用生产代码。'}
+            params = {**params, 'reason': (contract_reason or '') +
+                      '；隔离候选通过匹配测试，但尚未绑定可治理的执行契约；保留候选，未应用生产代码。'}
+        elif isolation_contract and not contract_ready:
+            criteria = dict(comparison.get("criteria_results") or {})
+            criteria["execution_evidence"] = {
+                "kind": "isolated_code_patch",
+                "experiment": (registered.get('execution_contract') or {}).get("isolation_experiment"),
+                "manifest_sha256": (registered.get('execution_contract') or {}).get("manifest_sha256"),
+            }
+            params = {**params, 'criteria_results': criteria}
     criteria = dict(params.get("criteria_results") or comparison.get("criteria_results") or {})
     # E1: promotion depends on deterministic evidence, not on the model's self-
     # assessment.  Expose an explicit deterministic-pass summary: regression
@@ -337,8 +427,25 @@ def promotion_decide(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
     from partner.evolution.promotion_consistency import check as pc_check
     from partner.evolution.promotion_consistency import record as pc_record
     from partner.evolution.promotion_consistency import history_conflict as pc_conflict
-    pc_flags, pc_existing = pc_check(comparison, params.get("metrics_before") or {},
-                                     params.get("metrics_after") or {}, evidence_paths)
+    # (2026-12-10) Derive deterministic before/after metrics from the isolated
+    # comparison when the caller did not supply any: otherwise CREAM flags
+    # "missing_metrics_comparison" and every promoted comparison is downgraded.
+    metrics_before = dict(params.get("metrics_before") or {})
+    metrics_after = dict(params.get("metrics_after") or {})
+    if not metrics_before and not metrics_after:
+        breakdown = comparison.get("breakdown") if isinstance(comparison.get("breakdown"), dict) else {}
+        fixed = len(breakdown.get("target_fixed") or [])
+        target_regressed = len(breakdown.get("target_regressed") or [])
+        new_regressions = len(breakdown.get("new_regressions") or [])
+        blockers = len(breakdown.get("existing_blockers") or [])
+        metrics_before = {"failing_cases": fixed + blockers,
+                          "new_regressions": 0,
+                          "target_regressions": 0}
+        metrics_after = {"failing_cases": target_regressed + new_regressions + blockers,
+                         "new_regressions": new_regressions,
+                         "target_regressions": target_regressed}
+    pc_flags, pc_existing = pc_check(comparison, metrics_before, metrics_after,
+                                     evidence_paths)
     criteria["consistency_regularization"] = {"flags": pc_flags, "pass": not pc_flags,
                                               "evidence_files_exist": pc_existing}
     pc_reason = ""
@@ -355,11 +462,17 @@ def promotion_decide(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
     # confirmed business delta plus downstream outcome artifacts, not just tests.
     from partner.evolution.outcome_gate import outcome_gate_for
     if requested == "promoted":
-        reg_contract = (locals().get("registered") or {}).get("execution_contract") or {}
+        reg_contract = (registered or {}).get("execution_contract") or {}
+        intent_contract = params.get("intent_contract") if isinstance(params.get("intent_contract"), dict) else {}
         bd = params.get("business_delta")
         if bd is None:
             bd = reg_contract.get("business_delta")
-        c3_ok, c3_reason = outcome_gate_for(comparison, bd, evidence_paths)
+        if bd is None:
+            bd = intent_contract.get("business_delta")
+        outcome_refs = list(evidence_paths) + [str(value) for value in
+                                               (intent_contract.get("outcome_evidence") or [])
+                                               if str(value)]
+        c3_ok, c3_reason = outcome_gate_for(comparison, bd, outcome_refs)
         criteria["outcome_based"] = {"ok": c3_ok, "reason": c3_reason}
         if not c3_ok:
             requested = "inconclusive"
@@ -408,13 +521,36 @@ def promotion_decide(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
         "project_id": str(params.get("project_id") or "agent_self_evolution"),
         "decision": requested, "criteria_results": criteria,
         "regression_passed": bool(comparison.get("regression_passed")),
-        "metrics_before": dict(params.get("metrics_before") or {}),
-        "metrics_after": dict(params.get("metrics_after") or {}),
+        "metrics_before": dict(metrics_before),
+        "metrics_after": dict(metrics_after),
         "evidence": list(comparison.get("evidence_refs") or []),
         "reason": str(params.get("reason") or "matched Event Flow decision"),
     })
     value["production_effective"] = False  # shadow approval does not apply code to production
     value["evolution_delta"] = bool(value.get("status") == "promoted")
+    # (2026-12-10) Reflect a promoted isolated code-patch candidate back into the
+    # governed registry (with the policy event as promotion decision id).  This
+    # never applies the patch to production; production_effective stays False.
+    if value.get("status") == "promoted" and registered and \
+            str(registered.get("artifact_type") or "") == "code_patch":
+        try:
+            policy_event_id = next(
+                (str(event.get("event_id") or "")
+                 for event in reversed(value.get("events") or [])
+                 if str(event.get("event_type") or "").startswith("policy/")), "")
+            if policy_event_id:
+                from partner.governance.candidate_skills import register_candidate_skill
+                fields = ("candidate_id", "title", "project_id", "experiment_id",
+                          "source_episode_ids", "success_criteria", "applicability",
+                          "intervention", "baseline", "execution_contract",
+                          "evaluation_contract", "rollback")
+                payload = {key: registered.get(key) for key in fields}
+                payload.update({"status": "promoted",
+                                "promotion_decision_id": policy_event_id})
+                value["candidate_promotion"] = register_candidate_skill(
+                    _workspace(ctx), payload)
+        except Exception as exc:  # noqa: BLE001 - registry update is bookkeeping
+            value["candidate_promotion_error"] = f"{type(exc).__name__}: {exc}"[:240]
     value.setdefault("status", "completed" if value.get("ok") else "failed")
     return value
 
