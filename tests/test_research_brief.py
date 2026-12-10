@@ -8,10 +8,10 @@ def test_research_brief_flow_is_registered_with_short_chain():
     from partner.event_flows.registry import build_flow_registry
 
     flow = build_flow_registry("").get("research_brief")
-    assert flow.version == "1.0.0"
+    assert flow.version == "1.1.0"
     assert [node.node_id for node in flow.nodes] == [
         "understand", "inspect", "research", "plan", "execute", "verify",
-        "compose", "critic", "send", "delivery_verify",
+        "compose", "send", "delivery_verify",
     ]
     assert flow.node("research").event_type == "active_learning.source_retrieve"
     assert flow.node("plan").depends_on == ("understand", "inspect", "research")

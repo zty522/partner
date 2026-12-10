@@ -16,7 +16,7 @@ max_chars: 16000
 
 - 单一版本源：`pyproject.toml`、`partner/__init__.py` 必须一致（`release_check` 强制）；
 - 语义版本：公开接口/协议变化升 minor；只有兼容修复升 patch；
-- 当前 `1.3.7`：flow 候选增加真实行为 canary（隔离 flow 安装 + 临时 partner 跑场景 + baseline/candidate 对比），canary 失败/更慢则拒绝应用；1.3.6 的 flow 候选/JSON 权威与 1.3.5 的研究 flow 仍有效。
+- 当前 `1.3.8`：flow 候选闭环（证据提案 → 多场景/多 attempt canary → 应用/回滚）打通；真实应用 `research_brief` v1.1.0（canary 33.7% 提速）。
 
 ## CHANGELOG
 

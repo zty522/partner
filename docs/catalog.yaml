@@ -206,7 +206,7 @@ documents:
   owner: partner
   schema_ref: ''
   max_chars: 14000
-  chars: 1610
+  chars: 1893
 - id: rsi_evolution_flow_evolution
   path: docs/rsi/evolution/flow-evolution.md
   title: 受控 flow 自进化（flow 候选 / 校验 / 应用 / 回滚）
@@ -223,7 +223,7 @@ documents:
   owner: partner
   schema_ref: ''
   max_chars: 16000
-  chars: 1933
+  chars: 2093
 - id: rsi_gates
   path: docs/rsi/evolution/gates.md
   title: 晋升门禁清单
@@ -431,7 +431,7 @@ documents:
   owner: partner
   schema_ref: ''
   max_chars: 12000
-  chars: 1415
+  chars: 1607
 - id: rsi_interface_research_quality
   path: docs/rsi/interfaces/research_quality.md
   title: 研究回复质量流水线（检索 fan-out / claims / 引用门禁）
@@ -528,7 +528,7 @@ documents:
   owner: partner
   schema_ref: ''
   max_chars: 16000
-  chars: 2088
+  chars: 2047
 - id: rsi_reference_index
   path: docs/reference/README.md
   title: 生成参考目录

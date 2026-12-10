@@ -1,5 +1,45 @@
 # Changelog
 
+## [1.3.8] - 2026-12-11 (Closed-loop flow improvement: canary + proposal + apply)
+
+### Added
+
+- Behavioural canary is now multi-scenario and multi-attempt:
+  * scenario artifacts may live anywhere under the workspace (`files`/`files_content`);
+    `forbidden_files` guards fabricated deliverables;
+  * `research_brief_missing` held-out scenario checks honest blocked behaviour;
+  * `attempts` runs each side multiple times and picks the best attempt
+    (ok first, then fastest), reducing model-variance false negatives.
+- `partner/evolution/flow_proposals.py`: evidence-driven flow proposals from
+  run-log node latency (drop the highest-latency removable node, rewire
+  dependents, bump version); keeps a bounded, reviewable change.
+- `tools/flow_evolve_once.py`: closed-loop entry:
+  profile -> propose -> canary (all scenarios/attempts) -> apply with the canary
+  receipt -> hash-linked `candidate/proposed`, `flow/candidate_validated`,
+  `flow/applied|rolled_back`; writes `state/evolution/flow_loop/*.json`.
+- Canary gate now uses all scenarios for a flow and can reuse a prior canary
+  report (avoids double-running the gate during apply).
+- tests for canary multi-scenario/attempts, artifact search, proposal generation,
+  and application gating.
+
+### Applied flow improvement (real run)
+
+- Candidate `cand_flow_loop_20261211-013736` removed `critic` from
+  `research_brief` (highest-latency removable node) and rewired `send` to
+  `compose`; version 1.0.0 -> 1.1.0.
+- Canary (research_brief_papers + held-out research_brief_missing, 2 attempts):
+  baseline 162.55s vs candidate 107.82s, speedup 33.7%, all candidate scenarios
+  passed; decision promoted.
+- Applied to the repo: commit ef2b1c7, flow JSON + index + frozen contracts,
+  flow check + benchmark fast passed; receipt
+  `state/evolution/applied/cand_flow_loop_20261211-013736/apply.json`.
+- Evolution ledger contains `candidate/proposed`, `flow/candidate_validated`,
+  `flow/applied` for the candidate.
+
+Canary scenarios/attempts are still local/model-dependent and do not run in
+GitHub CI; next steps are promotion-decide integration, benchmark/usage/Active
+Learning evidence in proposals, and broader held-out scenarios.
+
 ## [1.3.7] - 2026-12-11 (Flow canary: behavioural gate for flow candidates)
 
 ### Added

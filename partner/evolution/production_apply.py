@@ -166,6 +166,7 @@ def apply_flow_candidate(workspace: str, candidate: Dict[str, Any], *,
                          benchmark_gate: bool = True,
                          canary_gate: bool = True,
                          canary_runner: Callable[..., Dict[str, Any]] | None = None,
+                         canary_report: Dict[str, Any] | None = None,
                          benchmark_runner: Callable[..., Dict[str, Any]] | None = None,
                          flow_check_runner: Callable[[Path], Dict[str, Any]] | None = None,
                          test_timeout: int = MAX_TEST_SECONDS) -> Dict[str, Any]:
@@ -210,18 +211,21 @@ def apply_flow_candidate(workspace: str, candidate: Dict[str, Any], *,
         return receipt
     if canary_gate:
         from partner.evolution.flow_canary import (evaluate_flow_candidate,
-                                                   scenario_for_flow)
+                                                   scenarios_for_flow)
 
-        scenario_id = scenario_for_flow(str(validation.get("name") or ""))
-        if not scenario_id:
+        scenario_ids = scenarios_for_flow(str(validation.get("name") or ""))
+        if not scenario_ids:
             receipt["reason"] = ("no behavioural canary scenario for flow "
                                  f"{validation.get('name')!r}; candidate requires one")
             _write_json(receipt_dir / "apply.json", receipt)
             return receipt
-        canary_runner = canary_runner or evaluate_flow_candidate
-        canary = canary_runner(root, document, scenario_id=scenario_id,
-                               workspace_root=Path(workspace).expanduser(),
-                               config_source=Path(workspace).expanduser())
+        if isinstance(canary_report, dict) and canary_report:
+            canary = canary_report
+        else:
+            canary_runner = canary_runner or evaluate_flow_candidate
+            canary = canary_runner(root, document, scenario_ids=scenario_ids,
+                                   workspace_root=Path(workspace).expanduser(),
+                                   config_source=Path(workspace).expanduser())
         receipt["canary"] = canary
         if not canary.get("ok") or canary.get("decision") != "promoted":
             receipt["reason"] = ("behavioural canary gate failed: "
@@ -340,6 +344,7 @@ def apply_promoted_candidate(
                                     benchmark_gate=benchmark_gate,
                                     canary_gate=canary_gate,
                                     canary_runner=canary_runner,
+                                    canary_report=canary_report,
                                     benchmark_runner=benchmark_runner)
     if not patch.strip():
         receipt["reason"] = "candidate has no unified_diff (workflow/docs candidates are not auto-applied)"

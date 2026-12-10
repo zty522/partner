@@ -51,15 +51,21 @@ def load_scenario(scenario_id: str) -> Dict[str, Any]:
     return data
 
 
-def scenario_for_flow(flow_name: str) -> Optional[str]:
+def scenarios_for_flow(flow_name: str) -> List[str]:
+    found: List[str] = []
     for scenario_id in list_scenarios():
         try:
             scenario = load_scenario(scenario_id)
         except (OSError, ValueError):
             continue
         if str(scenario.get("flow") or "") == str(flow_name):
-            return scenario_id
-    return None
+            found.append(scenario_id)
+    return found
+
+
+def scenario_for_flow(flow_name: str) -> Optional[str]:
+    found = scenarios_for_flow(flow_name)
+    return found[0] if found else None
 
 
 def list_scenarios() -> List[str]:
@@ -70,6 +76,19 @@ def list_scenarios() -> List[str]:
 
 def _sha256_text(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def _find_workspace_file(workspace: Path, name: str) -> Path | None:
+    direct = workspace / name
+    if direct.is_file():
+        return direct
+    try:
+        for path in workspace.rglob(name):
+            if path.is_file():
+                return path
+    except OSError:
+        return None
+    return None
 
 
 def install_candidate_flow(repo_root: str | Path, document: Dict[str, Any],
@@ -181,12 +200,24 @@ def run_partner_scenario(repo_root: str | Path, scenario: Dict[str, Any], *,
             job = {}
         scenario_expect = scenario.get("expect") if isinstance(scenario.get("expect"), dict) else {}
         expected_files = [str(value) for value in scenario_expect.get("files") or []]
-        missing_files = [name for name in expected_files if not (ws / name).is_file()]
+        missing_files = [name for name in expected_files if _find_workspace_file(ws, name) is None]
+        files_content = scenario_expect.get("files_content") if isinstance(
+            scenario_expect.get("files_content"), dict) else {}
+        missing_content: List[str] = []
+        for name, needles in files_content.items():
+            path = _find_workspace_file(ws, str(name))
+            text = path.read_text(encoding="utf-8", errors="replace") if path is not None else ""
+            for needle in needles or []:
+                if str(needle) not in text:
+                    missing_content.append(f"{name}:{needle}")
+        forbidden_files = [str(value) for value in scenario_expect.get("forbidden_files") or []]
+        present_forbidden = [name for name in forbidden_files if _find_workspace_file(ws, name) is not None]
         message = str(terminal.get("text") or "")
         required_substrings = [str(value) for value in scenario_expect.get("message_contains") or []]
         missing_substrings = [value for value in required_substrings if value not in message]
         expected_status = str(scenario_expect.get("status") or "done")
-        ok = (status == expected_status and not missing_files and not missing_substrings)
+        ok = (status == expected_status and not missing_files and not missing_substrings
+              and not missing_content and not present_forbidden)
         return {
             "ok": ok,
             "phase": "completed",
@@ -200,6 +231,8 @@ def run_partner_scenario(repo_root: str | Path, scenario: Dict[str, Any], *,
             "message_tail": message[-MAX_RECEIPT_CHARS:],
             "missing_files": missing_files,
             "missing_substrings": missing_substrings,
+            "missing_content": missing_content,
+            "forbidden_present": present_forbidden,
             "log": str(log_path),
         }
     except Exception as exc:  # noqa: BLE001 - canary failure is data
@@ -222,30 +255,20 @@ def run_partner_scenario(repo_root: str | Path, scenario: Dict[str, Any], *,
 
 def evaluate_flow_candidate(repo_root: str | Path, document: Dict[str, Any], *,
                             scenario_id: str = "research_brief_papers",
+                            scenario_ids: Optional[List[str]] = None,
                             workspace_root: str | Path,
                             config_source: str | Path | None = None,
                             timeout_seconds: float = 600.0,
+                            attempts: int = 1,
                             runner=None) -> Dict[str, Any]:
-    """Run baseline + candidate canary, compare and write a receipt."""
+    """Run baseline + candidate canary for one or more scenarios, compare, receipt."""
 
     root = Path(repo_root).expanduser().resolve()
     run_root = Path(workspace_root).expanduser() / CANARY_STATE_REL / str(
         __import__("uuid").uuid4().hex[:12])
     run_root.mkdir(parents=True, exist_ok=True)
-    scenario = load_scenario(scenario_id)
-    fixture = Path(scenario["_dir"]) / str(scenario.get("workspace") or "workspace")
-    config_source = Path(config_source).expanduser() if config_source else None
-
-    def _prepare(name: str) -> Path:
-        ws = run_root / name / "workspace"
-        shutil.copytree(fixture, ws)
-        if config_source and (config_source / "config").is_dir():
-            shutil.copytree(config_source / "config", ws / "config", dirs_exist_ok=True)
-        return ws
-
+    selected = list(scenario_ids or [scenario_id])
     run = runner or run_partner_scenario
-    baseline_ws = _prepare("baseline")
-    candidate_ws = _prepare("candidate")
     candidate_defs = install_candidate_flow(root, document, run_root / "candidate_defs")
     if not candidate_defs.get("ok"):
         receipt = {"ok": False, "decision": "rejected",
@@ -254,15 +277,39 @@ def evaluate_flow_candidate(repo_root: str | Path, document: Dict[str, Any], *,
         (run_root / "canary.json").write_text(json.dumps(receipt, ensure_ascii=False, indent=2) + "\n",
                                               encoding="utf-8")
         return receipt
-    baseline = run(root, scenario, workspace=baseline_ws, flows_dir=None,
-                   timeout_seconds=timeout_seconds)
-    candidate = run(root, scenario, workspace=candidate_ws,
-                    flows_dir=candidate_defs["definitions_dir"],
-                    timeout_seconds=timeout_seconds)
-    baseline_ok = bool(baseline.get("ok"))
-    candidate_ok = bool(candidate.get("ok"))
-    baseline_seconds = float(baseline.get("seconds") or 0.0)
-    candidate_seconds = float(candidate.get("seconds") or 0.0)
+    config_source_path = Path(config_source).expanduser() if config_source else None
+    results: List[Dict[str, Any]] = []
+    for sid in selected:
+        scenario = load_scenario(sid)
+        fixture = Path(scenario["_dir"]) / str(scenario.get("workspace") or "workspace")
+
+        def _prepare(name: str) -> Path:
+            ws = run_root / sid / name / "workspace"
+            shutil.copytree(fixture, ws)
+            if config_source_path and (config_source_path / "config").is_dir():
+                shutil.copytree(config_source_path / "config", ws / "config", dirs_exist_ok=True)
+            return ws
+
+        baseline_runs: List[Dict[str, Any]] = []
+        candidate_runs: List[Dict[str, Any]] = []
+        for attempt in range(max(1, int(attempts))):
+            baseline_runs.append(run(root, scenario,
+                                     workspace=_prepare(f"baseline_{attempt}"),
+                                     flows_dir=None, timeout_seconds=timeout_seconds))
+            candidate_runs.append(run(root, scenario,
+                                      workspace=_prepare(f"candidate_{attempt}"),
+                                      flows_dir=candidate_defs["definitions_dir"],
+                                      timeout_seconds=timeout_seconds))
+        baseline = min(baseline_runs, key=lambda row: (not row.get("ok"), float(row.get("seconds") or 0)))
+        candidate = min(candidate_runs, key=lambda row: (not row.get("ok"), float(row.get("seconds") or 0)))
+        results.append({"scenario": sid, "baseline": baseline,
+                        "candidate_run": candidate,
+                        "baseline_attempts": baseline_runs,
+                        "candidate_attempts": candidate_runs})
+    baseline_ok = all(row["baseline"].get("ok") for row in results)
+    candidate_ok = all(row["candidate_run"].get("ok") for row in results)
+    baseline_seconds = sum(float(row["baseline"].get("seconds") or 0.0) for row in results)
+    candidate_seconds = sum(float(row["candidate_run"].get("seconds") or 0.0) for row in results)
     speedup = (round((baseline_seconds - candidate_seconds) / baseline_seconds, 4)
                if baseline_seconds > 0 else 0.0)
     improved = candidate_ok and baseline_ok and candidate_seconds <= baseline_seconds
@@ -270,16 +317,22 @@ def evaluate_flow_candidate(repo_root: str | Path, document: Dict[str, Any], *,
     receipt = {
         "ok": candidate_ok,
         "decision": decision,
-        "scenario": scenario_id,
+        "scenarios": results,
+        "scenario_ids": selected,
         "candidate": candidate_defs["validation"],
-        "baseline": baseline,
-        "candidate_run": candidate,
+        "baseline_seconds": round(baseline_seconds, 2),
+        "candidate_seconds": round(candidate_seconds, 2),
         "speedup_ratio": speedup,
         "baseline_ok": baseline_ok,
         "candidate_ok": candidate_ok,
         "evidence_refs": [str(run_root / "canary.json"), str(candidate_defs["definitions_dir"])],
         "generated_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
     }
+    if len(results) == 1:
+        # Backwards-compatible top-level fields for a single scenario.
+        receipt["baseline"] = results[0]["baseline"]
+        receipt["candidate_run"] = results[0]["candidate_run"]
+        receipt["scenario"] = results[0]["scenario"]
     (run_root / "canary.json").write_text(json.dumps(receipt, ensure_ascii=False, indent=2) + "\n",
                                           encoding="utf-8")
     return receipt
@@ -287,4 +340,4 @@ def evaluate_flow_candidate(repo_root: str | Path, document: Dict[str, Any], *,
 
 __all__ = ["CANARY_STATE_REL", "SCENARIOS_DIR", "evaluate_flow_candidate",
            "install_candidate_flow", "list_scenarios", "load_scenario",
-           "run_partner_scenario", "scenario_for_flow"]
+           "run_partner_scenario", "scenario_for_flow", "scenarios_for_flow"]

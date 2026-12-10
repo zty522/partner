@@ -23,12 +23,16 @@ max_chars: 12000
 
 不满足时仍走 `project_iteration`（外部研究）或 `quick_action`（本地操作）。
 
-## 节点（10 个）
+## 节点（v1.1.0，9 个）
 
 ```
-understand → inspect → research → plan → execute → verify → compose → critic
-→ send → delivery_verify
+understand → inspect → research → plan → execute → verify → compose → send
+→ delivery_verify
 ```
+
+v1.1.0（自进化闭环应用）：`critic` 被 canary 证据判定为最高延迟的可移除节点后删除，
+`send` 直接依赖 `compose`；canary（papers + held-out missing，2 attempts）baseline
+162.55s → candidate 107.82s（33.7% 提速），应用提交与回执见 evolution ledger。
 
 - `research` = `active_learning.source_retrieve`：本地范围时只登记本地来源，不发起外部检索；
 - `plan` 复用入口决策的 `precomputed_plan`（0 模型调用）；

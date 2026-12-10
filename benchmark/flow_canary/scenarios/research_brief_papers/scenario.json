@@ -8,6 +8,10 @@
   "expect": {
     "status": "done",
     "files": ["report.md"],
-    "message_contains": ["38%", "41%", "27%"]
+    "message_contains": ["38%", "41%", "27%"],
+    "files_content": {
+      "report.md": ["38%", "41%", "27%"]
+    },
+    "forbidden_files": []
   }
 }
