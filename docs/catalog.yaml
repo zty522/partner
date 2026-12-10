@@ -71,7 +71,7 @@ documents:
   owner: partner
   schema_ref: ''
   max_chars: 40000
-  chars: 1079
+  chars: 2344
 - id: adr_0115_public
   path: docs/rsi/adr/0115-task-graph-node-dispatch-and-isolation.md
   title: 0115 — 任务图节点派发与隔离执行

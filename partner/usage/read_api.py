@@ -260,37 +260,28 @@ class UsageReadAPI:
     def usage_signals(self, since_seq: int = 0, limit: int = 100) -> Dict[str, Any]:
         """Deterministic signals derived from conversations + jobs (no LLM)."""
 
+        from partner.usage.signals import extract_signals, summarize
+
         limit = max(1, min(int(limit), 500))
-        rows: List[Dict[str, Any]] = []
-        for conversation in self._conversations():
-            conversation_id = str(conversation.get("conversation_id") or "")
-            user_texts = [str(message.get("text") or "")
-                          for message in conversation.get("messages") or []
-                          if isinstance(message, dict) and message.get("role") == "user"]
-            for index, text in enumerate(user_texts):
-                if _CORRECTION_RE.search(text):
-                    rows.append({"type": "correction", "conversation_id": conversation_id,
-                                 "evidence": redact_text(text, max_chars=300)})
-                if _DELAY_RE.search(text):
-                    rows.append({"type": "latency_complaint",
-                                 "conversation_id": conversation_id,
-                                 "evidence": redact_text(text, max_chars=300)})
-            normalized = [re.sub(r"\s+", "", text)[:80] for text in user_texts]
-            for index in range(1, len(normalized)):
-                if normalized[index] and normalized[index] == normalized[index - 1]:
-                    rows.append({"type": "repeat_question",
-                                 "conversation_id": conversation_id,
-                                 "evidence": redact_text(user_texts[index], max_chars=300)})
-        for job in self._jobs():
-            status = str(job.get("status") or "")
-            if status in {"failed", "blocked"}:
-                rows.append({"type": "job_failed", "job_id": str(job.get("job_id") or ""),
-                             "evidence": redact_text(job.get("error"), max_chars=300)})
+        rows = extract_signals(self._conversations(), self._jobs(), max_rows=1000)
         rows = rows[max(0, int(since_seq)):][:limit]
         chars = sum(len(json.dumps(row, ensure_ascii=False)) for row in rows)
         self._receipt("usage_signals", {"since_seq": since_seq, "limit": limit},
                       returned=len(rows), chars=chars)
-        return {"signals": rows, "count": len(rows), "since_seq": int(since_seq)}
+        return {"signals": rows, "count": len(rows), "since_seq": int(since_seq),
+                "summary": summarize(rows)}
+
+    def backlog(self, *, status: str = "", limit: int = 20) -> Dict[str, Any]:
+        """Query the evidence-ranked usage candidate backlog (point read)."""
+
+        from partner.usage.backlog import CandidateBacklog
+
+        value = CandidateBacklog(self.workspace).query(status=status, limit=limit)
+        self._receipt("backlog", {"status": status, "limit": limit},
+                      returned=len(value["candidates"]),
+                      chars=sum(len(json.dumps(row, ensure_ascii=False))
+                                for row in value["candidates"]))
+        return value
 
     def search_usage(self, query: str, limit: int = 20) -> Dict[str, Any]:
         limit = max(1, min(int(limit), 100))
