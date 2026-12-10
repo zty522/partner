@@ -797,7 +797,7 @@ def start_work(workspace: Path, conversation_id: str, message_id: str,
     # still the single model call.  A quick classification selects the short
     # action flow at submit time, which the decision then confirms or overrides
     # (rule-strong local actions win over a chat classification).
-    from partner.routing import classify_request
+    from partner.routing import classify_request, local_evidence_research
     _rule = classify_request(text, recent_messages=contract["recent_messages"])
     if _rule.mode == "project_iteration":
         contract["profile"] = _rule.profile or "deep"
@@ -805,6 +805,12 @@ def start_work(workspace: Path, conversation_id: str, message_id: str,
     constraints = dict(contract.get("execution_constraints") or {})
     if contract.get("profile"):
         constraints.setdefault("profile", contract["profile"])
+    # Research over evidence already in the workspace is a bounded brief, not a
+    # project-iteration round: it must not enter settlement/evolution/promotion.
+    # External research (URLs/arXiv/latest/web) keeps the project flow for now.
+    if _rule.mode == "project_iteration" and local_evidence_research(text, workspace):
+        contract["workstream_type"] = "research_brief"
+        constraints["evolution_cycle"] = False
     contract["execution_constraints"] = constraints
     subject = LOCAL_SUBJECT
     result = orchestrate_submit(

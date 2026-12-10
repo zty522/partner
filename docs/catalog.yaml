@@ -382,6 +382,22 @@ documents:
   schema_ref: ''
   max_chars: 40000
   chars: 719
+- id: rsi_interface_research_brief
+  path: docs/rsi/interfaces/research_brief.md
+  title: research_brief 研究简报 flow
+  tier: L2
+  authority: canonical
+  tags:
+  - rsi
+  - flow
+  - research
+  - latency
+  - workspace
+  updated_at: '2026-12-10'
+  owner: partner
+  schema_ref: ''
+  max_chars: 12000
+  chars: 1415
 - id: rsi_interface_research_quality
   path: docs/rsi/interfaces/research_quality.md
   title: 研究回复质量流水线（检索 fan-out / claims / 引用门禁）
@@ -478,7 +494,7 @@ documents:
   owner: partner
   schema_ref: ''
   max_chars: 16000
-  chars: 1999
+  chars: 2024
 - id: rsi_reference_index
   path: docs/reference/README.md
   title: 生成参考目录

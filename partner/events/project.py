@@ -1426,9 +1426,10 @@ def action_execute_inline(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
 
 def action_execute(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
     from partner.routing import is_quick
-    if is_quick(params):
-        # quick 档：一次有界的本地动作必须当场执行完，verify 才能看到真实回执。
-        # 后台提交 + waiting 会让 flow 继续跑到 verify，而 verify 拿不到任何证据。
+    if is_quick(params) or params.get("inline_execute") is True:
+        # Bounded flows (quick profile, research brief) must execute the action
+        # synchronously: verify needs the real receipt in the same flow, and a
+        # background hand-off would leave it waiting forever.
         return action_execute_inline(ctx, params)
     from partner.runtime.background_actions import BackgroundActions, TERMINAL
     # Fixture adapters remain synchronous for deterministic unit tests. All

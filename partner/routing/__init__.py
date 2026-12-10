@@ -23,6 +23,8 @@ from partner.routing.classifier import (
     intent_contract_of,
     is_quick,
     load_rules,
+    local_evidence_paths,
+    local_evidence_research,
     needs_external_retrieval,
     profile_of,
     quick_enabled_flag,
@@ -34,4 +36,5 @@ __all__ = [
     "RULES_PATH", "TurnDecision", "build_plan", "classify_request",
     "intent_contract_of", "is_quick", "load_rules", "needs_external_retrieval",
     "plan_action", "precomputed_plan", "profile_of", "quick_enabled_flag",
+    "local_evidence_paths", "local_evidence_research",
 ]
