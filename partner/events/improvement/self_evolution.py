@@ -767,6 +767,22 @@ def promotion_decide(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
     })
     value["production_effective"] = False  # shadow approval does not apply code to production
     value["evolution_delta"] = bool(value.get("status") == "promoted")
+    intent_contract = params.get("intent_contract") if isinstance(params.get("intent_contract"), dict) else {}
+    if value.get("status") == "promoted" and intent_contract.get("production_apply"):
+        # This is the only path that actually applies a candidate to production;
+        # it is opt-in per lab run, applies+commits, runs the candidate's tests in
+        # the production repo, and reverts on failure.
+        try:
+            from partner.evolution.production_apply import apply_promoted_candidate
+            apply_result = apply_promoted_candidate(_workspace(ctx), candidate)
+            value["production_apply"] = apply_result
+            value["production_effective"] = bool(apply_result.get("production_effective"))
+            if not apply_result.get("applied"):
+                value["status"] = "inconclusive"
+                value["reason"] = "晋升已记录，但生产应用未完成：" + str(apply_result.get("reason") or "")[:300]
+        except Exception as exc:  # noqa: BLE001 - apply failure is data, not a crash
+            value["production_apply_error"] = f"{type(exc).__name__}: {exc}"[:300]
+            value["status"] = "inconclusive"
     # (2026-12-10) Reflect a promoted isolated code-patch candidate back into the
     # governed registry (with the policy event as promotion decision id).  This
     # never applies the patch to production; production_effective stays False.
