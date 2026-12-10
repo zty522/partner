@@ -1,0 +1,23 @@
+{
+  "name": "task_scheduler",
+  "version": "1.0.0",
+  "kind": "capability",
+  "summary": "任务图调度能力组件：暴露认领/租约/状态语义与图存储位置，供自进化读取调度契约。",
+  "api_version": 1,
+  "entrypoint": "component.py:build",
+  "docs": "README.md",
+  "provides": {
+    "task_scheduler": "scheduler@1",
+    "task_store": "json_store@1"
+  },
+  "requires": {},
+  "emits": [],
+  "tags": [
+    "task",
+    "scheduler",
+    "orchestration",
+    "capability"
+  ],
+  "owner": "partner",
+  "enabled": true
+}

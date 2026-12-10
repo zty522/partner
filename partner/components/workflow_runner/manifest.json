@@ -1,0 +1,21 @@
+{
+  "name": "workflow_runner",
+  "version": "1.0.0",
+  "kind": "flow",
+  "summary": "数据驱动 workflow 能力组件：列出并校验工作区 workflows/*.json 编排文档。",
+  "api_version": 1,
+  "entrypoint": "component.py:build",
+  "docs": "README.md",
+  "provides": {
+    "workflow": "runner@1"
+  },
+  "requires": {},
+  "emits": [],
+  "tags": [
+    "workflow",
+    "orchestration",
+    "flow"
+  ],
+  "owner": "partner",
+  "enabled": true
+}
