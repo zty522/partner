@@ -380,6 +380,14 @@ def send_text(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
     # 抹掉"本轮还没开始/尚未执行"这类与执行轨迹矛盾的自我否定句，避免
     # send 发出假消息（st82 实证：compose 说"做完了"、send 却说"还没开始"）。
     text = _execution_fact_consistency_fix(ctx, text, flow_outputs)
+    # (2026-12-10) A delivered bubble must not deny the round's own evidence:
+    # if the text still claims "no usable corpus/evidence" while retrieval or
+    # execution actually produced artifacts, quote the execution receipt instead.
+    try:
+        from partner.presentation.critic_guard import guard_evidence_denial
+        text = guard_evidence_denial(text, params)
+    except Exception:  # noqa: BLE001 - the guard must never block delivery
+        pass
     # (2026-10-30 P0b/机制门2·产物双回读) 投递前的独立回读门：与生成路径
     # 不同的确定性检查消息正文（机器词/认人锚点/一句话总结/数字节制）。
     # 不阻塞投递（避免误伤简单问答），检查结果记入结果与 quality_audit，

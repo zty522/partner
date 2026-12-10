@@ -88,4 +88,36 @@ def evidence_derived_message(params: dict[str, Any], limit: int = 400) -> str:
         return ""
     return trim_to_sentence(body, max(80, int(limit) - 40))
 
+#: Strong denial wording only: a message can legitimately be cautious about one
+#: claim, but these phrases deny the round's evidence wholesale.
+_EVIDENCE_DENIAL_RE = re.compile(
+    r"(无法确认现有语料|未取得主题匹配|缺少对应论文|没有证据支持|"
+    r"暂不能可靠综述|具体三点结论需待相关证据补齐)")
 
+
+def guard_evidence_denial(text: str, params: dict[str, Any]) -> str:
+    """Replace a wholesale evidence denial with the execution-derived message.
+
+    Last line of defence after the critic guard: if the delivered text still
+    says the round produced no usable evidence while the flow actually produced
+    retrieval/execution artifacts, quote the execute receipt instead.  Never
+    edits a message that is merely cautious about a single claim.
+    """
+
+    value = str(text or "")
+    if not value or not _EVIDENCE_DENIAL_RE.search(value):
+        return text
+    if not has_execution_evidence(params):
+        return text
+    derived = evidence_derived_message(params)
+    return derived or text
+
+
+__all__ = [
+    "ABSTENTION_DOWNGRADE_RE",
+    "critic_downgrade_rejected",
+    "evidence_derived_message",
+    "guard_evidence_denial",
+    "has_execution_evidence",
+    "trim_to_sentence",
+]
