@@ -40,6 +40,47 @@ def _workspace() -> Path:
     return Path(raw).expanduser().resolve()
 
 
+#: Layer labels/descriptions the console renders.  Kept here (one source) so a
+#: layer rename only needs a backend change; the UI never hardcodes the list.
+LAYER_META = (
+    {"key": "kernel", "label": "内核", "sub": "kernel · 契约与运行时，最底层，禁止向上依赖"},
+    {"key": "capability", "label": "能力", "sub": "capability · 可替换能力与编排组件"},
+    {"key": "domain", "label": "领域", "sub": "domain · 领域知识与数据"},
+    {"key": "product", "label": "产品", "sub": "product · 事件流、交付、证据与门禁"},
+    {"key": "flows", "label": "流程", "sub": "flows · 声明式事件流配方"},
+    {"key": "web", "label": "界面", "sub": "web · 唯一 Web 入口与组合根"},
+)
+BUDGET_LABELS = {
+    "kernel_upward": "内核向上依赖",
+    "kernel_upward_module_level": "内核模块级向上",
+    "kernel_upward_deferred": "内核延迟向上",
+    "import_time_cycles": "导入期包环",
+    "package_cycles": "包环总数",
+}
+
+
+def _budget_rows(layers: Dict[str, Any]) -> list[Dict[str, Any]]:
+    budgets = layers.get("budgets") or {}
+    return [{"key": key, "label": label,
+             "value": budgets.get(key) if isinstance(budgets, dict) else None}
+            for key, label in BUDGET_LABELS.items()]
+
+
+def _schemas() -> list[Dict[str, str]]:
+    """Machine-readable contracts shipped with the code (self-describing)."""
+
+    root = _repo_root() / "partner" / "spec" / "schemas"
+    rows: list[Dict[str, str]] = []
+    for path in sorted(root.glob("*.json")):
+        spec = _read_json(path, {})
+        rows.append({
+            "id": path.stem,
+            "title": str(spec.get("title") or path.stem),
+            "path": str(path.relative_to(_repo_root())),
+        })
+    return rows
+
+
 def _layers() -> Dict[str, Any]:
     root = _repo_root()
     mapping = _read_json(root / "scripts" / "architecture_map.json", {})
@@ -146,14 +187,21 @@ def _counts(workspace: Path) -> Dict[str, Any]:
 
 def architecture_snapshot(workspace: Path) -> Dict[str, Any]:
     root = _repo_root()
+    layers = _layers()
+    from partner.web.backend_info import backend_snapshot
+
     return {
-        "layers": _layers(),
+        "layers": layers,
+        "layer_defs": list(LAYER_META),
+        "budget_rows": _budget_rows(layers),
         "baseline": _read_json(root / "scripts" / "architecture_baseline.json", {}),
         "frozen": _frozen(),
         "components": _components(),
+        "schemas": _schemas(),
         "flows": _flow_names(),
         "tools": _tool_names(workspace),
         "counts": _counts(workspace),
+        "backend": backend_snapshot(workspace),
     }
 
 

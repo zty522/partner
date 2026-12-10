@@ -11,7 +11,7 @@ import type { ModelPickerState } from "../components/ModelSelect";
 import { SystemPanel } from "../components/SystemPanel";
 import { WorkBubble } from "../components/WorkBubble";
 import { api } from "../lib/api";
-import type { ApprovalRecord, ConversationSummary, RawConversation, Subject } from "../lib/api";
+import type { ApprovalRecord, BackendInfo, ConversationSummary, RawConversation } from "../lib/api";
 import { fmtClock, fmtStamp, truncate } from "../lib/labels";
 import { useModelCatalog } from "../lib/model";
 import { RichText } from "../lib/rich";
@@ -22,6 +22,21 @@ const EXAMPLES = [
   { title: "解释现状", text: "帮我解释一下这个项目现在做到哪一步了。" },
   { title: "总结结果", text: "看一下最近的运行结果，用三句话总结给我。" },
   { title: "跑一次工作", text: "帮我跑一次完整的回归实验，完成后给我一份报告。" },
+];
+
+const FEATURES = [
+  {
+    title: "单入口 · 自动路由",
+    text: "一条消息自动判断：能直接回答的直接答，需要多步执行的转成可展开的工作。",
+  },
+  {
+    title: "事件流 · 全链路留痕",
+    text: "每次工具调用、失败与产物都进入事件轨迹，结果与证据可在系统面板回溯。",
+  },
+  {
+    title: "证据门禁 · 受控自进化",
+    text: "候选修改在隔离副本里跑真实测试，证据不足不会晋升，也不影响生产。",
+  },
 ];
 
 function errText(err: unknown): string {
@@ -147,11 +162,19 @@ function EmptyState({ onPick }: { onPick: (text: string) => void }) {
   return (
     <div className="chat-empty">
       <div className="empty-mark">P</div>
-      <h2>直接说你要做什么</h2>
+      <h2>可追溯、可自进化的智能体工作台</h2>
       <p>
-        不用选「对话」还是「工作」。Partner 会自己判断：能直接回答的直接答；
-        需要多步执行的自动转成工作，把 flow 轨迹、结果和产物收在同一条气泡里。
+        单入口对话与工作自动路由，事件轨迹、结果、证据与产物全部留痕；
+        它还能在隔离环境里验证自己的改进，由门禁决定是否晋升。
       </p>
+      <div className="feature-grid">
+        {FEATURES.map((feature) => (
+          <div className="feature-card" key={feature.title}>
+            <strong>{feature.title}</strong>
+            <span>{feature.text}</span>
+          </div>
+        ))}
+      </div>
       <div className="example-grid">
         {EXAMPLES.map((example) => (
           <button
@@ -169,7 +192,7 @@ function EmptyState({ onPick }: { onPick: (text: string) => void }) {
   );
 }
 
-export function Chat({ csrf, subject }: { csrf: string; subject?: Subject }) {
+export function Chat({ csrf, backend }: { csrf: string; backend?: BackendInfo }) {
   const [conversations, setConversations] = useState<ConversationSummary[]>([]);
   const [conversationsError, setConversationsError] = useState("");
   const [activeId, setActiveId] = useState("");
@@ -489,7 +512,7 @@ export function Chat({ csrf, subject }: { csrf: string; subject?: Subject }) {
   return (
     <div className="app-shell">
       <AppTopBar
-        model={modelPicker}
+        backendLabel={backend?.label || ""}
         onNewChat={newChat}
         onOpenSidebar={() => setSidebarOpen(true)}
         onOpenSystem={() => setSystemOpen(true)}
@@ -531,14 +554,17 @@ export function Chat({ csrf, subject }: { csrf: string; subject?: Subject }) {
               ))
             )}
           </div>
-          <div className="sidebar-foot">
+          <div
+            className="sidebar-foot"
+            title={
+              backend
+                ? `后端：${backend.label} · ${backend.hostname} · ${backend.os} · ${backend.address}`
+                : "后端位置由 /api/session 实时返回"
+            }
+          >
             <span className={"status-dot" + (healthOk === false ? " off" : "")} />
-            <span>{healthOk === null ? "连接中…" : healthOk ? "服务正常" : "服务异常"}</span>
-            {subject?.display_name ? (
-              <span className="sidebar-subject" title={subject.subject_id}>
-                {subject.display_name}
-              </span>
-            ) : null}
+            <span>{healthOk === null ? "连接中…" : healthOk ? "后端在线" : "后端离线"}</span>
+            {backend ? <span className="sidebar-backend">{backend.label}</span> : null}
           </div>
         </aside>
 
@@ -555,11 +581,7 @@ export function Chat({ csrf, subject }: { csrf: string; subject?: Subject }) {
           <div className="conversation-bar">
             <div className="conversation-title">
               <h1>{title || (activeId ? "对话" : "新对话")}</h1>
-              <small>
-                {activeId
-                  ? "自动判断：直接回答，或转成一个可展开的工作"
-                  : "发一条消息开始；需要多步执行时会自动转成工作"}
-              </small>
+              <small>单入口 · 自动路由 · 事件轨迹、结果、证据与产物留痕</small>
             </div>
           </div>
 
@@ -683,11 +705,9 @@ export function Chat({ csrf, subject }: { csrf: string; subject?: Subject }) {
               ) : null}
               <div className="composer-tools">
                 <ModelSelect state={modelPicker} label="模型" />
-                <span className="composer-tip">
-                  {modelsError
-                    ? `模型列表读取失败：${modelsError}`
-                    : "自动判断，无需选择对话或工作"}
-                </span>
+                {modelsError ? (
+                  <span className="composer-tip err">模型列表读取失败：{modelsError}</span>
+                ) : null}
               </div>
               <div className="composer-box">
                 <textarea

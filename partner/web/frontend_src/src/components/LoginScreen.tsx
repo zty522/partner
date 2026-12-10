@@ -2,11 +2,12 @@
 import { useState } from "react";
 import type { FormEvent } from "react";
 import { api } from "../lib/api";
-import type { Subject } from "../lib/api";
+import type { BackendInfo, Subject } from "../lib/api";
 
 export interface AuthState {
   csrf?: string;
   subject?: Subject;
+  backend?: BackendInfo;
 }
 
 export function LoginScreen({ onLogin }: { onLogin: (auth: AuthState) => void }) {
@@ -22,7 +23,13 @@ export function LoginScreen({ onLogin }: { onLogin: (auth: AuthState) => void })
     setError("");
     try {
       const result = await api.login(trimmed);
-      onLogin({ csrf: result.csrf_token, subject: result.subject });
+      let backend: BackendInfo | undefined;
+      try {
+        backend = (await api.session()).backend;
+      } catch {
+        backend = undefined;
+      }
+      onLogin({ csrf: result.csrf_token, subject: result.subject, backend });
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
       setBusy(false);

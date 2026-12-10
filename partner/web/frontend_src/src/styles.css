@@ -414,13 +414,14 @@ textarea {
   box-shadow: 0 0 0 3px var(--danger-soft);
 }
 
-.sidebar-subject {
+.sidebar-backend {
   margin-left: auto;
   color: var(--faint);
-  max-width: 120px;
+  max-width: 150px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  font-variant-numeric: tabular-nums;
 }
 
 .drawer-backdrop {
@@ -787,11 +788,35 @@ textarea {
   white-space: nowrap;
 }
 
-.work-caret {
+.work-trace-toggle {
   margin-left: auto;
+  color: var(--faint);
+  font-size: 11px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 0 7px;
+  line-height: 17px;
+  white-space: nowrap;
+  flex: none;
+}
+
+.work-caret {
   color: var(--faint);
   font-size: 12px;
   flex: none;
+}
+
+.backend-chip {
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface-soft);
+  color: var(--muted);
+  font-size: 11.5px;
+  padding: 2px 9px;
+  max-width: 220px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .work-body {
@@ -929,6 +954,19 @@ textarea {
 .work-result {
   color: var(--text);
   font-size: 13.5px;
+}
+
+.work-result-block {
+  border-left: 3px solid var(--accent-border);
+  padding-left: 12px;
+}
+
+.work-artifacts,
+.work-trace {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  min-width: 0;
 }
 
 /* ---------- artifacts ---------- */
@@ -1124,6 +1162,36 @@ a.artifact-row:hover {
   color: var(--muted);
   font-size: 13px;
   line-height: 1.7;
+}
+
+.feature-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin: 0 0 12px;
+}
+
+.feature-card {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--accent-border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  padding: 12px 13px;
+  text-align: left;
+}
+
+.feature-card strong {
+  font-size: 12.5px;
+  color: var(--text);
+}
+
+.feature-card span {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.55;
 }
 
 .example-grid {
@@ -1472,6 +1540,10 @@ a.artifact-row:hover {
   }
 
   .example-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .feature-grid {
     grid-template-columns: 1fr;
   }
 

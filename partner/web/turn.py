@@ -122,6 +122,24 @@ WORK_OUTPUT_KINDS = {
     ".svg": "figure",
     ".txt": "run_summary",
 }
+# Evidence/process files are not deliverables: they stay downloadable in the
+# run record, but the bubble only carries files a reader would actually open.
+_BUBBLE_EVIDENCE_NAMES = {
+    "receipt.json", "source.txt", "source.bin", "raw.bin", "deep_read.json",
+    "source_excerpts.json", "source_metrics.csv", "business_snapshot.json",
+    "execution_contract.json", "input_consumption.json", "manifest.json",
+    "snapshot.json", "reply_reconciliation.json", "events.jsonl",
+    "job_terminal_state.json", "verified_project_artifacts.json",
+    "context.json", "prompt.txt", "response.txt", "deep_read_summary.json",
+}
+_BUBBLE_EVIDENCE_PREFIXES = (
+    "receipt", "source_excerpt", "deep_read", "business_snapshot",
+    "execution_contract", "input_consumption", "manifest", "run_receipt",
+    "token_ledger", "job_terminal", "baseline_", "candidate_",
+)
+# One bubble should point at a few deliverables, not the whole run directory.
+BUBBLE_ARTIFACT_LIMIT = 6
+
 _WORK_SYSTEM_NAMES = {
     "execution_contract.json",
     "input_consumption.json",
@@ -250,23 +268,40 @@ def _public_artifact(row: dict) -> dict:
     }
 
 
+def _bubble_deliverable(item: dict) -> bool:
+    """Whether an artifact is a genuine deliverable for the bubble."""
+
+    name = Path(str(item.get("path") or item.get("name") or "")).name.lower()
+    if name in _BUBBLE_EVIDENCE_NAMES:
+        return False
+    if name.startswith(_BUBBLE_EVIDENCE_PREFIXES):
+        return False
+    return item.get("kind") in ARTIFACT_PRIORITY
+
+
 def _bubble_artifacts(rows: list[dict]) -> list[dict]:
-    """Only meaningful deliverables in the bubble (skip internal event JSON).
+    """A short list of real deliverables (evidence files stay in the run record).
 
     The same file can be indexed twice (absolute path from the work-output scan and
-    relative path from flow events); collapse those to one bubble entry.
+    relative path from flow events); collapse those to one bubble entry by name.
     """
+
     artifacts = [_public_artifact(row) for row in rows]
-    ranked = sorted(artifacts, key=lambda item: ARTIFACT_PRIORITY.get(item["kind"], 99))
-    seen: set[tuple[str, int]] = set()
+    ranked = sorted(
+        (item for item in artifacts if _bubble_deliverable(item)),
+        key=lambda item: (ARTIFACT_PRIORITY.get(item["kind"], 99), item["name"].lower()),
+    )
+    seen: set[str] = set()
     unique: list[dict] = []
     for item in ranked:
-        key = (Path(str(item.get("path") or "")).name.lower(), int(item.get("size_bytes") or 0))
-        if key in seen:
+        name = Path(str(item.get("path") or item["name"])).name.lower()
+        if name in seen:
             continue
-        seen.add(key)
+        seen.add(name)
         unique.append(item)
-    return [item for item in unique if item["kind"] in ARTIFACT_PRIORITY][:10]
+        if len(unique) >= BUBBLE_ARTIFACT_LIMIT:
+            break
+    return unique
 
 
 def _elapsed_seconds(record: dict) -> float:

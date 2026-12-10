@@ -21,7 +21,11 @@ export function App() {
       .session()
       .then((session) => {
         if (cancelled) return;
-        setAuth({ csrf: session.csrf_token, subject: session.subject });
+        setAuth({
+          csrf: session.csrf_token,
+          subject: session.subject,
+          backend: session.backend,
+        });
       })
       .catch((err: unknown) => {
         if (cancelled) return;
@@ -67,7 +71,7 @@ export function App() {
 
   return (
     <ErrorBoundary>
-      <Chat csrf={auth.csrf} subject={auth.subject} />
+      <Chat csrf={auth.csrf} backend={auth.backend} />
     </ErrorBoundary>
   );
 }

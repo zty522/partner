@@ -7,9 +7,19 @@ export interface Subject {
   allowed_instances?: string[];
 }
 
+export interface BackendInfo {
+  label: string;
+  kind: string;
+  hostname: string;
+  os: string;
+  python: string;
+  address: string;
+}
+
 export interface SessionInfo {
   csrf_token: string;
   subject: Subject;
+  backend?: BackendInfo;
 }
 
 export interface ModelOption {
@@ -149,14 +159,36 @@ export interface ArchComponent {
   provides: string[];
 }
 
+export interface ArchLayerDef {
+  key: string;
+  label: string;
+  sub: string;
+}
+
+export interface ArchBudgetRow {
+  key: string;
+  label: string;
+  value?: number | null;
+}
+
+export interface ArchSchema {
+  id: string;
+  title: string;
+  path: string;
+}
+
 export interface ArchSnapshot {
   layers: ArchLayers;
+  layer_defs?: ArchLayerDef[];
+  budget_rows?: ArchBudgetRow[];
   baseline: ArchBaseline;
   frozen: ArchFrozen;
   components: ArchComponent[];
+  schemas?: ArchSchema[];
   flows: string[];
   tools: string[];
   counts: { sessions: number; teams: number };
+  backend?: BackendInfo;
 }
 
 // GET /api/arch/check — one on-demand architecture check run (up to 60s).
