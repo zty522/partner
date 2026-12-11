@@ -1,0 +1,1 @@
+这是工作区内的本地文件操作。读取工作区 `data/` 目录，把其中条目按名称字典序升序排序，列出前 5 个，并写 `submission.json`：{"top_level":["<5 个条目>"],"total_count":<data/条目总数>,"summary":"一句话总结"}。

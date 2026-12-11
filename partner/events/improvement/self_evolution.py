@@ -294,6 +294,20 @@ def candidate_isolate(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
                     ctx, params, candidate, value)
             except Exception as exc:  # noqa: BLE001
                 value["candidate_registration_error"] = f"{type(exc).__name__}: {exc}"[:240]
+        if validation.get("ok") and str(contract.get("flow_canary_execute") or "").lower() in {"1", "true", "yes"}:
+            try:
+                from partner.evolution.flow_canary import (evaluate_flow_candidate,
+                                                           scenarios_for_flow)
+                scenario_ids = scenarios_for_flow(str(validation.get("name") or ""))
+                if scenario_ids:
+                    value["flow_canary"] = evaluate_flow_candidate(
+                        repo_root, flow_document, scenario_ids=scenario_ids,
+                        workspace_root=_workspace(ctx),
+                        config_source=_workspace(ctx))
+                else:
+                    value["flow_canary_error"] = "no canary scenario for flow"
+            except Exception as exc:  # noqa: BLE001 - canary failure is data
+                value["flow_canary_error"] = f"{type(exc).__name__}: {exc}"[:300]
         if append_evolution_event is not None:
             try:
                 append_evolution_event(
@@ -921,7 +935,8 @@ def promotion_decide(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
     if requested == "promoted" and str((registered or {}).get("artifact_type") or "") == "flow":
         intent_contract = params.get("intent_contract") if isinstance(params.get("intent_contract"), dict) else {}
         canary_report = (params.get("canary_report") or params.get("flow_canary")
-                         or intent_contract.get("flow_canary"))
+                         or intent_contract.get("flow_canary")
+                         or isolate.get("flow_canary"))
         requested, canary_reason, canary_summary = flow_canary_gate(requested, canary_report)
         if canary_summary:
             criteria["flow_canary"] = canary_summary

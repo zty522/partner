@@ -35,6 +35,8 @@ Event Flow 定义（`partner/event_flows/definitions/*.json`）是运行时权�
    touched files）。
 4. **compare**（deterministic）：候选校验通过 + 现有定义仍可加载 = improved/regression_passed；
    证据为校验/隔离回执，无模型裁决。晋升还需行为 canary 报告（见下）。
+   lab 可在 isolate 阶段自动跑 canary（`intent_contract.flow_canary_execute` / `run_flow_canary`），
+   promotion 直接读 `isolate.flow_canary`，无需 operator 提供。
 5. **apply**（显式生产应用）：写 JSON + index → 刷新 `scripts/frozen_contracts.json` →
    git commit → 跑 flow check + benchmark fast；任一失败自动 revert。
 6. **rollback**：git revert 该提交，index/flow 定义回到应用前。

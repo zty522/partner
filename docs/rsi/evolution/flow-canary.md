@@ -47,6 +47,8 @@ partner web+executor，跑 repo 内固定场景，比较 baseline（当前定义
 ## 场景与多 attempt
 
 - 场景按 flow 分组：`scenarios_for_flow()` 返回全部匹配场景，apply 门禁要求全部通过；
+- 运行时校验场景声明的 `flow` 与 Job 实际 `flow_type` 一致，候选不能靠路由到别的 flow“通过”；
+- 已覆盖 `research_brief`（papers / missing）与 `quick_action`（本地列表）；
 - 场景支持 `files`/`files_content`（文件可位于 workspace 任意子目录）与 `forbidden_files`
   （防止伪造交付物）；
 - `attempts>1`：每侧运行多次，取“先 ok、再最快”的一次，降低模型波动误判；

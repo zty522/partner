@@ -63,3 +63,39 @@ def test_proposal_can_target_explicit_node_and_rejects_unknown(tmp_path):
         assert "not found" in str(exc)
     else:  # pragma: no cover
         raise AssertionError("unknown node must be rejected")
+
+
+def test_benchmark_regression_vetoes_latency_proposal(tmp_path):
+    from partner.evolution.flow_proposals import propose_for_flow
+
+    repo = tmp_path / "repo"
+    report_dir = repo / "benchmark" / ".report"
+    report_dir.mkdir(parents=True)
+    (report_dir / "report.json").write_text(json.dumps({
+        "summary": {"pass_rate": 0.5, "total": 2, "regressions": ["x"]}}), encoding="utf-8")
+    _profile(tmp_path, [])
+    result = propose_for_flow(repo, tmp_path, "research_brief")
+    assert result["ok"] is False
+    assert "benchmark regressions" in result["reason"]
+    assert result["decision_factors"]["benchmark_ok"] is False
+
+
+def test_usage_latency_signal_is_recorded_in_proposal(tmp_path):
+    from partner.evolution.flow_proposals import propose_for_flow
+
+    repo = tmp_path / "repo"
+    report_dir = repo / "benchmark" / ".report"
+    report_dir.mkdir(parents=True)
+    (report_dir / "report.json").write_text(json.dumps({
+        "summary": {"pass_rate": 1.0, "total": 2, "regressions": []}}), encoding="utf-8")
+    state = tmp_path / "state" / "usage"
+    state.mkdir(parents=True)
+    (state / "backlog.json").write_text(json.dumps({"candidates": [
+        {"candidate_id": "usage_latency_complaint", "kind": "latency_complaint", "score": 9}]}),
+        encoding="utf-8")
+    _profile(tmp_path, [{"flow_type": "research_brief", "phase": "finished",
+                         "node_id": "compose", "duration_ms": 20000}])
+    proposal = propose_for_flow(repo, tmp_path, "research_brief")
+    assert proposal["ok"] is True
+    assert proposal["decision_factors"]["latency_demand_from_usage"] is True
+    assert "usage backlog" in proposal["hypothesis"]
