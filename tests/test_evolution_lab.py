@@ -140,3 +140,12 @@ def test_candidate_propose_uses_explicit_lab_candidate(tmp_path):
     assert out["status"] == "completed"
     assert out["semantic_output"]["candidate_id"] == "cand_lab_x"
     assert out["token_usage"]["model_calls"] == 0
+
+
+def test_start_lab_auto_requires_actionable_candidate(tmp_path):
+    result = start_lab(str(tmp_path), reason="auto lab from failure",
+                       evidence=["job_1: failed"],
+                       require_actionable_candidate=True)
+    assert result["started"] is False
+    assert result["reason"] == "no_actionable_candidate"
+    assert active_lab_jobs(str(tmp_path)) == []

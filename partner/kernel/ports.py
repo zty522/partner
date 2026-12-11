@@ -239,6 +239,10 @@ def event_llm_call_model(ctx: Any, **kwargs: Any) -> Any:
     return _port("event_llm")["call_model"](ctx, **kwargs)
 
 
+def resource_catalog() -> Any:
+    return _port("resource_catalog")["ResourceCatalog"]()
+
+
 def auto_lab_runtime() -> Any:
     return _port("auto_lab")["maybe_trigger_runtime_auto_lab"]
 
@@ -295,6 +299,7 @@ __all__ = [
     "project_dir",
     "flow_registry",
     "auto_lab_runtime",
+    "resource_catalog",
     "event_llm_call_model",
     "event_builtin_definitions",
     "flow_candidate_files",

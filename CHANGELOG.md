@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.3.39] - 2026-12-11 (Fix runtime status NameError + auto-lab empty candidate)
+
+- `runtime/status_context.py`: added the missing `ResourceCatalog` import.  Prior
+  project jobs with execution receipts caused round-2 continuation jobs to fail
+  at `understand` with `NameError: ResourceCatalog is not defined`; reproduced
+  from job `job_cd139c03c6734f32` and fixed.
+- auto-lab guard: `start_lab(require_actionable_candidate=True)` refuses to
+  create a lab when failure evidence has no concrete candidate.  Runtime
+  auto-lab passes this flag, so a bare job failure no longer creates a lab job
+  that immediately fails with `success_criteria must not be empty`.
+- tests: runtime_status prior-job path, auto-lab no-candidate refusal.
+
 ## [1.3.38] - 2026-12-11 (Web chat file uploads)
 
 ### Added

@@ -16,6 +16,9 @@ def runtime_status(ctx, params):
         pass
     rows = []
     from partner.kernel import storage as _storage
+    from partner.kernel.ports import resource_catalog
+
+    ResourceCatalog = resource_catalog()
     for job in _storage.job_records(root, project_id=project if project else None, limit=50):
         # project/instance 过滤只在有明确值时生效：chat_context 的 stub ctx 无
         # project_id（"现在在做什么"这类状态查询），若此处硬比 project 会过滤掉

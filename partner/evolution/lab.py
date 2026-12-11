@@ -189,7 +189,8 @@ def start_lab(workspace: str | Path, *, reason: str = "manual lab run",
               run_flow_canary: bool = False,
               flow_canary_scenarios: Iterable[str] = (),
               instance_id: str = "self_evolution",
-              sender_id: str = "evolution_lab") -> dict[str, Any]:
+              sender_id: str = "evolution_lab",
+              require_actionable_candidate: bool = False) -> dict[str, Any]:
     """Create one explicit self-evolution run.  Returns a small receipt dict."""
     from partner.event_fabric import EventFlowController, EventFlowStore
     from partner.event_fabric.catalog import build_catalog
@@ -214,6 +215,13 @@ def start_lab(workspace: str | Path, *, reason: str = "manual lab run",
         workflow_document=workflow_document,
         flow_definition=flow_definition,
     )
+    if require_actionable_candidate:
+        actionable = bool(candidate.get("target_files") or candidate.get("flow_document")
+                          or candidate.get("workflow_document")
+                          or candidate.get("unified_diff") or candidate.get("patch"))
+        if not actionable:
+            return {"started": False, "reason": "no_actionable_candidate",
+                    "detail": "auto-lab needs a concrete candidate; failure evidence alone is not enough"}
     outcome_refs = [str(item) for item in (outcome_evidence or []) if str(item).strip()]
     refs = [str(item) for item in (evidence or []) if str(item).strip()] or latest_evidence(ws)
     if not refs:
