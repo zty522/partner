@@ -406,3 +406,60 @@ def test_canary_scenarios_cover_quick_action_and_flow_assertions():
     assert quick["flow"] == "quick_action"
     assert quick["expect"]["files"] == ["submission.json"]
     assert "alpha.txt" in quick["expect"]["message_contains"]
+
+
+def _ab_runner(quick_ok=True, project_ok=True, quick_s=10.0, project_s=20.0):
+    calls = []
+
+    def runner(repo, scenario, *, workspace, flows_dir=None, extra_env=None,
+               expected_flow=None, timeout_seconds=600):
+        calls.append(dict(extra_env or {}))
+        flow = str((extra_env or {}).get("PARTNER_CANARY_FORCE_FLOW") or "")
+        if flow == "quick_action":
+            return {"ok": quick_ok, "status": "done", "seconds": quick_s,
+                    "flow_type": expected_flow or flow}
+        return {"ok": project_ok, "status": "done", "seconds": project_s,
+                "flow_type": expected_flow or flow}
+
+    return runner, calls
+
+
+def test_ab_canary_keeps_quick_when_it_is_faster(tmp_path):
+    from partner.evolution.flow_canary import evaluate_flow_ab
+
+    runner, calls = _ab_runner(quick_s=10.0, project_s=20.0)
+    receipt = evaluate_flow_ab(ROOT, "quick_action_listing",
+                               flow_a="quick_action", flow_b="project_iteration",
+                               workspace_root=tmp_path, runner=runner)
+    assert receipt["recommendation"] == "retain_flow_a"
+    assert receipt["a_ok"] is True and receipt["b_ok"] is True
+    assert receipt["speedup_b_vs_a"] == -1.0
+    assert calls[0]["PARTNER_CANARY_FORCE_FLOW"] == "quick_action"
+    assert calls[0]["PARTNER_CANARY_FORCE_PROFILE"] == "quick"
+    assert calls[1]["PARTNER_CANARY_FORCE_FLOW"] == "project_iteration"
+    assert calls[1]["PARTNER_CANARY_FORCE_PROFILE"] == "deep"
+
+
+def test_ab_canary_retires_quick_when_project_is_faster_or_quick_fails(tmp_path):
+    from partner.evolution.flow_canary import evaluate_flow_ab
+
+    runner, _ = _ab_runner(quick_s=30.0, project_s=20.0)
+    receipt = evaluate_flow_ab(ROOT, "quick_action_listing",
+                               flow_a="quick_action", flow_b="project_iteration",
+                               workspace_root=tmp_path, runner=runner)
+    assert receipt["recommendation"] == "retire_flow_a"
+    assert "no slower" in receipt["reason"]
+
+    runner2, _ = _ab_runner(quick_ok=False, project_ok=True, quick_s=5.0, project_s=20.0)
+    receipt2 = evaluate_flow_ab(ROOT, "quick_action_listing",
+                                flow_a="quick_action", flow_b="project_iteration",
+                                workspace_root=tmp_path, runner=runner2)
+    assert receipt2["recommendation"] == "retire_flow_a"
+    assert "flow_a failed" in receipt2["reason"]
+
+    runner3, _ = _ab_runner(quick_ok=True, project_ok=False)
+    receipt3 = evaluate_flow_ab(ROOT, "quick_action_listing",
+                                flow_a="quick_action", flow_b="project_iteration",
+                                workspace_root=tmp_path, runner=runner3)
+    assert receipt3["recommendation"] == "retain_flow_a"
+    assert "flow_b failed" in receipt3["reason"]

@@ -1,5 +1,30 @@
 # Changelog
 
+## [1.3.11] - 2026-12-11 (Cross-flow A/B canary: is quick_action worth keeping?)
+
+### Added
+
+- canary A/B runner: `evaluate_flow_ab()` forces the same scenario through two
+  flows (`PARTNER_CANARY_FORCE_FLOW` + `PARTNER_CANARY_FORCE_PROFILE`, canary-only
+  instrumentation) and compares quality/time; recommends retain/retire flow_a
+  with a receipt.
+- `quick_action_config` canary scenario: local config patch + tests, validates
+  the modified config and submission.
+- tests for A/B recommendation logic (both pass/faster, quick fails, project
+  fails) and forced env/profile.
+- evolution ledger event type `flow/ab_evaluated`; the real A/B decision is
+  recorded hash-linked.
+
+### Result (real run)
+
+- Scenario `quick_action_listing`, quick_action vs project_iteration:
+  both passed; **quick_action 66.89s vs project_iteration 132.07s** (project
+  ~1.97x slower), recommendation **retain_flow_a (keep quick_action)**.
+- Conclusion: quick_action is a semantic bounded-action profile (pre-existing),
+  not the removed keyword latency hack; the A/B canary provides the evidence for
+  keeping it, and the same mechanism can support retirement if future scenarios
+  show the full flow is as good/faster.
+
 ## [1.3.10] - 2026-12-11 (Canary expansion + evidence-driven proposals + lab auto-canary)
 
 ### Added

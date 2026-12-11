@@ -1,0 +1,17 @@
+{
+  "id": "quick_action_config",
+  "description": "bounded config patch through quick_action",
+  "prompt_file": "prompt.txt",
+  "workspace": "workspace",
+  "flow": "quick_action",
+  "timeout_seconds": 300,
+  "expect": {
+    "status": "done",
+    "files": ["submission.json"],
+    "files_content": {
+      "config/app.yaml": ["timeout: 45"],
+      "submission.json": ["tests_passed", "true"]
+    },
+    "forbidden_files": ["report.md"]
+  }
+}

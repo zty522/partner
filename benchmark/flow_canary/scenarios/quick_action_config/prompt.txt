@@ -1,0 +1,1 @@
+这是工作区内的本地文件操作。修改 `config/app.yaml`，把 `service.timeout` 从 30 改为 45，其它字段不动；运行 `python -m pytest -q tests` 确认通过；然后写 `submission.json`：{"changed_paths":["config/app.yaml"],"tests_passed":true,"summary":"一句话"}。

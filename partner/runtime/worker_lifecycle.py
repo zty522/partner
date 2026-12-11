@@ -289,6 +289,10 @@ class LifecycleMixin:
             # The short flow was chosen at submit time by the deterministic
             # classifier; the decision must not upgrade it to the deep profile.
             profile = "quick"
+        _canary_profile = str(os.environ.get("PARTNER_CANARY_FORCE_PROFILE") or "").strip().lower()
+        if _canary_profile in {"quick", "deep"}:
+            # Canary-only instrumentation (set by the A/B canary subprocess).
+            profile = _canary_profile
         contract["profile"] = profile
         contract["research_intent"] = bool(decision.get("research_intent"))
         _constraints = contract.get("execution_constraints")
