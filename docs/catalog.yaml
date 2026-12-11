@@ -205,7 +205,7 @@ documents:
   owner: partner
   schema_ref: ''
   max_chars: 9000
-  chars: 958
+  chars: 1421
 - id: rsi_evolution_flow_canary
   path: docs/rsi/evolution/flow-canary.md
   title: Flow 候选行为 canary

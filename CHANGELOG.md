@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.3.26] - 2026-12-11 (User signal -> docs proposal -> validation -> apply)
+
+### Added
+
+- `partner/evolution/docs_proposal.py`: the model writes only a title/body JSON;
+  the system appends it to the target docs file, builds a unified diff with
+  difflib, validates it through the isolated docs gate (catalog/build/link/privacy),
+  and can apply it.  Public docs require explicit approval; docs-local can apply
+  automatically; optional git commit.
+- `tools/docs_evolve_once.py`: record consented signal -> docs route -> proposal
+  -> validation -> apply/approve/commit; writes `change/docs_proposed` and
+  `change/docs_applied` hash-linked events.
+- docs candidates doc section + release/changelog 1.3.26.
+
 ## [1.3.25] - 2026-12-11 (Governed user signals + change router)
 
 ### Added

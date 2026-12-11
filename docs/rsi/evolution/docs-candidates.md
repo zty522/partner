@@ -37,6 +37,22 @@ Docs 更新与代码/flow 一样走候选与门禁，不直接改文件。
 `docs_freshness_gate()` 检查行为变更（events/application/flows/web）是否带 docs 更新；
 用于 feature/flow 复合候选的附加门禁（当前为 advisory，后续接入 composite）。
 
+## 生成/应用闭环（1.3.26）
+
+`docs_proposal.py` 把 docs 变更提案变成真实补丁：
+
+1. 模型只写一段 JSON（title/body），不写 diff；
+2. 系统把它追加到目标文档，用 `difflib` 生成 unified diff；
+3. `validate_docs_patch()` 在隔离源码树中跑 build/check；
+4. 公共 docs 需要显式审批，本地 docs 可自动应用；应用可选 commit；
+5. 过程写 `change/docs_proposed` / `change/docs_applied` hash-linked 事件。
+
+CLI：
+
+```bash
+python tools/docs_evolve_once.py --signal "文档里需要说明 canary 失败回执在哪里看"   --target docs/rsi/evolution/flow-canary.md --apply --approve --commit
+```
+
 ## 与“用户使用中更新 docs”的关系
 
 用户反馈/需求先进入受治理信号层，由变更路由器判定为 docs 候选；docs 候选通过上述
