@@ -1348,6 +1348,8 @@ def source_retrieve(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
         request = str(params.get('request') or getattr(ctx, 'request', '') or '').strip()
         attachment_excerpt = str((_contract.get('attachment_excerpt') or '')
                                  if isinstance(_contract, dict) else '')
+        if not attachment_excerpt and "附件内容摘要" in request:
+            attachment_excerpt = request.split("附件内容摘要", 1)[-1][:3000]
         if request:
             query_texts = _queries_from_project_scope(adapter, request, attachment_excerpt)
         if not query_texts and request:
@@ -1362,9 +1364,14 @@ def source_retrieve(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
             # 裁剪请求。
             en_phrases = re.findall(r'[A-Za-z][A-Za-z0-9\-\.]{2,}(?:\s+[A-Za-z][A-Za-z0-9\-\.]{2,}){0,4}', request)
             en_phrases = [p for p in en_phrases if re.search(r'[a-zA-Z]{4}', p)]
+            # Never use file paths/artifact names as academic search queries.
+            en_phrases = [p for p in en_phrases
+                          if not re.search(r'[/\\._]|https?|job_|flow_|artifact_|\bjson\b|\bcsv\b', p, re.IGNORECASE)]
             if en_phrases:
                 query_texts = [max(en_phrases, key=len)]
             else:
+                query_texts = _queries_from_project_scope(adapter, request, attachment_excerpt)
+            if not query_texts:
                 query_texts = [request[:1200]]
     if query_texts and len(query_texts) < 6 and not params.get('user_sources'):
         # Deterministic fan-out: add risk/audit/benchmark angles so a single

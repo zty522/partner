@@ -33,6 +33,10 @@ max_chars: 9000
 这样可避免直接用中文请求检索到完全离题的英文论文（实测：金融尾部风险 GP 论文混入
 超声/生物力学调研）。
 
+续跑 Job 的 request 会列出上一轮证据路径；检索查询提取必须过滤 `*.json/*.csv`、URL、
+`job_/flow_/artifact_` 等文件型 token，否则会把 `input_consumption.json` 当论文检索词。
+续跑 `intent_contract` 也必须携带 `attachment_excerpt`，让 source_retrieve 不依赖 request 文本。
+
 注意：Event 输入里的 `intent_contract` 可能被大 payload 截断为 `{ref, truncated}`；
 检索节点必须先用 `intent_contract_of(params)` 解析完整契约，再从
 `attachment_excerpt`/`original_request` 取项目 scope，否则会退化成中文请求检索。
