@@ -25,6 +25,12 @@ max_chars: 10000
 - 续跑 `intent_contract.round` 记录真实轮次（不再都是 1），round_plan 用它选择 `round_NNN.json`；
 - 因此后续轮次的 round_plan/source_retrieve 能看到项目书主题，而不是只用“继续上一轮”这句空话。
 
+## 续跑气泡可见性
+
+续跑 Job 终态由 executor 写入 `state/evolution/continuation_outbox.jsonl`；web 读取会话时
+把对应的续跑结果投影为一条 assistant 气泡（含轨迹/产物，`extra.continuation=true`），
+在内存投影中按 `job_id` 幂等去重，不改写 append-only 会话文件。
+
 ## 已知限制
 
 - `round_plan.flows` 目前是**建议性计划**：worker 每轮只启动一个 `project_iteration` 续跑 Job，

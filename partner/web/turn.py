@@ -847,6 +847,8 @@ def start_work(workspace: Path, conversation_id: str, message_id: str,
         contract["workstream_type"] = "research_brief"
         constraints["evolution_cycle"] = False
     contract["execution_constraints"] = constraints
+    contract["web_conversation_id"] = str(conversation_id)
+    contract["web_message_id"] = str(message_id)
     if attachments:
         try:
             from partner.runtime.worker_iteration import _attachment_excerpt

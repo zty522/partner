@@ -520,6 +520,9 @@ class IterationMixin:
             root_event_id=job.root_event_id,
             intent_contract={"original_request":job.intent_contract.get("original_request") or job.request,
                 "round": round_number,
+                "continuation_round": round_number,
+                "web_conversation_id": job.intent_contract.get("web_conversation_id") or "",
+                "web_message_id": job.intent_contract.get("web_message_id") or "",
                 # mode 显式标注续轮类型，避免 /api/jobs 把续轮 job 误投影成
                 # route=enqueue_work 的报告 job。
                 "mode":"project_iteration",

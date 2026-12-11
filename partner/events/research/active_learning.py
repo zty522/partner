@@ -1204,6 +1204,37 @@ def needs_external_retrieval(request: str) -> bool:
     return bool(_routed_needs(str(request or '')))
 
 
+def _admissible_source_rows(sources: list[dict], gate_terms: set[str]) -> tuple[list[dict], list[dict]]:
+    """Generic pre-execute source relevance gate.
+
+    Uses the query/project-scope terms (Latin tokens) to reject off-topic
+    retrieved rows before they reach execution/verification.  Explicit user URLs
+    and rows without any title/snippet are always kept; Chinese-only gates are
+    skipped (no cross-lingual false rejection).
+    """
+
+    latin_terms = {term for term in gate_terms if re.search(r"[a-z]", term) and len(term) >= 3}
+    if not latin_terms:
+        return list(sources), []
+    kept, rejected = [], []
+    for row in sources:
+        if not isinstance(row, dict) or row.get("user_requested"):
+            kept.append(row)
+            continue
+        hay = (str(row.get("title") or "") + " " + str(row.get("snippet") or "")
+               + " " + str(row.get("search_title") or "")).lower()
+        if not hay.strip():
+            kept.append(row)
+            continue
+        if any(term in hay for term in latin_terms):
+            kept.append(row)
+        else:
+            rejected.append(row)
+    if not kept and rejected:
+        return [], rejected
+    return kept, rejected
+
+
 def source_retrieve(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
     """Retrieve external sources with real HTTP fetching.
 
@@ -1490,6 +1521,26 @@ def source_retrieve(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
                     sources.append({"query": str(query), "title": str(row.title),
                                     "url": url, "snippet": str(row.snippet),
                                     'source_kind': _classify_source_kind(url)})
+    # Generic pre-execute relevance gate: off-topic rows must not reach
+    # execute/verify (a correct candidate set cannot rescue bad source evidence).
+    _gate_terms = set(_topic_terms_set)
+    for _q in query_texts:
+        _gate_terms |= {w for w in re.findall(r"[A-Za-z][A-Za-z0-9._-]{2,}", str(_q))}
+    for _word in re.findall(r"[A-Za-z][A-Za-z0-9._-]{2,}",
+                            str(_contract.get("attachment_excerpt") or "")):
+        _gate_terms.add(_word.lower())
+    _kept_sources, _rejected_sources = _admissible_source_rows(sources, _gate_terms)
+    if _rejected_sources:
+        _arxiv_stats['off_topic_filtered'] = len(_rejected_sources)
+        sources = _kept_sources
+        if not sources:
+            return {"ok": True, "status": "completed",
+                    "semantic_output": {"sources": [], "rejected_sources": _rejected_sources[:8],
+                                        "admissibility": "FAIL",
+                                        "reason": "all retrieved sources are off-topic for the project scope"},
+                    "evidence_refs": [],
+                    "summary": ("检索到的来源与项目/查询主题不匹配，已拒绝交给执行；"
+                                "请检查项目书范围或换检索式")}
     from partner.runtime.source_evidence import fetch
     import hashlib
     unique = {row["url"]: row for row in sources}

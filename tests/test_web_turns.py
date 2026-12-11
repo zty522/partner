@@ -374,6 +374,8 @@ def test_start_work_passes_attachments_to_submit(tmp_path, monkeypatch):
     assert job_id == "job_attach"
     assert captured["attachments"] == attachments
     assert captured["attachments_signature"] == attachments
+    assert captured["intent_contract"]["web_conversation_id"] == conversation_id
+    assert captured["intent_contract"]["web_message_id"] == message_id
     bubble = _stored(ws, conversation_id, message_id)
     assert "附件 1 个" in bubble["extra"]["steps"][0]["detail"]
 

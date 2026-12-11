@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.3.42] - 2026-12-11 (Continuation bubbles + source admissibility gate)
+
+- continuation visibility: executor writes terminal continuation rows to
+  `state/evolution/continuation_outbox.jsonl`; the web read path projects them as
+  assistant bubbles (steps/artifacts, `extra.continuation=true`), deduped by
+  job_id, without rewriting append-only conversation storage.  Runtime no longer
+  imports the web layer (no architecture cycle).
+- source admissibility: before execute, `source_retrieve` rejects off-topic
+  paper rows using query/project-scope Latin terms (attachment excerpt/request/
+  queries), returns `admissibility=FAIL` if all are rejected, keeps explicit
+  user URLs and title-less rows, and skips the gate for Chinese-only terms to
+  avoid cross-lingual false positives.
+- docs: source-admissibility.md + reply-and-continuation update; tests.
+
 ## [1.3.41] - 2026-12-11 (Substantive research replies + continuation context/rounds)
 
 - research/project/cycle-round messages now have an 800-char critic limit (default
