@@ -216,8 +216,10 @@ def run_partner_scenario(repo_root: str | Path, scenario: Dict[str, Any], *,
         required_substrings = [str(value) for value in scenario_expect.get("message_contains") or []]
         missing_substrings = [value for value in required_substrings if value not in message]
         expected_status = str(scenario_expect.get("status") or "done")
-        ok = (status == expected_status and not missing_files and not missing_substrings
-              and not missing_content and not present_forbidden)
+        expected_flow = str(scenario.get("flow") or "")
+        flow_ok = (not expected_flow or str(job.get("flow_type") or "") == expected_flow)
+        ok = (status == expected_status and flow_ok and not missing_files
+              and not missing_substrings and not missing_content and not present_forbidden)
         return {
             "ok": ok,
             "phase": "completed",
@@ -225,6 +227,8 @@ def run_partner_scenario(repo_root: str | Path, scenario: Dict[str, Any], *,
             "job_id": job_id,
             "conversation_id": conversation,
             "flow_type": str(job.get("flow_type") or ""),
+            "expected_flow": expected_flow,
+            "flow_ok": flow_ok,
             "flow_version": str(job.get("definition_version") or ""),
             "seconds": elapsed,
             "message_chars": len(message),

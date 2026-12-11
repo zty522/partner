@@ -203,11 +203,36 @@ def collect_proposal_evidence(repo_root: str | Path, workspace: str | Path,
 def propose_for_flow(repo_root: str | Path, workspace: str | Path, flow_name: str,
                      *, node_id: str = "", rationale: str = "") -> Dict[str, Any]:
     evidence = collect_proposal_evidence(repo_root, workspace, flow_name)
+    benchmark = evidence.get("benchmark") or {}
+    try:
+        benchmark_pass_rate = float(benchmark.get("pass_rate") or 0.0)
+    except (TypeError, ValueError):
+        benchmark_pass_rate = 0.0
+    if benchmark and (benchmark.get("regressions") or benchmark_pass_rate < 1.0):
+        return {"ok": False,
+                "reason": "benchmark regressions present; a latency-only flow change is unsafe",
+                "flow_name": flow_name, "evidence": evidence,
+                "decision_factors": {"benchmark_ok": False,
+                                     "benchmark_pass_rate": benchmark_pass_rate}}
+    usage = evidence.get("usage_backlog") or []
+    latency_demand = any(str(row.get("kind") or "") in {"latency_complaint", "slow_job"}
+                         for row in usage if isinstance(row, dict))
+    knowledge = evidence.get("knowledge_refs") or []
     proposal = propose_flow_from_evidence(repo_root, flow_name, evidence=evidence,
                                           node_id=node_id, rationale=rationale)
-    proposal["evidence"]["benchmark"] = evidence.get("benchmark") or {}
-    proposal["evidence"]["usage_backlog"] = evidence.get("usage_backlog") or []
-    proposal["evidence"]["knowledge_refs"] = evidence.get("knowledge_refs") or []
+    proposal["evidence"]["benchmark"] = benchmark
+    proposal["evidence"]["usage_backlog"] = usage
+    proposal["evidence"]["knowledge_refs"] = knowledge
+    proposal["decision_factors"] = {
+        "benchmark_ok": True,
+        "latency_demand_from_usage": latency_demand,
+        "knowledge_refs": [row.get("id") for row in knowledge][:5],
+        "basis": ("run-log node latency" if not latency_demand
+                  else "run-log node latency + usage latency signals"),
+    }
+    if latency_demand:
+        proposal["hypothesis"] = (str(proposal.get("hypothesis") or "")
+                                  + "（usage backlog 含 latency/slow_job 信号，支持该延迟优化）")
     return proposal
 
 

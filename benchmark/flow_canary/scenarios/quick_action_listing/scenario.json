@@ -1,0 +1,31 @@
+{
+  "id": "quick_action_listing",
+  "description": "bounded local listing through quick_action",
+  "prompt_file": "prompt.txt",
+  "workspace": "workspace",
+  "flow": "quick_action",
+  "timeout_seconds": 300,
+  "expect": {
+    "status": "done",
+    "files": [
+      "submission.json"
+    ],
+    "files_content": {
+      "submission.json": [
+        "alpha.txt",
+        "beta.txt",
+        "cfg.json",
+        "delta.log",
+        "epsilon.md",
+        "total_count"
+      ]
+    },
+    "forbidden_files": [
+      "report.md"
+    ],
+    "message_contains": [
+      "alpha.txt",
+      "7"
+    ]
+  }
+}

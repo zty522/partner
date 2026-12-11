@@ -372,3 +372,37 @@ def test_flow_canary_promotion_gate_fails_closed():
     assert summary["scenario_ids"] == ["a", "b"] and summary["ok"] is True
     # non-promoted requests are untouched
     assert flow_canary_gate("rejected", None) == ("rejected", "", {})
+
+
+def test_flow_isolate_canary_execute_attaches_report(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from partner.events.improvement import self_evolution
+    from partner.events.improvement.self_evolution import candidate_isolate
+
+    document = _base_document(version="1.2.7")
+    candidate = _flow_candidate_payload(document, candidate_id="cand_flow_canary_auto")
+    ctx = SimpleNamespace(workspace=str(tmp_path), job_id="job_flow_auto", request="r")
+    params = {"intent_contract": {"allowed_instances": ["01"],
+                                  "flow_canary_execute": True,
+                                  "evidence_refs": ["job_failed: boom"]},
+              "flow_outputs": {"observe": {"issue": {"issue_id": "issue_flow"}},
+                               "candidate": {"semantic_output": dict(candidate)}}}
+    monkeypatch.setattr(
+        "partner.evolution.flow_canary.evaluate_flow_candidate",
+        lambda *a, **k: {"ok": True, "decision": "promoted", "baseline_seconds": 10,
+                         "candidate_seconds": 9, "scenario_ids": ["a"]})
+    value = candidate_isolate(ctx, params)
+    assert value.get("flow_canary_error") is None, value.get("flow_canary_error")
+    assert value["flow_canary"]["decision"] == "promoted"
+
+
+def test_canary_scenarios_cover_quick_action_and_flow_assertions():
+    from partner.evolution.flow_canary import list_scenarios, load_scenario
+
+    ids = list_scenarios()
+    assert "quick_action_listing" in ids and "research_brief_papers" in ids
+    quick = load_scenario("quick_action_listing")
+    assert quick["flow"] == "quick_action"
+    assert quick["expect"]["files"] == ["submission.json"]
+    assert "alpha.txt" in quick["expect"]["message_contains"]

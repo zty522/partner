@@ -1,5 +1,29 @@
 # Changelog
 
+## [1.3.10] - 2026-12-11 (Canary expansion + evidence-driven proposals + lab auto-canary)
+
+### Added
+
+- canary coverage expanded beyond research_brief: `quick_action_listing` scenario
+  (bounded local listing) with workspace fixtures and flow-routing assertion
+  (`expected flow` must match the job's flow type).
+- canary runs assert the scenario's expected flow, so a candidate cannot "pass"
+  by silently routing to a different flow.
+- flow proposals now use evidence as a gate/decision input:
+  * benchmark regressions (or pass_rate < 1) veto a latency-only proposal;
+  * usage backlog latency/slow-job signals are recorded and reinforce the
+    hypothesis;
+  * knowledge/Active Learning refs are attached to the proposal.
+- lab canary automation: `candidate_isolate` can execute the behavioural canary
+  when `intent_contract.flow_canary_execute` is set (lab `run_flow_canary`);
+  `promotion_decide` reads `isolate.flow_canary`, so promotion no longer needs an
+  operator-supplied report.
+- quick_action closed-loop probe: candidate quick_action v1.1.0 (remove inspect)
+  was evaluated; canary passed both runs but candidate was slower
+  (baseline 25.12s vs candidate 35.18s), so decision=inconclusive and nothing was
+  applied.  This is the expanded-loop evidence: a non-research_brief flow gets a
+  real behavioural decision and no unsafe apply.
+
 ## [1.3.9] - 2026-12-11 (Flow promotion canary gate + richer proposal evidence)
 
 ### Added
