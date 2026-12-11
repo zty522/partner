@@ -1,5 +1,25 @@
 # Changelog
 
+## [1.3.25] - 2026-12-11 (Governed user signals + change router)
+
+### Added
+
+- `partner/evolution/user_signals.py`: preference/need/capability_gap/outcome
+  feedback records with explicit consent scope, privacy level, user scope,
+  evidence refs and hash-chained audit; summaries are redacted; only consented
+  signals aggregate/route.  `aggregate_needs` requires min_count and a need_key.
+- `partner/evolution/change_router.py`: maps signals to the smallest correct
+  artifact (knowledge/docs/skill/prompt/flow/code_patch/feature/config/ui), with
+  layer, risk level, approval requirement, quality criteria and rollback;
+  heuristic first, optional model refinement, schema-checked; proposals are
+  hash-chained in `state/evolution/change_proposals.jsonl`.
+- CLI `tools/user_signal.py` and `tools/change_route.py`.
+- fixed a heuristic false positive: "docx" must not be classified as docs.
+- public doc `docs/rsi/evolution/user-signals-and-change-router.md`.
+
+Demo (two consented users, need_key=export_docx): route produced a `feature`
+proposal, high risk / approval required, rather than silently changing docs.
+
 ## [1.3.24] - 2026-12-11 (Statistical canary gate + docs candidates + old-git isolation fallback)
 
 ### Added
