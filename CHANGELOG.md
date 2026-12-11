@@ -1,5 +1,33 @@
 # Changelog
 
+## [1.3.18] - 2026-12-11 (Multi-candidate canary search, quality-first ranking)
+
+### Added
+
+- `partner/evolution/flow_search.py`: evaluate N flow candidates sequentially
+  with one shared baseline (baseline retried on model-variance failures), rank
+  quality-first (promoted decision → quality score → speedup → runtime), select
+  the best eligible candidate or reject all; writes
+  `state/evolution/search/<id>/search.json`.
+- `tools/flow_search_once.py`: model-design N candidates → multi-candidate canary
+  search → optional apply of the selected promoted candidate; records
+  `flow/candidates_searched` (and applied/rolled_back) in the evolution ledger.
+- `evaluate_flow_candidate` accepts `baseline_receipt` to reuse a baseline across
+  candidates; failed baselines are retried (up to two extra runs) to avoid
+  classifying candidates inconclusive on a single model-variance failure.
+- canary-only `PARTNER_CANARY_DISABLE_FLOW_SWITCH` keeps the scenario flow stable
+  during A/B/search runs, so semantic entry routing cannot move a canary run to a
+  different flow.
+- tests: ranking/selected candidate, all-fail rejection, quality-regression not
+  selected.
+
+Real search (one scenario, two model-designed candidates):
+- candidate 0 (set execute continue_on_failure=false): fast but quality score
+  0.667 < baseline 1.0 → rejected, not eligible;
+- candidate 1 (add post-execute state gate): quality 1.0 but slower than baseline
+  (79.7s vs ~68s) → inconclusive, not applied;
+- no candidate applied; search evidence in `state/evolution/search/search_50e5...`.
+
 ## [1.3.17] - 2026-12-11 (Model-generated multi-node flow candidates)
 
 ### Added

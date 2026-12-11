@@ -61,6 +61,7 @@ EVENT_TYPES = {
     "evidence/experimental_synthesis_registered",
     "flow/candidate_validated",
     "flow/ab_evaluated",
+    "flow/candidates_searched",
     "flow/candidate_staged",
     "flow/applied",
     "flow/rolled_back",
