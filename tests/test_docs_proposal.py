@@ -69,3 +69,17 @@ def test_public_docs_need_approval_and_local_docs_auto_apply(tmp_path):
     applied = apply_docs_patch(tmp_path, local_root, local)
     assert applied["applied"] is True
     assert "新内容" in (local_root / "docs-local/notes.md").read_text(encoding="utf-8")
+
+
+def test_empty_model_body_is_rejected_not_applied(tmp_path):
+    from partner.evolution.docs_proposal import propose_docs_patch
+
+    def empty_model(workspace, prompt):
+        return "thinking without json"
+
+    receipt = propose_docs_patch(tmp_path, ROOT, signal=_signal(), proposal=_proposal(),
+                                 target="docs/rsi/evolution/flow-canary.md",
+                                 model_call=empty_model, validate=False)
+    assert receipt["ok"] is False
+    assert "no usable docs body" in receipt["reason"]
+    assert receipt["applied"] is False

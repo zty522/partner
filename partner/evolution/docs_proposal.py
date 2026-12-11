@@ -25,7 +25,7 @@ MAX_BODY_CHARS = 4000
 def _default_model(workspace: str | Path, prompt: str) -> str:
     from partner.kernel.ports import direct_api
 
-    return str(direct_api().chat(prompt, max_tokens=1200, temperature=0.2,
+    return str(direct_api().chat(prompt, max_tokens=3000, temperature=0.0,
                                  purpose="docs_proposal", workspace=str(workspace)) or "")
 
 
@@ -63,8 +63,6 @@ def parse_body(raw: str) -> Dict[str, str]:
     title = str(data.get("title") or "补充说明").strip()[:120]
     body = str(data.get("body") or "").strip()[:MAX_BODY_CHARS]
     body = re.sub(r"^#{1,6}\s+[^\n]*\n+", "", body, count=1).strip()
-    if not body:
-        body = "（本轮没有生成可用的文档正文。）"
     return {"title": title, "body": body}
 
 
@@ -94,9 +92,31 @@ def propose_docs_patch(workspace: str | Path, repo_root: str | Path, *,
     raw = ""
     try:
         raw = caller(workspace, build_prompt(signal, proposal, target, existing))
-    except Exception as exc:  # noqa: BLE001 - fallback to a deterministic section
+    except Exception:  # noqa: BLE001 - retried below; no template fallback
         raw = ""
     section = parse_body(raw)
+    if not section.get("body"):
+        # One strict retry; a docs candidate with no usable body must never be
+        # applied just because the model emitted an empty/JSON-less answer.
+        strict = build_prompt(signal, proposal, target, existing) + \
+            "\n\n注意：上一次没有可用正文。只输出 JSON，body 必须是具体、可发布的 markdown 内容。"
+        try:
+            raw = caller(workspace, strict)
+        except Exception:  # noqa: BLE001
+            raw = ""
+        section = parse_body(raw)
+    if not section.get("body"):
+        receipt = {"docs_id": f"docs_{uuid.uuid4().hex[:12]}",
+                   "at": time.strftime("%Y-%m-%dT%H:%M:%S"),
+                   "signal_id": signal.get("id"), "proposal_id": proposal.get("proposal_id"),
+                   "target": target, "ok": False,
+                   "reason": "model produced no usable docs body",
+                   "raw_preview": str(raw)[:1200], "source": "model", "applied": False}
+        out = Path(workspace).expanduser() / DOCS_STATE_REL
+        out.mkdir(parents=True, exist_ok=True)
+        (out / f"{receipt['docs_id']}.json").write_text(
+            json.dumps(receipt, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        return receipt
     section_markdown = f"## {section['title']}\n\n{section['body'].strip()}"
     new = old.rstrip() + "\n\n" + section_markdown + "\n"
     unified = build_unified_diff(target, old, new)

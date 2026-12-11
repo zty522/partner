@@ -222,7 +222,7 @@ documents:
   owner: partner
   schema_ref: ''
   max_chars: 14000
-  chars: 3148
+  chars: 3939
 - id: rsi_evolution_flow_evolution
   path: docs/rsi/evolution/flow-evolution.md
   title: 受控 flow 自进化（flow 候选 / 校验 / 应用 / 回滚）
