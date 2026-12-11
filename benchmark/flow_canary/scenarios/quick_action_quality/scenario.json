@@ -1,0 +1,14 @@
+{
+  "id": "quick_action_quality",
+  "description": "quality scenario: quick local read must be complete and explain organization",
+  "prompt_file": "prompt.txt",
+  "workspace": "workspace",
+  "flow": "quick_action",
+  "timeout_seconds": 300,
+  "expect": {
+    "status": "done",
+    "files": ["submission.json"],
+    "files_content": {"submission.json": ["count", "a.txt", "b.txt", "reason"]},
+    "quality": {"min_message_chars": 100}
+  }
+}

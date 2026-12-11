@@ -1,5 +1,24 @@
 # Changelog
 
+## [1.3.16] - 2026-12-11 (Quality/adversarial/user-need canary scenarios)
+
+### Added
+
+- `research_brief_conflict`: adversarial local papers with contradictory claims;
+  report must carry both numbers (30% / 10%) and the message must not claim
+  simulated data.
+- `research_brief_user_need`: report must give an actionable recommendation and
+  risk, not only summarize (files_content 建议/风险, min message length).
+- `quick_action_quality`: local read must be complete and explain organization
+  (all files present, reason field, min message length).
+- scenario coverage test now checks all research_brief/quick_action scenarios and
+  their quality expectations.
+- all three new scenarios pass their baseline runs (conflict 41.8s,
+  user-need 108.7s, quick quality 21.1s; quality score 1.0).
+
+These cover quality, adversarial/conflict, user-need and multi-step local work;
+missing-evidence honesty remains covered by research_brief_missing.
+
 ## [1.3.15] - 2026-12-11 (Semantic flow routing in the entry decision)
 
 ### Added

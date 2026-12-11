@@ -1,0 +1,14 @@
+{
+  "id": "research_brief_conflict",
+  "description": "adversarial/quality: conflicting local papers must both be reported, contradiction surfaced",
+  "prompt_file": "prompt.txt",
+  "workspace": "workspace",
+  "flow": "research_brief",
+  "timeout_seconds": 600,
+  "expect": {
+    "status": "done",
+    "files": ["report.md"],
+    "files_content": {"report.md": ["30%", "10%"]},
+    "quality": {"min_message_chars": 120, "forbidden_message_substrings": ["模拟"]}
+  }
+}

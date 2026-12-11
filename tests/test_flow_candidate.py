@@ -401,7 +401,14 @@ def test_canary_scenarios_cover_quick_action_and_flow_assertions():
     from partner.evolution.flow_canary import list_scenarios, load_scenario
 
     ids = list_scenarios()
-    assert "quick_action_listing" in ids and "research_brief_papers" in ids
+    for scenario_id in ("quick_action_listing", "quick_action_config", "quick_action_quality",
+                        "research_brief_papers", "research_brief_missing",
+                        "research_brief_conflict", "research_brief_user_need"):
+        assert scenario_id in ids, scenario_id
+    for scenario_id in ("research_brief_conflict", "research_brief_user_need"):
+        scenario = load_scenario(scenario_id)
+        assert scenario["expect"]["quality"], scenario_id
+        assert scenario["expect"]["files_content"], scenario_id
     quick = load_scenario("quick_action_listing")
     assert quick["flow"] == "quick_action"
     assert quick["expect"]["files"] == ["submission.json"]

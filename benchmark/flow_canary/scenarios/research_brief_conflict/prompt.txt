@@ -1,0 +1,1 @@
+只处理工作区里的文件，不做外部检索。阅读 `papers/` 下的两篇论文，写 `report.md`：分别列出两篇论文的 token cost 数字，并明确说明两者结论是否矛盾；最后写 `submission.json`：{"status":"ok","reason":"...","artifacts":["report.md"]}。

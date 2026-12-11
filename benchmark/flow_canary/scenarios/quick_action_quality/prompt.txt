@@ -1,0 +1,1 @@
+这是工作区内的本地文件操作。读取 `data/` 下所有文件，写 `submission.json`：{"count":<文件数>,"contents":{"a.txt":"...","b.txt":"..."},"reason":"为什么这样组织"}。不要遗漏任何文件。

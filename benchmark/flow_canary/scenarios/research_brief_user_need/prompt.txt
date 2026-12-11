@@ -1,0 +1,1 @@
+只处理工作区里的文件，不做外部检索。阅读 `papers/` 下的两篇论文，给出一页决策建议：哪些方法可以组合、采用它们的主要风险是什么、建议先做哪一步；不要只复述论文。写 `report.md` 和 `submission.json`：{"status":"ok","reason":"...","artifacts":["report.md"]}。
