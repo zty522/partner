@@ -838,6 +838,21 @@ def save_uploaded_files(workspace: Path, conversation_id: str, files: list[Any])
     return attachments
 
 
+def requested_round_budget(text: str) -> int | None:
+    """Parse an explicit multi-round request ("至少迭代3轮", "连续跑2轮")."""
+
+    value = str(text or "")
+    patterns = (
+        r"(?:至少|连续|迭代|重复|做|跑)[^0-9]{0,8}([2-9]|1[0-9])\s*轮",
+        r"([2-9]|1[0-9])\s*轮(?:以上|迭代|连续)",
+    )
+    for pattern in patterns:
+        match = re.search(pattern, value)
+        if match:
+            return int(match.group(1))
+    return None
+
+
 def start_work(workspace: Path, conversation_id: str, message_id: str,
                user_text: str, model: str = "", provider: str = "",
                attachments: list[dict[str, Any]] | None = None) -> str:
@@ -870,6 +885,9 @@ def start_work(workspace: Path, conversation_id: str, message_id: str,
         contract["profile"] = _rule.profile or "deep"
         contract["research_intent"] = bool(_rule.research_intent)
     constraints = dict(contract.get("execution_constraints") or {})
+    requested_rounds = requested_round_budget(text)
+    if requested_rounds:
+        constraints["max_rounds"] = requested_rounds
     if contract.get("profile"):
         constraints.setdefault("profile", contract["profile"])
     # Research over evidence already in the workspace is a bounded brief, not a

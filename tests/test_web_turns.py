@@ -396,3 +396,11 @@ def test_save_uploaded_files_persists_and_limits(tmp_path):
     saved = __import__("pathlib").Path(attachments[0]["path"])
     assert saved.is_file() and saved.read_bytes() == b"hello"
     assert "notes.txt" in attachments[0]["name"]
+
+
+def test_requested_round_budget_is_parsed():
+    from partner.web.turn import requested_round_budget
+
+    assert requested_round_budget("至少迭代3轮，每轮都要继续") == 3
+    assert requested_round_budget("请连续跑2轮") == 2
+    assert requested_round_budget("普通调研") is None

@@ -51,6 +51,11 @@ round_plan 读 notes 时按 **证据 provenance** 过滤：
 这是按 root chain 的通用隔离，不按任务主题/关键词硬编码；白名单来自
 `state/application/jobs` 同 root_event_id 的 Job id。
 
+## 用户显式轮次预算
+
+用户原文出现“至少/连续/迭代 N 轮”时，`start_work` 会把 `execution_constraints.max_rounds`
+设为 N（2-10 范围），让 round_plan 从第一轮起走多 flow 规划；否则使用项目默认轮数。
+
 ## 已知限制
 
 - `round_plan.flows` 目前是**建议性计划**：worker 每轮只启动一个 `project_iteration` 续跑 Job，
