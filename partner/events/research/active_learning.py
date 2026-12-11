@@ -1279,6 +1279,13 @@ def source_retrieve(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
     adapter = getattr(ctx, "adapter", None)
     if adapter is None:
         return {"ok": False, "status": "failed", "error": "search port unavailable"}
+    from partner.routing.classifier import intent_contract_of as _contract_of
+    _early_contract = _contract_of(params)
+    if isinstance(_early_contract, dict) and _early_contract.get("candidate_selector_for"):
+        return {"ok": True, "status": "completed",
+                "semantic_output": {"sources": [], "skipped": True,
+                                    "reason": "candidate selector compares candidate evidence; no new retrieval"},
+                "summary": "候选选择轮不重复外部检索，直接比较候选回执"}
     # (2026-10-20) v3.4.0 flow 已把 source_retrieve 串行挂在 execute 之前。
     # 非调研任务（无检索意图、无用户点名来源、无预置 queries）应快速短路，
     # 返回空结果而不是空跑一轮 LLM 查询提炼——否则每个 project_iteration

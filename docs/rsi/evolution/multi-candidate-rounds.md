@@ -29,6 +29,15 @@ max_chars: 9000
 因此候选组查询必须覆盖同一 root 的全部 flow。`related_jobs(..., flow_type=None)`
 表示不按 flow 过滤；否则 selector 永远找不到候选，真实测试中曾因此没有创建 selector。
 
+## 候选证据抽取
+
+候选 flow 可能是 active_learning（没有 execute/verify 节点）。selector 输入必须从
+send/report/synthesize/handoff/execute 中抽取 message/summary/evidence_refs/files，
+否则只会看到 verify={}、误判“候选无证据”。真实测试中曾因此把三个有实质发现的候选全部拒绝。
+
+selector 是候选比较轮，不重复外部检索；source_retrieve 对
+`intent_contract.candidate_selector_for` 直接跳过并返回说明。
+
 ## 约束
 
 - 候选 flow 来自当前 `round_plan` 与 flow registry，不在代码里硬编码任务主题或 flow 白名单；

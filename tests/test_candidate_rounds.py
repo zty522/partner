@@ -22,8 +22,10 @@ def test_candidate_and_selector_requests_are_generic():
     assert "候选 1/2" in request and "查文献" in request and "不得把候选结果说成已定稿" in request
     selector = selector_request("研究超声", 2, [
         {"job_id": "job_a", "flow_type": "active_learning", "status": "completed",
-         "summary": "候选A", "verify": {"business_delta": True}}])
+         "summary": "候选A", "message": "候选A的发现", "files": ["/tmp/a.md"],
+         "verify": {"business_delta": True}}])
     assert "候选选择" in selector and "job_a" in selector and "明确拒绝" in selector
+    assert "候选A的发现" in selector and "/tmp/a.md" in selector
 
 
 def _parent_job():

@@ -450,18 +450,36 @@ class IterationMixin:
         for row in candidates:
             verify = {}
             summary = ""
+            message = ""
+            files = []
             flow_id = str(row.get("flow_id") or "")
             if flow_id:
                 try:
                     child = self.store.load(flow_id)
-                    verify = dict(((child.node_outputs or {}).get("verify") or {}).get("semantic_output") or {})
-                    summary = str(((child.node_outputs or {}).get("execute") or {}).get("summary") or "")
+                    outputs = child.node_outputs or {}
+                    verify = dict((outputs.get("verify") or {}).get("semantic_output") or {})
+                    # Candidate flows differ (active_learning has no execute/verify);
+                    # collect the real report message and evidence from any node.
+                    for node_id in ("send", "report", "synthesize", "handoff", "execute"):
+                        node = outputs.get(node_id) or {}
+                        sem = node.get("semantic_output") if isinstance(node.get("semantic_output"), dict) else {}
+                        candidate_message = str(node.get("message") or sem.get("message") or "")
+                        if candidate_message and not message:
+                            message = candidate_message
+                        candidate_summary = str(node.get("summary") or sem.get("summary") or "")
+                        if candidate_summary and not summary:
+                            summary = candidate_summary
+                        for value in (node.get("evidence_refs") or node.get("files")
+                                      or sem.get("evidence_refs") or sem.get("files") or []):
+                            if str(value) not in files:
+                                files.append(str(value))
                 except Exception:  # noqa: BLE001 - selector can use job-level status only
                     pass
             summaries.append({"job_id": str(row.get("job_id") or ""),
                               "flow_type": str(row.get("flow_type") or ""),
                               "status": str(row.get("status") or ""),
-                              "summary": summary, "verify": verify})
+                              "summary": summary, "message": message[:2000],
+                              "files": files[:8], "verify": verify})
         original = str(contract.get("original_request") or job.request)
         round_number = int(contract.get("round") or 0)
         selector_id = "job_sel_" + hashlib.sha256(group.encode("utf-8")).hexdigest()[:16]

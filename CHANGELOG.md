@@ -1,5 +1,15 @@
 # Changelog
 
+## [1.3.52] - 2026-12-11 (Candidate evidence extraction for selector)
+
+- candidate selector now extracts message/summary/evidence_refs/files from
+  send/report/synthesize/handoff/execute for any candidate flow (active_learning
+  has no execute/verify), instead of only verify/execute; real test showed the
+  selector wrongly rejecting substantive candidates as evidence-free.
+- candidate selector rounds skip external source_retrieve (they compare existing
+  candidate receipts), avoiding a second off-topic retrieval in the comparator.
+- tests/docs updated.
+
 ## [1.3.51] - 2026-12-11 (Candidate selector finds cross-flow candidates)
 
 - real candidate-round acceptance test exposed that candidate selector lookup used
