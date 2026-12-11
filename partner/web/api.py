@@ -296,14 +296,17 @@ def register_api_routes(app: Any) -> None:
         _resolve_caller_subject()
         try:
             limit = max(1, min(int(request.args.get("limit", 50)), 200))
+            offset = max(0, int(request.args.get("offset", 0)))
         except (TypeError, ValueError):
-            limit = 50
+            limit, offset = 50, 0
         from partner.web import chat as chat_store
         try:
-            rows = chat_store.list_conversations(_workspace_root(), limit=limit)
+            page = chat_store.conversation_page(_workspace_root(), limit=limit,
+                                                offset=offset)
         except OSError as exc:
-            return jsonify({"conversations": [], "error": str(exc)}), 503
-        return jsonify({"conversations": rows})
+            return jsonify({"conversations": [], "total": 0, "has_more": False,
+                            "error": str(exc)}), 503
+        return jsonify(page)
 
     @app.post("/api/cancel/<job_id>")
     def cancel(job_id: str) -> Any:
