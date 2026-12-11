@@ -351,6 +351,23 @@ documents:
   schema_ref: ''
   max_chars: 9000
   chars: 1194
+- id: rsi_evolution_user_driven_report
+  path: docs/rsi/evolution/user-driven-evolution-report.md
+  title: 用户需求驱动的 docs/能力进化：验收报告
+  tier: L2
+  authority: canonical
+  tags:
+  - rsi
+  - evolution
+  - user-signals
+  - docs
+  - feature
+  - report
+  updated_at: '2026-12-11'
+  owner: partner
+  schema_ref: ''
+  max_chars: 16000
+  chars: 2997
 - id: rsi_evolution_user_signals_change_router
   path: docs/rsi/evolution/user-signals-and-change-router.md
   title: 用户信号与变更路由器
