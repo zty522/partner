@@ -1,0 +1,62 @@
+"""Bubble projection fixes: legacy delivery fallback, human summary priority, repair."""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+
+def test_delivery_text_falls_back_to_legacy_events(tmp_path, monkeypatch):
+    from partner.projections import bubble
+
+    monkeypatch.setattr(bubble, "all_events", lambda workspace, job_id: [])
+    monkeypatch.setattr(bubble, "legacy_events", lambda workspace, job_id: [{
+        "event_type": "delivery.send_text", "phase": "finished",
+        "flow_id": "flow_x", "output": {"message": "真实交付文本"}}])
+    assert bubble.delivery_text(tmp_path, "job_x") == "真实交付文本"
+
+
+def test_summary_from_artifacts_prefers_markdown_and_rejects_machine_json(tmp_path):
+    from partner.web import turn
+
+    raw = tmp_path / "raw.json"
+    raw.write_text(json.dumps({"sources": [], "claims": []}), encoding="utf-8")
+    md = tmp_path / "report.md"
+    md.write_text("# 人类可读结论\n\n这是结论。", encoding="utf-8")
+    tool = tmp_path / "执行结果.md"
+    tool.write_text('<tool_exec command="python3">...</tool_exec>', encoding="utf-8")
+    rows = [
+        {"kind": "result_summary", "path": str(raw)},
+        {"kind": "report_markdown", "path": str(tool)},
+        {"kind": "report_markdown", "path": str(md)},
+    ]
+    summary = turn._summary_from_artifacts(tmp_path, rows)
+    assert summary == "# 人类可读结论\n\n这是结论。"
+
+
+def test_get_conversation_repairs_raw_json_work_bubble_for_display(tmp_path, monkeypatch):
+    from partner.web import chat, turn
+
+    conversation_id = "conv_abcdef123456"
+    root = tmp_path / "conversations"
+    root.mkdir(parents=True)
+    conversation = {
+        "conversation_id": conversation_id, "title": "t",
+        "created_at": "2026-12-11T00:00:00", "updated_at": "2026-12-11T00:00:00",
+        "messages": [
+            {"message_id": "msg_u", "role": "user", "text": "任务", "status": "done",
+             "ts": "2026-12-11T00:00:00"},
+            {"message_id": "msg_a", "role": "assistant",
+             "text": "工作已完成（用时 1 分）\n\n{\"sources\": [], \"claims\": []}",
+             "status": "done", "ts": "2026-12-11T00:01:00",
+             "extra": {"kind": "work", "job_id": "job_x", "finalized": True}},
+        ],
+    }
+    (root / f"{conversation_id}.json").write_text(json.dumps(conversation), encoding="utf-8")
+    monkeypatch.setattr(turn, "work_result", lambda workspace, job_id: {
+        "job_id": job_id, "kind": "work", "status": "completed",
+        "summary": "这是修正后的真实回复。", "elapsed_seconds": 60.0,
+        "artifacts": [], "reply": ""})
+    projected = chat.get_conversation(tmp_path, conversation_id)
+    assistant = projected["messages"][1]
+    assert "这是修正后的真实回复" in assistant["text"]
+    assert assistant["extra"]["projection_repaired"] is True

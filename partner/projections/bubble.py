@@ -65,10 +65,8 @@ def all_events(workspace: str | Path, job_id: str) -> List[Dict[str, Any]]:
     return legacy_events(workspace, job_id)
 
 
-def delivery_text(workspace: str | Path, job_id: str) -> str:
-    """Last real delivery message recorded in the Job's log."""
-
-    for row in reversed(all_events(workspace, job_id)):
+def _delivery_from_rows(rows: List[Dict[str, Any]]) -> str:
+    for row in reversed(rows):
         event_type = str(row.get("event_type") or "").strip()
         if event_type != "delivery.send_text":
             continue
@@ -83,6 +81,20 @@ def delivery_text(workspace: str | Path, job_id: str) -> str:
         if message:
             return message
     return ""
+
+
+def delivery_text(workspace: str | Path, job_id: str) -> str:
+    """Last real delivery message recorded in the Job's log.
+
+    The session log is authoritative when complete, but older/partial migrations
+    can contain only lifecycle events; in that case read the legacy run log too,
+    otherwise the bubble falls back to a machine artifact summary.
+    """
+
+    text = _delivery_from_rows(all_events(workspace, job_id))
+    if text:
+        return text
+    return _delivery_from_rows(legacy_events(workspace, job_id))
 
 
 def _run_log_dir(workspace: str | Path, job_id: str) -> Path:

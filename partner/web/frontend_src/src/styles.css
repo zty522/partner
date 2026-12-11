@@ -2510,3 +2510,11 @@ a.artifact-row:hover {
 .attachment-remove:hover {
   color: var(--danger, #dc2626);
 }
+
+/* Work bubbles keep the same width whether the trace is open or collapsed. */
+.msg-row.assistant .msg-stack.work-stack {
+  flex: 1;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+}

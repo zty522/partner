@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.3.40] - 2026-12-11 (Work bubble text projection + order/width fixes)
+
+- bubble projection: `delivery_text` now falls back to the legacy run log when the
+  session log only contains lifecycle events, so real delivery prose wins over
+  machine artifact summaries; artifact summary prefers `report_markdown` and
+  rejects raw JSON / `<tool_exec>` machine dumps.
+- display-time repair: finalized work bubbles whose stored text is machine JSON
+  are projected from the reliable delivery text on read (`extra.projection_repaired`),
+  without rewriting append-only history.
+- work bubble order is now trace chain -> reply -> artifacts; work bubbles get a
+  full-width stack so collapsing the trace does not narrow the bubble.
+- frontend rebuilt, Vitest 7 passed; new backend tests cover legacy delivery
+  fallback, markdown priority and display repair.
+
 ## [1.3.39] - 2026-12-11 (Fix runtime status NameError + auto-lab empty candidate)
 
 - `runtime/status_context.py`: added the missing `ResourceCatalog` import.  Prior
