@@ -327,3 +327,24 @@ def test_executor_env_can_disable_workers(tmp_path, monkeypatch):
     assert executor.running
     executor.stop()
     assert not executor.running
+
+
+def test_runtime_flags_and_feedback_endpoints(web):
+    from partner.evolution.rollout import set_flag
+    from partner.evolution.user_signals import list_signals
+
+    set_flag(web.workspace, "new_docx", enabled=True, rollout_percent=100)
+    flags = web.client.get("/api/runtime/flags")
+    assert flags.status_code == 200
+    body = flags.get_json()
+    assert body["ok"] is True
+    assert body["flags"]["new_docx"]["enabled_for_cohort"] is True
+
+    response = web.client.post("/api/feedback", json={
+        "message": "想要 docx 导出", "kind": "capability_gap",
+        "consent": "improve", "privacy": "private"})
+    assert response.status_code == 200
+    assert response.get_json()["signal_id"].startswith("sig_")
+    rows = list_signals(web.workspace)
+    assert rows[-1]["source"] == "web_feedback"
+    assert rows[-1]["consent_improve"] is True

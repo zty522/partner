@@ -86,5 +86,25 @@ def _start_lab(workspace: str, **kwargs: Any) -> Dict[str, Any]:
     return start_lab(workspace, **kwargs)
 
 
-__all__ = ["AUTO_LAB_REL", "COOLDOWN_HOURS", "MAX_PER_DAY", "should_trigger",
-           "trigger_auto_lab"]
+def maybe_trigger_runtime_auto_lab(workspace: str | Path, *, job_id: str,
+                                   status: str, project_id: str = "",
+                                   flow_type: str = "", starter=None,
+                                   now: Optional[float] = None) -> Dict[str, Any]:
+    """Runtime hook: opt-in via PARTNER_AUTO_LAB_RUNTIME=1; never recurses into labs."""
+
+    import os
+
+    if str(status) != "failed":
+        return {"ok": False, "reason": "job did not fail"}
+    if str(project_id) == "agent_self_evolution" or str(flow_type) == "self_evolution":
+        return {"ok": False, "reason": "self-evolution job excluded"}
+    if str(os.environ.get("PARTNER_AUTO_LAB_RUNTIME") or "").strip().lower() not in {
+            "1", "true", "yes"}:
+        return {"ok": False, "reason": "runtime auto-lab disabled"}
+    return trigger_auto_lab(workspace, evidence=[f"{job_id}: failed"],
+                            reason="auto lab from runtime job failure",
+                            starter=starter, now=now)
+
+
+__all__ = ["AUTO_LAB_REL", "COOLDOWN_HOURS", "MAX_PER_DAY",
+           "maybe_trigger_runtime_auto_lab", "should_trigger", "trigger_auto_lab"]
