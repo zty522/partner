@@ -68,7 +68,8 @@ def trigger_auto_lab(workspace: str | Path, *, evidence: Iterable[str],
         result = starter(str(workspace), reason=reason, evidence=refs,
                          flow_definition=flow_definition,
                          run_flow_canary=bool(run_flow_canary),
-                         apply_production=False)
+                         apply_production=False,
+                         require_actionable_candidate=True)
     except Exception as exc:  # noqa: BLE001 - auto-lab must not break the caller
         return {"ok": False, "reason": f"{type(exc).__name__}: {exc}"}
     if result.get("started"):
