@@ -6,6 +6,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from partner.kernel.jobs import JobRecord
+from partner.routing import classify_request
 from partner.runtime.entry_decision import (
     DECISION_PROMPT,
     build_prompt,
@@ -151,3 +152,74 @@ def test_non_turn_job_is_untouched():
     assert result is False
     assert saved == [] and traces == []
     assert job.status == "queued"
+
+
+def test_parse_flow_recommendation():
+    parsed = parse_decision(json.dumps({
+        "mode": "project_iteration", "profile": "deep",
+        "flow": "research_brief", "plan": ["读 papers/", "写报告"]}, ensure_ascii=False))
+    assert parsed["flow"] == "research_brief"
+    assert parse_decision(json.dumps({"mode": "project_iteration",
+                                      "flow": "not_a_flow"}))["flow"] == ""
+
+
+def test_normalize_entry_flow_guards_quality_and_evidence(tmp_path):
+    from partner.runtime.entry_decision import normalize_entry_flow
+
+    rule = classify_request("调研 2026 RSI 论文")
+    decision = {"mode": "project_iteration"}
+    assert normalize_entry_flow("quick_action", decision, rule, "调研 2026 RSI 论文",
+                                tmp_path) == "project_iteration"
+    assert normalize_entry_flow("research_brief", decision, rule, "调研 2026 RSI 论文",
+                                tmp_path) == "project_iteration"
+    (tmp_path / "papers").mkdir()
+    (tmp_path / "papers" / "p1.md").write_text("# Paper A", encoding="utf-8")
+    local_rule = classify_request("阅读 papers/ 下的论文并比较")
+    assert normalize_entry_flow("research_brief", decision, local_rule,
+                                "阅读 papers/ 下的论文并比较", tmp_path) == "research_brief"
+    quick_rule = classify_request("读取 data/ 目录并写 submission.json")
+    assert normalize_entry_flow("quick_action", decision, quick_rule,
+                                "读取 data/ 目录并写 submission.json", tmp_path) == "quick_action"
+    assert normalize_entry_flow("bogus", decision, quick_rule, "读取 data/", tmp_path) == ""
+
+
+def test_decide_turn_attaches_flow(tmp_path):
+    (tmp_path / "papers").mkdir()
+    (tmp_path / "papers" / "p1.md").write_text("# Paper A", encoding="utf-8")
+
+    def fake_chat(workspace, provider, prompt):
+        return json.dumps({"mode": "project_iteration", "profile": "deep",
+                           "flow": "research_brief", "plan": ["读 papers/", "写结论"]},
+                          ensure_ascii=False)
+
+    decision = decide_turn(workspace=tmp_path, text="阅读 papers/ 下的论文并比较",
+                           chat=fake_chat)
+    assert decision["mode"] == "project_iteration"
+    assert decision["flow"] == "research_brief"
+
+
+def test_worker_switches_precreated_flow(tmp_path):
+    from partner.event_fabric import EventFlowController, EventFlowStore, build_catalog
+    from partner.event_flows.registry import build_flow_registry
+    from partner.runtime.event_worker import EventWorker
+
+    store = EventFlowStore(tmp_path)
+    flows = build_flow_registry(str(tmp_path))
+    catalog = build_catalog(workspace=str(tmp_path))
+    old = EventFlowController(store).start(
+        flows.get("project_iteration"), catalog_version=catalog.version,
+        builtin_catalog_version=catalog.builtin_version, task_id="job_flow_switch",
+        project_id="p", instance_id="01")
+    old.root_event_id = "evt_switch"
+    store.save(old)
+    job = _job(flow_id=old.flow_id, flow_type="project_iteration")
+    worker = SimpleNamespace(root=Path(tmp_path), store=store, flows=flows,
+                             instance_id="01")
+    changed = EventWorker._apply_entry_flow_switch(worker, job, {"flow": "research_brief"})
+    assert changed is True
+    assert job.flow_type == "research_brief"
+    assert job.flow_id != old.flow_id
+    new_state = store.load(job.flow_id)
+    assert new_state.flow_type == "research_brief"
+    assert new_state.root_event_id == "evt_switch"
+    assert store.load(old.flow_id).status == "cancelled"

@@ -16,7 +16,7 @@ max_chars: 16000
 
 - 单一版本源：`pyproject.toml`、`partner/__init__.py` 必须一致（`release_check` 强制）；
 - 语义版本：公开接口/协议变化升 minor；只有兼容修复升 patch；
-- 当前 `1.3.14`：canary 增加质量优先 rubric（完整性/证据/禁止模拟/质量回归拒绝）；这是新长目标的第一项。
+- 当前 `1.3.15`：入口决策模型在同一调用中给出语义 flow 建议，worker 在 flow 执行前安全切换；确定性规则只做先验/护栏；质量 rubric 见 1.3.14。
 
 ## CHANGELOG
 

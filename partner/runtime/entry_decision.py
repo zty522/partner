@@ -27,6 +27,7 @@ from partner.routing import (
     TurnDecision,
     build_plan,
     classify_request,
+    local_evidence_research,
 )
 
 logger = logging.getLogger("partner.runtime.entry_decision")
@@ -43,14 +44,39 @@ DECISION_PROMPT = """你是 Partner 研究助手的对话入口。读下面的�
 - "quick"：一次有界的本地操作（读文件、列目录、跑一条命令、改一个文件、看状态），1-2 步即可。
 - "deep"：需要外部检索、多步实验、写报告、改代码、跨多个文件的操作。
 
+flow 建议（只在 project_iteration 时有意义；按任务需要的能力/质量选择，不按速度）：
+- "quick_action"：有界本地操作，且不需要外部证据/多步实验/深度分析；必须本地就能完成。
+- "research_brief"：研究工作，证据已经在工作区（如 papers/、external/、用户点名的本地文件），需要读/综合/比较并交付。
+- "project_iteration"：外部检索、多步实验、写代码/改项目、需要完整验证/结算/进化链路的任务。
+不确定时选 "project_iteration"；research/质量要求高的任务不得选 quick_action。
+
 只输出 JSON，格式：
-{"mode": "direct_answer" 或 "project_iteration", "profile": "quick" 或 "deep", "reply": "direct_answer 时填回答", "plan": ["步骤1", "步骤2"]}
+{"mode": "direct_answer" 或 "project_iteration", "profile": "quick" 或 "deep", "flow": "quick_action 或 research_brief 或 project_iteration（project_iteration 时填）", "reply": "direct_answer 时填回答", "plan": ["步骤1", "步骤2"]}
 
 不要输出 JSON 以外的任何内容。"""
 
 MAX_RECENT_MESSAGES = 12
 MAX_MESSAGE_CHARS = 1200
-MAX_PROMPT_CHARS = 12000
+MAX_PROMPT_CHARS = 14000
+FLOW_CHOICES = ("quick_action", "research_brief", "project_iteration")
+
+
+def _workspace_overview(workspace: Any, limit: int = 30) -> str:
+    try:
+        from pathlib import Path as _Path
+
+        root = _Path(str(workspace)).expanduser()
+        if not root.is_dir():
+            return "（不可读）"
+        entries = []
+        for path in sorted(root.iterdir(), key=lambda item: item.name.lower())[:limit]:
+            if path.name.startswith(".") or path.name in {"state", "sessions", "conversations",
+                                                          "share", "partner_data", "config"}:
+                continue
+            entries.append(path.name + ("/" if path.is_dir() else ""))
+        return "、".join(entries) if entries else "（空）"
+    except Exception:  # noqa: BLE001 - prompt enrichment must never fail the turn
+        return "（不可读）"
 
 
 def _recent_block(messages: Iterable[Any]) -> str:
@@ -69,7 +95,8 @@ def _recent_block(messages: Iterable[Any]) -> str:
     return "\n".join(rows)
 
 
-def build_prompt(text: str, messages: Iterable[Any], rule: TurnDecision | None = None) -> str:
+def build_prompt(text: str, messages: Iterable[Any], rule: TurnDecision | None = None,
+                 *, workspace: Any = None) -> str:
     history = _recent_block(messages) or "（无）"
     body = str(text or "").strip()[:4000]
     hint = ""
@@ -77,7 +104,9 @@ def build_prompt(text: str, messages: Iterable[Any], rule: TurnDecision | None =
         profile = rule.profile or QUICK
         hint = (f"\n\n【规则初判（仅作参考）】mode={rule.mode} profile={profile}"
                 f" reason={rule.reason}")
-    prompt = f"{DECISION_PROMPT}\n\n【最近对话】\n{history}\n\n【用户最新消息】\n{body}{hint}"
+    overview = f"\n\n【工作区可见条目】\n{_workspace_overview(workspace)}" if workspace else ""
+    prompt = (f"{DECISION_PROMPT}\n\n【最近对话】\n{history}\n\n【用户最新消息】\n{body}"
+              f"{overview}{hint}")
     return prompt[:MAX_PROMPT_CHARS]
 
 
@@ -127,7 +156,10 @@ def parse_decision(raw: str) -> dict:
         reply = "抱歉，这一轮没有生成可用的回答，请重试或换个说法。"
     if profile not in (QUICK, DEEP):
         profile = QUICK if mode == DIRECT_ANSWER else ""
-    return {"mode": mode, "profile": profile, "reply": reply, "plan": plan}
+    flow = str(data.get("flow") or "").strip().lower()
+    if flow not in FLOW_CHOICES:
+        flow = ""
+    return {"mode": mode, "profile": profile, "reply": reply, "plan": plan, "flow": flow}
 
 
 def _default_chat(workspace: Any, provider: str, prompt: str) -> str:
@@ -144,18 +176,38 @@ def _default_chat(workspace: Any, provider: str, prompt: str) -> str:
     ) or "")
 
 
+def normalize_entry_flow(flow: str, decision: dict, rule: TurnDecision, text: str,
+                         workspace: Any) -> str:
+    """Guard a model-recommended flow; return "" when the default flow should stay."""
+
+    mode = str(decision.get("mode") or "")
+    if mode != PROJECT_ITERATION:
+        return ""
+    candidate = str(flow or "").strip().lower()
+    if candidate not in FLOW_CHOICES:
+        return ""
+    if candidate == "quick_action":
+        # research/quality-heavy work must never take the fast lane
+        if rule.research_intent or (rule.mode == PROJECT_ITERATION and rule.profile != QUICK):
+            return "project_iteration"
+    if candidate == "research_brief":
+        if not local_evidence_research(text, workspace):
+            return "project_iteration"
+    return candidate
+
+
 def decide_turn(*, workspace: Any, text: str, messages: Iterable[Any] = (),
                 provider: str = "", chat: Callable[[Any, str, str], str] | None = None) -> dict:
     """One model call: answer directly, or return the plan for a work flow."""
     rule = classify_request(text, recent_messages=messages)
-    prompt = build_prompt(text, messages, rule)
+    prompt = build_prompt(text, messages, rule, workspace=workspace)
     caller = chat or _default_chat
     try:
         raw = caller(workspace, str(provider or ""), prompt)
     except Exception as exc:  # noqa: BLE001 - a broken gateway must not lose the turn
         logger.warning("entry decision model call failed: %s", exc)
         return {"mode": DIRECT_ANSWER, "profile": QUICK, "research_intent": False,
-                "reply": "模型服务暂时不可用，请稍后再试一次。",
+                "flow": "", "reply": "模型服务暂时不可用，请稍后再试一次。",
                 "plan": [], "error": f"{type(exc).__name__}: {exc}"}
     decision = parse_decision(raw)
     # The deterministic rules win when they see a local action or an explicit
@@ -172,12 +224,15 @@ def decide_turn(*, workspace: Any, text: str, messages: Iterable[Any] = (),
     decision["profile"] = profile
     decision["research_intent"] = bool(rule.research_intent)
     decision["rule"] = rule.reason
+    decision["flow"] = normalize_entry_flow(str(decision.get("flow") or ""), decision,
+                                            rule, text, workspace)
     if decision["mode"] == PROJECT_ITERATION and not decision["plan"]:
         decision["plan"] = [str(text or "").strip()[:800] or "执行用户请求"]
     return decision
 
 
 __all__ = [
-    "DECISION_MODES", "DIRECT_ANSWER", "PROJECT_ITERATION", "DECISION_PROMPT",
-    "build_prompt", "parse_decision", "decide_turn",
+    "DECISION_MODES", "DIRECT_ANSWER", "FLOW_CHOICES", "PROJECT_ITERATION",
+    "DECISION_PROMPT", "build_prompt", "normalize_entry_flow", "parse_decision",
+    "decide_turn",
 ]
