@@ -1,5 +1,20 @@
 # Changelog
 
+## [1.3.36] - 2026-12-11 (Observer -> automatic docs candidate + approval queue)
+
+### Added
+
+- `observer_docs.py`: maps docs feedback to a known public docs target, auto
+  generates a docs candidate (model title/body -> diff -> isolated docs
+  build/check), and queues validated candidates in
+  `state/evolution/docs_review/queue.jsonl`.  Public docs are never auto-applied;
+  local observations are still auto-written.
+- `tools/docs_review.py list|approve|reject`: approval queue for public docs
+  candidates; approve applies+optionally commits, reject records the rejection;
+  approval transitions are hash-chained.
+- observer tick now accepts docs pipeline options; tests cover queueing,
+  approve/reject, and that public docs file is not modified automatically.
+
 ## [1.3.35] - 2026-12-11 (Auto-lab enabled by default in runtime start)
 
 - `partner_start.sh` now defaults `PARTNER_AUTO_LAB_RUNTIME=1` for web/executor

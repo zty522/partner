@@ -29,14 +29,14 @@ start_web() {
 }
 
 start_observer() {
-  if pgrep -f "partner.evolution.feedback_observer" >/dev/null 2>&1; then
+  if pgrep -f "run_feedback_observer.py|partner.evolution.feedback_observer" >/dev/null 2>&1; then
     echo "feedback observer already running"
     return 0
   fi
-  "${CLEAN_ENV[@]}" nohup "$PY" -m partner.evolution.feedback_observer \
+  "${CLEAN_ENV[@]}" nohup "$PY" scripts/runtime/run_feedback_observer.py \
       --workspace "$WS" --loop --interval 60 >> "$LOGS/feedback_observer.log" 2>&1 &
   sleep 1
-  if pgrep -f "partner.evolution.feedback_observer" >/dev/null 2>&1; then
+  if pgrep -f "run_feedback_observer.py|partner.evolution.feedback_observer" >/dev/null 2>&1; then
     echo "feedback observer started (log: $LOGS/feedback_observer.log)"
   else
     echo "feedback observer did not start; last log lines:" >&2
@@ -88,4 +88,4 @@ start_observer
 echo "== processes"
 pgrep -af "scripts/runtime/run_partner_web.py" || true
 pgrep -af "scripts/runtime/run_executor.py" || true
-pgrep -af "partner.evolution.feedback_observer" || true
+pgrep -af "run_feedback_observer.py|partner.evolution.feedback_observer" || true

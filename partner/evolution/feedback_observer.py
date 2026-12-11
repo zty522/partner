@@ -98,7 +98,9 @@ def _append_observation(workspace: str | Path, signal: Dict[str, Any],
 
 
 def tick(workspace: str | Path, *, now: Optional[float] = None,
-         consent: str = "improve", model_assist: bool = False) -> Dict[str, Any]:
+         consent: str = "improve", model_assist: bool = False,
+         docs_candidate: bool = True, docs_validate: bool = True,
+         docs_model=None) -> Dict[str, Any]:
     """Scan new conversation feedback; idempotent via cursor seen ids."""
 
     workspace = Path(workspace).expanduser().resolve()
@@ -107,6 +109,7 @@ def tick(workspace: str | Path, *, now: Optional[float] = None,
     processed = 0
     signals = 0
     proposals = 0
+    docs_queued = 0
     observations: List[str] = []
     for path in _conversations(workspace):
         try:
@@ -157,6 +160,19 @@ def tick(workspace: str | Path, *, now: Optional[float] = None,
                 proposals += 1
                 observation = _append_observation(workspace, signal, routed["proposal"], now=now)
                 observations.append(str(observation))
+                if docs_candidate and str(routed["proposal"].get("artifact_type")) == "docs":
+                    try:
+                        from partner.evolution.observer_docs import auto_docs_candidate
+
+                        repo_root = Path(__file__).resolve().parents[2]
+                        docs_result = auto_docs_candidate(
+                            workspace, repo_root, signal=signal,
+                            proposal=routed["proposal"], model_call=docs_model,
+                            validate=docs_validate)
+                        if docs_result.get("queued"):
+                            docs_queued += 1
+                    except Exception:  # noqa: BLE001 - observer must survive
+                        pass
     cursor["seen"] = list(seen)[-SEEN_LIMIT:]
     cursor["last_tick_at"] = time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(now))
     cursor["last_processed"] = processed
@@ -164,7 +180,8 @@ def tick(workspace: str | Path, *, now: Optional[float] = None,
     cursor["last_proposals"] = proposals
     _save_cursor(workspace, cursor)
     return {"ok": True, "processed": processed, "signals": signals,
-            "proposals": proposals, "observations": sorted(set(observations)),
+            "proposals": proposals, "docs_queued": docs_queued,
+            "observations": sorted(set(observations)),
             "cursor": str(_cursor_path(workspace))}
 
 
@@ -176,15 +193,19 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--consent", default="improve",
                         choices=["none", "improve", "personalize", "both"])
     parser.add_argument("--model-assist", action="store_true")
+    parser.add_argument("--no-docs-candidate", action="store_true")
     args = parser.parse_args(argv)
+    docs_candidate = not args.no_docs_candidate
     if not args.loop:
         print(json.dumps(tick(args.workspace, consent=args.consent,
-                              model_assist=args.model_assist), ensure_ascii=False, indent=2))
+                              model_assist=args.model_assist,
+                              docs_candidate=docs_candidate), ensure_ascii=False, indent=2))
         return 0
     while True:
         try:
             result = tick(args.workspace, consent=args.consent,
-                          model_assist=args.model_assist)
+                          model_assist=args.model_assist,
+                          docs_candidate=docs_candidate)
             if result.get("signals"):
                 print(json.dumps(result, ensure_ascii=False), flush=True)
         except Exception as exc:  # noqa: BLE001 - observer must survive bad input
