@@ -62,6 +62,8 @@ EVENT_TYPES = {
     "flow/candidate_validated",
     "flow/ab_evaluated",
     "flow/candidates_searched",
+    "change/docs_proposed",
+    "change/docs_applied",
     "flow/candidate_staged",
     "flow/applied",
     "flow/rolled_back",
