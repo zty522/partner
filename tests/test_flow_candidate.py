@@ -515,3 +515,35 @@ def test_ab_canary_multi_scenario_rejects_quality_regression(tmp_path):
     assert receipt["quality_regressed"] is True
     assert len(receipt["scenarios"]) == 2
     assert "quality regressed" in receipt["reason"]
+
+
+def test_flow_compare_uses_canary_evidence(tmp_path):
+    from types import SimpleNamespace
+
+    from partner.events.improvement.self_evolution import _compare_flow_candidate
+    from partner.evolution.flow_candidate import validate_flow_candidate
+
+    document = _base_document(version="1.2.8")
+    validation = validate_flow_candidate(ROOT, document)
+    assert validation["ok"] is True
+
+    def run(canary):
+        comparison = _compare_flow_candidate(
+            SimpleNamespace(workspace=str(tmp_path)), {}, validation,
+            {"isolation": {"stage_dir": str(tmp_path / "stage")},
+             "flow_canary": canary})
+        return comparison
+
+    rejected = run({"ok": False, "decision": "rejected", "baseline_seconds": 10,
+                    "candidate_seconds": 20, "scenario_ids": ["a"],
+                    "evidence_refs": ["/tmp/canary.json"]})
+    assert rejected["decision"] == "rejected"
+    assert rejected["criteria_results"]["flow_canary"]["decision"] == "rejected"
+    assert rejected["regression_passed"] is False
+
+    promoted = run({"ok": True, "decision": "promoted", "baseline_seconds": 20,
+                    "candidate_seconds": 10, "speedup_ratio": 0.5,
+                    "scenario_ids": ["a"], "evidence_refs": ["/tmp/canary.json"]})
+    assert promoted["decision"] == "promoted"
+    assert promoted["regression_passed"] is True
+    assert promoted["criteria_results"]["flow_canary"]["ok"] is True

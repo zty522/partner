@@ -808,6 +808,17 @@ def _deterministic_molecular_selection_canary(workspace: str, work: Path,
     return [baseline_path, candidate_path, comparison_path]
 
 
+def execute_task_with_budget(adapter: Any, prompt: str, seconds: int) -> str:
+    """Call an adapter's execute_task, tolerating adapters without ``seconds``."""
+
+    try:
+        return str(adapter.execute_task(prompt, seconds=seconds) or "")
+    except TypeError as exc:
+        if "seconds" not in str(exc):
+            raise
+        return str(adapter.execute_task(prompt) or "")
+
+
 def action_execute_inline(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
     """Execute one bounded project action through the configured agent port.
 
@@ -1202,9 +1213,8 @@ def action_execute_inline(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
         # 至少 900s（对齐问题55 action_execute 1400s 意图），让 read_file
         # 之后的 write 产物轮有足够时间。
         action_budget = int(getattr(ctx, "action_seconds", 0) or 0)
-        reply = typed_reply or str(adapter.execute_task(prompt, **(
-            {"seconds": action_budget} if action_budget >= 300
-            else {"seconds": 900})) or "").strip()
+        budget = action_budget if action_budget >= 300 else 900
+        reply = typed_reply or execute_task_with_budget(adapter, prompt, budget).strip()
     except (RuntimeError, TimeoutError) as exc:
         if re.search(r'final_audit|异质性.{0,12}审计|paired.{0,12}audit', request, re.I):
             audit = _deterministic_paired_audit(explicit_refs, work)

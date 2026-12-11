@@ -1,5 +1,39 @@
 # Changelog
 
+## [1.3.21] - 2026-12-11 (Real lab e2e: auto canary -> compare -> decision)
+
+### Added / fixed
+
+- explicit lab flow candidates are used directly (`candidate_propose` short-circuit
+  for `flow_document`), instead of asking the model to invent another candidate.
+- `_compare_flow_candidate` now treats the auto canary as machine evidence:
+  rejected/inconclusive canary makes the comparison reject/inconclusive and
+  carries `criteria_results.flow_canary` (baseline/candidate seconds, quality,
+  evidence refs) into the promotion decision.
+- lab supports `flow_canary_scenarios` so an e2e run can pin a scenario subset.
+- adapter budget fix (exposed by the lab e2e): `execute_task(prompt, seconds=...)`
+  falls back to `execute_task(prompt)` for adapters without `seconds`, instead of
+  failing the execute node with TypeError.
+- tests: adapter fallback, canary-aware flow comparison.
+
+### Real lab e2e
+
+`start_lab(... flow_definition=research_brief@1.2.0 (remove inspect),
+run_flow_canary=True, flow_canary_scenarios=[research_brief_papers])` in an
+isolated workspace:
+- isolate auto-ran canary; decision rejected (baseline 42.79s vs candidate
+  62.10s), so the flow candidate was not promoted;
+- compare/decision carried the canary evidence and produced a rejected decision
+  with rollback_required; no production apply.
+- Evidence preserved at
+  `state/evolution/lab_e2e/lab_20261211-125633/` (flow state, canary receipt,
+  comparison, summary) and hash-linked `flow/candidate_validated`.
+
+The lab run also exposed the adapter `seconds` TypeError and the need for a
+longer event timeout for in-isolate canaries (env
+`PARTNER_OLLAMA_DEEP_TIMEOUT_SEC=900` in the lab process); both are documented in
+the run evidence.
+
 ## [1.3.20] - 2026-12-11 (Quality-first multi-scenario quick_action A/B + safe fallback)
 
 ### Added

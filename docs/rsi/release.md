@@ -16,7 +16,7 @@ max_chars: 16000
 
 - 单一版本源：`pyproject.toml`、`partner/__init__.py` 必须一致（`release_check` 强制）；
 - 语义版本：公开接口/协议变化升 minor；只有兼容修复升 patch；
-- 当前 `1.3.20`：quick_action 多场景 A/B（质量优先、失败重试）+ 缺失时安全 fallback；真实 A/B 保留 quick_action（63.74s vs 211.46s）。
+- 当前 `1.3.21`：真实 lab e2e（isolate 自动 canary → compare → rejected 决策，证据落盘）；修复 adapter seconds TypeError 与显式 flow 候选短路。
 
 ## CHANGELOG
 
