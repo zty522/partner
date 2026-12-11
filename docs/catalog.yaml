@@ -224,6 +224,23 @@ documents:
   schema_ref: ''
   max_chars: 16000
   chars: 4139
+- id: rsi_evolution_flow_self_evolution_report
+  path: docs/rsi/evolution/flow-self-evolution-report.md
+  title: 自进化改进 Event Flow：闭环验收报告
+  tier: L2
+  authority: canonical
+  tags:
+  - rsi
+  - evolution
+  - flow
+  - canary
+  - quality
+  - report
+  updated_at: '2026-12-11'
+  owner: partner
+  schema_ref: ''
+  max_chars: 16000
+  chars: 3815
 - id: rsi_gates
   path: docs/rsi/evolution/gates.md
   title: 晋升门禁清单
