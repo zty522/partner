@@ -1,4 +1,4 @@
 """Partner - an event-driven AI companion runtime."""
 
-__version__ = "1.3.11"  # keep in sync with pyproject.toml
+__version__ = "1.3.12"  # keep in sync with pyproject.toml
 __author__ = "Partner Team"

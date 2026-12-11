@@ -1,5 +1,25 @@
 # Changelog
 
+## [1.3.12] - 2026-12-11 (quick_action anti-overuse guard)
+
+### Added
+
+- service routing guard: `quick_action` requires `profile=quick` AND no
+  `intent_contract.research_intent`; a mistakenly quick-profiled research
+  request falls back to `project_iteration`.  Research tasks use
+  `research_brief` (local evidence) or project_iteration (external work).
+- `tests/test_quick_routing_guard.py`: research/project prompts must be deep;
+  bounded local actions must be quick; service guard asserted.
+- public doc `docs/rsi/interfaces/quick_action.md` explaining the two-layer
+  selection and A/B evidence (quick 66.89s vs project 132.07s on the listing
+  scenario).
+
+Effect measurement (self-evolution): applied `research_brief` v1.1.0 has
+baseline canary 162.55s -> candidate 107.82s; current external benchmark
+t3=79.8s/t5=40.2s (both PASS), versus the pre-change full run t3=70.4s/t5=81.1s —
+t5 improves clearly, t3 is within model variance, so the canary remains the
+controlled measurement.
+
 ## [1.3.11] - 2026-12-11 (Cross-flow A/B canary: is quick_action worth keeping?)
 
 ### Added

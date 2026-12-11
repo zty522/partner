@@ -1350,8 +1350,9 @@ class PartnerApplicationService:
                               "该能力已移除：网页工作台不再提供视频学习/小红书发布入口")
         elif dispatch_target == "direct_answer":
             flow_name = "direct_answer"
-        elif str(((intent_contract.get('execution_constraints') or {}).get('profile')
-                  or intent_contract.get('profile') or '')).strip().lower() == 'quick':
+        elif (str(((intent_contract.get('execution_constraints') or {}).get('profile')
+                   or intent_contract.get('profile') or '')).strip().lower() == 'quick'
+              and not intent_contract.get('research_intent')):
             # Quick profile: one bounded local action runs the short
             # understand -> plan -> execute -> verify -> compose -> send flow
             # instead of the 29-node project iteration.
