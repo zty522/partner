@@ -1,5 +1,22 @@
 # Changelog
 
+## [1.3.33] - 2026-12-11 (Automatic feedback observer process)
+
+### Added
+
+- `partner/evolution/feedback_observer.py`: a separate background process beside
+  web/executor scans completed conversation results, detects user feedback/needs/
+  preferences, records governed signals (`source=feedback_observer`), appends a
+  local `docs-local/observations/observer-YYYY-MM.md`, and routes change
+  proposals; message-id cursor makes ticks idempotent.
+- runtime scripts start/stop/status manage the observer; log at
+  `logs/feedback_observer.log`, default 60s interval.
+- tests: feedback categories, tick writes signal+local docs+proposal, idempotency,
+  plain chat ignored.
+
+Public docs/feature changes are still gated/approved; the observer only writes
+local observation docs and proposals automatically.
+
 ## [1.3.32] - 2026-12-11 (Runtime wiring: feedback API, flags endpoint, opt-in auto-lab)
 
 ### Added

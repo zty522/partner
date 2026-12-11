@@ -25,6 +25,8 @@ fi
 if pgrep -f "run_instance_native_runtime.py|run_shared_worker.py|partner.runtime.shared_worker" >/dev/null 2>&1; then
   echo "  warning: legacy supervisor/worker processes still running"
 fi
+echo "== feedback observer"
+if pgrep -af "partner.evolution.feedback_observer" | head -1; then :; else echo "  not running"; fi
 echo "== recent jobs"
 "$PY" - "$WS" <<'PY' 2>/dev/null || echo "  (job index unreadable)"
 import sys
