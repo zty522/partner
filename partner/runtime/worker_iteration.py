@@ -21,6 +21,8 @@ from partner.event_fabric import EventFlowController, EventFlowStore, EventLedge
 from partner.event_fabric.runner import EventFlowRunner
 from partner.kernel.jobs import JobRecord
 
+from partner.runtime.candidate_rounds import (candidate_request, planned_flows,
+                                              selector_request)
 from partner.runtime.worker_support import (
     EventContext, _SCHEDULER_DISABLE_VALUES, _agent_config,
     _file_sha256, _has_live_other_lease, _is_placeholder_job, _root,
@@ -356,6 +358,153 @@ class IterationMixin:
             return True
         return str(contract.get("mode") or "") == "report"
 
+    def _enqueue_candidate_round(self, job: JobRecord, flows: list[dict],
+                                 round_number: int, max_rounds: int, followup: str,
+                                 prev_evidence: list[str], attachment_block: str) -> bool:
+        """Fan round_plan flows out as candidate Jobs (generic, registry-validated)."""
+
+        import uuid
+        from datetime import datetime, timezone
+
+        definitions = []
+        for planned in flows:
+            definition = self.flows.get(str(planned.get("flow") or ""))
+            if definition is not None:
+                definitions.append((planned, definition))
+        if len(definitions) < 2:
+            return False
+        group = "candgrp_" + uuid.uuid4().hex[:12]
+        original = str(job.intent_contract.get("original_request") or job.request)
+        now = datetime.now(timezone.utc).isoformat()
+        count = len(definitions[:3])
+        for index, (planned, definition) in enumerate(definitions[:3]):
+            candidate_id = f"job_{uuid.uuid4().hex[:16]}"
+            request = candidate_request(
+                original, round_number, index, count, planned, followup=followup,
+                prev_evidence=prev_evidence, attachment_block=attachment_block)
+            candidate = JobRecord(
+                job_id=candidate_id, project_id=job.project_id,
+                title=f"{job.title} · 候选{index + 1}", request=request,
+                route="enqueue_work", channel=job.channel, sender_id=job.sender_id,
+                persona_hint=job.persona_hint, origin_instance=job.origin_instance,
+                assigned_instance=job.assigned_instance,
+                intake_instance_id=job.intake_instance_id or job.assigned_instance,
+                status="queued", created_at=now, updated_at=now,
+                report_policy="none", attachments=list(job.attachments or []),
+                root_event_id=job.root_event_id,
+                intent_contract={
+                    "original_request": original, "round": round_number,
+                    "candidate_group": group, "candidate_index": index,
+                    "candidate_count": count, "candidate_flow": str(planned.get("flow")),
+                    "mode": "project_iteration",
+                    "web_conversation_id": job.intent_contract.get("web_conversation_id") or "",
+                    "web_message_id": job.intent_contract.get("web_message_id") or "",
+                    "execution_constraints": dict(job.intent_contract.get("execution_constraints") or {}),
+                },
+            )
+            flow_state = self.controller.start(
+                definition, catalog_version=self.catalog.version,
+                task_id=candidate.job_id, project_id=candidate.project_id,
+                instance_id=candidate.intake_instance_id,
+                builtin_catalog_version=self.catalog.builtin_version,
+            )
+            flow_state.root_event_id = job.root_event_id
+            self.store.save(flow_state)
+            candidate.flow_id = flow_state.flow_id
+            candidate.flow_type = flow_state.flow_type
+            candidate.ready_event_ids = list(flow_state.ready_node_ids)
+            self._enqueue_followup(candidate)
+        logger.info("candidate-round %s: fanout %s candidates group=%s",
+                    job.job_id, count, group)
+        return True
+
+    def _finish_candidate_group(self, job: JobRecord) -> None:
+        """When all candidates are terminal, enqueue one deterministic selector Job."""
+
+        import hashlib
+        from datetime import datetime, timezone
+
+        from partner.kernel import storage as _storage
+
+        contract = job.intent_contract or {}
+        group = str(contract.get("candidate_group") or "")
+        if not group:
+            return
+        rows = _storage.related_jobs(self.root, str(job.root_event_id or "")) or []
+        candidates = []
+        selector_exists = False
+        for row in rows:
+            row_contract = row.get("intent_contract") if isinstance(row, dict) else {}
+            row_contract = row_contract if isinstance(row_contract, dict) else {}
+            if str(row_contract.get("candidate_selector_for") or "") == group:
+                selector_exists = True
+            if str(row_contract.get("candidate_group") or "") == group:
+                candidates.append(row)
+        if selector_exists or not candidates:
+            return
+        if any(str(row.get("status") or "") not in {"completed", "failed", "cancelled"}
+               for row in candidates):
+            return
+        summaries = []
+        for row in candidates:
+            verify = {}
+            summary = ""
+            flow_id = str(row.get("flow_id") or "")
+            if flow_id:
+                try:
+                    child = self.store.load(flow_id)
+                    verify = dict(((child.node_outputs or {}).get("verify") or {}).get("semantic_output") or {})
+                    summary = str(((child.node_outputs or {}).get("execute") or {}).get("summary") or "")
+                except Exception:  # noqa: BLE001 - selector can use job-level status only
+                    pass
+            summaries.append({"job_id": str(row.get("job_id") or ""),
+                              "flow_type": str(row.get("flow_type") or ""),
+                              "status": str(row.get("status") or ""),
+                              "summary": summary, "verify": verify})
+        original = str(contract.get("original_request") or job.request)
+        round_number = int(contract.get("round") or 0)
+        selector_id = "job_sel_" + hashlib.sha256(group.encode("utf-8")).hexdigest()[:16]
+        repository = _storage.job_repository(self.root)
+        if repository.get_record(selector_id):
+            return
+        now = datetime.now(timezone.utc).isoformat()
+        selector = JobRecord(
+            job_id=selector_id, project_id=job.project_id,
+            title=f"{job.title} · 候选选择", request=selector_request(
+                original, round_number, summaries),
+            route="enqueue_work", channel=job.channel, sender_id=job.sender_id,
+            persona_hint=job.persona_hint, origin_instance=job.origin_instance,
+            assigned_instance=job.assigned_instance,
+            intake_instance_id=job.intake_instance_id or job.assigned_instance,
+            status="queued", created_at=now, updated_at=now,
+            report_policy="none", attachments=list(job.attachments or []),
+            root_event_id=job.root_event_id,
+            intent_contract={
+                "original_request": original, "round": round_number,
+                "candidate_selector_for": group, "continuation_round": round_number,
+                "web_conversation_id": contract.get("web_conversation_id") or "",
+                "web_message_id": contract.get("web_message_id") or "",
+                "mode": "project_iteration",
+                "execution_constraints": {"max_rounds": 1},
+            },
+        )
+        definition = self.flows.get("project_iteration")
+        if definition is None:
+            return
+        flow_state = self.controller.start(
+            definition, catalog_version=self.catalog.version,
+            task_id=selector.job_id, project_id=selector.project_id,
+            instance_id=selector.intake_instance_id,
+            builtin_catalog_version=self.catalog.builtin_version,
+        )
+        flow_state.root_event_id = job.root_event_id
+        self.store.save(flow_state)
+        selector.flow_id = flow_state.flow_id
+        selector.flow_type = flow_state.flow_type
+        selector.ready_event_ids = list(flow_state.ready_node_ids)
+        self._enqueue_followup(selector)
+        logger.info("candidate-round %s: selector enqueued %s", group, selector_id)
+
     def _maybe_continue_iteration(self, job: JobRecord) -> None:
         """Cycle exit: ``continue`` enqueues one bounded round, ``complete`` wraps up.
 
@@ -365,6 +514,13 @@ class IterationMixin:
         结果，**不再自动 enqueue pdf_report / enqueue_work 报告 job**；PDF 只在
         请求显式要求时由 ``_maybe_start_report`` 启动。
         """
+        _contract = job.intent_contract if isinstance(job.intent_contract, dict) else {}
+        if _contract.get("candidate_selector_for"):
+            return
+        if _contract.get("candidate_group"):
+            if job.status in {"completed", "failed", "cancelled"}:
+                self._finish_candidate_group(job)
+            return
         if job.status=='failed' and job.flow_type.startswith('pdf_report'):
             from partner.runtime.wait_notifications import enqueue_report_failure
             enqueue_report_failure(self,job)
@@ -506,6 +662,11 @@ class IterationMixin:
             "并由下一轮真正推进，禁止用 'ls / find / 探索环境' 作为有效动作。"
             + attachment_block
         )
+        planned = planned_flows((flow.node_outputs or {}).get("round_plan"))
+        if len(planned) >= 2 and self._enqueue_candidate_round(
+                job, planned, round_number, max_rounds, followup, prev_evidence,
+                attachment_block):
+            return
         next_job = JobRecord(
             job_id=f"job_{uuid.uuid4().hex[:16]}",
             project_id=job.project_id, title=job.title,

@@ -1,5 +1,16 @@
 # Changelog
 
+## [1.3.44] - 2026-12-11 (Multi-candidate rounds: fanout + selector)
+
+- round_plan flows are no longer advisory: worker extracts up to 3 distinct
+  registry-validated flows, creates one candidate Job per flow (same root chain,
+  original request, attachment excerpt, prior evidence), waits for all candidate
+  terminals, then enqueues one deterministic selector Job.  The selector compares
+  candidate job/verify/summary receipts and must choose or explicitly reject;
+  candidates never self-continue and the selector is capped to max_rounds=1.
+- generic/no topic hard-coding; docs multi-candidate-rounds.md; tests for flow
+  extraction, registry filtering, candidate enqueue and selector dedupe.
+
 ## [1.3.43] - 2026-12-11 (Notes provenance isolation for continuation planning)
 
 - round_plan now filters notes by evidence provenance: universal notes (no

@@ -335,6 +335,22 @@ documents:
   schema_ref: ''
   max_chars: 40000
   chars: 1010
+- id: rsi_evolution_multi_candidate_rounds
+  path: docs/rsi/evolution/multi-candidate-rounds.md
+  title: 多候选轮执行与选择（round_plan flows -> candidates -> selector）
+  tier: L2
+  authority: canonical
+  tags:
+  - rsi
+  - research
+  - candidates
+  - round_plan
+  - selection
+  updated_at: '2026-12-11'
+  owner: partner
+  schema_ref: ''
+  max_chars: 9000
+  chars: 1088
 - id: rsi_evolution_preferences_approval
   path: docs/rsi/evolution/preferences-and-approval.md
   title: 偏好运行时与风险审批
