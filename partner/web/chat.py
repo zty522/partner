@@ -422,7 +422,7 @@ def public_conversation(conversation: dict) -> dict:
     }
 
 
-def list_conversations(workspace: Path | str, limit: int = 50) -> list[dict]:
+def _conversation_summaries(workspace: Path | str) -> list[dict]:
     root = conversations_root(workspace)
     rows: list[dict] = []
     if not root.is_dir():
@@ -450,7 +450,25 @@ def list_conversations(workspace: Path | str, limit: int = 50) -> list[dict]:
             "last_message": last_text,
         })
     rows.sort(key=lambda row: str(row.get("updated_at") or ""), reverse=True)
-    return rows[: max(1, int(limit))]
+    return rows
+
+
+def conversation_page(workspace: Path | str, *, limit: int = 50,
+                      offset: int = 0) -> dict:
+    """One page of conversation summaries; no total cap, callers page on scroll."""
+
+    rows = _conversation_summaries(workspace)
+    total = len(rows)
+    start = max(0, int(offset))
+    size = max(1, min(int(limit), 200))
+    page = rows[start:start + size]
+    return {"conversations": page, "total": total, "offset": start,
+            "limit": size, "has_more": start + len(page) < total}
+
+
+def list_conversations(workspace: Path | str, limit: int = 50,
+                       offset: int = 0) -> list[dict]:
+    return conversation_page(workspace, limit=limit, offset=offset)["conversations"]
 
 
 # ---------------------------------------------------------------------------
@@ -880,7 +898,7 @@ def join_active_replies(timeout: float = 10.0) -> None:
 __all__ = [
     "SYSTEM_PROMPT", "MAX_REPLY_TOKENS", "WORK_MARKER", "ROUTER_INSTRUCTION",
     "new_conversation_id", "valid_conversation_id", "get_conversation",
-    "list_conversations", "post_message", "post_pending_message",
+    "conversation_page", "list_conversations", "post_message", "post_pending_message",
     "public_conversation",
     "public_messages", "append_exchange", "update_message", "find_message",
     "append_step", "update_work_progress", "WORK_STEP_LIMIT",

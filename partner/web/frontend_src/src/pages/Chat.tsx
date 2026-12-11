@@ -195,6 +195,9 @@ function EmptyState({ onPick }: { onPick: (text: string) => void }) {
 
 export function Chat({ csrf, backend }: { csrf: string; backend?: BackendInfo }) {
   const [conversations, setConversations] = useState<ConversationSummary[]>([]);
+  const [conversationTotal, setConversationTotal] = useState(0);
+  const [conversationsHasMore, setConversationsHasMore] = useState(false);
+  const [loadingMoreConversations, setLoadingMoreConversations] = useState(false);
   const [conversationsError, setConversationsError] = useState("");
   const [activeId, setActiveId] = useState("");
   const [title, setTitle] = useState("");
@@ -221,6 +224,7 @@ export function Chat({ csrf, backend }: { csrf: string; backend?: BackendInfo })
   const { models, selected, defaultModel, loading: modelsLoading, error: modelsError, setSelected } =
     useModelCatalog();
   const threadRef = useRef<HTMLDivElement | null>(null);
+  const convScrollRef = useRef<HTMLDivElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const composeRef = useRef(false);
   const stickToBottom = useRef(true);
@@ -236,15 +240,59 @@ export function Chat({ csrf, backend }: { csrf: string; backend?: BackendInfo })
     onChange: setSelected,
   };
 
-  const loadConversations = useCallback(async () => {
+  const CONVERSATION_PAGE = 50;
+
+  const loadConversations = useCallback(async (reset = false) => {
     try {
-      const result = await api.listConversations();
-      setConversations(Array.isArray(result.conversations) ? result.conversations : []);
+      const result = await api.listConversations(0, CONVERSATION_PAGE);
+      const first = Array.isArray(result.conversations) ? result.conversations : [];
+      setConversations((prev) => {
+        if (reset) return first;
+        // Refresh keeps already-loaded older pages; first page order is
+        // authoritative for the newest conversations.
+        const firstIds = new Set(first.map((item) => item.conversation_id));
+        const tail = prev.filter((item) => !firstIds.has(item.conversation_id));
+        return [...first, ...tail];
+      });
+      setConversationTotal(Number(result.total) || 0);
+      setConversationsHasMore(Boolean(result.has_more));
       setConversationsError("");
     } catch (err) {
       setConversationsError(errText(err));
     }
   }, []);
+
+  useEffect(() => {
+    setConversationsHasMore(conversations.length < conversationTotal);
+  }, [conversationTotal, conversations.length]);
+
+  const loadMoreConversations = useCallback(async () => {
+    if (loadingMoreConversations || !conversationsHasMore) return;
+    setLoadingMoreConversations(true);
+    try {
+      const result = await api.listConversations(conversations.length, CONVERSATION_PAGE);
+      const next = Array.isArray(result.conversations) ? result.conversations : [];
+      setConversations((prev) => {
+        const seen = new Set(prev.map((item) => item.conversation_id));
+        return [...prev, ...next.filter((item) => !seen.has(item.conversation_id))];
+      });
+      setConversationTotal(Number(result.total) || 0);
+      setConversationsHasMore(Boolean(result.has_more));
+      setConversationsError("");
+    } catch (err) {
+      setConversationsError(errText(err));
+    } finally {
+      setLoadingMoreConversations(false);
+    }
+  }, [conversations.length, conversationsHasMore, loadingMoreConversations]);
+
+  const handleConversationScroll = useCallback(() => {
+    const node = convScrollRef.current;
+    if (!node || loadingMoreConversations || !conversationsHasMore) return;
+    if (node.scrollHeight - node.scrollTop - node.clientHeight < 80) {
+      void loadMoreConversations();
+    }
+  }, [conversationsHasMore, loadMoreConversations, loadingMoreConversations]);
 
   // Pending tool-call approvals.  GET /api/agent/turn blocks server-side while
   // one is pending, so this poll is independent of the conversation poll below.
@@ -530,20 +578,21 @@ export function Chat({ csrf, backend }: { csrf: string; backend?: BackendInfo })
         <aside className={"sidebar" + (sidebarOpen ? " open" : "")}>
           <div className="sidebar-head">
             <span className="sidebar-title">最近对话</span>
-            <span className="sidebar-count">{conversations.length}</span>
+            <span className="sidebar-count">{conversationTotal || conversations.length}</span>
           </div>
-          <div className="conv-scroll">
+          <div className="conv-scroll" ref={convScrollRef} onScroll={handleConversationScroll}>
             {conversationsError ? (
               <div className="conv-error">
                 <p>对话列表读取失败：{conversationsError}</p>
-                <button type="button" className="ghost" onClick={() => void loadConversations()}>
+                <button type="button" className="ghost" onClick={() => void loadConversations(true)}>
                   重试
                 </button>
               </div>
             ) : conversations.length === 0 ? (
               <div className="conv-empty">还没有对话。发一条消息就会自动出现。</div>
             ) : (
-              conversations.map((item) => (
+              <>
+              {conversations.map((item) => (
                 <button
                   type="button"
                   key={item.conversation_id}
@@ -560,7 +609,20 @@ export function Chat({ csrf, backend }: { csrf: string; backend?: BackendInfo })
                     {truncate(item.last_message || "（还没有消息）", 52)}
                   </span>
                 </button>
-              ))
+              ))}
+              {conversationsHasMore ? (
+                <button
+                  type="button"
+                  className="ghost conv-load-more"
+                  disabled={loadingMoreConversations}
+                  onClick={() => void loadMoreConversations()}
+                >
+                  {loadingMoreConversations
+                    ? "加载中…"
+                    : `加载更多（剩余 ${Math.max(0, conversationTotal - conversations.length)}）`}
+                </button>
+              ) : null}
+              </>
             )}
           </div>
           <div

@@ -1,5 +1,16 @@
 # Changelog
 
+## [1.3.48] - 2026-12-11 (Unbounded conversation paging + adjustable DSH font)
+
+- GET /api/conversations is paginated (`offset`, `limit` 1-200) and returns
+  `total`/`has_more`; the sidebar loads 50 at a time on scroll with a manual
+  "load more" fallback, never caps the total, keeps loaded older pages on
+  refresh, and shows the real total count.
+- UI text stack matches DeepSeek Harness; default content size 16px (two steps
+  above 14px), adjustable 10-22px via top-bar A-/A+ control persisted in
+  localStorage; all explicit px text sizes scale through --font-scale.
+- docs/web-conversations-and-font.md; tests for pagination metadata.
+
 ## [1.3.47] - 2026-12-11 (Reply-first, fewer artifact bubbles)
 
 - research/project replies: critic limit 800 -> 2000; composer must put the main

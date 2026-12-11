@@ -725,6 +725,22 @@ documents:
   schema_ref: ''
   max_chars: 9000
   chars: 1070
+- id: rsi_interface_web_conversations_and_font
+  path: docs/rsi/interfaces/web-conversations-and-font.md
+  title: Web 最近对话分页与可调字号
+  tier: L2
+  authority: canonical
+  tags:
+  - rsi
+  - web
+  - conversations
+  - pagination
+  - font
+  updated_at: '2026-12-11'
+  owner: partner
+  schema_ref: ''
+  max_chars: 9000
+  chars: 1112
 - id: rsi_interface_web_upload
   path: docs/rsi/interfaces/web-upload.md
   title: Web 对话附件上传

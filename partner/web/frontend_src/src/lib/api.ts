@@ -35,6 +35,14 @@ export interface ModelCatalog {
   default: string;
 }
 
+export interface ConversationPage {
+  conversations: ConversationSummary[];
+  total: number;
+  offset: number;
+  limit: number;
+  has_more: boolean;
+}
+
 export interface ConversationSummary {
   conversation_id: string;
   title: string;
@@ -410,8 +418,9 @@ export const api = {
   login(token: string): Promise<SessionInfo> {
     return request("/login", { method: "POST", body: JSON.stringify({ token }) });
   },
-  listConversations(): Promise<{ conversations: ConversationSummary[] }> {
-    return request("/api/conversations");
+  listConversations(offset = 0, limit = 50): Promise<ConversationPage> {
+    const query = new URLSearchParams({ offset: String(offset), limit: String(limit) });
+    return request(`/api/conversations?${query.toString()}`);
   },
   models(): Promise<ModelCatalog> {
     return request("/api/models");

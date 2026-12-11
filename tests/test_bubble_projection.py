@@ -106,3 +106,17 @@ def test_bubble_artifacts_are_curated_by_default():
     assert [row["name"] for row in default] == ["结论.md"]
     explicit = _bubble_artifacts(rows, "导出报告和 table.csv 表格")
     assert [row["name"] for row in explicit] == ["结论.md", "table.csv"]
+
+
+def test_conversation_page_has_no_total_cap(tmp_path):
+    from partner.web import chat
+
+    for index in range(3):
+        chat.append_exchange(workspace=tmp_path, conversation_id="", user_text=f"任务{index}",
+                             assistant_text=f"结果{index}", assistant_status="done")
+    first = chat.conversation_page(tmp_path, limit=1, offset=0)
+    assert first["total"] == 3 and len(first["conversations"]) == 1 and first["has_more"]
+    middle = chat.conversation_page(tmp_path, limit=1, offset=1)
+    assert middle["total"] == 3 and middle["offset"] == 1 and middle["has_more"]
+    last = chat.conversation_page(tmp_path, limit=1, offset=2)
+    assert last["total"] == 3 and last["has_more"] is False
