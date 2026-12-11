@@ -16,7 +16,7 @@ max_chars: 16000
 
 - 单一版本源：`pyproject.toml`、`partner/__init__.py` 必须一致（`release_check` 强制）；
 - 语义版本：公开接口/协议变化升 minor；只有兼容修复升 patch；
-- 当前 `1.3.17`：模型生成受 schema 约束的多节点 flow 候选（flow_designer + --design）；场景扩充见 1.3.16。
+- 当前 `1.3.18`：多候选 canary 搜索（质量优先排序、共享 baseline、拒绝质量回退）；真实搜索中一个候选因质量回退被拒、一个因更慢未应用。
 
 ## CHANGELOG
 

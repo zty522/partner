@@ -66,6 +66,13 @@ flow 候选（增删节点/依赖/参数/event_type/continue_on_failure）；pro
 非法候选被拒不影响合法候选。CLI：
 `tools/flow_evolve_once.py --flow <name> --design [--design-count N]`。
 
+## 多候选搜索（1.3.18）
+
+`flow_search.py` 对 N 个候选逐个跑 canary（共享一次 baseline，失败 baseline 自动重试），
+按“promoted → 质量分 → 提速 → 绝对耗时”排序；只选择 promoted 候选，否则全部拒绝。
+`tools/flow_search_once.py --flow ... --design-count N [--apply]` 走模型生成→搜索→可选应用；
+每个候选/搜索结果写 hash-linked 证据（`flow/candidates_searched`）。
+
 ## 晋升行为门禁（1.3.9）
 
 `promotion_decide` 对 `artifact_type=flow` 增加 fail-closed 检查：必须提供

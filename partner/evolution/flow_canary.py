@@ -168,6 +168,7 @@ def run_partner_scenario(repo_root: str | Path, scenario: Dict[str, Any], *,
     port = _free_port()
     env = dict(os.environ)
     env["PYTHONPATH"] = str(root) + os.pathsep + env.get("PYTHONPATH", "")
+    env["PARTNER_CANARY_DISABLE_FLOW_SWITCH"] = "1"
     if flows_dir:
         env["PARTNER_FLOWS_DIR"] = str(Path(flows_dir).expanduser().resolve())
     for key, value in (extra_env or {}).items():
@@ -313,7 +314,8 @@ def evaluate_flow_ab(repo_root: str | Path, scenario_id: str, *,
         shutil.copytree(fixture, ws)
         if config_source_path and (config_source_path / "config").is_dir():
             shutil.copytree(config_source_path / "config", ws / "config", dirs_exist_ok=True)
-        env = {"PARTNER_CANARY_FORCE_FLOW": flow}
+        env = {"PARTNER_CANARY_FORCE_FLOW": flow,
+               "PARTNER_CANARY_DISABLE_FLOW_SWITCH": "1"}
         if flow == "quick_action":
             env["PARTNER_CANARY_FORCE_PROFILE"] = "quick"
         elif flow == "project_iteration":
@@ -368,7 +370,8 @@ def evaluate_flow_candidate(repo_root: str | Path, document: Dict[str, Any], *,
                             config_source: str | Path | None = None,
                             timeout_seconds: float = 600.0,
                             attempts: int = 1,
-                            runner=None) -> Dict[str, Any]:
+                            runner=None,
+                            baseline_receipt: Dict[str, Any] | None = None) -> Dict[str, Any]:
     """Run baseline + candidate canary for one or more scenarios, compare, receipt."""
 
     root = Path(repo_root).expanduser().resolve()
@@ -400,15 +403,31 @@ def evaluate_flow_candidate(repo_root: str | Path, document: Dict[str, Any], *,
 
         baseline_runs: List[Dict[str, Any]] = []
         candidate_runs: List[Dict[str, Any]] = []
+        reused_rows = {}
+        if isinstance(baseline_receipt, dict):
+            for row in baseline_receipt.get("scenarios") or []:
+                if isinstance(row, dict) and str(row.get("scenario")) == sid:
+                    reused_rows["baseline"] = row.get("baseline")
+                    reused_rows["baseline_attempts"] = row.get("baseline_attempts") or []
+        if isinstance(reused_rows.get("baseline"), dict) and reused_rows["baseline"].get("ok"):
+            baseline = dict(reused_rows["baseline"])
+            baseline_runs = list(reused_rows.get("baseline_attempts") or [])
+        else:
+            # A single failed baseline is usually model variance; retry before
+            # declaring a candidate inconclusive (quality gate stays strict).
+            max_baseline = max(1, int(attempts)) + 2
+            for attempt in range(max_baseline):
+                baseline_runs.append(run(root, scenario,
+                                         workspace=_prepare(f"baseline_{attempt}"),
+                                         flows_dir=None, timeout_seconds=timeout_seconds))
+                if baseline_runs[-1].get("ok"):
+                    break
+            baseline = min(baseline_runs, key=lambda row: (not row.get("ok"), float(row.get("seconds") or 0)))
         for attempt in range(max(1, int(attempts))):
-            baseline_runs.append(run(root, scenario,
-                                     workspace=_prepare(f"baseline_{attempt}"),
-                                     flows_dir=None, timeout_seconds=timeout_seconds))
             candidate_runs.append(run(root, scenario,
                                       workspace=_prepare(f"candidate_{attempt}"),
                                       flows_dir=candidate_defs["definitions_dir"],
                                       timeout_seconds=timeout_seconds))
-        baseline = min(baseline_runs, key=lambda row: (not row.get("ok"), float(row.get("seconds") or 0)))
         candidate = min(candidate_runs, key=lambda row: (not row.get("ok"), float(row.get("seconds") or 0)))
         baseline_quality = float((baseline.get("quality") or {}).get("score") or 1.0)
         candidate_quality = float((candidate.get("quality") or {}).get("score") or 1.0)

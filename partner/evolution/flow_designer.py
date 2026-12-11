@@ -45,7 +45,7 @@ def build_design_prompt(flow_name: str, document: Dict[str, Any],
     benchmark = json.dumps(evidence.get("benchmark") or {}, ensure_ascii=False)[:1000]
     usage = json.dumps(evidence.get("usage_backlog") or [], ensure_ascii=False)[:1000]
     knowledge = json.dumps(evidence.get("knowledge_refs") or [], ensure_ascii=False)[:1000]
-    template = """你是 Event Flow 设计器。只输出 JSON，不要输出解释。
+    template = """你是 Event Flow 设计器。直接输出 JSON，不要输出思考过程/解释。
 
 目标 flow：__FLOW__，当前版本 __VERSION__。
 当前节点（只列关键字段）：
@@ -86,25 +86,50 @@ __NODES__
             .replace("__COUNT__", str(max(1, min(int(count), MAX_MODEL_CANDIDATES)))))
 
 
+def _rows_from_data(data: Any) -> List[Dict[str, Any]]:
+    if isinstance(data, list):
+        return [row for row in data if isinstance(row, dict)]
+    if not isinstance(data, dict):
+        return []
+    rows = data.get("candidates")
+    if isinstance(rows, list):
+        return [row for row in rows if isinstance(row, dict)]
+    if isinstance(rows, dict):
+        return [rows]
+    if isinstance(data.get("operations"), list):
+        return [data]
+    for key in ("candidate", "result", "flow_candidate"):
+        value = data.get(key)
+        if isinstance(value, dict):
+            return [value]
+    return []
+
+
 def parse_designs(raw: str) -> List[Dict[str, Any]]:
     text = str(raw or "").strip()
     if text.startswith("```"):
         text = re.sub(r"^```[A-Za-z0-9_-]*\s*", "", text)
         text = re.sub(r"\s*```$", "", text)
-    start, end = text.find("{"), text.rfind("}")
-    if start < 0 or end <= start:
-        return []
-    try:
-        data = json.loads(text[start:end + 1])
-    except (TypeError, ValueError):
-        return []
-    rows = data.get("candidates") if isinstance(data, dict) else None
-    if not isinstance(rows, list):
-        return []
+    decoder = json.JSONDecoder()
+    rows: List[Dict[str, Any]] = []
+    index = 0
+    while index < len(text) and len(rows) < MAX_MODEL_CANDIDATES * 2:
+        start = text.find("{", index)
+        if start < 0:
+            break
+        try:
+            data, end = decoder.raw_decode(text[start:])
+        except (TypeError, ValueError):
+            index = start + 1
+            continue
+        found = _rows_from_data(data)
+        if found:
+            rows.extend(found)
+            index = start + max(1, end)
+        else:
+            index = start + 1
     parsed: List[Dict[str, Any]] = []
     for row in rows[:MAX_MODEL_CANDIDATES]:
-        if not isinstance(row, dict):
-            continue
         operations = row.get("operations")
         if not isinstance(operations, list) or not operations:
             continue
@@ -120,7 +145,7 @@ def _default_chat(workspace: str | Path, prompt: str) -> str:
 
     api = direct_api()
     return str(api.chat(
-        prompt, max_tokens=1600, temperature=0.2,
+        prompt, max_tokens=6000, temperature=0.0,
         purpose="flow_design", workspace=str(workspace),
     ) or "")
 
@@ -141,8 +166,19 @@ def propose_candidates(repo_root: str | Path, workspace: str | Path,
         return {"ok": False, "error": f"{type(exc).__name__}: {exc}",
                 "candidates": [], "rejected": [], "flow_name": flow_name}
     designs = parse_designs(raw)
+    retry_prompt = prompt + "\n\n注意：上一次输出没有可解析 JSON。只输出 JSON，不要任何思考或解释。"
+    for _attempt in range(1, 2):
+        if designs:
+            break
+        try:
+            raw = caller(workspace, retry_prompt)
+        except Exception as exc:  # noqa: BLE001
+            return {"ok": False, "error": f"{type(exc).__name__}: {exc}",
+                    "candidates": [], "rejected": [], "flow_name": flow_name}
+        designs = parse_designs(raw)
     if not designs:
         return {"ok": False, "error": "model returned no parseable candidates",
+                "raw_preview": str(raw)[:1200],
                 "candidates": [], "rejected": [], "flow_name": flow_name}
     accepted: List[Dict[str, Any]] = []
     rejected: List[Dict[str, Any]] = []

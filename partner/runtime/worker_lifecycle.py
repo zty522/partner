@@ -323,6 +323,10 @@ class LifecycleMixin:
         the contract/plan are written afterwards.
         """
 
+        if str(os.environ.get("PARTNER_CANARY_DISABLE_FLOW_SWITCH") or "").strip().lower() in {
+                "1", "true", "yes"}:
+            # Canary instrumentation: keep the pre-selected scenario flow stable.
+            return False
         target = str((decision or {}).get("flow") or "").strip().lower()
         if target not in {"quick_action", "research_brief", "project_iteration"}:
             return False
