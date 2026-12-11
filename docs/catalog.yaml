@@ -206,7 +206,7 @@ documents:
   owner: partner
   schema_ref: ''
   max_chars: 14000
-  chars: 2766
+  chars: 2847
 - id: rsi_evolution_flow_evolution
   path: docs/rsi/evolution/flow-evolution.md
   title: 受控 flow 自进化（flow 候选 / 校验 / 应用 / 回滚）
@@ -561,7 +561,7 @@ documents:
   owner: partner
   schema_ref: ''
   max_chars: 16000
-  chars: 2032
+  chars: 2034
 - id: rsi_reference_index
   path: docs/reference/README.md
   title: 生成参考目录
