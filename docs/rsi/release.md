@@ -16,7 +16,7 @@ max_chars: 16000
 
 - 单一版本源：`pyproject.toml`、`partner/__init__.py` 必须一致（`release_check` 强制）；
 - 语义版本：公开接口/协议变化升 minor；只有兼容修复升 patch；
-- 当前 `1.3.16`：canary 扩到质量/对抗/用户需求场景（conflict/user_need/quality）；语义路由与质量 rubric 见 1.3.15/1.3.14。
+- 当前 `1.3.17`：模型生成受 schema 约束的多节点 flow 候选（flow_designer + --design）；场景扩充见 1.3.16。
 
 ## CHANGELOG
 

@@ -1,5 +1,26 @@
 # Changelog
 
+## [1.3.17] - 2026-12-11 (Model-generated multi-node flow candidates)
+
+### Added
+
+- `partner/evolution/flow_designer.py`: the model proposes up to N flow candidates
+  (add/remove nodes, rewire deps, parameters, event types, continue_on_failure)
+  from run-log latency, benchmark, usage backlog and knowledge evidence.  The
+  prompt includes hard constraints (keep delivery path, no evaluator changes,
+  no quality-node removal for speed); every candidate is independently validated
+  with `propose_flow_with_operations` — invalid candidates are rejected without
+  discarding valid siblings.
+- `tools/flow_evolve_once.py --design [--design-count N]`: closed loop uses the
+  model-designed candidate instead of the single-node heuristic; canary,
+  promotion gate, apply/revert unchanged.
+- tests: fenced/partial design parsing, prompt constraints/evidence, one invalid
+  candidate rejected while a valid sibling survives, model failure handled.
+
+Still pending for the long goal: multi-candidate canary search/ranking (task 5),
+cross-capability (flow + code_patch) validation (task 6), lab e2e/automation,
+quick_action retirement evidence.
+
 ## [1.3.16] - 2026-12-11 (Quality/adversarial/user-need canary scenarios)
 
 ### Added

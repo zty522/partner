@@ -30,6 +30,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--node", default="", help="explicit node to drop (default: evidence)")
     parser.add_argument("--operations", default="",
                         help="JSON file with a list of flow operations (multi-node edit)")
+    parser.add_argument("--design", action="store_true",
+                        help="ask the model for multi-node candidates instead of the heuristic")
+    parser.add_argument("--design-count", type=int, default=2)
     parser.add_argument("--attempts", type=int, default=2)
     parser.add_argument("--apply", action="store_true", help="apply if canary promotes")
     parser.add_argument("--out-dir", default="")
@@ -39,6 +42,7 @@ def main(argv: list[str] | None = None) -> int:
 
     install(force=True)
     from partner.evolution.flow_canary import evaluate_flow_candidate, scenarios_for_flow
+    from partner.evolution.flow_designer import propose_candidates
     from partner.evolution.flow_proposals import (collect_proposal_evidence,
                                                    propose_flow_with_operations,
                                                    propose_for_flow)
@@ -54,7 +58,14 @@ def main(argv: list[str] | None = None) -> int:
     attempt_path = out_root / f"{args.flow}-{stamp}.json"
 
     profile_workspace = Path(args.profile_workspace).expanduser() if args.profile_workspace else workspace
-    if args.operations:
+    if args.design:
+        designed = propose_candidates(repo_root, profile_workspace, args.flow,
+                                      count=max(1, int(args.design_count)))
+        if not designed.get("ok") or not designed.get("candidates"):
+            raise SystemExit("flow designer produced no valid candidate: "
+                             + str(designed.get("error") or designed.get("rejected"))[:500])
+        proposal = designed["candidates"][0]
+    elif args.operations:
         operations = json.loads(Path(args.operations).read_text(encoding="utf-8"))
         if not isinstance(operations, list):
             raise SystemExit("--operations must contain a JSON list")

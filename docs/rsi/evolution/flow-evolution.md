@@ -58,6 +58,14 @@ schema/图/事件/交付节点校验，再交给 canary。CLI：
 `python tools/flow_evolve_once.py --flow <name> --operations ops.json --apply`。
 候选仍必须通过全部 canary 场景（质量优先），否则拒绝/不应用。
 
+## 模型生成多节点候选（1.3.17）
+
+`flow_designer.py` 让模型基于 run log/benchmark/usage/knowledge 证据生成 1–N 个多节点
+flow 候选（增删节点/依赖/参数/event_type/continue_on_failure）；prompt 内置硬约束
+（保留交付路径、不改 evaluator、不为速度删质量节点），每个候选独立走 schema 校验，
+非法候选被拒不影响合法候选。CLI：
+`tools/flow_evolve_once.py --flow <name> --design [--design-count N]`。
+
 ## 晋升行为门禁（1.3.9）
 
 `promotion_decide` 对 `artifact_type=flow` 增加 fail-closed 检查：必须提供
