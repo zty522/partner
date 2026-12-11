@@ -161,6 +161,6 @@ def test_bubble_artifacts_keep_deliverables_only():
     ]
     artifacts = _bubble_artifacts(rows)
     names = [row["name"] for row in artifacts]
-    # 执行结果.md is a generic run summary but is the only deliverable of a
-    # quick action turn, so it is kept; evidence_*/source_* stay filtered.
-    assert names == ["report.md", "执行结果.md", "review.json"]
+    # Default bubble is reply-first: only readable reports, max 2; machine
+    # JSON/evidence rows stay in the run record unless the user explicitly asked.
+    assert names == ["report.md", "执行结果.md"]

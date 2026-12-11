@@ -42,7 +42,7 @@ MAX_UPLOAD_TOTAL_BYTES = 60 * 1024 * 1024
 # Append-only work bubbles: at most this many steps are kept, the final text is
 # capped so one bubble stays readable.
 WORK_STEP_LIMIT = 40
-WORK_TEXT_LIMIT = 2000
+WORK_TEXT_LIMIT = 6000
 # The bounded action reply ends with a four-line receipt contract.  When two
 # nodes both surface that terminal block the bubble printed it twice; keep the
 # first copy of each labelled line so the user sees one truthful receipt.
@@ -274,6 +274,24 @@ def _public_artifact(row: dict) -> dict:
     }
 
 
+_EXPLICIT_ARTIFACT_REQUEST = (
+    "生成", "导出", "保存为", "输出为", "给我", "附件", "报告", "表格",
+    "图片", "图", "pdf", "csv", "docx", "xlsx", "markdown", ".md",
+    "report", "export", "generate", "file", "artifact",
+)
+
+
+def _wants_explicit_artifact(request: str) -> bool:
+    """True when the user explicitly asked for a file/deliverable product."""
+
+    text = str(request or "").lower()
+    if not text:
+        return False
+    if any(needle in text for needle in _EXPLICIT_ARTIFACT_REQUEST):
+        return True
+    return False
+
+
 def _bubble_deliverable(item: dict) -> bool:
     """Whether an artifact is a genuine deliverable for the bubble."""
 
@@ -285,7 +303,7 @@ def _bubble_deliverable(item: dict) -> bool:
     return item.get("kind") in ARTIFACT_PRIORITY
 
 
-def _bubble_artifacts(rows: list[dict]) -> list[dict]:
+def _bubble_artifacts(rows: list[dict], request: str = "") -> list[dict]:
     """A short list of real deliverables (evidence files stay in the run record).
 
     The same file can be indexed twice (absolute path from the work-output scan and
@@ -293,10 +311,24 @@ def _bubble_artifacts(rows: list[dict]) -> list[dict]:
     """
 
     artifacts = [_public_artifact(row) for row in rows]
+    explicit = _wants_explicit_artifact(request)
+    if explicit:
+        allowed = {"report_markdown", "report_pdf"}
+        text = str(request or "").lower()
+        if any(needle in text for needle in ("csv", "tsv", "表格", "table")):
+            allowed.add("table")
+        if any(needle in text for needle in ("png", "jpg", "jpeg", "图片", "图", "figure", "image")):
+            allowed |= {"figure", "image", "chart"}
+        if "json" in text:
+            allowed.add("result_summary")
+    else:
+        allowed = {"report_markdown", "report_pdf"}
     ranked = sorted(
-        (item for item in artifacts if _bubble_deliverable(item)),
+        (item for item in artifacts if _bubble_deliverable(item)
+         and item.get("kind") in allowed),
         key=lambda item: (ARTIFACT_PRIORITY.get(item["kind"], 99), item["name"].lower()),
     )
+    limit = BUBBLE_ARTIFACT_LIMIT if explicit else 2
     seen: set[str] = set()
     unique: list[dict] = []
     for item in ranked:
@@ -305,7 +337,7 @@ def _bubble_artifacts(rows: list[dict]) -> list[dict]:
             continue
         seen.add(name)
         unique.append(item)
-        if len(unique) >= BUBBLE_ARTIFACT_LIMIT:
+        if len(unique) >= limit:
             break
     return unique
 
@@ -489,7 +521,7 @@ def work_result(workspace: Path, job_id: str) -> dict:
     if status in TERMINAL_STATUSES:
         _register_work_outputs(workspace, job_id)
     rows = _artifact_rows(workspace, job_id)
-    artifacts = _bubble_artifacts(rows)
+    artifacts = _bubble_artifacts(rows, str(record.get("request") or ""))
     from partner.web import job_views
     summary = reply or job_views._delivery_text(workspace, job_id) or ""
     if not summary:
@@ -510,7 +542,7 @@ def work_result(workspace: Path, job_id: str) -> dict:
         "error": str(record.get("error") or ""),
         "current_event_id": str(record.get("current_event_id") or ""),
         "elapsed_seconds": round(_elapsed_seconds(record), 1),
-        "summary": str(summary or "")[:2000],
+        "summary": str(summary or "")[:6000],
         "artifacts": artifacts,
     }
 
@@ -536,7 +568,7 @@ def compose_work_text(result: dict) -> str:
     lines = [header]
     if body:
         lines.append("")
-        lines.append(body[:1500])
+        lines.append(body[:6000])
     artifacts = result.get("artifacts") or []
     if artifacts:
         lines.append("")
