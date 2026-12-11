@@ -72,3 +72,23 @@ def test_research_message_has_room_for_findings():
     assert _message_limit({"intent_contract": {}}) == 240
     assert _message_limit({"flow_outputs": {"answer": {"x": 1}},
                            "intent_contract": {}}) == 400
+
+
+def test_continuation_outbox_is_projected_idempotently(tmp_path, monkeypatch):
+    from partner.runtime.continuation_outbox import record
+    from partner.web import chat, turn
+
+    chat.append_exchange(workspace=tmp_path, conversation_id="", user_text="任务",
+                         assistant_text="第一轮结果", assistant_status="done")
+    conversations = list((tmp_path / "conversations").glob("*.json"))
+    conversation_id = conversations[0].stem
+    record(tmp_path, conversation_id, "job_round2", 2)
+    monkeypatch.setattr(turn, "work_result", lambda workspace, job_id: {
+        "job_id": job_id, "status": "completed", "kind": "work", "elapsed_seconds": 60,
+        "summary": "第二轮发现：来源匹配，结论可核验。", "reply": "", "artifacts": []})
+    monkeypatch.setattr(turn, "_event_rows", lambda workspace, job_id: [])
+    first = chat.get_conversation(tmp_path, conversation_id)
+    continued = [m for m in first["messages"] if (m.get("extra") or {}).get("continuation")]
+    assert len(continued) == 1 and "第二轮发现" in continued[0]["text"]
+    second = chat.get_conversation(tmp_path, conversation_id)
+    assert len([m for m in second["messages"] if (m.get("extra") or {}).get("continuation")]) == 1

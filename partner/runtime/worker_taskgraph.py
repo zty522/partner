@@ -247,6 +247,16 @@ class TaskGraphMixin:
         except Exception:
             logger.debug("task graph projection close skipped for %s", job.job_id,
                          exc_info=True)
+        try:
+            contract = job.intent_contract if isinstance(job.intent_contract, dict) else {}
+            conversation_id = str(contract.get("web_conversation_id") or "")
+            if conversation_id and int(contract.get("continuation_round") or 0) > 1:
+                from partner.runtime.continuation_outbox import record
+
+                record(self.root, conversation_id, job.job_id,
+                       int(contract.get("continuation_round") or 0))
+        except Exception:  # noqa: BLE001 - chat projection must not affect terminal job
+            logger.debug("continuation chat projection skipped for %s", job.job_id, exc_info=True)
         if job.status == "failed":
             try:
                 from partner.kernel.ports import auto_lab_runtime

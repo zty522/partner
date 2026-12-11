@@ -31,3 +31,21 @@ def test_attachment_excerpt_docx_and_text(tmp_path):
         archive.writestr("word/document.xml",
                          "<w:document><w:body><w:p><w:r><w:t>超声弹性成像</w:t></w:r></w:p></w:body></w:document>")
     assert "超声弹性成像" in _attachment_excerpt(docx)
+
+
+def test_admissible_source_rows_rejects_off_topic_and_keeps_user_sources():
+    from partner.events.research.active_learning import _admissible_source_rows
+
+    sources = [
+        {"url": "https://arxiv.org/abs/1", "title": "Ultrasound elastography inverse problem"},
+        {"url": "https://arxiv.org/abs/2", "title": "LaFeAsO magnetic interactions"},
+        {"url": "https://user.example/paper", "title": "Unrelated but user requested",
+         "user_requested": True},
+    ]
+    kept, rejected = _admissible_source_rows(
+        sources, {"ultrasound", "elastography", "inverse", "problem"})
+    assert [row["url"] for row in kept] == ["https://arxiv.org/abs/1", "https://user.example/paper"]
+    assert [row["url"] for row in rejected] == ["https://arxiv.org/abs/2"]
+    # Chinese-only gate must not reject English papers (avoid cross-lingual false positives)
+    kept2, rejected2 = _admissible_source_rows(sources, {"超声", "弹性成像"})
+    assert len(kept2) == 3 and rejected2 == []

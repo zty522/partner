@@ -215,6 +215,7 @@ def get_conversation(workspace: Path | str, conversation_id: str) -> dict | None
         if _recover_stale(conversation):
             _write(path, conversation)
         _repair_machine_json_bubble(workspace, conversation)
+        project_continuation_messages(workspace, conversation)
         return conversation
 
 
@@ -253,6 +254,85 @@ def _repair_machine_json_bubble(workspace: Path | str, conversation: dict) -> No
             repaired = dict(extra)
             repaired["projection_repaired"] = True
             message["extra"] = repaired
+
+
+def append_assistant_message(*, workspace: Path | str, conversation_id: str,
+                             text: str, status: str = "done",
+                             extra: dict | None = None) -> dict | None:
+    """Append one assistant message to an existing conversation (atomic)."""
+
+    if not valid_conversation_id(conversation_id):
+        return None
+    path = _conversation_path(workspace, conversation_id)
+    with _WRITE_LOCK:
+        conversation = _read(path)
+        if conversation is None:
+            return None
+        message = {
+            "message_id": _message_id(),
+            "role": "assistant",
+            "text": str(text or ""),
+            "ts": _now(),
+            "status": str(status or "done"),
+            "extra": dict(extra or {}),
+        }
+        conversation.setdefault("messages", []).append(message)
+        conversation["updated_at"] = _now()
+        _write(path, conversation)
+    return message
+
+
+def project_continuation_messages(workspace: Path | str, conversation: dict) -> None:
+    """Append continuation-job results as an in-memory display projection."""
+
+    conversation_id = str(conversation.get("conversation_id") or "")
+    if not conversation_id:
+        return
+    try:
+        from partner.runtime.continuation_outbox import rows as outbox_rows
+    except Exception:  # noqa: BLE001
+        return
+    from partner.web import turn
+
+    existing = set()
+    for message in conversation.get("messages") or []:
+        extra = message.get("extra") if isinstance(message.get("extra"), dict) else {}
+        if extra.get("job_id"):
+            existing.add(str(extra.get("job_id")))
+    for row in outbox_rows(workspace, conversation_id, limit=50):
+        job_id = str(row.get("job_id") or "")
+        if not job_id or job_id in existing:
+            continue
+        try:
+            result = turn.work_result(Path(workspace), job_id)
+            text = turn.compose_work_text(result)
+            event_rows = turn._event_rows(Path(workspace), job_id)
+        except Exception:  # noqa: BLE001 - display projection is best-effort
+            continue
+        steps = [{
+            "ts": str(event.get("at") or ""),
+            "label": turn._event_label(str(event.get("event_type") or "")),
+            "detail": str(event.get("event_type") or ""),
+            "status": ("failed" if str(event.get("status") or "").lower() in {"failed", "error"}
+                       else "ok"),
+        } for event in event_rows]
+        conversation.setdefault("messages", []).append({
+            "message_id": f"cont_{job_id}",
+            "role": "assistant",
+            "text": text,
+            "ts": str(row.get("at") or ""),
+            "status": "done" if str(result.get("status")) == "completed" else "error",
+            "extra": {"kind": "work", "job_id": job_id,
+                      "artifacts": result.get("artifacts") or [],
+                      "steps": steps[-40:],
+                      "progress": {"status": str(result.get("status") or ""),
+                                   "current_event_id": "",
+                                   "completed_events": len(event_rows)},
+                      "elapsed_seconds": result.get("elapsed_seconds"),
+                      "finalized": True, "continuation": True,
+                      "projected_from_outbox": True},
+        })
+        existing.add(job_id)
 
 
 def _normalise_steps(raw: object) -> list[dict]:
