@@ -28,6 +28,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--repo-root", default=str(ROOT))
     parser.add_argument("--flow", default="research_brief")
     parser.add_argument("--node", default="", help="explicit node to drop (default: evidence)")
+    parser.add_argument("--operations", default="",
+                        help="JSON file with a list of flow operations (multi-node edit)")
     parser.add_argument("--attempts", type=int, default=2)
     parser.add_argument("--apply", action="store_true", help="apply if canary promotes")
     parser.add_argument("--out-dir", default="")
@@ -37,7 +39,9 @@ def main(argv: list[str] | None = None) -> int:
 
     install(force=True)
     from partner.evolution.flow_canary import evaluate_flow_candidate, scenarios_for_flow
-    from partner.evolution.flow_proposals import propose_for_flow
+    from partner.evolution.flow_proposals import (collect_proposal_evidence,
+                                                   propose_flow_with_operations,
+                                                   propose_for_flow)
     from partner.evolution.production_apply import apply_flow_candidate
     from partner.governance.evolution_events import append_evolution_event
 
@@ -50,7 +54,16 @@ def main(argv: list[str] | None = None) -> int:
     attempt_path = out_root / f"{args.flow}-{stamp}.json"
 
     profile_workspace = Path(args.profile_workspace).expanduser() if args.profile_workspace else workspace
-    proposal = propose_for_flow(repo_root, profile_workspace, args.flow, node_id=args.node)
+    if args.operations:
+        operations = json.loads(Path(args.operations).read_text(encoding="utf-8"))
+        if not isinstance(operations, list):
+            raise SystemExit("--operations must contain a JSON list")
+        evidence = collect_proposal_evidence(repo_root, profile_workspace, args.flow)
+        proposal = propose_flow_with_operations(
+            repo_root, args.flow, operations, evidence=evidence,
+            rationale=f"multi-operation edit from {args.operations}")
+    else:
+        proposal = propose_for_flow(repo_root, profile_workspace, args.flow, node_id=args.node)
     candidate_id = f"cand_flow_loop_{stamp}"
     proposal["candidate_id"] = candidate_id
     scenario_ids = scenarios_for_flow(args.flow)

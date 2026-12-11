@@ -16,7 +16,7 @@ max_chars: 16000
 
 - 单一版本源：`pyproject.toml`、`partner/__init__.py` 必须一致（`release_check` 强制）；
 - 语义版本：公开接口/协议变化升 minor；只有兼容修复升 patch；
-- 当前 `1.3.12`：quick_action 增加 service 层防误用护栏（research_intent 不得进 quick）；A/B 证据（66.89s vs 132.07s）与 quick_action 文档；自进化效果以 canary 与 benchmark 双口径记录。
+- 当前 `1.3.13`：flow 候选支持多操作编辑（增删节点/依赖/参数），仍由质量优先的 canary + promotion 门禁裁决；quick_action 护栏与 A/B 证据见 1.3.12。
 
 ## CHANGELOG
 

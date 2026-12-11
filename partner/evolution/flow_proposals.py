@@ -200,6 +200,103 @@ def collect_proposal_evidence(repo_root: str | Path, workspace: str | Path,
     return evidence
 
 
+def _apply_operations(nodes: List[Dict[str, Any]], operations: Iterable[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    result = [dict(node) for node in nodes]
+    by_id = {str(node.get("node_id")): node for node in result}
+    for operation in operations:
+        if not isinstance(operation, dict):
+            continue
+        op = str(operation.get("op") or "")
+        node_id = str(operation.get("node_id") or "")
+        if op == "remove_node":
+            if node_id not in by_id:
+                raise ValueError(f"remove_node: unknown node {node_id!r}")
+            removed = by_id.pop(node_id)
+            result = [node for node in result if str(node.get("node_id")) != node_id]
+            deps = [str(value) for value in removed.get("depends_on") or []]
+            for node in result:
+                depends = [str(value) for value in node.get("depends_on") or []]
+                if node_id in depends:
+                    replaced: List[str] = []
+                    for value in depends:
+                        if value != node_id:
+                            replaced.append(value)
+                            continue
+                        for dep in deps:
+                            if dep not in replaced:
+                                replaced.append(dep)
+                    node["depends_on"] = replaced
+        elif op == "add_node":
+            node = operation.get("node")
+            if not isinstance(node, dict) or not node.get("node_id") or not node.get("event_type"):
+                raise ValueError("add_node: node needs node_id/event_type")
+            nid = str(node["node_id"])
+            if nid in by_id:
+                raise ValueError(f"add_node: duplicate node {nid!r}")
+            new_node = dict(node)
+            new_node["depends_on"] = [str(value) for value in new_node.get("depends_on") or []]
+            result.append(new_node)
+            by_id[nid] = new_node
+        elif op == "set_depends_on":
+            node = by_id.get(node_id)
+            if node is None:
+                raise ValueError(f"set_depends_on: unknown node {node_id!r}")
+            node["depends_on"] = [str(value) for value in operation.get("depends_on") or []]
+        elif op == "set_parameters":
+            node = by_id.get(node_id)
+            if node is None:
+                raise ValueError(f"set_parameters: unknown node {node_id!r}")
+            parameters = operation.get("parameters")
+            node["parameters"] = dict(parameters) if isinstance(parameters, dict) else {}
+        elif op == "set_event_type":
+            node = by_id.get(node_id)
+            if node is None:
+                raise ValueError(f"set_event_type: unknown node {node_id!r}")
+            node["event_type"] = str(operation.get("event_type") or "")
+        elif op == "set_continue_on_failure":
+            node = by_id.get(node_id)
+            if node is None:
+                raise ValueError(f"set_continue_on_failure: unknown node {node_id!r}")
+            node["continue_on_failure"] = bool(operation.get("continue_on_failure"))
+        else:
+            raise ValueError(f"unknown flow operation: {op!r}")
+    return result
+
+
+def propose_flow_with_operations(repo_root: str | Path, flow_name: str,
+                                 operations: Iterable[Dict[str, Any]], *,
+                                 evidence: Dict[str, Any] | None = None,
+                                 rationale: str = "") -> Dict[str, Any]:
+    """Apply a caller-supplied multi-operation flow edit and return a candidate."""
+
+    from partner.evolution.flow_candidate import validate_flow_candidate
+
+    document = _active_document(flow_name)
+    nodes = _apply_operations([dict(node) for node in document.get("nodes") or []], operations)
+    new_document = dict(document)
+    new_document["nodes"] = nodes
+    new_document["version"] = _bump_minor(document.get("version") or "1.0.0")
+    validation = validate_flow_candidate(repo_root, new_document)
+    if not validation.get("ok"):
+        raise ValueError("flow operations produce an invalid candidate: "
+                         + "; ".join(validation.get("problems") or [])[:500])
+    return {
+        "ok": True,
+        "flow_name": flow_name,
+        "from_version": str(document.get("version") or ""),
+        "to_version": new_document["version"],
+        "operations": list(operations),
+        "flow_document": new_document,
+        "evidence": dict(evidence or {}),
+        "change": "operations: " + ", ".join(str(op.get("op")) for op in operations if isinstance(op, dict)),
+        "hypothesis": rationale or "multi-operation flow edit proposed from evidence",
+        "expected_improvement": "validated by behavioural canary; latency is a secondary criterion",
+        "risk": "multi-node edits can change orchestration semantics; canary + promotion gate + rollback required",
+        "rollback": f"git revert the flow-apply commit; active flow returns to {document.get('version')}",
+        "generated_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
+    }
+
+
 def propose_for_flow(repo_root: str | Path, workspace: str | Path, flow_name: str,
                      *, node_id: str = "", rationale: str = "") -> Dict[str, Any]:
     evidence = collect_proposal_evidence(repo_root, workspace, flow_name)
@@ -237,4 +334,5 @@ def propose_for_flow(repo_root: str | Path, workspace: str | Path, flow_name: st
 
 
 __all__ = ["collect_proposal_evidence", "node_latency_profile",
-           "propose_flow_from_evidence", "propose_for_flow"]
+           "propose_flow_from_evidence", "propose_flow_with_operations",
+           "propose_for_flow"]

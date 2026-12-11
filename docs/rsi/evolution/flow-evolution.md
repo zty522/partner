@@ -50,6 +50,14 @@ Event Flow 定义（`partner/event_flows/definitions/*.json`）是运行时权�
   benchmark preflight/candidate、flow check、applied_commit、rollback；
 - Job 侧仍按 `definition_version` pin flow；事件目录快照与 run log 保留。
 
+## 多操作候选（1.3.13）
+
+flow 提案不再局限于“删一个节点”：`propose_flow_with_operations()` 支持一次候选内
+增删节点、改依赖、改 parameters/event_type/continue_on_failure，统一版本递增并先做
+schema/图/事件/交付节点校验，再交给 canary。CLI：
+`python tools/flow_evolve_once.py --flow <name> --operations ops.json --apply`。
+候选仍必须通过全部 canary 场景（质量优先），否则拒绝/不应用。
+
 ## 晋升行为门禁（1.3.9）
 
 `promotion_decide` 对 `artifact_type=flow` 增加 fail-closed 检查：必须提供

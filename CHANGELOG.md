@@ -1,5 +1,24 @@
 # Changelog
 
+## [1.3.13] - 2026-12-11 (Multi-operation flow proposals)
+
+### Added
+
+- `propose_flow_with_operations()`: a schema-validated multi-node flow edit API —
+  remove/add nodes, set dependencies, parameters, event types and
+  continue_on_failure; one version bump per candidate, validated before canary.
+  This removes the previous "single node removal only" limitation of flow
+  proposals.
+- `tools/flow_evolve_once.py --operations <json>`: run the closed loop with a
+  caller/model-supplied multi-node edit instead of the heuristic single-node
+  proposal.
+- tests: multi-node add/remove/rewire/parameter edits produce a valid candidate;
+  invalid edits (e.g. removing the delivery path) are rejected before canary.
+
+The behavioural canary/promotion gate stays quality-first: a multi-node edit is
+only applied if every scenario's files/message checks pass and it is not slower;
+otherwise it is rejected/inconclusive and not committed.
+
 ## [1.3.12] - 2026-12-11 (quick_action anti-overuse guard)
 
 ### Added
