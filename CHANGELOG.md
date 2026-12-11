@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.3.50] - 2026-12-11 (Explicit multi-round budget from user text)
+
+- start_work parses explicit "至少/连续/迭代 N 轮" requests into
+  execution_constraints.max_rounds (2-10), so round_plan uses the multi-flow
+  planner from the first round instead of the deterministic single-flow plan.
+- this enables real candidate rounds when the user explicitly asks for multiple
+  iterations; test for parser.
+
 ## [1.3.49] - 2026-12-11 (Continuation retrieval ignores artifact filenames)
 
 - continuation intent contract carries attachment_excerpt, so the retriever can
