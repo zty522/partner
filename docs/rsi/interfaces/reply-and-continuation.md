@@ -31,6 +31,17 @@ max_chars: 10000
 把对应的续跑结果投影为一条 assistant 气泡（含轨迹/产物，`extra.continuation=true`），
 在内存投影中按 `job_id` 幂等去重，不改写 append-only 会话文件。
 
+## notes 的项目/root 隔离
+
+round_plan 读 notes 时按 **证据 provenance** 过滤：
+
+- 没有 evidence_refs 的通用笔记保留；
+- evidence_refs 指向同 root chain 任意 Job 的笔记保留；
+- evidence_refs 全部指向其它 Job 的笔记排除（防止旧项目污染新项目规划）。
+
+这是按 root chain 的通用隔离，不按任务主题/关键词硬编码；白名单来自
+`state/application/jobs` 同 root_event_id 的 Job id。
+
 ## 已知限制
 
 - `round_plan.flows` 目前是**建议性计划**：worker 每轮只启动一个 `project_iteration` 续跑 Job，

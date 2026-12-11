@@ -668,6 +668,40 @@ def _research_round_plan(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
             "semantic_output": plan}
 
 
+def _job_scope_ids(workspace: str | Path, job_id: str, root_event_id: str) -> set[str]:
+    """Job ids in the same root chain (provenance scope for notes)."""
+
+    allowed = {str(job_id)} if job_id else set()
+    if not root_event_id:
+        return allowed
+    try:
+        from partner.kernel import storage as _storage
+
+        rows = _storage.related_jobs(workspace, str(root_event_id)) or []
+    except Exception:  # noqa: BLE001
+        rows = []
+    for row in rows:
+        value = row.get("job_id") if isinstance(row, dict) else getattr(row, "job_id", "")
+        if value:
+            allowed.add(str(value))
+    return allowed
+
+
+def _note_in_scope(note: dict[str, Any], allowed_job_ids: set[str]) -> bool:
+    """Keep universal notes and notes whose evidence belongs to this root chain.
+
+    A note with evidence refs entirely from other jobs is cross-project
+    contamination and must not steer this round's plan.
+    """
+
+    refs = [str(value) for value in (note.get("evidence_refs") or [])]
+    if not refs:
+        return True
+    if not allowed_job_ids:
+        return True
+    return any(any(job_id in ref for job_id in allowed_job_ids) for ref in refs)
+
+
 def round_plan(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
     """Round Planner: read the FULL note ledger, let the LLM plan this round's
     flow combination, and persist a round expectation document.
@@ -707,6 +741,13 @@ def round_plan(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
     from partner.mind_lab.notes import NoteStore
     store = NoteStore(ws)
     all_notes = store.list_all()
+    _job_id = str(getattr(ctx, "job_id", "") or params.get("job_id") or "")
+    _root_event_id = str(params.get("root_event_id") or "")
+    _allowed_jobs = _job_scope_ids(ws, _job_id, _root_event_id)
+    if _root_event_id:
+        _before = len(all_notes)
+        all_notes = [n for n in all_notes if _note_in_scope(n, _allowed_jobs)]
+        params = {**params, "_notes_excluded_other_scope": _before - len(all_notes)}
     active = [n for n in all_notes if (n.get("status") or "open") not in ("dismissed",)]
     engine_id = str(params.get("engine_id") or "engine_default")
     round_no = int(params.get("round") or _contract.get("round") or 1)
