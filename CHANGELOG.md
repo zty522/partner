@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.3.31] - 2026-12-11 (User-driven docs/evolution acceptance report)
+
+- public report docs/rsi/evolution/user-driven-evolution-report.md: real
+  user-signal -> docs route -> proposal -> isolated docs build/check -> approval
+  -> applied commit 915f3f9; evidence path and hash-linked
+  change/docs_proposed/change/docs_applied; capability map; reproduce commands;
+  remaining risks.
+- version bump only; no behaviour change.
+
 ## [1.3.30] - 2026-12-11 (Feature flags/cohort rollout, rollback drill, auto-lab budget)
 
 ### Added
