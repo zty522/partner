@@ -26,8 +26,9 @@ max_chars: 10000
 
 - 观察进程只读取本机 workspace 会话；观察文档写 `docs-local/**`（本地、不发布）；
 - 公共 docs / feature 仍需 docs/feature 门禁与审批，不会被观察进程直接修改；
-- 默认 consent=improve 适用于单用户本地部署；如部署给多用户，应改为显式 consent
-  或关闭 observer（`PARTNER_OBSERVER_CONSENT=none` 需后续接线）。
+- 默认 consent=improve 适用于单用户本地部署；观察到的“表达风格偏好”会以
+  consent=both 记录，从而在后续回复中用于个人化表达（只影响表达，不影响事实/质量）；
+  其他需求/缺口只授权产品改进。多用户部署应改为显式 consent 或关闭 observer。
 
 ## 进程管理
 

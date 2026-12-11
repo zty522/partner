@@ -53,3 +53,15 @@ def test_observer_ignores_plain_chat(tmp_path):
     result = tick(tmp_path)
     assert result["signals"] == 0
     assert not list((tmp_path / "docs-local/observations").glob("*.md"))
+
+
+def test_observed_style_preference_is_personalizable(tmp_path):
+    from partner.evolution.feedback_observer import tick
+    from partner.evolution.user_signals import list_signals
+
+    _conversation(tmp_path, "以后回答简短一点")
+    result = tick(tmp_path)
+    assert result["signals"] == 1
+    signal = list_signals(tmp_path)[-1]
+    assert signal["kind"] == "preference"
+    assert signal["consent_personalize"] is True
