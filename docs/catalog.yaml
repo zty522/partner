@@ -303,6 +303,22 @@ documents:
   schema_ref: ''
   max_chars: 40000
   chars: 1010
+- id: rsi_evolution_user_signals_change_router
+  path: docs/rsi/evolution/user-signals-and-change-router.md
+  title: 用户信号与变更路由器
+  tier: L2
+  authority: canonical
+  tags:
+  - rsi
+  - evolution
+  - user-signals
+  - routing
+  - privacy
+  updated_at: '2026-12-11'
+  owner: partner
+  schema_ref: ''
+  max_chars: 12000
+  chars: 2235
 - id: rsi_interface_agent_benchmark
   path: docs/rsi/interfaces/agent_benchmark.md
   title: 外部 agent_benchmark 报告桥接
