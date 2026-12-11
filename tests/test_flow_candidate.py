@@ -547,3 +547,26 @@ def test_flow_compare_uses_canary_evidence(tmp_path):
     assert promoted["decision"] == "promoted"
     assert promoted["regression_passed"] is True
     assert promoted["criteria_results"]["flow_canary"]["ok"] is True
+
+
+def test_canary_multi_attempt_requires_stable_median_not_best(tmp_path):
+    from partner.evolution.flow_canary import evaluate_flow_candidate
+
+    outcomes = [
+        {"ok": True, "status": "done", "seconds": 100.0},  # baseline
+        {"ok": True, "status": "done", "seconds": 10.0},   # candidate best
+        {"ok": True, "status": "done", "seconds": 200.0},  # candidate median is slower
+    ]
+    calls = []
+
+    def runner(repo, scenario, **kwargs):
+        calls.append(kwargs.get("flows_dir"))
+        return dict(outcomes[len(calls) - 1])
+
+    receipt = evaluate_flow_candidate(
+        ROOT, _base_document(version="1.2.9"), scenario_ids=["research_brief_papers"],
+        workspace_root=tmp_path, attempts=2, runner=runner)
+    assert receipt["decision"] == "inconclusive"
+    assert receipt["stability"]["stable_gate"] == "median+ok_rate"
+    assert receipt["stability"]["stable_speed"] is False
+    assert receipt["stability"]["candidate_seconds_median"] == 105.0

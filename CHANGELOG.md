@@ -1,5 +1,23 @@
 # Changelog
 
+## [1.3.24] - 2026-12-11 (Statistical canary gate + docs candidates + old-git isolation fallback)
+
+### Added
+
+- multi-attempt canary now requires statistical stability for promotion:
+  candidate ok-rate 100% and candidate median seconds <= baseline median seconds
+  (attempts >= 2); single-attempt runs keep the previous best-of behaviour.
+  `stability.stable_gate` records which gate was used; tests cover a best-of fast
+  but median-slow candidate being inconclusive.
+- `partner/evolution/docs_candidate.py`: docs-only candidates are validated by
+  path/privacy rules, applied in an isolated source tree, and must pass
+  `tools/build_docs_catalog.py` + `scripts/check_docs.py`; `docs_freshness_gate`
+  checks behaviour changes carry docs updates.
+- isolated source tree fallback for old git (this host has git 1.8 without
+  `git worktree`): `git archive HEAD | tar -x` + GNU patch, used by composite and
+  docs candidates; cleanup removes the tree.
+- public doc `docs/rsi/evolution/docs-candidates.md`; changelog 1.3.24.
+
 ## [1.3.23] - 2026-12-11 (Flow self-evolution acceptance report)
 
 - public report `docs/rsi/evolution/flow-self-evolution-report.md`: applied
