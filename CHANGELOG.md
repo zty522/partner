@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.3.38] - 2026-12-11 (Web chat file uploads)
+
+### Added
+
+- `POST /api/turn` now accepts `multipart/form-data` with up to 5 `files`
+  (25MB each / 60MB total). Files are saved under
+  `state/uploads/<conversation_id>/`, sanitized, and passed through
+  `orchestrate_submit` as attachments into the Job/Event Flow.
+- Chat composer has an `附件` button, selected-file chips with remove, and can
+  send with attachments only; work bubble shows attachment count.
+- backend tests for saving/limits/start_work propagation and multipart turn;
+  frontend rebuilt and tests pass.
+- public doc `docs/rsi/interfaces/web-upload.md`.
+
 ## [1.3.37] - 2026-12-11 (Observer visibility + explicit docs apply policy)
 
 - `apply_policy(target)`: docs-local -> auto, docs/rsi -> approval, others reject;

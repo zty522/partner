@@ -378,10 +378,13 @@ export interface TaskGraphDetail {
 }
 
 async function request<T = unknown>(path: string, init: RequestInit = {}): Promise<T> {
+  const isForm = typeof FormData !== "undefined" && init.body instanceof FormData;
   const response = await fetch(path, {
     credentials: "include",
     ...init,
-    headers: { "Content-Type": "application/json", ...(init.headers || {}) },
+    headers: isForm
+      ? { ...(init.headers || {}) }
+      : { "Content-Type": "application/json", ...(init.headers || {}) },
   });
   if (!response.ok) {
     let message = response.statusText;
@@ -414,13 +417,27 @@ export const api = {
     return request("/api/models");
   },
   postTurn(
-    body: { message: string; conversation_id?: string; model?: string },
+    body: { message: string; conversation_id?: string; model?: string; files?: File[] },
     csrf: string,
   ): Promise<TurnResult> {
+    const files = body.files || [];
+    if (files.length > 0) {
+      const form = new FormData();
+      form.append("message", body.message);
+      if (body.conversation_id) form.append("conversation_id", body.conversation_id);
+      if (body.model) form.append("model", body.model);
+      files.forEach((file) => form.append("files", file));
+      return request("/api/turn", {
+        method: "POST",
+        headers: { "X-CSRF": csrf },
+        body: form,
+      });
+    }
+    const { files: _files, ...jsonBody } = body;
     return request("/api/turn", {
       method: "POST",
       headers: { "X-CSRF": csrf },
-      body: JSON.stringify(body),
+      body: JSON.stringify(jsonBody),
     });
   },
   getConversation(conversationId: string): Promise<RawConversation> {
