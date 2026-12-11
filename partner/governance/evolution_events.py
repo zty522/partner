@@ -60,6 +60,7 @@ EVENT_TYPES = {
     "active_learning/project_action_selected",
     "evidence/experimental_synthesis_registered",
     "flow/candidate_validated",
+    "flow/ab_evaluated",
     "flow/candidate_staged",
     "flow/applied",
     "flow/rolled_back",

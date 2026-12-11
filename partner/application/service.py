@@ -1360,6 +1360,17 @@ class PartnerApplicationService:
         else:
             flow_name = "project_iteration"
 
+        # Canary-only instrumentation: the A/B canary needs to force the same
+        # scenario through two flows.  This env is set only by the canary
+        # subprocess; production does not set it.  Unknown/disabled flows are
+        # ignored (no route change).
+        _canary_flow = str(__import__("os").environ.get("PARTNER_CANARY_FORCE_FLOW") or "").strip()
+        if (_canary_flow and mode == "project_iteration"
+                and not benchmark_requested
+                and _canary_flow in {"quick_action", "project_iteration", "research_brief",
+                                     "research_explain"}):
+            flow_name = _canary_flow
+
         # An explicit round budget selects the project-cycle orchestrator even
         # when post-run self-evolution is disabled.  These are independent
         # controls: ``max_rounds`` shapes project iteration, while

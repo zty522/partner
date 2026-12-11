@@ -128,6 +128,8 @@ def _http_json(method: str, url: str, data: Optional[dict], headers: Optional[di
 def run_partner_scenario(repo_root: str | Path, scenario: Dict[str, Any], *,
                          workspace: str | Path,
                          flows_dir: str | Path | None = None,
+                         extra_env: Optional[Dict[str, str]] = None,
+                         expected_flow: str | None = None,
                          timeout_seconds: float = 600.0,
                          poll_interval: float = 2.0) -> Dict[str, Any]:
     """Run one scenario through a temporary partner entry; return a receipt."""
@@ -141,6 +143,8 @@ def run_partner_scenario(repo_root: str | Path, scenario: Dict[str, Any], *,
     env["PYTHONPATH"] = str(root) + os.pathsep + env.get("PYTHONPATH", "")
     if flows_dir:
         env["PARTNER_FLOWS_DIR"] = str(Path(flows_dir).expanduser().resolve())
+    for key, value in (extra_env or {}).items():
+        env[str(key)] = str(value)
     log_path = ws / "canary_partner.log"
     log_handle = open(log_path, "w", encoding="utf-8")
     proc = subprocess.Popen(
@@ -216,7 +220,7 @@ def run_partner_scenario(repo_root: str | Path, scenario: Dict[str, Any], *,
         required_substrings = [str(value) for value in scenario_expect.get("message_contains") or []]
         missing_substrings = [value for value in required_substrings if value not in message]
         expected_status = str(scenario_expect.get("status") or "done")
-        expected_flow = str(scenario.get("flow") or "")
+        expected_flow = str(expected_flow or scenario.get("flow") or "")
         flow_ok = (not expected_flow or str(job.get("flow_type") or "") == expected_flow)
         ok = (status == expected_status and flow_ok and not missing_files
               and not missing_substrings and not missing_content and not present_forbidden)
@@ -255,6 +259,77 @@ def run_partner_scenario(repo_root: str | Path, scenario: Dict[str, Any], *,
                 os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
             except Exception:  # noqa: BLE001
                 pass
+
+
+def evaluate_flow_ab(repo_root: str | Path, scenario_id: str, *,
+                     flow_a: str, flow_b: str,
+                     workspace_root: str | Path,
+                     config_source: str | Path | None = None,
+                     timeout_seconds: float = 600.0,
+                     attempts: int = 1,
+                     runner=None) -> Dict[str, Any]:
+    """Run the same scenario through two forced flows and compare behaviour."""
+
+    root = Path(repo_root).expanduser().resolve()
+    run_root = Path(workspace_root).expanduser() / CANARY_STATE_REL / (
+        "ab_" + str(__import__("uuid").uuid4().hex[:12]))
+    run_root.mkdir(parents=True, exist_ok=True)
+    scenario = load_scenario(scenario_id)
+    fixture = Path(scenario["_dir"]) / str(scenario.get("workspace") or "workspace")
+    config_source_path = Path(config_source).expanduser() if config_source else None
+    run = runner or run_partner_scenario
+
+    def _run(flow: str, attempt: int) -> Dict[str, Any]:
+        ws = run_root / flow / f"attempt_{attempt}" / "workspace"
+        shutil.copytree(fixture, ws)
+        if config_source_path and (config_source_path / "config").is_dir():
+            shutil.copytree(config_source_path / "config", ws / "config", dirs_exist_ok=True)
+        env = {"PARTNER_CANARY_FORCE_FLOW": flow}
+        if flow == "quick_action":
+            env["PARTNER_CANARY_FORCE_PROFILE"] = "quick"
+        elif flow == "project_iteration":
+            env["PARTNER_CANARY_FORCE_PROFILE"] = "deep"
+        return run(root, scenario, workspace=ws, extra_env=env,
+                   expected_flow=flow, timeout_seconds=timeout_seconds)
+
+    runs_a = [_run(flow_a, i) for i in range(max(1, int(attempts)))]
+    runs_b = [_run(flow_b, i) for i in range(max(1, int(attempts)))]
+    best_a = min(runs_a, key=lambda row: (not row.get("ok"), float(row.get("seconds") or 0)))
+    best_b = min(runs_b, key=lambda row: (not row.get("ok"), float(row.get("seconds") or 0)))
+    a_ok, b_ok = bool(best_a.get("ok")), bool(best_b.get("ok"))
+    a_seconds, b_seconds = float(best_a.get("seconds") or 0), float(best_b.get("seconds") or 0)
+    # Recommendation: retire flow_a when flow_b passes and flow_a fails, or when
+    # both pass and flow_b is no slower.  If flow_b fails, keep flow_a.
+    if not a_ok and b_ok:
+        retire_a = True
+        reason = "flow_a failed while flow_b passed; flow_a may be retired"
+    elif a_ok and b_ok:
+        retire_a = b_seconds <= a_seconds
+        reason = ("both pass; flow_b is no slower, flow_a may be retired" if retire_a
+                  else "both pass; flow_a is faster, keep flow_a")
+    elif a_ok and not b_ok:
+        retire_a = False
+        reason = "flow_b failed; keep flow_a"
+    else:
+        retire_a = False
+        reason = "both flows failed; inconclusive, keep flow_a"
+    recommendation = "retire_flow_a" if retire_a else "retain_flow_a"
+    receipt = {
+        "ok": a_ok or b_ok,
+        "scenario": scenario_id,
+        "flow_a": {"name": flow_a, "best": best_a, "attempts": runs_a},
+        "flow_b": {"name": flow_b, "best": best_b, "attempts": runs_b},
+        "a_ok": a_ok, "b_ok": b_ok,
+        "a_seconds": round(a_seconds, 2), "b_seconds": round(b_seconds, 2),
+        "speedup_b_vs_a": (round((a_seconds - b_seconds) / a_seconds, 4) if a_seconds else 0.0),
+        "recommendation": recommendation,
+        "reason": reason,
+        "evidence_refs": [str(run_root / "ab_canary.json")],
+        "generated_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
+    }
+    (run_root / "ab_canary.json").write_text(json.dumps(receipt, ensure_ascii=False, indent=2) + "\n",
+                                             encoding="utf-8")
+    return receipt
 
 
 def evaluate_flow_candidate(repo_root: str | Path, document: Dict[str, Any], *,
@@ -342,6 +417,7 @@ def evaluate_flow_candidate(repo_root: str | Path, document: Dict[str, Any], *,
     return receipt
 
 
-__all__ = ["CANARY_STATE_REL", "SCENARIOS_DIR", "evaluate_flow_candidate",
+__all__ = ["CANARY_STATE_REL", "SCENARIOS_DIR", "evaluate_flow_ab",
+           "evaluate_flow_candidate",
            "install_candidate_flow", "list_scenarios", "load_scenario",
            "run_partner_scenario", "scenario_for_flow", "scenarios_for_flow"]

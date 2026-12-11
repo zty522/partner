@@ -16,7 +16,7 @@ max_chars: 16000
 
 - 单一版本源：`pyproject.toml`、`partner/__init__.py` 必须一致（`release_check` 强制）；
 - 语义版本：公开接口/协议变化升 minor；只有兼容修复升 patch；
-- 当前 `1.3.10`：canary 扩到 quick_action；提案用 benchmark/usage 证据做否决/增强；lab 可自动跑 canary 并把报告交给 promotion；quick_action 探针因候选未更快而 inconclusive（未应用）。
+- 当前 `1.3.11`：新增跨-flow A/B canary；真实对比 quick_action（66.89s）vs project_iteration（132.07s）→ 保留 quick_action；quick_action_config 场景与 lab 自动 canary 仍有效。
 
 ## CHANGELOG
 

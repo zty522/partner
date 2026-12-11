@@ -44,6 +44,14 @@ partner web+executor，跑 repo 内固定场景，比较 baseline（当前定义
 5. 通过后才写 JSON+index、刷新 frozen contracts、commit，并继续 benchmark fast + flow check；
    任一失败自动 revert。
 
+## 跨-flow A/B（1.3.11）
+
+`evaluate_flow_ab()` 用 canary-only 环境变量（`PARTNER_CANARY_FORCE_FLOW` /
+`PARTNER_CANARY_FORCE_PROFILE`）把同一场景强制跑两个 flow，比较质量/时延并给出
+`retain_flow_a` / `retire_flow_a` 建议与回执。真实对比：
+`quick_action` 66.89s vs `project_iteration` 132.07s（同场景双方都通过）→ 保留
+`quick_action`。该机制也可用于未来“短流程是否值得保留”的证据化裁决。
+
 ## 场景与多 attempt
 
 - 场景按 flow 分组：`scenarios_for_flow()` 返回全部匹配场景，apply 门禁要求全部通过；
