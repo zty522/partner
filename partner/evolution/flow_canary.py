@@ -291,26 +291,29 @@ def run_partner_scenario(repo_root: str | Path, scenario: Dict[str, Any], *,
                 pass
 
 
-def evaluate_flow_ab(repo_root: str | Path, scenario_id: str, *,
+def evaluate_flow_ab(repo_root: str | Path, scenario_id: str = "quick_action_listing", *,
                      flow_a: str, flow_b: str,
+                     scenario_ids: Optional[List[str]] = None,
                      workspace_root: str | Path,
                      config_source: str | Path | None = None,
                      timeout_seconds: float = 600.0,
                      attempts: int = 1,
                      runner=None) -> Dict[str, Any]:
-    """Run the same scenario through two forced flows and compare behaviour."""
+    """Run the same scenarios through two forced flows and compare quality-first."""
 
     root = Path(repo_root).expanduser().resolve()
     run_root = Path(workspace_root).expanduser() / CANARY_STATE_REL / (
         "ab_" + str(__import__("uuid").uuid4().hex[:12]))
     run_root.mkdir(parents=True, exist_ok=True)
-    scenario = load_scenario(scenario_id)
-    fixture = Path(scenario["_dir"]) / str(scenario.get("workspace") or "workspace")
+    selected = list(scenario_ids or [scenario_id])
     config_source_path = Path(config_source).expanduser() if config_source else None
     run = runner or run_partner_scenario
+    scenarios: List[Dict[str, Any]] = []
 
-    def _run(flow: str, attempt: int) -> Dict[str, Any]:
-        ws = run_root / flow / f"attempt_{attempt}" / "workspace"
+    def _run(flow: str, sid: str, attempt: int) -> Dict[str, Any]:
+        scenario = load_scenario(sid)
+        fixture = Path(scenario["_dir"]) / str(scenario.get("workspace") or "workspace")
+        ws = run_root / flow / sid / f"attempt_{attempt}" / "workspace"
         shutil.copytree(fixture, ws)
         if config_source_path and (config_source_path / "config").is_dir():
             shutil.copytree(config_source_path / "config", ws / "config", dirs_exist_ok=True)
@@ -323,34 +326,66 @@ def evaluate_flow_ab(repo_root: str | Path, scenario_id: str, *,
         return run(root, scenario, workspace=ws, extra_env=env,
                    expected_flow=flow, timeout_seconds=timeout_seconds)
 
-    runs_a = [_run(flow_a, i) for i in range(max(1, int(attempts)))]
-    runs_b = [_run(flow_b, i) for i in range(max(1, int(attempts)))]
-    best_a = min(runs_a, key=lambda row: (not row.get("ok"), float(row.get("seconds") or 0)))
-    best_b = min(runs_b, key=lambda row: (not row.get("ok"), float(row.get("seconds") or 0)))
-    a_ok, b_ok = bool(best_a.get("ok")), bool(best_b.get("ok"))
-    a_seconds, b_seconds = float(best_a.get("seconds") or 0), float(best_b.get("seconds") or 0)
-    # Recommendation: retire flow_a when flow_b passes and flow_a fails, or when
-    # both pass and flow_b is no slower.  If flow_b fails, keep flow_a.
-    if not a_ok and b_ok:
+    for sid in selected:
+        runs_a = [_run(flow_a, sid, i) for i in range(max(1, int(attempts)))]
+        runs_b = [_run(flow_b, sid, i) for i in range(max(1, int(attempts)))]
+        # A single failed A/B run is usually infra/model variance; retry before
+        # using it as evidence for retirement.
+        for retry in range(2):
+            if any(row.get("ok") for row in runs_a):
+                break
+            runs_a.append(_run(flow_a, sid, len(runs_a)))
+        for retry in range(2):
+            if any(row.get("ok") for row in runs_b):
+                break
+            runs_b.append(_run(flow_b, sid, len(runs_b)))
+        best_a = min(runs_a, key=lambda row: (not row.get("ok"), float(row.get("seconds") or 0)))
+        best_b = min(runs_b, key=lambda row: (not row.get("ok"), float(row.get("seconds") or 0)))
+        a_quality = float((best_a.get("quality") or {}).get("score") or 1.0)
+        b_quality = float((best_b.get("quality") or {}).get("score") or 1.0)
+        scenarios.append({
+            "scenario": sid, "flow_a": best_a, "flow_b": best_b,
+            "a_ok": bool(best_a.get("ok")), "b_ok": bool(best_b.get("ok")),
+            "a_quality": a_quality, "b_quality": b_quality,
+            "quality_regressed": b_quality < a_quality,
+            "a_seconds": float(best_a.get("seconds") or 0.0),
+            "b_seconds": float(best_b.get("seconds") or 0.0),
+            "a_attempts": runs_a,
+            "b_attempts": runs_b,
+        })
+    a_ok = all(row["a_ok"] for row in scenarios)
+    b_ok = all(row["b_ok"] for row in scenarios)
+    quality_regressed = any(row["quality_regressed"] for row in scenarios)
+    a_seconds = sum(row["a_seconds"] for row in scenarios)
+    b_seconds = sum(row["b_seconds"] for row in scenarios)
+    if b_ok and not quality_regressed and (not a_ok or b_seconds <= a_seconds):
         retire_a = True
-        reason = "flow_a failed while flow_b passed; flow_a may be retired"
-    elif a_ok and b_ok:
-        retire_a = b_seconds <= a_seconds
-        reason = ("both pass; flow_b is no slower, flow_a may be retired" if retire_a
-                  else "both pass; flow_a is faster, keep flow_a")
-    elif a_ok and not b_ok:
+        reason = ("flow_a failed at least one scenario; flow_b passes all with no quality "
+                  "regression and is no slower, flow_a may be retired"
+                  if not a_ok else
+                  "flow_b passes all scenarios with no quality regression and is no slower; "
+                  "flow_a may be retired")
+    elif not b_ok:
         retire_a = False
-        reason = "flow_b failed; keep flow_a"
+        reason = "flow_b failed at least one scenario; keep flow_a"
+    elif quality_regressed:
+        retire_a = False
+        reason = "flow_b quality regressed; keep flow_a"
     else:
         retire_a = False
-        reason = "both flows failed; inconclusive, keep flow_a"
+        reason = "both pass; flow_a is faster, keep flow_a"
     recommendation = "retire_flow_a" if retire_a else "retain_flow_a"
     receipt = {
         "ok": a_ok or b_ok,
-        "scenario": scenario_id,
-        "flow_a": {"name": flow_a, "best": best_a, "attempts": runs_a},
-        "flow_b": {"name": flow_b, "best": best_b, "attempts": runs_b},
+        "scenario": selected[0] if len(selected) == 1 else "",
+        "scenario_ids": selected,
+        "scenarios": [{key: row.get(key) for key in (
+            "scenario", "a_ok", "b_ok", "a_quality", "b_quality", "quality_regressed",
+            "a_seconds", "b_seconds")} for row in scenarios],
+        "flow_a": {"name": flow_a, "best": scenarios[0]["flow_a"]},
+        "flow_b": {"name": flow_b, "best": scenarios[0]["flow_b"]},
         "a_ok": a_ok, "b_ok": b_ok,
+        "quality_regressed": quality_regressed,
         "a_seconds": round(a_seconds, 2), "b_seconds": round(b_seconds, 2),
         "speedup_b_vs_a": (round((a_seconds - b_seconds) / a_seconds, 4) if a_seconds else 0.0),
         "recommendation": recommendation,
@@ -358,6 +393,8 @@ def evaluate_flow_ab(repo_root: str | Path, scenario_id: str, *,
         "evidence_refs": [str(run_root / "ab_canary.json")],
         "generated_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
     }
+    if len(selected) == 1:
+        receipt["scenario"] = selected[0]
     (run_root / "ab_canary.json").write_text(json.dumps(receipt, ensure_ascii=False, indent=2) + "\n",
                                              encoding="utf-8")
     return receipt

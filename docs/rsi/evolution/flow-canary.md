@@ -58,7 +58,9 @@ canary 记录每次运行的 `quality.{ok,checks,score}` 与 `candidate_quality_
 
 ## 跨-flow A/B（1.3.11）
 
-`evaluate_flow_ab()` 用 canary-only 环境变量（`PARTNER_CANARY_FORCE_FLOW` /
+`evaluate_flow_ab()` 支持多场景、失败重试与质量优先裁决：只有 flow_b 全部场景通过、质量不降、
+且不更慢才建议 retire；失败运行先重试，避免把基础设施抖动当 retirement 证据。
+用 canary-only 环境变量（`PARTNER_CANARY_FORCE_FLOW` /
 `PARTNER_CANARY_FORCE_PROFILE`）把同一场景强制跑两个 flow，比较质量/时延并给出
 `retain_flow_a` / `retire_flow_a` 建议与回执。真实对比：
 `quick_action` 66.89s vs `project_iteration` 132.07s（同场景双方都通过）→ 保留

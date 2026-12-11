@@ -43,3 +43,28 @@ def test_quick_lane_requires_quick_profile_and_no_research_intent():
     from pathlib import Path
     source = (Path(__file__).resolve().parents[1] / "partner/application/service.py").read_text(encoding="utf-8")
     assert "and not intent_contract.get('research_intent')" in source
+
+
+def test_quick_action_flow_missing_falls_back_to_project_iteration():
+    from partner.application.service import flow_definition_with_fallback
+
+    class Registry:
+        def get(self, name):
+            if name == "quick_action":
+                raise KeyError(name)
+            return {"name": name}
+
+    definition, flow_name = flow_definition_with_fallback(Registry(), "quick_action")
+    assert flow_name == "project_iteration"
+    assert definition["name"] == "project_iteration"
+
+    class Missing:
+        def get(self, name):
+            raise KeyError(name)
+
+    try:
+        flow_definition_with_fallback(Missing(), "research_brief")
+    except KeyError:
+        pass
+    else:  # pragma: no cover
+        raise AssertionError("non-quick flows must not fall back")
