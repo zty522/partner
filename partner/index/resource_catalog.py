@@ -142,5 +142,10 @@ def related_jobs(workspace, root_event_id, flow_type='project_iteration'):
     from .job_repository import init
     repo=init(Path(workspace));c=get_connection(repo.db_path)
     c.execute('CREATE INDEX IF NOT EXISTS jobs_root_flow ON jobs(root_event_id,flow_type)')
-    rows=c.execute('SELECT job_id FROM jobs WHERE root_event_id=? AND flow_type=? ORDER BY created_at',(root_event_id,flow_type)).fetchall()
+    if flow_type is None:
+        rows=c.execute('SELECT job_id FROM jobs WHERE root_event_id=? ORDER BY created_at',
+                       (root_event_id,)).fetchall()
+    else:
+        rows=c.execute('SELECT job_id FROM jobs WHERE root_event_id=? AND flow_type=? ORDER BY created_at',
+                       (root_event_id,flow_type)).fetchall()
     return [repo.get_record(r[0]) for r in rows]
