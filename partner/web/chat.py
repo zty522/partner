@@ -214,7 +214,45 @@ def get_conversation(workspace: Path | str, conversation_id: str) -> dict | None
             return None
         if _recover_stale(conversation):
             _write(path, conversation)
+        _repair_machine_json_bubble(workspace, conversation)
         return conversation
+
+
+def _repair_machine_json_bubble(workspace: Path | str, conversation: dict) -> None:
+    """Display-time repair for a finalized work bubble corrupted by a projection bug.
+
+    Storage stays append-only; only the returned projection is repaired when a
+    finished work bubble's text is raw JSON and the job has a real delivery
+    message.  New writes never take this path.
+    """
+
+    from partner.web import turn
+
+    for message in conversation.get("messages") or []:
+        if message.get("role") != "assistant":
+            continue
+        extra = message.get("extra") if isinstance(message.get("extra"), dict) else {}
+        if not extra.get("finalized") or str(extra.get("kind") or "") != "work":
+            continue
+        text = str(message.get("text") or "").strip()
+        machine = text.startswith(("{", "["))
+        if not machine:
+            machine = bool(re.match(r"^工作[^\n]{0,120}\n\s*[\{\[]", text))
+        if not machine:
+            continue
+        job_id = str(extra.get("job_id") or "").strip()
+        if not job_id:
+            continue
+        try:
+            result = turn.work_result(Path(workspace), job_id)
+            corrected = turn.compose_work_text(result)
+        except Exception:  # noqa: BLE001 - projection must never break history
+            continue
+        if corrected and not corrected.strip().startswith(("{", "[")):
+            message["text"] = corrected
+            repaired = dict(extra)
+            repaired["projection_repaired"] = True
+            message["extra"] = repaired
 
 
 def _normalise_steps(raw: object) -> list[dict]:

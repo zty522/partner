@@ -336,20 +336,25 @@ def _format_elapsed(seconds: float) -> str:
 
 
 def _clean_flow_summary(text: str) -> str:
-    """Reject machine flow dumps; keep human summary markdown only."""
+    """Reject machine flow dumps/raw JSON/tool traces; keep human summary only."""
     body = str(text or "").strip()
     if not body:
         return ""
     if body.startswith("# Flow 运行摘要") or "每 Event 一行" in body[:200]:
         return ""
+    if body.startswith("{") or body.startswith("["):
+        return ""
+    if body.startswith("<tool_exec") or 'python3 - "$W"' in body[:300]:
+        return ""
     return body
 
 
 def _summary_from_artifacts(workspace: Path, rows: list[dict]) -> str:
-    for row in rows:
-        kind = str(row.get("kind") or "")
-        if kind not in SUMMARY_ARTIFACT_KINDS:
-            continue
+    ordered = sorted(
+        (row for row in rows if str(row.get("kind") or "") in SUMMARY_ARTIFACT_KINDS),
+        key=lambda row: 0 if str(row.get("kind")) == "report_markdown" else 1,
+    )
+    for row in ordered:
         path = str(row.get("path") or "")
         if "notify" in Path(path).name:
             continue

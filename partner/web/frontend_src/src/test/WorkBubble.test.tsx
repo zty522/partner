@@ -51,5 +51,12 @@ describe("WorkBubble", () => {
     expect(screen.getByText("轨迹链")).toBeInTheDocument();
     expect(screen.getByText("检索")).toBeInTheDocument();
     expect(screen.getByText("核验")).toBeInTheDocument();
+    // Order: trace chain -> reply -> artifacts.
+    const trace = document.querySelector(".work-trace");
+    const result = document.querySelector(".work-result-block");
+    const artifacts = document.querySelector(".work-artifacts");
+    expect(trace && result && artifacts).toBeTruthy();
+    expect(trace!.compareDocumentPosition(result!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(result!.compareDocumentPosition(artifacts!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 });

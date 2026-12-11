@@ -115,6 +115,40 @@ export function WorkBubble({ item, onRetry }: { item: ChatItem; onRetry: () => v
       </button>
 
       <div className="work-body">
+        {traceOpen ? (
+          <div className="work-trace">
+            <div className="work-sec-head">
+              <span>轨迹链</span>
+              <span className="work-sec-meta">{steps.length ? `${steps.length} 步` : ""}</span>
+            </div>
+            {steps.length ? (
+              <ol className="flow-list" ref={flowRef}>
+                {steps.map((step, index) => (
+                  <li
+                    key={`${item.id}-step-${index}`}
+                    className={"flow-step" + (step.status ? " " + step.status : "")}
+                  >
+                    <span className="flow-dot" aria-hidden="true" />
+                    <div className="flow-main">
+                      <div className="flow-line">
+                        {step.label ? <span className="flow-label">{step.label}</span> : null}
+                        {step.ts ? <time className="flow-time">{fmtClock(step.ts)}</time> : null}
+                      </div>
+                      {step.detail ? <p className="flow-detail">{step.detail}</p> : null}
+                    </div>
+                  </li>
+                ))}
+              </ol>
+            ) : (
+              <p className="work-hint">
+                {state === "running"
+                  ? "正在执行，还没有可显示的事件…"
+                  : "本次运行没有记录 flow 事件。"}
+              </p>
+            )}
+          </div>
+        ) : null}
+
         {state !== "running" && body ? (
           <div className="work-result-block">
             <RichText text={body} className="work-result" />
@@ -160,40 +194,6 @@ export function WorkBubble({ item, onRetry }: { item: ChatItem; onRetry: () => v
                 );
               })}
             </ul>
-          </div>
-        ) : null}
-
-        {traceOpen ? (
-          <div className="work-trace">
-            <div className="work-sec-head">
-              <span>轨迹链</span>
-              <span className="work-sec-meta">{steps.length ? `${steps.length} 步` : ""}</span>
-            </div>
-            {steps.length ? (
-              <ol className="flow-list" ref={flowRef}>
-                {steps.map((step, index) => (
-                  <li
-                    key={`${item.id}-step-${index}`}
-                    className={"flow-step" + (step.status ? " " + step.status : "")}
-                  >
-                    <span className="flow-dot" aria-hidden="true" />
-                    <div className="flow-main">
-                      <div className="flow-line">
-                        {step.label ? <span className="flow-label">{step.label}</span> : null}
-                        {step.ts ? <time className="flow-time">{fmtClock(step.ts)}</time> : null}
-                      </div>
-                      {step.detail ? <p className="flow-detail">{step.detail}</p> : null}
-                    </div>
-                  </li>
-                ))}
-              </ol>
-            ) : (
-              <p className="work-hint">
-                {state === "running"
-                  ? "正在执行，还没有可显示的事件…"
-                  : "本次运行没有记录 flow 事件。"}
-              </p>
-            )}
           </div>
         ) : null}
 

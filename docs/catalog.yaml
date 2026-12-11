@@ -661,6 +661,22 @@ documents:
   schema_ref: ''
   max_chars: 40000
   chars: 645
+- id: rsi_interface_web_bubble
+  path: docs/rsi/interfaces/web-bubble.md
+  title: Web 工作气泡投影与展示顺序
+  tier: L2
+  authority: canonical
+  tags:
+  - rsi
+  - web
+  - bubble
+  - projection
+  - ui
+  updated_at: '2026-12-11'
+  owner: partner
+  schema_ref: ''
+  max_chars: 9000
+  chars: 1070
 - id: rsi_interface_web_upload
   path: docs/rsi/interfaces/web-upload.md
   title: Web 对话附件上传
