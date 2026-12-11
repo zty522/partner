@@ -360,3 +360,29 @@ def test_runtime_observer_endpoint(web):
     body = response.get_json()
     assert body["ok"] is True
     assert body["feed"]["signals"]
+
+
+def test_turn_accepts_multipart_file_upload(web, monkeypatch):
+    import io
+
+    captured = {}
+
+    def fake_start_work(workspace, conversation_id, message_id, text, model="",
+                        provider="", attachments=None):
+        captured.update({"text": text, "attachments": attachments,
+                         "conversation_id": conversation_id})
+        return "job_upload_test"
+
+    monkeypatch.setattr("partner.web.turn.start_work", fake_start_work)
+    response = web.client.post(
+        "/api/turn",
+        data={"message": "读取附件并总结", "files": (io.BytesIO(b"hello attachment"), "notes.txt")},
+        content_type="multipart/form-data",
+    )
+    assert response.status_code == 200, response.data
+    body = response.get_json()
+    assert body["job_id"] == "job_upload_test"
+    assert len(body["attachments"]) == 1
+    saved = Path(body["attachments"][0]["path"])
+    assert saved.is_file() and saved.read_bytes() == b"hello attachment"
+    assert captured["attachments"][0]["name"] == "notes.txt"

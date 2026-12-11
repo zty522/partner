@@ -35,6 +35,10 @@ from flask import abort, jsonify, request
 logger = logging.getLogger("partner.web.turn")
 
 TERMINAL_STATUSES = {"completed", "failed", "cancelled", "blocked", "expired"}
+UPLOAD_REL = Path("state") / "uploads"
+MAX_UPLOAD_FILES = 5
+MAX_UPLOAD_BYTES = 25 * 1024 * 1024
+MAX_UPLOAD_TOTAL_BYTES = 60 * 1024 * 1024
 # Append-only work bubbles: at most this many steps are kept, the final text is
 # capped so one bubble stays readable.
 WORK_STEP_LIMIT = 40
@@ -772,8 +776,34 @@ def _recent_messages(workspace: Path, conversation_id: str,
     return rows[-limit:]
 
 
+def save_uploaded_files(workspace: Path, conversation_id: str, files: list[Any]) -> list[dict[str, Any]]:
+    """Persist browser uploads under the workspace; return attachment refs."""
+
+    conversation_id = str(conversation_id or "turn")
+    target = Path(workspace).expanduser() / UPLOAD_REL / conversation_id
+    target.mkdir(parents=True, exist_ok=True)
+    attachments: list[dict[str, Any]] = []
+    total = 0
+    for storage in list(files or [])[:MAX_UPLOAD_FILES]:
+        filename = str(getattr(storage, "filename", "") or "file")
+        safe = re.sub(r"[^\w.\-()（） \u4e00-\u9fff]", "_", Path(filename).name)[:120]
+        if not safe or safe in {".", ".."}:
+            safe = "file"
+        data = storage.read()
+        size = len(data or b"")
+        total += size
+        if size > MAX_UPLOAD_BYTES or total > MAX_UPLOAD_TOTAL_BYTES:
+            raise ValueError("附件过大（单文件 25MB / 总 60MB 上限）")
+        path = target / f"{uuid.uuid4().hex[:10]}_{safe}"
+        path.write_bytes(data)
+        attachments.append({"path": str(path), "name": safe, "size": size,
+                            "content_type": str(getattr(storage, "mimetype", "") or "")})
+    return attachments
+
+
 def start_work(workspace: Path, conversation_id: str, message_id: str,
-               user_text: str, model: str = "", provider: str = "") -> str:
+               user_text: str, model: str = "", provider: str = "",
+               attachments: list[dict[str, Any]] | None = None) -> str:
     """Create the single entry job for one user turn.
 
     Every message becomes a Job.  The executor's one-call entry decision either
@@ -832,14 +862,14 @@ def start_work(workspace: Path, conversation_id: str, message_id: str,
         mode=mode,
         scope="",
         execution_constraints=constraints,
-        attachments=None,
+        attachments=attachments or None,
         # No automatic report/PDF delivery: the bubble shows the artifacts the
         # work flow itself produced.  Callers may still request a policy.
         report_policy="none",
         request_id="turn_" + uuid.uuid4().hex[:16],
         subject_allowed_instances=subject.get("allowed_instances") or [],
         subject_id=str(subject.get("subject_id") or ""),
-        attachments_signature=None,
+        attachments_signature=attachments or None,
         intent_contract=contract,
     )
     job_id = str(getattr(result, "job_id", "") or "")
@@ -864,7 +894,8 @@ def start_work(workspace: Path, conversation_id: str, message_id: str,
         },
     )
     _append_work_step(workspace, conversation_id, message_id, "计划",
-                      f"已收到消息：{text}")
+                      f"已收到消息：{text}"
+                      + (f"（附件 {len(attachments)} 个）" if attachments else ""))
     _append_work_step(workspace, conversation_id, message_id, "路由",
                       f"已进入统一入口（Job {job_id}）")
     _start_monitor(workspace, conversation_id, message_id, job_id)
@@ -892,8 +923,15 @@ def register_turn_routes(app: Any) -> None:
     def turn_post() -> Any:
         """One message in: auto-routed to a direct answer or a work job."""
         _subject()
-        body = request.get_json(silent=True) or {}
+        files = []
+        if request.mimetype and request.mimetype.startswith("multipart/"):
+            body = request.form.to_dict()
+            files = request.files.getlist("files") or request.files.getlist("file")
+        else:
+            body = request.get_json(silent=True) or {}
         message = str(body.get("message") or "").strip()
+        if not message and files:
+            message = "请查看我上传的文件。"
         if not message:
             return jsonify({"error": "message is required"}), 400
         conversation_id = str(body.get("conversation_id") or "").strip()
@@ -913,10 +951,14 @@ def register_turn_routes(app: Any) -> None:
         except OSError as exc:
             logger.exception("turn: conversation storage failed")
             return jsonify({"error": f"conversation storage unavailable: {exc}"}), 503
+        attachments: list[dict[str, Any]] = []
         try:
+            if files:
+                attachments = save_uploaded_files(
+                    workspace, str(value["conversation_id"]), files)
             job_id = start_work(
                 workspace, str(value["conversation_id"]), str(value["message_id"]),
-                message, model=model, provider=provider,
+                message, model=model, provider=provider, attachments=attachments,
             )
         except ValueError as exc:
             return jsonify({"error": str(exc)}), 400
@@ -927,6 +969,7 @@ def register_turn_routes(app: Any) -> None:
             **value,
             "status": "queued",
             "job_id": job_id,
+            "attachments": attachments,
             "model": model or model_catalog(workspace)["default"],
         })
 

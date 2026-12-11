@@ -661,6 +661,21 @@ documents:
   schema_ref: ''
   max_chars: 40000
   chars: 645
+- id: rsi_interface_web_upload
+  path: docs/rsi/interfaces/web-upload.md
+  title: Web 对话附件上传
+  tier: L2
+  authority: canonical
+  tags:
+  - rsi
+  - web
+  - upload
+  - attachments
+  updated_at: '2026-12-11'
+  owner: partner
+  schema_ref: ''
+  max_chars: 8000
+  chars: 1000
 - id: rsi_knowledge_index_doc
   path: docs/rsi/knowledge/README.md
   title: RSI 知识库

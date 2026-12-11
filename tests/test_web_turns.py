@@ -352,3 +352,45 @@ def test_origin_parser_accepts_bare_host_port():
     assert web_auth.origin_allowed("http://box:8080", ("box:*",))
     assert web_auth.origin_allowed("http://box:8080", ("box:8080",))
     assert not web_auth.origin_allowed("http://box:8080", ("box:9999",))
+
+
+def test_start_work_passes_attachments_to_submit(tmp_path, monkeypatch):
+    ws = _workspace(tmp_path)
+    conversation_id, message_id = _work_bubble(ws, job_id="")
+    captured: dict = {}
+
+    class _Result:
+        job_id = "job_attach"
+
+    def _fake_submit(**kwargs):
+        captured.update(kwargs)
+        return _Result()
+
+    monkeypatch.setattr("partner.application.orchestrator.orchestrate_submit", _fake_submit)
+    monkeypatch.setattr(turn, "_start_monitor", lambda *args: None)
+    attachments = [{"path": "/tmp/a.txt", "name": "a.txt", "size": 5}]
+    job_id = turn.start_work(ws, conversation_id, message_id, "读取附件",
+                             attachments=attachments)
+    assert job_id == "job_attach"
+    assert captured["attachments"] == attachments
+    assert captured["attachments_signature"] == attachments
+    bubble = _stored(ws, conversation_id, message_id)
+    assert "附件 1 个" in bubble["extra"]["steps"][0]["detail"]
+
+
+def test_save_uploaded_files_persists_and_limits(tmp_path):
+    class Storage:
+        filename = "../notes.txt"
+        mimetype = "text/plain"
+
+        def __init__(self, body=b"hello"):
+            self.body = body
+
+        def read(self):
+            return self.body
+
+    attachments = turn.save_uploaded_files(tmp_path, "conv_attach", [Storage()])
+    assert len(attachments) == 1
+    saved = __import__("pathlib").Path(attachments[0]["path"])
+    assert saved.is_file() and saved.read_bytes() == b"hello"
+    assert "notes.txt" in attachments[0]["name"]

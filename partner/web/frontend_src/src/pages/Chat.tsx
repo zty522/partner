@@ -202,6 +202,8 @@ export function Chat({ csrf, backend }: { csrf: string; backend?: BackendInfo })
   const [conversationError, setConversationError] = useState("");
   const [loadingConversation, setLoadingConversation] = useState(false);
   const [draft, setDraft] = useState("");
+  const [attachments, setAttachments] = useState<File[]>([]);
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState("");
   const [failedText, setFailedText] = useState("");
@@ -298,6 +300,7 @@ export function Chat({ csrf, backend }: { csrf: string; backend?: BackendInfo })
     setPendingText("");
     setExpectReply(false);
     setDraft("");
+    setAttachments([]);
     textareaRef.current?.focus();
   }, []);
 
@@ -325,7 +328,8 @@ export function Chat({ csrf, backend }: { csrf: string; backend?: BackendInfo })
 
   const submit = useCallback(
     async (raw: string, fromComposer: boolean) => {
-      const message = raw.trim();
+      const pendingFiles = fromComposer ? attachments : [];
+      const message = raw.trim() || (pendingFiles.length ? "请查看我上传的文件。" : "");
       if (!message || sending || !csrf) return;
       setSending(true);
       setSendError("");
@@ -341,6 +345,7 @@ export function Chat({ csrf, backend }: { csrf: string; backend?: BackendInfo })
             message,
             conversation_id: activeId || undefined,
             model: selected || undefined,
+            files: pendingFiles.length ? pendingFiles : undefined,
           },
           csrf,
         );
@@ -351,6 +356,7 @@ export function Chat({ csrf, backend }: { csrf: string; backend?: BackendInfo })
         setConversationError("");
         setPendingText("");
         setExpectReply(false);
+        if (fromComposer) setAttachments([]);
         void loadConversations();
       } catch (err) {
         setSendError(errText(err));
@@ -362,7 +368,7 @@ export function Chat({ csrf, backend }: { csrf: string; backend?: BackendInfo })
         setSending(false);
       }
     },
-    [activeId, csrf, loadConversations, selected, sending],
+    [activeId, attachments, csrf, loadConversations, selected, sending],
   );
 
   const retry = useCallback(
@@ -708,10 +714,46 @@ export function Chat({ csrf, backend }: { csrf: string; backend?: BackendInfo })
               ) : null}
               <div className="composer-tools">
                 <ModelSelect state={modelPicker} label="模型" />
+                <button
+                  type="button"
+                  className="ghost attach-btn"
+                  onClick={() => fileInputRef.current?.click()}
+                  title="上传附件"
+                >
+                  附件
+                </button>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  multiple
+                  style={{ display: "none" }}
+                  onChange={(event) => {
+                    const picked = Array.from(event.target.files || []);
+                    if (picked.length) setAttachments((prev) => [...prev, ...picked].slice(0, 5));
+                    event.target.value = "";
+                  }}
+                />
                 {modelsError ? (
                   <span className="composer-tip err">模型列表读取失败：{modelsError}</span>
                 ) : null}
               </div>
+              {attachments.length ? (
+                <div className="attachment-chips">
+                  {attachments.map((file, index) => (
+                    <span className="attachment-chip" key={`${file.name}-${index}`}>
+                      {file.name}
+                      <button
+                        type="button"
+                        className="attachment-remove"
+                        onClick={() => setAttachments((prev) => prev.filter((_, i) => i !== index))}
+                        title="移除"
+                      >
+                        ×
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              ) : null}
               <div className="composer-box">
                 <textarea
                   ref={textareaRef}
@@ -732,7 +774,7 @@ export function Chat({ csrf, backend }: { csrf: string; backend?: BackendInfo })
                   <button
                     type="button"
                     className="send-btn"
-                    disabled={sending || !draft.trim()}
+                    disabled={sending || (!draft.trim() && attachments.length === 0)}
                     onClick={() => void submit(draft, true)}
                   >
                     {sending ? "发送中…" : "发送"}
