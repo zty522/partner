@@ -335,6 +335,22 @@ documents:
   schema_ref: ''
   max_chars: 9000
   chars: 1020
+- id: rsi_evolution_rollout_auto_lab
+  path: docs/rsi/evolution/rollout-and-auto-lab.md
+  title: Feature flag/cohort 灰度、回滚演练与自动 lab
+  tier: L2
+  authority: canonical
+  tags:
+  - rsi
+  - evolution
+  - rollout
+  - rollback
+  - auto-lab
+  updated_at: '2026-12-11'
+  owner: partner
+  schema_ref: ''
+  max_chars: 9000
+  chars: 1194
 - id: rsi_evolution_user_signals_change_router
   path: docs/rsi/evolution/user-signals-and-change-router.md
   title: 用户信号与变更路由器

@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.3.30] - 2026-12-11 (Feature flags/cohort rollout, rollback drill, auto-lab budget)
+
+### Added
+
+- `rollout.py`: deterministic cohort/percentage feature flags
+  (`state/evolution/feature_flags.json`), disable flag; `rollback_feature` combines
+  approval applied -> rolled_back with flag disable and a rollback ledger; tests
+  cover the drill and invalid states.
+- `auto_lab.py`: trigger the existing self-evolution lab from real evidence with a
+  daily budget (2/day) and 6h cooldown; starts lab with `apply_production=False`,
+  records runs/evidence; tests cover evidence requirement, cooldown, daily budget.
+- public doc `docs/rsi/evolution/rollout-and-auto-lab.md`.
+
 ## [1.3.29] - 2026-12-11 (Preference runtime + risk approval state machine)
 
 ### Added
