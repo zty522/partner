@@ -153,7 +153,12 @@ def apply_docs_patch(workspace: str | Path, repo_root: str | Path,
     target = str(receipt.get("target") or "")
     if not receipt.get("ok"):
         return {"ok": False, "applied": False, "reason": "docs candidate not validated"}
-    public = target.startswith(PUBLIC_PREFIX)
+    from partner.evolution.docs_candidate import apply_policy
+
+    policy = apply_policy(target)
+    public = policy == "approval"
+    if policy == "reject":
+        return {"ok": False, "applied": False, "reason": "unsupported docs target"}
     if public and not approved:
         return {"ok": True, "applied": False, "pending_approval": True,
                 "reason": "public docs require explicit approval"}

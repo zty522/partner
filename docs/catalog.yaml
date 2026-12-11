@@ -205,7 +205,7 @@ documents:
   owner: partner
   schema_ref: ''
   max_chars: 9000
-  chars: 1421
+  chars: 1697
 - id: rsi_evolution_feature_candidates
   path: docs/rsi/evolution/feature-candidates.md
   title: Feature 复合候选

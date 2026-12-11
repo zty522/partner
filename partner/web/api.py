@@ -97,6 +97,13 @@ def register_api_routes(app: Any) -> None:
         flags = list_flags(workspace, cohort) if workspace else {}
         return jsonify({"ok": True, "cohort": cohort, "flags": flags})
 
+    @app.get("/api/runtime/observer")
+    def runtime_observer() -> Any:
+        from partner.evolution.feedback_observer import observer_feed
+
+        workspace = app.config.get("PARTNER_WORKSPACE") or ""
+        return jsonify({"ok": True, "feed": observer_feed(workspace) if workspace else {}})
+
     @app.post("/api/feedback")
     def feedback() -> Any:
         from partner.evolution.user_signals import record_signal

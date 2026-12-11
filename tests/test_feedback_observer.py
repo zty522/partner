@@ -117,3 +117,37 @@ def test_queued_public_docs_reject_and_approve(tmp_path, monkeypatch):
                                   actor="test")
     assert approved["ok"] is True
     assert list_queue(tmp_path)[-1]["status"] == "applied"
+
+
+def test_observer_feed_and_evidence_refs(tmp_path):
+    from partner.evolution.feedback_observer import (observer_evidence_refs,
+                                                     observer_feed, tick)
+
+    _conversation(tmp_path, "这个结果不对")
+    tick(tmp_path, docs_candidate=False)
+    feed = observer_feed(tmp_path)
+    assert feed["counts"]["signals"] >= 1
+    assert feed["signals"][-1]["source"] == "feedback_observer"
+    refs = observer_evidence_refs(tmp_path)
+    assert any(ref.startswith("observer_signal:") for ref in refs)
+
+
+def test_runtime_auto_lab_includes_observer_evidence(tmp_path, monkeypatch):
+    from partner.evolution.auto_lab import maybe_trigger_runtime_auto_lab
+    from partner.evolution.feedback_observer import tick
+
+    _conversation(tmp_path, "这个结果不对")
+    tick(tmp_path, docs_candidate=False)
+    calls = []
+
+    def starter(workspace, **kwargs):
+        calls.append(kwargs)
+        return {"started": True, "job_id": "job_observer_lab"}
+
+    monkeypatch.setenv("PARTNER_AUTO_LAB_RUNTIME", "1")
+    result = maybe_trigger_runtime_auto_lab(tmp_path, job_id="job_fail", status="failed",
+                                            project_id="p", flow_type="quick_action",
+                                            starter=starter)
+    assert result["ok"] is True
+    evidence = calls[0]["evidence"]
+    assert any(str(value).startswith("observer_signal:") for value in evidence)

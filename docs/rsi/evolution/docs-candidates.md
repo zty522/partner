@@ -14,6 +14,14 @@ max_chars: 9000
 
 Docs 更新与代码/flow 一样走候选与门禁，不直接改文件。
 
+## 候选类型 vs 应用策略
+
+`docs` 是“候选机制”类型；**是否可以自动应用由目标可见性策略决定**，不是由候选类继承决定：
+- `apply_policy(target)`：`docs-local/**` → `auto`；`docs/rsi/**` → `approval`；
+- 两类都走同一 diff/privacy/build 校验；public 只是在 apply 阶段强制审批。
+因此“public docs 候选是 docs 候选子类”与“public 不自动应用”不矛盾：子类复用生成/校验，
+应用策略是独立的策略层。
+
 ## 路径与隐私
 
 - 公共文档：`docs/rsi/**`；本地文档：`docs-local/**`；
