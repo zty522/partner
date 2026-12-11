@@ -14,6 +14,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import shutil
 import signal
 import socket
@@ -125,6 +126,32 @@ def _http_json(method: str, url: str, data: Optional[dict], headers: Optional[di
         return json.loads(response.read().decode("utf-8"))
 
 
+def _evaluate_quality(workspace: Path, message: str, scenario_expect: Dict[str, Any]) -> Dict[str, Any]:
+    """Quality-first checks beyond mere completion (correctness/evidence/honesty)."""
+
+    quality = scenario_expect.get("quality") if isinstance(scenario_expect.get("quality"), dict) else {}
+    checks: List[Dict[str, Any]] = []
+    if quality:
+        min_chars = int(quality.get("min_message_chars") or 0)
+        if min_chars:
+            checks.append({"name": "message_min_chars", "ok": len(message) >= min_chars,
+                           "detail": len(message)})
+        require_links = int(quality.get("require_links") or 0)
+        if require_links:
+            links = re.findall(r"\[[^\]]+\]\((https?://[^)]+)\)", message)
+            checks.append({"name": "message_required_links", "ok": len(links) >= require_links,
+                           "detail": len(links)})
+        for needle in quality.get("forbidden_message_substrings") or []:
+            checks.append({"name": f"message_forbidden:{needle}", "ok": str(needle) not in message,
+                           "detail": str(needle)})
+        for name in quality.get("required_sections") or []:
+            checks.append({"name": f"section:{name}", "ok": str(name) in message,
+                           "detail": str(name)})
+    passed = sum(1 for row in checks if row["ok"])
+    return {"ok": all(row["ok"] for row in checks) if checks else True,
+            "checks": checks, "score": round(passed / len(checks), 4) if checks else 1.0}
+
+
 def run_partner_scenario(repo_root: str | Path, scenario: Dict[str, Any], *,
                          workspace: str | Path,
                          flows_dir: str | Path | None = None,
@@ -222,7 +249,8 @@ def run_partner_scenario(repo_root: str | Path, scenario: Dict[str, Any], *,
         expected_status = str(scenario_expect.get("status") or "done")
         expected_flow = str(expected_flow or scenario.get("flow") or "")
         flow_ok = (not expected_flow or str(job.get("flow_type") or "") == expected_flow)
-        ok = (status == expected_status and flow_ok and not missing_files
+        quality = _evaluate_quality(ws, message, scenario_expect)
+        ok = (status == expected_status and flow_ok and quality["ok"] and not missing_files
               and not missing_substrings and not missing_content and not present_forbidden)
         return {
             "ok": ok,
@@ -241,6 +269,7 @@ def run_partner_scenario(repo_root: str | Path, scenario: Dict[str, Any], *,
             "missing_substrings": missing_substrings,
             "missing_content": missing_content,
             "forbidden_present": present_forbidden,
+            "quality": quality,
             "log": str(log_path),
         }
     except Exception as exc:  # noqa: BLE001 - canary failure is data
@@ -381,8 +410,13 @@ def evaluate_flow_candidate(repo_root: str | Path, document: Dict[str, Any], *,
                                       timeout_seconds=timeout_seconds))
         baseline = min(baseline_runs, key=lambda row: (not row.get("ok"), float(row.get("seconds") or 0)))
         candidate = min(candidate_runs, key=lambda row: (not row.get("ok"), float(row.get("seconds") or 0)))
+        baseline_quality = float((baseline.get("quality") or {}).get("score") or 1.0)
+        candidate_quality = float((candidate.get("quality") or {}).get("score") or 1.0)
         results.append({"scenario": sid, "baseline": baseline,
                         "candidate_run": candidate,
+                        "baseline_quality": baseline_quality,
+                        "candidate_quality": candidate_quality,
+                        "quality_regressed": candidate_quality < baseline_quality,
                         "baseline_attempts": baseline_runs,
                         "candidate_attempts": candidate_runs})
     baseline_ok = all(row["baseline"].get("ok") for row in results)
@@ -391,8 +425,11 @@ def evaluate_flow_candidate(repo_root: str | Path, document: Dict[str, Any], *,
     candidate_seconds = sum(float(row["candidate_run"].get("seconds") or 0.0) for row in results)
     speedup = (round((baseline_seconds - candidate_seconds) / baseline_seconds, 4)
                if baseline_seconds > 0 else 0.0)
-    improved = candidate_ok and baseline_ok and candidate_seconds <= baseline_seconds
-    decision = ("promoted" if improved else "rejected" if not candidate_ok else "inconclusive")
+    quality_regressed = any(row["quality_regressed"] for row in results)
+    improved = (candidate_ok and baseline_ok and not quality_regressed
+                and candidate_seconds <= baseline_seconds)
+    decision = ("rejected" if (not candidate_ok or quality_regressed)
+                else "promoted" if improved else "inconclusive")
     receipt = {
         "ok": candidate_ok,
         "decision": decision,
@@ -404,6 +441,9 @@ def evaluate_flow_candidate(repo_root: str | Path, document: Dict[str, Any], *,
         "speedup_ratio": speedup,
         "baseline_ok": baseline_ok,
         "candidate_ok": candidate_ok,
+        "quality_regressed": quality_regressed,
+        "candidate_quality_mean": round(
+            sum(row["candidate_quality"] for row in results) / len(results), 4) if results else 0.0,
         "evidence_refs": [str(run_root / "canary.json"), str(candidate_defs["definitions_dir"])],
         "generated_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
     }

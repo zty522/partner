@@ -7,11 +7,23 @@
   "timeout_seconds": 300,
   "expect": {
     "status": "done",
-    "files": ["submission.json"],
+    "files": [
+      "submission.json"
+    ],
     "files_content": {
-      "config/app.yaml": ["timeout: 45"],
-      "submission.json": ["tests_passed", "true"]
+      "config/app.yaml": [
+        "timeout: 45"
+      ],
+      "submission.json": [
+        "tests_passed",
+        "true"
+      ]
     },
-    "forbidden_files": ["report.md"]
+    "forbidden_files": [
+      "report.md"
+    ],
+    "quality": {
+      "min_message_chars": 20
+    }
   }
 }

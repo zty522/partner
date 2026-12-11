@@ -463,3 +463,25 @@ def test_ab_canary_retires_quick_when_project_is_faster_or_quick_fails(tmp_path)
                                 workspace_root=tmp_path, runner=runner3)
     assert receipt3["recommendation"] == "retain_flow_a"
     assert "flow_b failed" in receipt3["reason"]
+
+
+def test_canary_quality_rubric_checks(tmp_path):
+    from partner.evolution.flow_canary import _evaluate_quality
+
+    ok = _evaluate_quality(tmp_path, "这是包含 38% 和 41% 的完整回答。",
+                           {"quality": {"min_message_chars": 10,
+                                        "forbidden_message_substrings": ["模拟"]}})
+    assert ok["ok"] is True and ok["score"] == 1.0
+    short = _evaluate_quality(tmp_path, "短", {"quality": {"min_message_chars": 100}})
+    assert short["ok"] is False and short["score"] == 0.0
+    forbidden = _evaluate_quality(tmp_path, "这里包含模拟数据", {
+        "quality": {"forbidden_message_substrings": ["模拟"]}})
+    assert forbidden["ok"] is False
+    links = _evaluate_quality(tmp_path, "见 [来源](https://example.org/a)", {
+        "quality": {"require_links": 1}})
+    assert links["ok"] is True
+    missing_links = _evaluate_quality(tmp_path, "没有链接", {"quality": {"require_links": 2}})
+    assert missing_links["ok"] is False
+    # no quality requirements => quality passes with full score
+    empty = _evaluate_quality(tmp_path, "任意", {})
+    assert empty["ok"] is True and empty["score"] == 1.0

@@ -44,6 +44,18 @@ partner web+executor，跑 repo 内固定场景，比较 baseline（当前定义
 5. 通过后才写 JSON+index、刷新 frozen contracts、commit，并继续 benchmark fast + flow check；
    任一失败自动 revert。
 
+## 质量优先 rubric（1.3.14）
+
+场景可声明 `expect.quality`：
+
+- `min_message_chars`（完整性/用户可读性）；
+- `require_links`（证据/引用）；
+- `forbidden_message_substrings`（禁止 simulated/placeholder/模拟）；
+- `required_sections`。
+
+canary 记录每次运行的 `quality.{ok,checks,score}` 与 `candidate_quality_mean`；
+候选质量分低于 baseline 即 rejected，即使更快也不应用。产物/消息/诚实检查仍是硬门禁。
+
 ## 跨-flow A/B（1.3.11）
 
 `evaluate_flow_ab()` 用 canary-only 环境变量（`PARTNER_CANARY_FORCE_FLOW` /

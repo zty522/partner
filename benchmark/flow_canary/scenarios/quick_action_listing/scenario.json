@@ -26,6 +26,9 @@
     "message_contains": [
       "alpha.txt",
       "7"
-    ]
+    ],
+    "quality": {
+      "min_message_chars": 20
+    }
   }
 }

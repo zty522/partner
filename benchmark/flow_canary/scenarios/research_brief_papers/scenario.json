@@ -7,11 +7,28 @@
   "timeout_seconds": 600,
   "expect": {
     "status": "done",
-    "files": ["report.md"],
-    "message_contains": ["38%", "41%", "27%"],
+    "files": [
+      "report.md"
+    ],
+    "message_contains": [
+      "38%",
+      "41%",
+      "27%"
+    ],
     "files_content": {
-      "report.md": ["38%", "41%", "27%"]
+      "report.md": [
+        "38%",
+        "41%",
+        "27%"
+      ]
     },
-    "forbidden_files": []
+    "forbidden_files": [],
+    "quality": {
+      "min_message_chars": 200,
+      "forbidden_message_substrings": [
+        "模拟",
+        "TODO"
+      ]
+    }
   }
 }
