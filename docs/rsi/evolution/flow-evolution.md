@@ -66,6 +66,13 @@ flow 候选（增删节点/依赖/参数/event_type/continue_on_failure）；pro
 非法候选被拒不影响合法候选。CLI：
 `tools/flow_evolve_once.py --flow <name> --design [--design-count N]`。
 
+## flow + handler 复合候选（1.3.19）
+
+新增 flow 节点如果依赖 handler 代码变化，必须作为复合候选一起校验：
+`flow_code.py` 先做 flow/schema 校验、code patch 路径/冻结层检查，并要求补丁引用
+flow 使用的事件类型；通过后在隔离 git worktree 中同时应用代码补丁与 flow 候选跑 canary，
+结束删除 worktree。纯 flow 候选不能绕过 handler 实现缺失的问题。
+
 ## 多候选搜索（1.3.18）
 
 `flow_search.py` 对 N 个候选逐个跑 canary（共享一次 baseline，失败 baseline 自动重试），

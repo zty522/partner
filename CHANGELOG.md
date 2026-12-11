@@ -1,5 +1,23 @@
 # Changelog
 
+## [1.3.19] - 2026-12-11 (Composite flow + handler code candidates)
+
+### Added
+
+- `partner/evolution/flow_code.py`: cross-capability candidate validation:
+  * flow schema/graph/event validation;
+  * code patch paths must stay under `partner/`, avoid docs/tests/benchmark and
+    frozen layers from `freeze_boundary.yaml`;
+  * the patch must reference at least one event type used by the flow, so a flow
+    change cannot be paired with unrelated code;
+  * isolated git-worktree canary: the code patch and flow candidate are applied
+    together, canary runs against that worktree, then the worktree is removed.
+- tests: path parsing/event extraction, accepted handler patch, frozen/unrelated
+  patch rejection, composite canary orchestration and cleanup.
+
+This means a flow candidate that needs handler changes must be evaluated as one
+composite candidate, not as a flow-only change.
+
 ## [1.3.18] - 2026-12-11 (Multi-candidate canary search, quality-first ranking)
 
 ### Added
