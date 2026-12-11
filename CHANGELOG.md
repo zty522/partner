@@ -1,5 +1,16 @@
 # Changelog
 
+## [1.3.27] - 2026-12-11 (Docs loop hardening + real user-need docs update)
+
+- docs proposal now rejects an empty/unusable model body (one strict retry first)
+  instead of appending a placeholder section; test covers it.
+- empty-body attempt and the successful retry are both retained as receipts.
+- real closed loop: consented signal "canary 失败回执在哪里看 / quality/stability
+  怎么读" -> change router -> docs proposal -> isolated docs build/check -> approved
+  apply -> commit `915f3f9` updating `docs/rsi/evolution/flow-canary.md`; evidence
+  preserved under `state/evolution/user_docs_loop/loop_20261211-133312/` with
+  hash-linked `change/docs_proposed` / `change/docs_applied`.
+
 ## [1.3.26] - 2026-12-11 (User signal -> docs proposal -> validation -> apply)
 
 ### Added
