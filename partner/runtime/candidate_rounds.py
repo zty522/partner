@@ -73,6 +73,8 @@ def selector_request(original_request: str, round_number: int,
         return (
             f"- job={row.get('job_id')} flow={row.get('flow_type')} status={row.get('status')} "
             f"summary={str(row.get('summary') or '')[:600]} "
+            f"message={str(row.get('message') or '')[:800]} "
+            f"files={json.dumps(row.get('files') or [], ensure_ascii=False)[:600]} "
             f"verify={json.dumps(row.get('verify') or {}, ensure_ascii=False)[:1000]}"
         )
 
