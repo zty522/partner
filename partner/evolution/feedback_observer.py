@@ -134,10 +134,14 @@ def tick(workspace: str | Path, *, now: Optional[float] = None,
             feedback = detect_feedback(text)
             if not feedback:
                 continue
+            # Observed style preferences may personalize the user's own replies;
+            # needs/gaps/outcome feedback only authorize product improvement.
+            signal_consent = ("both" if feedback["kind"] == "preference"
+                              and consent in {"improve", "both", "personalize"} else consent)
             signal_result = record_signal(
                 workspace, feedback["kind"], text,
                 user_scope=str((message.get("extra") or {}).get("user_scope") or "workspace"),
-                consent=consent, privacy="private", source="feedback_observer",
+                consent=signal_consent, privacy="private", source="feedback_observer",
                 metadata={"conversation_id": conversation_id, "message_id": message_id,
                           "sentiment": feedback["sentiment"],
                           "reason": feedback["reason"],

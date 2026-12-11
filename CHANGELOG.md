@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.3.34] - 2026-12-11 (Observer preferences personalize replies)
+
+- feedback_observer: observed style/format preferences are recorded with
+  consent=both (personalize+improve) so the user's own subsequent replies can
+  follow them; needs/gaps/outcome feedback only authorize product improvement.
+- preference runtime already reads consent_personalize, so this makes automatic
+  observed preferences visible in the next turn's response style.
+- test added; public observer doc updated.
+
 ## [1.3.33] - 2026-12-11 (Automatic feedback observer process)
 
 ### Added
