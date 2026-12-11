@@ -71,7 +71,11 @@ def test_finish_candidate_group_enqueues_one_selector(tmp_path, monkeypatch):
         {"job_id": "job_b", "status": "failed", "flow_id": "flow_b", "flow_type": "project_iteration",
          "intent_contract": {"candidate_group": group}},
     ]
-    monkeypatch.setattr(storage, "related_jobs", lambda root, root_event_id: rows)
+    seen = {}
+    def fake_related(root, root_event_id, **kwargs):
+        seen.update(kwargs)
+        return rows
+    monkeypatch.setattr(storage, "related_jobs", fake_related)
     monkeypatch.setattr(storage, "job_repository", lambda root: SimpleNamespace(get_record=lambda job_id: None))
     worker = IterationMixin()
     worker.root = tmp_path
@@ -94,3 +98,4 @@ def test_finish_candidate_group_enqueues_one_selector(tmp_path, monkeypatch):
     assert selector.intent_contract["candidate_selector_for"] == group
     assert selector.intent_contract["continuation_round"] == 2
     assert "候选选择" in selector.request
+    assert seen.get("flow_type") is None  # candidates are active_learning, not project_iteration

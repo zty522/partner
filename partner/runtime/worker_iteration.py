@@ -430,7 +430,8 @@ class IterationMixin:
         group = str(contract.get("candidate_group") or "")
         if not group:
             return
-        rows = _storage.related_jobs(self.root, str(job.root_event_id or "")) or []
+        rows = _storage.related_jobs(self.root, str(job.root_event_id or ""),
+                                     flow_type=None) or []
         candidates = []
         selector_exists = False
         for row in rows:

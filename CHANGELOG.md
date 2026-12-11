@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.3.51] - 2026-12-11 (Candidate selector finds cross-flow candidates)
+
+- real candidate-round acceptance test exposed that candidate selector lookup used
+  related_jobs(..., flow_type='project_iteration'), while candidate Jobs ran
+  active_learning, so all candidates were invisible and no selector was created.
+- related_jobs now supports flow_type=None (no flow filter); candidate group
+  lookup uses it.  Tests assert the cross-flow lookup.
+
 ## [1.3.50] - 2026-12-11 (Explicit multi-round budget from user text)
 
 - start_work parses explicit "至少/连续/迭代 N 轮" requests into

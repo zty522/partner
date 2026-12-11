@@ -23,6 +23,12 @@ max_chars: 9000
 5. 全部候选终态后，按候选组创建**一个确定性 selector Job**（job id 由组 id 哈希固定，避免并发重复）；
 6. selector 的输入包含每个候选的 job/status/execute summary/verify 回执，要求比较并选择证据最强的一项；都不合格时明确拒绝。
 
+## 候选组查询
+
+候选 Job 可能使用任意 flow（如 active_learning），不是父 flow 的 project_iteration；
+因此候选组查询必须覆盖同一 root 的全部 flow。`related_jobs(..., flow_type=None)`
+表示不按 flow 过滤；否则 selector 永远找不到候选，真实测试中曾因此没有创建 selector。
+
 ## 约束
 
 - 候选 flow 来自当前 `round_plan` 与 flow registry，不在代码里硬编码任务主题或 flow 白名单；

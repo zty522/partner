@@ -350,7 +350,7 @@ documents:
   owner: partner
   schema_ref: ''
   max_chars: 9000
-  chars: 1088
+  chars: 1287
 - id: rsi_evolution_preferences_approval
   path: docs/rsi/evolution/preferences-and-approval.md
   title: 偏好运行时与风险审批
