@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.3.45] - 2026-12-11 (Project-scope -> English retrieval queries)
+
+- source_retrieve: when a CJK project scope has no usable English query terms, ask
+  the current adapter for up to 4 English arXiv queries derived from the request +
+  attachment excerpt (generic prompt, no topic dictionary), then run the normal
+  relevance gate.  This fixes the real acceptance run where a Chinese ultrasound/
+  biomechanics scope retrieved a finance tail-risk GP paper.
+- docs/changelog 1.3.45; test for scope query parsing.
+
 ## [1.3.44] - 2026-12-11 (Multi-candidate rounds: fanout + selector)
 
 - round_plan flows are no longer advisory: worker extracts up to 3 distinct
