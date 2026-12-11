@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.3.47] - 2026-12-11 (Reply-first, fewer artifact bubbles)
+
+- research/project replies: critic limit 800 -> 2000; composer must put the main
+  findings/evidence/limitations in the message body and may be more complete than
+  the report; work-bubble text cap 2000 -> 6000 so long replies are not truncated.
+- artifact policy: default bubble shows at most 2 readable reports
+  (report_markdown/report_pdf); tables/figures/JSON only when the user explicitly
+  asked for that kind.  Process/intermediate files stay in the run record.
+- execute prompt asks for 1-2 user-readable final reports by default and keeps
+  intermediate data out of user deliverables.
+- tests for curated artifacts and message limits; docs updated.
+
 ## [1.3.46] - 2026-12-11 (Resolve full intent contract before retrieval scope)
 
 - source_retrieve now resolves the full intent contract via intent_contract_of

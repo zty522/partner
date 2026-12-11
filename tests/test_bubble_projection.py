@@ -66,9 +66,9 @@ def test_research_message_has_room_for_findings():
     from partner.events.report.presentation.messages import _message_limit
 
     assert _message_limit({"flow_type": "project_iteration",
-                           "intent_contract": {"research_intent": True}}) == 800
+                           "intent_contract": {"research_intent": True}}) == 2000
     assert _message_limit({"flow_type": "project_iteration",
-                           "intent_contract": {}}) == 800
+                           "intent_contract": {}}) == 2000
     assert _message_limit({"intent_contract": {}}) == 240
     assert _message_limit({"flow_outputs": {"answer": {"x": 1}},
                            "intent_contract": {}}) == 400
@@ -92,3 +92,17 @@ def test_continuation_outbox_is_projected_idempotently(tmp_path, monkeypatch):
     assert len(continued) == 1 and "第二轮发现" in continued[0]["text"]
     second = chat.get_conversation(tmp_path, conversation_id)
     assert len([m for m in second["messages"] if (m.get("extra") or {}).get("continuation")]) == 1
+
+
+def test_bubble_artifacts_are_curated_by_default():
+    from partner.web.turn import _bubble_artifacts
+
+    rows = [
+        {"name": "结论.md", "kind": "report_markdown", "path": "/tmp/结论.md"},
+        {"name": "audit.json", "kind": "result_summary", "path": "/tmp/audit.json"},
+        {"name": "table.csv", "kind": "table", "path": "/tmp/table.csv"},
+    ]
+    default = _bubble_artifacts(rows, "做个调研")
+    assert [row["name"] for row in default] == ["结论.md"]
+    explicit = _bubble_artifacts(rows, "导出报告和 table.csv 表格")
+    assert [row["name"] for row in explicit] == ["结论.md", "table.csv"]

@@ -220,7 +220,7 @@ def message_compose(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
         "3. 真实优先：只说自己实际做的；没做的别说'正在做'，计划中的说'打算'，不确定的说'可能'；旧轮结果别当新发现。\n"
         "4. 面向用户：解释结果的意义而不堆细节；精确位置、数字清单和核验细节放报告。"
         "研究/项目汇报不能只说“详见交付物/报告”：必须把主要发现、关键证据和限制写进消息正文，"
-        "可 5-8 句；交付物链接只是附加。\n"
+        "正文是用户看到的首要内容，可 8-15 句、可以比报告更完整；交付物只是辅助，可少而精。\n"
         "5. 不自夸：不说'已诚实标记''证据扎实''完整收口'这类评价自己的话，直接说具体做成什么、还缺什么。\n"
         "6. 失败如实说：若本轮业务改动未通过验证/结算（见【本轮业务结果】），先如实说'这轮的改动还没通过验收/被卡在XX'，再说什么完成了（如报告、学习）；"
         "不得用'调研完成/任务完成'掩盖业务未推进，也不得把计划说成已做。\n"
@@ -347,7 +347,7 @@ def _message_limit(params: dict[str, Any]) -> int:
         'project_iteration', 'research_brief', 'research_explain', 'project_cycle_round'
     } or workstream in {'project_research', 'research_brief'}
     if research:
-        return 800
+        return 2000
     if (params.get('flow_outputs') or {}).get('answer') or contract.get('message_detail') == 'detailed':
         return 400
     return 240

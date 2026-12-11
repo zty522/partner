@@ -55,8 +55,8 @@ def _completed_record(job_id):
 
 def _artifact_rows(workspace, job_id):
     return [{"artifact_id": "artifact_1",
-             "path": "state/run_logs/结果总结.md",
-             "kind": "result_summary", "byte_size": 12}]
+             "path": "state/run_logs/结论报告.md",
+             "kind": "report_markdown", "byte_size": 12}]
 
 
 # ---------------------------------------------------------------------------
