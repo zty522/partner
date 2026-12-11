@@ -1375,7 +1375,8 @@ def source_retrieve(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
     # (2026-12-09) arXiv 检索改成"有主题就补论文"：此前仅在没有其他来源时才查，
     # 于是 GitHub README 一命中，整轮就再无论文证据。同时加相关性词过滤与耗时统计。
     _req_text = (str(params.get('request') or '') + ' '
-                 + str(_contract.get('original_request') or ''))
+                 + str(_contract.get('original_request') or '') + ' '
+                 + str(_contract.get('attachment_excerpt') or ''))
     _topic_terms_set = _topic_terms(_req_text)
     _wants_papers = bool(re.search(
         r'论文|文献|paper|arxiv|综述|survey|recursive self-improvement',

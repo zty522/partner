@@ -28,6 +28,63 @@ from partner.runtime.worker_support import (
 )
 
 
+def _attachment_excerpt(path: Any, max_chars: int = 3000) -> str:
+    """Best-effort text excerpt for an uploaded attachment (docx/txt/md)."""
+
+    import re
+    import zipfile
+
+    try:
+        target = Path(str(path)).expanduser()
+        if not target.is_file() or target.stat().st_size > 20_000_000:
+            return ""
+        suffix = target.suffix.lower()
+        if suffix == ".docx":
+            with zipfile.ZipFile(target) as archive:
+                xml = archive.read("word/document.xml").decode("utf-8", "replace")
+            text = re.sub(r"<[^>]+>", " ", xml)
+            text = re.sub(r"\s+", " ", text)
+        elif suffix in {".txt", ".md", ".markdown", ".csv", ".json"}:
+            text = target.read_text(encoding="utf-8", errors="replace")
+        else:
+            return ""
+        return text.strip()[:max_chars]
+    except Exception:  # noqa: BLE001 - attachment excerpt is optional context
+        return ""
+
+
+def _root_attachments(workspace: Any, root_event_id: str,
+                      existing: Any = None) -> list:
+    """Attachments from any job in the same root chain (the user uploads once)."""
+
+    import glob
+    import json as _json
+
+    rows = []
+    seen = set()
+    for item in list(existing or []):
+        key = str(item.get("path") if isinstance(item, dict) else item or "")
+        if key and key not in seen:
+            seen.add(key)
+            rows.append(item)
+    if not root_event_id:
+        return rows
+    root = Path(str(workspace)) / "state/application/jobs"
+    for path in glob.glob(str(root / "job_*.json")):
+        try:
+            record = _json.loads(Path(path).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if str(record.get("root_event_id") or "") != str(root_event_id):
+            continue
+        for item in record.get("attachments") or []:
+            key = str(item.get("path") if isinstance(item, dict) else item or "")
+            if key and key not in seen:
+                seen.add(key)
+                rows.append(item)
+    return rows[:10]
+
+
 logger = logging.getLogger("partner.runtime.event_worker")
 
 
@@ -408,6 +465,9 @@ class IterationMixin:
         if _cancelled:
             logger.info("cont-decision %s chain cancelled (root=%s) -> stop followup", job.job_id, job.root_event_id)
             return
+        round_number = count + 1
+        root_attachments = _root_attachments(self.root, str(job.root_event_id or ""),
+                                             job.attachments)
         # 收集上一轮产物路径（真实证据），下一轮 request 直接列在 prompt 里。
         prev_evidence = []
         try:
@@ -423,8 +483,20 @@ class IterationMixin:
         prev_block = ("\n上一轮已留证据（先核验再复用，失败或不适用的结果不能当成有效输入）：\n  - " +
                       "\n  - ".join(prev_evidence)) if prev_evidence else ""
         followup_block = (f"\n仲裁器提出的下一步建议（不是用户约束，可根据原始目标和实际预算修正）：{followup}" if followup else "")
+        attachment_block = ""
+        if root_attachments:
+            attachment_block = "\n项目附件（必须先用工具读取内容，不得忽略）：\n" + "\n".join(
+                "  - " + str((row.get("path") if isinstance(row, dict) else row))
+                for row in root_attachments[:5])
+            excerpts = []
+            for row in root_attachments[:2]:
+                excerpt = _attachment_excerpt(row.get("path") if isinstance(row, dict) else row)
+                if excerpt:
+                    excerpts.append(excerpt)
+            if excerpts:
+                attachment_block += "\n\n附件内容摘要（用于确定项目主题与检索方向，仍须回读原文件核验）：\n" + "\n\n".join(excerpts)
         request = (
-            f"【继续迭代 · 第 {count + 1}/{max_rounds} 轮 · 必须产生新证据】"
+            f"【继续迭代 · 第 {round_number}/{max_rounds} 轮 · 必须产生新证据】"
             f"原始目标：{job.intent_contract.get('original_request') or job.request}\n"
             f"项目「{job.project_id}」上一轮流程已结束，业务成败以验证回执为准。{followup_block}"
             f"{prev_block}"
@@ -432,6 +504,7 @@ class IterationMixin:
             "文件数量或改名复制不算进展；请保存可解析的数据以及可复现脚本、命令和真实指标。"
             "如果无法产出真文件（如输入不可用、缺工具），必须在 reflect 中说明失败原因，"
             "并由下一轮真正推进，禁止用 'ls / find / 探索环境' 作为有效动作。"
+            + attachment_block
         )
         next_job = JobRecord(
             job_id=f"job_{uuid.uuid4().hex[:16]}",
@@ -443,9 +516,10 @@ class IterationMixin:
             intake_instance_id=job.intake_instance_id or job.assigned_instance,
             status="queued", created_at=now, updated_at=now,
             report_policy=job.report_policy,
-            attachments=job.attachments,
+            attachments=root_attachments,
             root_event_id=job.root_event_id,
             intent_contract={"original_request":job.intent_contract.get("original_request") or job.request,
+                "round": round_number,
                 # mode 显式标注续轮类型，避免 /api/jobs 把续轮 job 误投影成
                 # route=enqueue_work 的报告 job。
                 "mode":"project_iteration",

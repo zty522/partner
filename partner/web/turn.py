@@ -847,6 +847,20 @@ def start_work(workspace: Path, conversation_id: str, message_id: str,
         contract["workstream_type"] = "research_brief"
         constraints["evolution_cycle"] = False
     contract["execution_constraints"] = constraints
+    if attachments:
+        try:
+            from partner.runtime.worker_iteration import _attachment_excerpt
+
+            excerpts = []
+            for row in attachments[:2]:
+                path = row.get("path") if isinstance(row, dict) else row
+                excerpt = _attachment_excerpt(path, max_chars=3000)
+                if excerpt:
+                    excerpts.append(excerpt)
+            if excerpts:
+                contract["attachment_excerpt"] = "\n\n".join(excerpts)
+        except Exception:  # noqa: BLE001 - attachment context is optional
+            pass
     subject = LOCAL_SUBJECT
     try:
         from partner.evolution.preference_runtime import (apply_preferences_to_contract,

@@ -218,7 +218,9 @@ def message_compose(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
         "1. 说人话：像微信聊天一样自然、口语化，可以用'我'，句子别太长；不要公文腔，不要罗列脚本名、哈希、英文指标和内部代号，不要自我表扬。\n"
         "2. 按需组织、不硬凑：先一句话说做了什么或结果如何；再说这对用户意味着什么（发现了什么/解决了什么/卡在哪）；需要时最后说下一步打算或需要用户做什么。简单情况一两句，重要进展三五句。\n"
         "3. 真实优先：只说自己实际做的；没做的别说'正在做'，计划中的说'打算'，不确定的说'可能'；旧轮结果别当新发现。\n"
-        "4. 面向用户：解释结果的意义而不堆细节；精确位置、数字清单和核验细节放报告。\n"
+        "4. 面向用户：解释结果的意义而不堆细节；精确位置、数字清单和核验细节放报告。"
+        "研究/项目汇报不能只说“详见交付物/报告”：必须把主要发现、关键证据和限制写进消息正文，"
+        "可 5-8 句；交付物链接只是附加。\n"
         "5. 不自夸：不说'已诚实标记''证据扎实''完整收口'这类评价自己的话，直接说具体做成什么、还缺什么。\n"
         "6. 失败如实说：若本轮业务改动未通过验证/结算（见【本轮业务结果】），先如实说'这轮的改动还没通过验收/被卡在XX'，再说什么完成了（如报告、学习）；"
         "不得用'调研完成/任务完成'掩盖业务未推进，也不得把计划说成已做。\n"
@@ -334,6 +336,22 @@ def message_compose(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
             "summary": raw[:500], "token_usage": usage,
             "evidence_digest": _digest,
             "quality_audit": _dod}
+
+def _message_limit(params: dict[str, Any]) -> int:
+    """Research/project reports need room for findings, not just an artifact pointer."""
+
+    contract = params.get('intent_contract') if isinstance(params.get('intent_contract'), dict) else {}
+    flow_type = str(params.get('flow_type') or contract.get('flow_type') or '')
+    workstream = str(contract.get('workstream_type') or '')
+    research = bool(contract.get('research_intent')) or flow_type in {
+        'project_iteration', 'research_brief', 'research_explain', 'project_cycle_round'
+    } or workstream in {'project_research', 'research_brief'}
+    if research:
+        return 800
+    if (params.get('flow_outputs') or {}).get('answer') or contract.get('message_detail') == 'detailed':
+        return 400
+    return 240
+
 
 def message_critic(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
     from partner.presentation.notifications import waiting_message,with_report_context,with_waiting_context
@@ -464,8 +482,10 @@ def message_critic(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
         '若消息措辞与这些事实明显相反(如 release.status=rejected_full_regression 时将全量未过说成已发布,或 promote 实验成功后说被拒绝),必须返回 accepted=false 并在 revised_message 中指明哪一条事实被错误描述。'
         '若消息措辞与事实一致或消息主题不涉及这些事实,按既有格式规则审查。\n'
     )
-    limit=400 if (params.get('flow_outputs') or {}).get('answer') or (params.get('intent_contract') or {}).get('message_detail')=='detailed' else 180
-    instructions += f'本条消息上限{limit}字。以用户能一眼读懂为准；非详细问答不出现代码调用、params、patch_application或字段清单。格式检查中任何超限或违规为true时，必须返回accepted=false及消除该问题的revised_message，不能只口头判定通过。数字超限时删除次要数值，不通过改写成中文数字规避。\n'
+    limit=_message_limit(params)
+    instructions += (f'本条消息上限{limit}字。以用户能一眼读懂为准；非详细问答不出现代码调用、params、patch_application或字段清单。'
+                     '研究/项目汇报必须保留主要发现、核心证据和限制，不能只写“详见交付物/产物”；至少两条实质结论。'
+                     '格式检查中任何超限或违规为true时，必须返回accepted=false及消除该问题的revised_message，不能只口头判定通过。数字超限时删除次要数值，不通过改写成中文数字规避。\n')
     usage = {}; reviews = []; accepted = False; start_attempt = 0; cached_audit = None
     downgrade_note = ''
     tool_payload = False; plain_language_violations = []
