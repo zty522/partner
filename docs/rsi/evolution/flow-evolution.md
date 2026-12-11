@@ -80,6 +80,13 @@ flow 使用的事件类型；通过后在隔离 git worktree 中同时应用代�
 `tools/flow_search_once.py --flow ... --design-count N [--apply]` 走模型生成→搜索→可选应用；
 每个候选/搜索结果写 hash-linked 证据（`flow/candidates_searched`）。
 
+## lab e2e（1.3.21）
+
+显式 flow 候选在 self_evolution lab 中直接使用（不再让模型另造候选）；isolate 自动 canary
+的结果作为 matched_compare 的机器证据（拒绝/不通过即 reject），并进入 promotion 决策的
+`criteria.flow_canary`。隔离节点内 canary 需要更长事件超时（lab 进程
+`PARTNER_OLLAMA_DEEP_TIMEOUT_SEC=900`）。
+
 ## 晋升行为门禁（1.3.9）
 
 `promotion_decide` 对 `artifact_type=flow` 增加 fail-closed 检查：必须提供

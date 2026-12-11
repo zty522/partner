@@ -134,6 +134,16 @@ def candidate_propose(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
                                     "decision": "boundary_violation"},
                 "summary": f"candidate touches frozen layer: {boundary.get('target')}"}
     explicit = contract.get("source_candidate") if isinstance(contract.get("source_candidate"), dict) else {}
+    if isinstance(explicit.get("flow_document"), dict) and explicit.get("flow_document"):
+        # Explicit lab flow candidate: do not ask the model to invent another
+        # flow; use the supplied document for validate -> canary -> promotion.
+        return {
+            "ok": True,
+            "status": "completed",
+            "semantic_output": dict(explicit),
+            "summary": "explicit lab flow candidate",
+            "token_usage": {"model_calls": 0},
+        }
     if isinstance(explicit.get("workflow_document"), dict) and explicit.get("workflow_document"):
         return {
             "ok": True,
@@ -298,7 +308,11 @@ def candidate_isolate(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
             try:
                 from partner.evolution.flow_canary import (evaluate_flow_candidate,
                                                            scenarios_for_flow)
-                scenario_ids = scenarios_for_flow(str(validation.get("name") or ""))
+                requested_scenarios = [str(item) for item in
+                                       (contract.get("flow_canary_scenarios") or [])
+                                       if str(item).strip()]
+                scenario_ids = requested_scenarios or scenarios_for_flow(
+                    str(validation.get("name") or ""))
                 if scenario_ids:
                     value["flow_canary"] = evaluate_flow_candidate(
                         repo_root, flow_document, scenario_ids=scenario_ids,
@@ -762,8 +776,24 @@ def _compare_flow_candidate(ctx: Any, params: dict[str, Any],
         baseline_problems.append(f"{type(exc).__name__}: {exc}")
     candidate_ok = bool(validation.get("ok"))
     problems = list(validation.get("problems") or [])
-    improved = candidate_ok
-    regression_passed = baseline_ok
+    canary = isolate.get("flow_canary") if isinstance(isolate.get("flow_canary"), dict) else {}
+    canary_ok = bool(canary.get("ok")) and str(canary.get("decision") or "") == "promoted"
+    criteria: dict[str, Any] = {}
+    if canary:
+        criteria["flow_canary"] = {
+            "ok": bool(canary.get("ok")),
+            "decision": str(canary.get("decision") or ""),
+            "baseline_seconds": canary.get("baseline_seconds"),
+            "candidate_seconds": canary.get("candidate_seconds"),
+            "speedup_ratio": canary.get("speedup_ratio"),
+            "scenario_ids": list(canary.get("scenario_ids") or []),
+            "evidence_refs": list(canary.get("evidence_refs") or [])[:5],
+        }
+        if not canary_ok:
+            candidate_ok = False
+            problems.extend(["behavioural canary: " + str(canary.get("decision") or "not promoted")])
+    improved = candidate_ok and (canary_ok if canary else True)
+    regression_passed = baseline_ok and (canary_ok if canary else True)
     decision = ("promoted" if improved and regression_passed
                 else "rejected" if not candidate_ok
                 else "inconclusive")
@@ -771,6 +801,7 @@ def _compare_flow_candidate(ctx: Any, params: dict[str, Any],
     evidence_refs = [str(isolation.get("stage_dir") or ""),
                      str(isolation.get("document_path") or ""),
                      str(isolation.get("manifest_path") or "")]
+    evidence_refs += [str(value) for value in (canary.get("evidence_refs") or [])[:5]]
     if not any(evidence_refs):
         evidence_refs = [str(workspace / "state" / "event_runtime" / "isolated")]
     evidence_refs = [row for row in evidence_refs if row]
@@ -786,6 +817,7 @@ def _compare_flow_candidate(ctx: Any, params: dict[str, Any],
         "metrics_before": {"flow_valid": 0 if not baseline_ok else 1},
         "metrics_after": {"flow_valid": 1 if candidate_ok else 0},
         "breakdown": {"workflow": {"ok": candidate_ok, "kind": "flow"}},
+        "criteria_results": criteria,
         "summary": ("flow candidate validated" if candidate_ok
                     else "flow candidate rejected: " + "; ".join(problems)[:300]),
     }
