@@ -1235,6 +1235,38 @@ def _admissible_source_rows(sources: list[dict], gate_terms: set[str]) -> tuple[
     return kept, rejected
 
 
+def _queries_from_project_scope(adapter: Any, request: str,
+                                attachment_excerpt: str) -> list[str]:
+    """Translate a CJK project scope into English arXiv queries via the adapter.
+
+    Generic: no topic dictionary; the current project scope/attachment text is the
+    only input.  Used only when the request has no usable English query terms.
+    """
+
+    excerpt = str(attachment_excerpt or "").strip()
+    if not excerpt or not re.search(r"[\u4e00-\u9fff]", excerpt):
+        return []
+    if not hasattr(adapter, "execute_task"):
+        return []
+    prompt = (
+        "从下面的项目书/研究范围中提取 4 条适合 arXiv 全文检索的英文查询。"
+        "每条只保留学术主题词，不要年份、不要句子、不要项目名。"
+        "只输出 JSON：{\"queries\":[\"...\"]}。\n"
+        "项目范围：" + str(request or "")[:1200] + "\n"
+        "项目书摘要：" + excerpt[:2500]
+    )
+    try:
+        value = json_object(str(adapter.execute_task(prompt) or ""))
+    except (RuntimeError, ValueError, TypeError):
+        return []
+    out = []
+    for row in value.get("queries") or []:
+        text = str(row).strip()
+        if text and re.search(r"[A-Za-z]{3,}", text) and text not in out:
+            out.append(text[:240])
+    return out[:4]
+
+
 def source_retrieve(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
     """Retrieve external sources with real HTTP fetching.
 
@@ -1312,7 +1344,10 @@ def source_retrieve(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
     # external fetching instead of the "no sources, no queries" skip.
     if not query_texts and not params.get('user_sources'):
         request = str(params.get('request') or getattr(ctx, 'request', '') or '').strip()
+        attachment_excerpt = str((params.get('intent_contract') or {}).get('attachment_excerpt') or '')
         if request:
+            query_texts = _queries_from_project_scope(adapter, request, attachment_excerpt)
+        if not query_texts and request:
             # (2026-10-20) 不再用 LLM 提炼查询（_refine_search_queries 走云端 qwen，
             # 本月配额已耗尽 → HTTP 429 → 检索节点 900s 超时 failed → execute
             # 无输入源被守卫拦 → 整轮无实质执行）。arXiv 检索按相关性排序，

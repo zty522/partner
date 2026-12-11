@@ -49,3 +49,19 @@ def test_admissible_source_rows_rejects_off_topic_and_keeps_user_sources():
     # Chinese-only gate must not reject English papers (avoid cross-lingual false positives)
     kept2, rejected2 = _admissible_source_rows(sources, {"超声", "弹性成像"})
     assert len(kept2) == 3 and rejected2 == []
+
+
+def test_queries_from_project_scope_uses_adapter_and_parses_json():
+    from partner.events.research.active_learning import _queries_from_project_scope
+
+    class Adapter:
+        def __init__(self): self.prompt = ""
+        def execute_task(self, prompt):
+            self.prompt = prompt
+            return '{"queries": ["ultrasound elastography", "inverse problem elasticity", "4D ultrasound cardiac"]}'
+
+    adapter = Adapter()
+    rows = _queries_from_project_scope(adapter, "研究超声弹性成像", "项目书：超声、生物力学、逆问题")
+    assert rows == ["ultrasound elastography", "inverse problem elasticity", "4D ultrasound cardiac"]
+    assert "项目书摘要" in adapter.prompt
+    assert _queries_from_project_scope(adapter, "research", "") == []
