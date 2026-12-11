@@ -1,0 +1,192 @@
+"""Automatic feedback observer: read conversation results, infer needs, write docs.
+
+This runs as a separate background process beside the web/executor.  It never
+intercepts the user's turn: it reads completed conversation messages, detects
+feedback/needs/preferences, records governed signals, appends a local observations
+doc, and queues change proposals.  Public docs/feature changes still require the
+normal docs/feature gates and approval.
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import re
+import time
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Tuple
+
+from partner.evolution.change_router import route_signal
+from partner.evolution.user_signals import record_signal
+
+CURSOR_REL = Path("state") / "evolution" / "feedback_observer.json"
+OBSERVATIONS_REL = Path("docs-local") / "observations"
+SEEN_LIMIT = 5000
+MAX_TEXT = 1200
+
+_NEGATIVE = re.compile(r"不对|错了|不是这样|不是这个|失败|有问题|没用|不满意|不喜欢|太慢|太长|太短|不对吧|重来|改一下")
+_POSITIVE = re.compile(r"很好|不错|可以了|满意|对的|正确|谢谢|好了|就这样")
+_NEED = re.compile(r"我希望|我想要|需要|能不能|可以加|以后|应该|支持|加个|缺少|没有.*功能")
+_PREFERENCE = re.compile(r"以后.*(回答|回复|格式|风格)|简短|详细|简洁|用中文|用英文|中英|语气|格式")
+
+
+def detect_feedback(text: str) -> Optional[Dict[str, str]]:
+    value = str(text or "").strip()
+    if not value:
+        return None
+    if _NEGATIVE.search(value):
+        return {"kind": "outcome_feedback", "sentiment": "negative",
+                "reason": "negative feedback on previous result"}
+    if _PREFERENCE.search(value):
+        return {"kind": "preference", "sentiment": "neutral",
+                "reason": "explicit style/format preference"}
+    if _NEED.search(value):
+        return {"kind": "need", "sentiment": "neutral",
+                "reason": "new/unsatisfied need"}
+    if _POSITIVE.search(value):
+        return {"kind": "outcome_feedback", "sentiment": "positive",
+                "reason": "positive feedback on previous result"}
+    return None
+
+
+def _cursor_path(workspace: str | Path) -> Path:
+    return Path(workspace).expanduser() / CURSOR_REL
+
+
+def _load_cursor(workspace: str | Path) -> Dict[str, Any]:
+    try:
+        data = json.loads(_cursor_path(workspace).read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _save_cursor(workspace: str | Path, cursor: Dict[str, Any]) -> None:
+    path = _cursor_path(workspace)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    seen = list(cursor.get("seen") or [])[-SEEN_LIMIT:]
+    path.write_text(json.dumps({**cursor, "seen": seen}, ensure_ascii=False, indent=2) + "\n",
+                    encoding="utf-8")
+
+
+def _conversations(workspace: str | Path) -> List[Path]:
+    root = Path(workspace).expanduser() / "conversations"
+    if not root.is_dir():
+        return []
+    return sorted(root.glob("*.json"), key=lambda path: path.stat().st_mtime, reverse=True)
+
+
+def _observation_path(workspace: str | Path, now: Optional[float] = None) -> Path:
+    stamp = time.strftime("%Y-%m", time.localtime(now))
+    return Path(workspace).expanduser() / OBSERVATIONS_REL / f"observer-{stamp}.md"
+
+
+def _append_observation(workspace: str | Path, signal: Dict[str, Any],
+                        proposal: Dict[str, Any], *, now: Optional[float] = None) -> Path:
+    path = _observation_path(workspace, now)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if not path.is_file():
+        path.write_text("# Feedback observer observations\n\n", encoding="utf-8")
+    meta = signal.get("metadata") or {}
+    line = (f"- {signal.get('at')} `{signal.get('kind')}` "
+            f"from `{meta.get('conversation_id','')}`: {signal.get('summary','')[:300]} "
+            f"→ {proposal.get('artifact_type')} / {proposal.get('risk_level')} "
+            f"(proposal `{proposal.get('proposal_id')}`)\n")
+    with path.open("a", encoding="utf-8") as handle:
+        handle.write(line)
+    return path
+
+
+def tick(workspace: str | Path, *, now: Optional[float] = None,
+         consent: str = "improve", model_assist: bool = False) -> Dict[str, Any]:
+    """Scan new conversation feedback; idempotent via cursor seen ids."""
+
+    workspace = Path(workspace).expanduser().resolve()
+    cursor = _load_cursor(workspace)
+    seen = set(str(value) for value in (cursor.get("seen") or []))
+    processed = 0
+    signals = 0
+    proposals = 0
+    observations: List[str] = []
+    for path in _conversations(workspace):
+        try:
+            conversation = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        conversation_id = str(conversation.get("conversation_id") or path.stem)
+        messages = conversation.get("messages") or []
+        for index, message in enumerate(messages):
+            if not isinstance(message, dict) or message.get("role") != "user":
+                continue
+            message_id = str(message.get("message_id") or "")
+            if not message_id or message_id in seen:
+                continue
+            seen.add(message_id)
+            processed += 1
+            if index == 0:
+                continue
+            previous = messages[index - 1] if index > 0 else {}
+            if not isinstance(previous, dict) or previous.get("role") != "assistant":
+                continue
+            if str(previous.get("status") or "") not in {"done", "error"}:
+                continue
+            text = str(message.get("text") or "")[:MAX_TEXT]
+            feedback = detect_feedback(text)
+            if not feedback:
+                continue
+            signal_result = record_signal(
+                workspace, feedback["kind"], text,
+                user_scope=str((message.get("extra") or {}).get("user_scope") or "workspace"),
+                consent=consent, privacy="private", source="feedback_observer",
+                metadata={"conversation_id": conversation_id, "message_id": message_id,
+                          "sentiment": feedback["sentiment"],
+                          "reason": feedback["reason"],
+                          "previous_result": str(previous.get("text") or "")[:300],
+                          "need_key": "observer:" + hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]},
+            )
+            if not signal_result.get("ok"):
+                continue
+            signal = signal_result["signal"]
+            signals += 1
+            routed = route_signal(workspace, signal, model_assist=model_assist)
+            if routed.get("ok"):
+                proposals += 1
+                observation = _append_observation(workspace, signal, routed["proposal"], now=now)
+                observations.append(str(observation))
+    cursor["seen"] = list(seen)[-SEEN_LIMIT:]
+    cursor["last_tick_at"] = time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(now))
+    cursor["last_processed"] = processed
+    cursor["last_signals"] = signals
+    cursor["last_proposals"] = proposals
+    _save_cursor(workspace, cursor)
+    return {"ok": True, "processed": processed, "signals": signals,
+            "proposals": proposals, "observations": sorted(set(observations)),
+            "cursor": str(_cursor_path(workspace))}
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--workspace", default=str(Path.home() / "partner_workspace"))
+    parser.add_argument("--loop", action="store_true")
+    parser.add_argument("--interval", type=float, default=60.0)
+    parser.add_argument("--consent", default="improve",
+                        choices=["none", "improve", "personalize", "both"])
+    parser.add_argument("--model-assist", action="store_true")
+    args = parser.parse_args(argv)
+    if not args.loop:
+        print(json.dumps(tick(args.workspace, consent=args.consent,
+                              model_assist=args.model_assist), ensure_ascii=False, indent=2))
+        return 0
+    while True:
+        try:
+            result = tick(args.workspace, consent=args.consent,
+                          model_assist=args.model_assist)
+            if result.get("signals"):
+                print(json.dumps(result, ensure_ascii=False), flush=True)
+        except Exception as exc:  # noqa: BLE001 - observer must survive bad input
+            print(json.dumps({"error": f"{type(exc).__name__}: {exc}"}), flush=True)
+        time.sleep(max(5.0, float(args.interval)))
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

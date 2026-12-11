@@ -7,7 +7,8 @@ patterns=("scripts/runtime/run_partner_web.py" \
           "scripts/runtime/run_executor.py" \
           "run_instance_native_runtime.py" \
           "scripts/runtime/run_shared_worker.py" \
-          "partner.runtime.shared_worker")
+          "partner.runtime.shared_worker" \
+          "partner.evolution.feedback_observer")
 
 for pattern in "${patterns[@]}"; do
   if pkill -f "$pattern" 2>/dev/null; then
