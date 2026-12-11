@@ -1,5 +1,15 @@
 # Changelog
 
+## [1.3.46] - 2026-12-11 (Resolve full intent contract before retrieval scope)
+
+- source_retrieve now resolves the full intent contract via intent_contract_of
+  before reading attachment_excerpt/constraints; event inputs may carry a
+  truncated `{ref, truncated}` payload, which previously made the CJK->English
+  scope-query path silently fall back to the raw Chinese request.
+- retrieval receipt exposes query_texts for auditing.
+- real acceptance run 1/2 findings recorded in docs; source gate still needs a
+  post-fix validation run.
+
 ## [1.3.45] - 2026-12-11 (Project-scope -> English retrieval queries)
 
 - source_retrieve: when a CJK project scope has no usable English query terms, ask

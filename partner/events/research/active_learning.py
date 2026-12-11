@@ -1294,7 +1294,9 @@ def source_retrieve(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
                 "summary": "本轮目标无需外部检索且无用户指定来源，source_retrieve 快速跳过",
                 "semantic_output": {"sources": [], "skipped": True}}
     previous = _semantic(params, "source_plan")
-    constraints = ((params.get('intent_contract') or {}).get('execution_constraints') or {})
+    from partner.routing.classifier import intent_contract_of
+    _contract = intent_contract_of(params)
+    constraints = ((_contract.get('execution_constraints') or {}) if isinstance(_contract, dict) else {})
     local_value = str(constraints.get('local_learning_root') or '').strip()
     local_root = Path(local_value).expanduser() if local_value else Path('/__partner_no_local_source__')
     # Scope decision: explicit existing local evidence wins over implicit research
@@ -1344,7 +1346,8 @@ def source_retrieve(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
     # external fetching instead of the "no sources, no queries" skip.
     if not query_texts and not params.get('user_sources'):
         request = str(params.get('request') or getattr(ctx, 'request', '') or '').strip()
-        attachment_excerpt = str((params.get('intent_contract') or {}).get('attachment_excerpt') or '')
+        attachment_excerpt = str((_contract.get('attachment_excerpt') or '')
+                                 if isinstance(_contract, dict) else '')
         if request:
             query_texts = _queries_from_project_scope(adapter, request, attachment_excerpt)
         if not query_texts and request:
@@ -1397,7 +1400,6 @@ def source_retrieve(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
     # 从请求原文里正则解析 arXiv id / arxiv.org 链接，追加为 user_requested
     # 必读来源，只允许追加、不允许被模型替换。
     _request_text = str(params.get('request') or '') or ''
-    _contract = params.get('intent_contract') or {}
     if isinstance(_contract, dict):
         _request_text = _request_text or str(_contract.get('original_request') or '')
     _request_text = str(_request_text or getattr(ctx, 'request', '') or '')
@@ -1909,6 +1911,7 @@ def source_retrieve(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
                                 'search_mirrors': sum(1 for r in downloaded if r.get('source_kind') == 'search_fallback'),
                                 'retrieval_skipped': not bool(downloaded),
                                 'arxiv': _arxiv_stats,
+                                'query_texts': query_texts[:6],
                                 'timings': {'total_seconds': round(_time.monotonic() - _t0, 2),
                                             'arxiv_seconds': _arxiv_stats['seconds'],
                                             'deep_read_seconds': _deep_seconds,
