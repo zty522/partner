@@ -1,5 +1,20 @@
 # Changelog
 
+## [1.3.28] - 2026-12-11 (Feature composite candidates)
+
+### Added
+
+- `partner/evolution/feature_candidate.py`: validate a multi-artifact feature
+  (required code_patch + docs_patch; optional flow/tests/ui/config/skill/prompt),
+  enforce code paths under partner/ and outside frozen layers, docs privacy,
+  flow schema, high risk/approval/rollback.
+- `stage_feature_candidate()`: apply all artifacts together in an isolated source
+  tree (worktree or archive fallback), install flow definitions/index, run
+  docs build/check and declared pytest, write
+  `state/evolution/features/<id>/feature.json`, then clean up.  Nothing is
+  applied to the production repo by staging.
+- tests: required artifacts, frozen-path rejection, isolated staging.
+
 ## [1.3.27] - 2026-12-11 (Docs loop hardening + real user-need docs update)
 
 - docs proposal now rejects an empty/unusable model body (one strict retry first)
