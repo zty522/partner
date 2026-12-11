@@ -1,5 +1,27 @@
 # Changelog
 
+## [1.3.14] - 2026-12-11 (Quality-first canary rubric)
+
+### Added
+
+- canary scenarios can declare `expect.quality`:
+  * minimum message length (completeness),
+  * required markdown links (evidence/citation),
+  * forbidden message substrings (no simulated/placeholder claims),
+  * required message sections.
+- run_partner_scenario evaluates a quality rubric; canary records
+  `quality.{ok,checks,score}` per run and `candidate_quality_mean`.
+- decision is quality-first: a candidate whose quality score regresses is
+  rejected even if it is faster; promotion/apply still require all quality checks.
+- existing scenarios now declare quality requirements (paper reading has
+  min length + no simulated claims; missing-evidence honesty; quick actions have
+  minimum answer completeness).
+- tests for rubric pass/fail and quality-regression rejection.
+
+This is the first item of the new long goal (quality-first routing/rubric,
+semantic routing, richer scenarios, model-generated multi-node candidates,
+multi-candidate canary search, cross-capability changes, automation).
+
 ## [1.3.13] - 2026-12-11 (Multi-operation flow proposals)
 
 ### Added

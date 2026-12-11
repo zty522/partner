@@ -20,6 +20,9 @@
     },
     "forbidden_files": [
       "report.md"
-    ]
+    ],
+    "quality": {
+      "min_message_chars": 50
+    }
   }
 }
