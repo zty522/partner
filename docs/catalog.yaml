@@ -223,7 +223,7 @@ documents:
   owner: partner
   schema_ref: ''
   max_chars: 16000
-  chars: 3356
+  chars: 3598
 - id: rsi_gates
   path: docs/rsi/evolution/gates.md
   title: 晋升门禁清单
@@ -561,7 +561,7 @@ documents:
   owner: partner
   schema_ref: ''
   max_chars: 16000
-  chars: 2020
+  chars: 2008
 - id: rsi_reference_index
   path: docs/reference/README.md
   title: 生成参考目录
