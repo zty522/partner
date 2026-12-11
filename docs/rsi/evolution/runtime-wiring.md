@@ -34,7 +34,8 @@ executor 在非 self-evolution Job 失败并写 terminal trace 时，如果环�
 - 每天最多 2 次、冷却 6 小时；
 - 只启动 self-evolution lab（`apply_production=False`），不自动应用；
 - self-evolution Job 自身失败被排除，避免递归；
-- 默认关闭；开启方式：启动 executor 前设置 `PARTNER_AUTO_LAB_RUNTIME=1`。
+- 生产启动脚本默认开启（`PARTNER_AUTO_LAB_RUNTIME` 未设置时取 1）；可用
+  `PARTNER_AUTO_LAB_RUNTIME=0` 关闭。
 
 ## 尚未接线
 

@@ -40,6 +40,7 @@ max_chars: 9000
 - 预算：默认每天最多 2 次、冷却 6 小时；
 - 触发后只启动 lab（isolate/canary/promotion），`apply_production=False`；
 - 记录 runs/last_job_id/last_evidence 到 `state/evolution/auto_lab.json`；
+- 生产启动脚本默认开启；`PARTNER_AUTO_LAB_RUNTIME=0` 可关闭；
 - 后续 daemon 只负责“有证据时调用触发”，不会绕过 canary/审批。
 
 ## 与安全边界的关系

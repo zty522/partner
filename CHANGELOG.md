@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.3.35] - 2026-12-11 (Auto-lab enabled by default in runtime start)
+
+- `partner_start.sh` now defaults `PARTNER_AUTO_LAB_RUNTIME=1` for web/executor
+  (still overridable with 0). Failed non-self-evolution Jobs can trigger the
+  budgeted self-evolution lab (2/day, 6h cooldown, apply_production=False);
+  self-evolution jobs are excluded and no production change happens without the
+  normal gates/approval.
+- docs updated for the default/opt-out; small runtime wiring only.
 ## [1.3.34] - 2026-12-11 (Observer preferences personalize replies)
 
 - feedback_observer: observed style/format preferences are recorded with
