@@ -34,6 +34,23 @@ def _added_lines(unified_diff: str) -> List[str]:
             if line.startswith("+") and not line.startswith("+++")]
 
 
+def apply_policy(target: str) -> str:
+    """Application policy is orthogonal to candidate mechanics.
+
+    A docs candidate always gets the same diff/privacy/build validation; the
+    target's visibility decides whether it may be auto-applied (local) or must be
+    approved (public).  This keeps the subclass relationship from implying the
+    same permissions.
+    """
+
+    value = str(target or "")
+    if value.startswith(LOCAL_PREFIX):
+        return "auto"
+    if value.startswith(PUBLIC_PREFIX):
+        return "approval"
+    return "reject"
+
+
 def validate_docs_patch(repo_root: str | Path, unified_diff: str, *,
                         target_files: Optional[List[str]] = None,
                         run_checks: bool = True) -> Dict[str, Any]:
@@ -89,5 +106,5 @@ def docs_freshness_gate(changed_paths: List[str], docs_paths: List[str]) -> Dict
                        else "docs freshness satisfied")}
 
 
-__all__ = ["DENY_PATTERNS", "LOCAL_PREFIX", "PUBLIC_PREFIX", "docs_freshness_gate",
-           "validate_docs_patch"]
+__all__ = ["DENY_PATTERNS", "LOCAL_PREFIX", "PUBLIC_PREFIX", "apply_policy",
+           "docs_freshness_gate", "validate_docs_patch"]

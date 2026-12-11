@@ -185,6 +185,49 @@ def tick(workspace: str | Path, *, now: Optional[float] = None,
             "cursor": str(_cursor_path(workspace))}
 
 
+def recent_signals(workspace: str | Path, limit: int = 20) -> List[Dict[str, Any]]:
+    from partner.evolution.user_signals import list_signals
+
+    rows = [row for row in list_signals(workspace, limit=1000)
+            if str(row.get("source") or "") == "feedback_observer"]
+    return rows[-max(1, int(limit)):]
+
+
+def recent_observations(workspace: str | Path, limit_lines: int = 20) -> List[str]:
+    root = Path(workspace).expanduser() / OBSERVATIONS_REL
+    if not root.is_dir():
+        return []
+    lines: List[str] = []
+    for path in sorted(root.glob("observer-*.md")):
+        try:
+            lines.extend(path.read_text(encoding="utf-8", errors="replace").splitlines())
+        except OSError:
+            continue
+    return [line for line in lines if line.startswith("- ")][-max(1, int(limit_lines)):]
+
+
+def observer_feed(workspace: str | Path, limit: int = 10) -> Dict[str, Any]:
+    from partner.evolution.observer_docs import list_queue
+
+    signals = recent_signals(workspace, limit=limit)
+    queue = list_queue(workspace)[-max(1, int(limit)):]
+    observations = recent_observations(workspace, limit_lines=limit)
+    return {"signals": signals, "queue": queue, "observations": observations,
+            "counts": {"signals": len(signals), "queue": len(queue)}}
+
+
+def observer_evidence_refs(workspace: str | Path, limit: int = 3) -> List[str]:
+    """Stable refs that self-evolution lab can record as evidence."""
+
+    refs: List[str] = []
+    for row in recent_signals(workspace, limit=limit):
+        refs.append(f"observer_signal:{row.get('id')}")
+    root = Path(workspace).expanduser() / OBSERVATIONS_REL
+    for path in sorted(root.glob("observer-*.md"))[-1:]:
+        refs.append(str(path))
+    return refs[: max(1, int(limit)) + 1]
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--workspace", default=str(Path.home() / "partner_workspace"))

@@ -348,3 +348,15 @@ def test_runtime_flags_and_feedback_endpoints(web):
     rows = list_signals(web.workspace)
     assert rows[-1]["source"] == "web_feedback"
     assert rows[-1]["consent_improve"] is True
+
+
+def test_runtime_observer_endpoint(web):
+    from partner.evolution.user_signals import record_signal
+
+    record_signal(web.workspace, "need", "希望支持 docx", consent="improve",
+                  source="feedback_observer")
+    response = web.client.get("/api/runtime/observer")
+    assert response.status_code == 200
+    body = response.get_json()
+    assert body["ok"] is True
+    assert body["feed"]["signals"]

@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.3.37] - 2026-12-11 (Observer visibility + explicit docs apply policy)
+
+- `apply_policy(target)`: docs-local -> auto, docs/rsi -> approval, others reject;
+  docs proposal apply uses this policy explicitly, so the subclass relationship
+  does not imply identical permissions.
+- observer visibility: `GET /api/runtime/observer`, `tools/observer_view.py`, and
+  `observer_evidence_refs()`; runtime auto-lab now includes observer signal /
+  observation refs in its evidence list so self-evolution can see them.
+- tests: observer feed/evidence, auto-lab evidence includes observer, web endpoint,
+  docs apply policy.
+- docs updated.
+
 ## [1.3.36] - 2026-12-11 (Observer -> automatic docs candidate + approval queue)
 
 ### Added

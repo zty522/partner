@@ -101,7 +101,14 @@ def maybe_trigger_runtime_auto_lab(workspace: str | Path, *, job_id: str,
     if str(os.environ.get("PARTNER_AUTO_LAB_RUNTIME") or "").strip().lower() not in {
             "1", "true", "yes"}:
         return {"ok": False, "reason": "runtime auto-lab disabled"}
-    return trigger_auto_lab(workspace, evidence=[f"{job_id}: failed"],
+    evidence = [f"{job_id}: failed"]
+    try:
+        from partner.evolution.feedback_observer import observer_evidence_refs
+
+        evidence.extend(observer_evidence_refs(workspace, limit=3))
+    except Exception:  # noqa: BLE001 - observer evidence is optional
+        pass
+    return trigger_auto_lab(workspace, evidence=evidence,
                             reason="auto lab from runtime job failure",
                             starter=starter, now=now)
 
