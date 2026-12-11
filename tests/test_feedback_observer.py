@@ -4,15 +4,18 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+ROOT = Path(__file__).resolve().parents[1]
 
-def _conversation(workspace: Path, user_text: str, *, conversation_id="conv_abcdef123456"):
+
+def _conversation(workspace: Path, user_text: str, *, conversation_id="conv_abcdef123456",
+                  tag: str = ""):
     root = workspace / "conversations"
     root.mkdir(parents=True, exist_ok=True)
     data = {"conversation_id": conversation_id, "title": "t",
             "messages": [
-                {"message_id": "msg_a1", "role": "assistant", "text": "结果如下...",
+                {"message_id": f"msg_a1{tag}", "role": "assistant", "text": "结果如下...",
                  "status": "done", "ts": "2026-12-11T00:00:00"},
-                {"message_id": "msg_u1", "role": "user", "text": user_text,
+                {"message_id": f"msg_u1{tag}", "role": "user", "text": user_text,
                  "status": "done", "ts": "2026-12-11T00:01:00"},
             ]}
     (root / f"{conversation_id}.json").write_text(json.dumps(data), encoding="utf-8")
@@ -65,3 +68,52 @@ def test_observed_style_preference_is_personalizable(tmp_path):
     signal = list_signals(tmp_path)[-1]
     assert signal["kind"] == "preference"
     assert signal["consent_personalize"] is True
+
+
+def test_observer_queues_public_docs_candidate_without_applying(tmp_path):
+    from partner.evolution.feedback_observer import tick
+    from partner.evolution.observer_docs import list_queue
+
+    _conversation(tmp_path, "文档里需要说明 canary 失败回执在哪里看")
+    target = tmp_path.parent / "docs_target.md"
+    # validate=False keeps the test offline; the real observer validates in an
+    # isolated source tree via docs_candidate.
+    result = tick(tmp_path, docs_validate=False,
+                  docs_model=lambda workspace, prompt: json.dumps(
+                      {"title": "失败回执", "body": "回执在 canary 目录。"}))
+    assert result["signals"] == 1
+    assert result["docs_queued"] == 1
+    queue = list_queue(tmp_path)
+    assert queue and queue[-1]["status"] == "proposed"
+    assert queue[-1]["target"] == "docs/rsi/evolution/flow-canary.md"
+    # public doc in the real repo must not be modified by the observer
+    real = Path(__file__).resolve().parents[1] / "docs/rsi/evolution/flow-canary.md"
+    assert "回执在 canary 目录。" not in real.read_text(encoding="utf-8")
+
+
+def test_queued_public_docs_reject_and_approve(tmp_path, monkeypatch):
+    from partner.evolution import observer_docs
+    from partner.evolution.feedback_observer import tick
+    from partner.evolution.observer_docs import decide_queued_docs, list_queue
+
+    _conversation(tmp_path, "文档里需要说明 canary 失败回执在哪里看")
+    result = tick(tmp_path, docs_validate=False,
+                  docs_model=lambda workspace, prompt: json.dumps(
+                      {"title": "回执", "body": "内容"}))
+    docs_id = list_queue(tmp_path)[-1]["docs_id"]
+    rejected = decide_queued_docs(tmp_path, ROOT, docs_id, decision="rejected",
+                                  reason="not needed")
+    assert rejected["ok"] is True
+    assert list_queue(tmp_path)[-1]["status"] == "rejected"
+
+    _conversation(tmp_path, "文档里需要说明 quality 字段怎么读",
+                  conversation_id="conv_bbb123456789", tag="b")
+    tick(tmp_path, docs_validate=False,
+         docs_model=lambda workspace, prompt: json.dumps({"title": "T", "body": "B"}))
+    docs_id2 = list_queue(tmp_path)[-1]["docs_id"]
+    monkeypatch.setattr(observer_docs, "apply_docs_patch",
+                        lambda *a, **k: {"applied": True, "commit": {"ok": True}})
+    approved = decide_queued_docs(tmp_path, ROOT, docs_id2, decision="approved",
+                                  actor="test")
+    assert approved["ok"] is True
+    assert list_queue(tmp_path)[-1]["status"] == "applied"

@@ -35,6 +35,19 @@ max_chars: 10000
 `partner_start.sh` 启动 observer，`partner_stop.sh` 停止，`partner_status.sh` 显示；
 日志 `logs/feedback_observer.log`。观察周期默认 60s。
 
+## docs 候选自动流水线（1.3.36）
+
+observer 识别到 docs 类反馈后：
+
+1. 自动写本地观察文档 `docs-local/observations/observer-YYYY-MM.md`；
+2. 若反馈命中已知公共文档主题（canary/quick_action/research_brief/信号路由/审批/observer），
+   自动生成 public docs 候选：模型写 title/body → 系统生成 diff → 隔离 build/check；
+3. 通过校验后进入审批队列 `state/evolution/docs_review/queue.jsonl`；
+4. 公共文档**不会自动应用**，需要 `python tools/docs_review.py approve --docs-id ... --commit`
+   才写入；`reject` 则记录拒绝。
+
+因此自动的是“候选生成 + 本地观察”，公共 docs 仍是“候选排队 + 审批”。
+
 ## 自动 docs 的边界
 
 观察进程**自动写**的是本地观察文档，用来记录用户反馈和“可能该怎么改”；真正的公共
