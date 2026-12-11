@@ -476,11 +476,21 @@ def evaluate_flow_candidate(repo_root: str | Path, document: Dict[str, Any], *,
         candidate = min(candidate_runs, key=lambda row: (not row.get("ok"), float(row.get("seconds") or 0)))
         baseline_quality = float((baseline.get("quality") or {}).get("score") or 1.0)
         candidate_quality = float((candidate.get("quality") or {}).get("score") or 1.0)
+        baseline_ok_rate = (sum(1 for row in baseline_runs if row.get("ok"))
+                            / len(baseline_runs)) if baseline_runs else (1.0 if baseline.get("ok") else 0.0)
+        candidate_ok_rate = (sum(1 for row in candidate_runs if row.get("ok"))
+                             / len(candidate_runs)) if candidate_runs else (1.0 if candidate.get("ok") else 0.0)
+        baseline_median = _median([float(row.get("seconds") or 0) for row in baseline_runs]) if baseline_runs else float(baseline.get("seconds") or 0)
+        candidate_median = _median([float(row.get("seconds") or 0) for row in candidate_runs]) if candidate_runs else float(candidate.get("seconds") or 0)
         results.append({"scenario": sid, "baseline": baseline,
                         "candidate_run": candidate,
                         "baseline_quality": baseline_quality,
                         "candidate_quality": candidate_quality,
                         "quality_regressed": candidate_quality < baseline_quality,
+                        "baseline_ok_rate": round(baseline_ok_rate, 4),
+                        "candidate_ok_rate": round(candidate_ok_rate, 4),
+                        "baseline_median_seconds": round(baseline_median, 2),
+                        "candidate_median_seconds": round(candidate_median, 2),
                         "baseline_attempts": baseline_runs,
                         "candidate_attempts": candidate_runs})
     baseline_ok = all(row["baseline"].get("ok") for row in results)
@@ -490,8 +500,12 @@ def evaluate_flow_candidate(repo_root: str | Path, document: Dict[str, Any], *,
     speedup = (round((baseline_seconds - candidate_seconds) / baseline_seconds, 4)
                if baseline_seconds > 0 else 0.0)
     quality_regressed = any(row["quality_regressed"] for row in results)
+    stable_candidate = all(row["candidate_ok_rate"] >= 1.0 for row in results)
+    stable_speed = (all(row["candidate_median_seconds"] <= row["baseline_median_seconds"]
+                        for row in results)
+                    if int(attempts) >= 2 else candidate_seconds <= baseline_seconds)
     improved = (candidate_ok and baseline_ok and not quality_regressed
-                and candidate_seconds <= baseline_seconds)
+                and stable_candidate and stable_speed)
     decision = ("rejected" if (not candidate_ok or quality_regressed)
                 else "promoted" if improved else "inconclusive")
     receipt = {
@@ -508,14 +522,17 @@ def evaluate_flow_candidate(repo_root: str | Path, document: Dict[str, Any], *,
         "quality_regressed": quality_regressed,
         "stability": {
             "baseline_seconds_median": round(_median(
-                [float(row["baseline"].get("seconds") or 0) for row in results]), 2),
+                [row["baseline_median_seconds"] for row in results]), 2),
             "candidate_seconds_median": round(_median(
-                [float(row["candidate_run"].get("seconds") or 0) for row in results]), 2),
+                [row["candidate_median_seconds"] for row in results]), 2),
             "baseline_ok_rate": round(
-                sum(1 for row in results if row["baseline"].get("ok")) / len(results), 4) if results else 0.0,
+                sum(row["baseline_ok_rate"] for row in results) / len(results), 4) if results else 0.0,
             "candidate_ok_rate": round(
-                sum(1 for row in results if row["candidate_run"].get("ok")) / len(results), 4) if results else 0.0,
+                sum(row["candidate_ok_rate"] for row in results) / len(results), 4) if results else 0.0,
             "attempts": max(1, int(attempts)),
+            "stable_gate": "median+ok_rate" if int(attempts) >= 2 else "best_of",
+            "stable_candidate": stable_candidate,
+            "stable_speed": stable_speed,
         },
         "candidate_quality_mean": round(
             sum(row["candidate_quality"] for row in results) / len(results), 4) if results else 0.0,

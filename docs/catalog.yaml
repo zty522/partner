@@ -190,6 +190,22 @@ documents:
   schema_ref: ''
   max_chars: 16000
   chars: 2290
+- id: rsi_evolution_docs_candidates
+  path: docs/rsi/evolution/docs-candidates.md
+  title: Docs 候选（用户需求驱动的文档更新）
+  tier: L2
+  authority: canonical
+  tags:
+  - rsi
+  - evolution
+  - docs
+  - candidate
+  - gate
+  updated_at: '2026-12-11'
+  owner: partner
+  schema_ref: ''
+  max_chars: 9000
+  chars: 958
 - id: rsi_evolution_flow_canary
   path: docs/rsi/evolution/flow-canary.md
   title: Flow 候选行为 canary
@@ -206,7 +222,7 @@ documents:
   owner: partner
   schema_ref: ''
   max_chars: 14000
-  chars: 2937
+  chars: 3148
 - id: rsi_evolution_flow_evolution
   path: docs/rsi/evolution/flow-evolution.md
   title: 受控 flow 自进化（flow 候选 / 校验 / 应用 / 回滚）

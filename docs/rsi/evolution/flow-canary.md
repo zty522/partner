@@ -44,6 +44,12 @@ partner web+executor，跑 repo 内固定场景，比较 baseline（当前定义
 5. 通过后才写 JSON+index、刷新 frozen contracts、commit，并继续 benchmark fast + flow check；
    任一失败自动 revert。
 
+## 统计门禁（1.3.24）
+
+attempts>=2 时，promoted 还要求 candidate ok-rate=100% 且 candidate median
+seconds <= baseline median seconds；单 attempt 仍用 best-of。receipt 的
+`stability.stable_gate` 记录使用哪种门禁，避免“best-of 偶然更快”被当作稳定改进。
+
 ## 质量优先 rubric（1.3.14）
 
 场景可声明 `expect.quality`：

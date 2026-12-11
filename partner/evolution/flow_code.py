@@ -92,21 +92,27 @@ def validate_flow_code_candidate(repo_root: str | Path, flow_document: Dict[str,
 
 
 def _prepare_worktree(repo_root: Path, unified_diff: str, run_root: Path) -> Dict[str, Any]:
+    """Create an isolated source tree and apply the code patch.
+
+    Prefer ``git worktree``; on old git builds (this host has 1.8, which has no
+    worktree command) fall back to ``git archive HEAD | tar -x`` + GNU patch.
+    """
+
     repo = run_root / "repo"
     repo.parent.mkdir(parents=True, exist_ok=True)
     added = False
     try:
         subprocess.run(["git", "-C", str(repo_root), "worktree", "add", "--detach",
                         str(repo), "HEAD"],
-                       check=True, capture_output=True, text=True, timeout=120)
+                       check=True, capture_output=True, text=True, timeout=180)
         added = True
         applied = subprocess.run(["git", "-C", str(repo), "apply", "-"],
                                  input=unified_diff, capture_output=True, text=True,
                                  timeout=120)
         if applied.returncode != 0:
             return {"ok": False, "error": "git apply failed: " + applied.stderr[:500],
-                    "repo": str(repo), "cleanup": True}
-        return {"ok": True, "repo": str(repo), "cleanup": True}
+                    "repo": str(repo), "cleanup": True, "isolation": "worktree"}
+        return {"ok": True, "repo": str(repo), "cleanup": True, "isolation": "worktree"}
     except Exception as exc:  # noqa: BLE001
         if added:
             try:
@@ -114,7 +120,34 @@ def _prepare_worktree(repo_root: Path, unified_diff: str, run_root: Path) -> Dic
                                 str(repo)], capture_output=True, text=True, timeout=60)
             except Exception:  # noqa: BLE001
                 pass
-        return {"ok": False, "error": f"{type(exc).__name__}: {exc}", "repo": str(repo)}
+        # Fallback for old git: archive HEAD and apply with GNU patch.
+        try:
+            if repo.exists():
+                shutil.rmtree(repo)
+            repo.mkdir(parents=True, exist_ok=True)
+            archive = subprocess.run(["git", "archive", "HEAD"], cwd=str(repo_root),
+                                     capture_output=True, timeout=180)
+            if archive.returncode != 0:
+                return {"ok": False, "error": "git archive failed: "
+                        + archive.stderr.decode("utf-8", "replace")[:400],
+                        "repo": str(repo), "cleanup": True, "isolation": "archive"}
+            extract = subprocess.run(["tar", "-x", "-C", str(repo)],
+                                     input=archive.stdout, capture_output=True, timeout=180)
+            if extract.returncode != 0:
+                return {"ok": False, "error": "tar extract failed: "
+                        + extract.stderr.decode("utf-8", "replace")[:400],
+                        "repo": str(repo), "cleanup": True, "isolation": "archive"}
+            applied = subprocess.run(["patch", "-p1", "--batch", "--forward"],
+                                     cwd=str(repo), input=unified_diff,
+                                     capture_output=True, text=True, timeout=120)
+            if applied.returncode != 0:
+                return {"ok": False, "error": "patch apply failed: "
+                        + (applied.stderr or applied.stdout)[:500],
+                        "repo": str(repo), "cleanup": True, "isolation": "archive"}
+            return {"ok": True, "repo": str(repo), "cleanup": True, "isolation": "archive"}
+        except Exception as fallback_exc:  # noqa: BLE001
+            return {"ok": False, "error": f"{type(exc).__name__}/{type(fallback_exc).__name__}: "
+                    f"{exc}; {fallback_exc}", "repo": str(repo), "isolation": "archive"}
 
 
 def _cleanup_worktree(repo_root: Path, repo: str) -> None:
@@ -123,6 +156,12 @@ def _cleanup_worktree(repo_root: Path, repo: str) -> None:
                        capture_output=True, text=True, timeout=60)
     except Exception:  # noqa: BLE001
         pass
+    path = Path(repo)
+    if path.exists():
+        try:
+            shutil.rmtree(path, ignore_errors=True)
+        except Exception:  # noqa: BLE001
+            pass
 
 
 def evaluate_flow_code_candidate(repo_root: str | Path, flow_document: Dict[str, Any],
