@@ -416,6 +416,23 @@ documents:
   schema_ref: ''
   max_chars: 40000
   chars: 719
+- id: rsi_interface_quick_action
+  path: docs/rsi/interfaces/quick_action.md
+  title: quick_action 有界快速档与防泛化护栏
+  tier: L2
+  authority: canonical
+  tags:
+  - rsi
+  - flow
+  - quick-action
+  - routing
+  - latency
+  - guard
+  updated_at: '2026-12-11'
+  owner: partner
+  schema_ref: ''
+  max_chars: 12000
+  chars: 1231
 - id: rsi_interface_research_brief
   path: docs/rsi/interfaces/research_brief.md
   title: research_brief 研究简报 flow
@@ -528,7 +545,7 @@ documents:
   owner: partner
   schema_ref: ''
   max_chars: 16000
-  chars: 2087
+  chars: 2086
 - id: rsi_reference_index
   path: docs/reference/README.md
   title: 生成参考目录
