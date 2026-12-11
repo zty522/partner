@@ -33,6 +33,10 @@ max_chars: 9000
 这样可避免直接用中文请求检索到完全离题的英文论文（实测：金融尾部风险 GP 论文混入
 超声/生物力学调研）。
 
+注意：Event 输入里的 `intent_contract` 可能被大 payload 截断为 `{ref, truncated}`；
+检索节点必须先用 `intent_contract_of(params)` 解析完整契约，再从
+`attachment_excerpt`/`original_request` 取项目 scope，否则会退化成中文请求检索。
+
 ## 设计约束
 
 - 不是按任务/主题硬编码：词项来自当前请求、附件摘要与查询，不出现固定领域白名单；
