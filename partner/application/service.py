@@ -254,6 +254,21 @@ def _resolve_classifier_decision(
 
 
 
+def flow_definition_with_fallback(registry: Any, flow_name: str) -> tuple[Any, str]:
+    """Load a flow, falling back from the optional quick lane to the full flow.
+
+    retiring/removing quick_action must not strand local actions: if the short
+    flow is absent, the same Job can run project_iteration instead.
+    """
+
+    try:
+        return registry.get(flow_name), flow_name
+    except KeyError:
+        if flow_name == "quick_action":
+            return registry.get("project_iteration"), "project_iteration"
+        raise
+
+
 class PartnerApplicationService:
     """Durable project/job facade; safe for multiple frontend processes."""
 
@@ -1425,7 +1440,10 @@ class PartnerApplicationService:
             ))
             event_catalog = build_catalog(workspace=self.root)
             event_catalog.snapshot(self.root / "state/event_catalog" / f"catalog_{event_catalog.version}.json")
-            flow_definition = build_flow_registry(workspace=self.root).get(flow_name)
+            registry = build_flow_registry(workspace=self.root)
+            flow_definition, flow_name = flow_definition_with_fallback(registry, flow_name)
+            if flow_name == "project_iteration" and str(job.route or "") == "quick_action":
+                job.route = "project_iteration"
             flow_state = EventFlowController(EventFlowStore(self.root)).start(
                 flow_definition, catalog_version=event_catalog.version,
                 builtin_catalog_version=event_catalog.builtin_version,
@@ -1600,7 +1618,10 @@ class PartnerApplicationService:
             ))
             event_catalog = build_catalog(workspace=self.root)
             event_catalog.snapshot(self.root / "state/event_catalog" / f"catalog_{event_catalog.version}.json")
-            flow_definition = build_flow_registry(workspace=self.root).get(flow_name)
+            registry = build_flow_registry(workspace=self.root)
+            flow_definition, flow_name = flow_definition_with_fallback(registry, flow_name)
+            if flow_name == "project_iteration" and str(job.route or "") == "quick_action":
+                job.route = "project_iteration"
             if flow_definition is None:
                 return Submission(False, "", "", instance_id, "rejected", flow_name,
                                   f"未注册的续跑 flow：{flow_name}")

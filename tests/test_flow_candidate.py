@@ -492,3 +492,26 @@ def test_canary_quality_rubric_checks(tmp_path):
     # no quality requirements => quality passes with full score
     empty = _evaluate_quality(tmp_path, "任意", {})
     assert empty["ok"] is True and empty["score"] == 1.0
+
+
+def test_ab_canary_multi_scenario_rejects_quality_regression(tmp_path):
+    from partner.evolution.flow_canary import evaluate_flow_ab
+
+    def runner(repo, scenario, *, workspace, flows_dir=None, extra_env=None,
+               expected_flow=None, timeout_seconds=600):
+        flow = str((extra_env or {}).get("PARTNER_CANARY_FORCE_FLOW") or "")
+        if flow == "quick_action":
+            return {"ok": True, "status": "done", "seconds": 10.0,
+                    "quality": {"ok": True, "score": 1.0}}
+        # project_iteration is faster but quality regresses
+        return {"ok": True, "status": "done", "seconds": 5.0,
+                "quality": {"ok": True, "score": 0.5}}
+
+    receipt = evaluate_flow_ab(
+        ROOT, "quick_action_listing", flow_a="quick_action", flow_b="project_iteration",
+        scenario_ids=["quick_action_listing", "quick_action_quality"],
+        workspace_root=tmp_path, runner=runner)
+    assert receipt["recommendation"] == "retain_flow_a"
+    assert receipt["quality_regressed"] is True
+    assert len(receipt["scenarios"]) == 2
+    assert "quality regressed" in receipt["reason"]

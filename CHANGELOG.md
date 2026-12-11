@@ -1,5 +1,29 @@
 # Changelog
 
+## [1.3.20] - 2026-12-11 (Quality-first multi-scenario quick_action A/B + safe fallback)
+
+### Added
+
+- `evaluate_flow_ab()` now accepts multiple scenarios and compares quality first:
+  retirement is recommended only when flow_b passes all scenarios, quality does
+  not regress, and it is no slower; failed A/B runs are retried before being used
+  as retirement evidence.  Attempt rows are kept in the receipt.
+- quick_action safe fallback: `flow_definition_with_fallback()` lets a quick-local
+  Job fall back to `project_iteration` if the short flow is absent/retired,
+  instead of failing the turn.
+- tests: multi-scenario A/B quality-regression rejection, fallback helper.
+
+### Real multi-scenario A/B (2026-12-11)
+
+`quick_action_listing` + `quick_action_quality`, quick_action vs project_iteration:
+both flows pass both scenarios, quality 1.0 vs 1.0; quick_action 63.74s vs
+project_iteration 211.46s -> retain quick_action.  Evidence:
+`state/evolution/canary/ab_ca447c67006b/ab_canary.json`; hash-linked
+`flow/ab_evaluated` event recorded.
+
+Retirement was not triggered by the evidence; the fallback path is in place for
+when it is.
+
 ## [1.3.19] - 2026-12-11 (Composite flow + handler code candidates)
 
 ### Added

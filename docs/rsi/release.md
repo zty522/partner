@@ -16,7 +16,7 @@ max_chars: 16000
 
 - 单一版本源：`pyproject.toml`、`partner/__init__.py` 必须一致（`release_check` 强制）；
 - 语义版本：公开接口/协议变化升 minor；只有兼容修复升 patch；
-- 当前 `1.3.19`：flow + handler 复合候选（隔离 worktree 一起应用/校验）；多候选搜索见 1.3.18。
+- 当前 `1.3.20`：quick_action 多场景 A/B（质量优先、失败重试）+ 缺失时安全 fallback；真实 A/B 保留 quick_action（63.74s vs 211.46s）。
 
 ## CHANGELOG
 
