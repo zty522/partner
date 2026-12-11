@@ -351,6 +351,23 @@ documents:
   schema_ref: ''
   max_chars: 9000
   chars: 1194
+- id: rsi_evolution_runtime_wiring
+  path: docs/rsi/evolution/runtime-wiring.md
+  title: 用户信号/偏好/灰度/自动 lab 的运行时接线
+  tier: L2
+  authority: canonical
+  tags:
+  - rsi
+  - evolution
+  - runtime
+  - feedback
+  - flags
+  - auto-lab
+  updated_at: '2026-12-11'
+  owner: partner
+  schema_ref: ''
+  max_chars: 9000
+  chars: 1188
 - id: rsi_evolution_user_driven_report
   path: docs/rsi/evolution/user-driven-evolution-report.md
   title: 用户需求驱动的 docs/能力进化：验收报告

@@ -63,6 +63,18 @@ def disable_flag(workspace: str | Path, flag: str, *, reason: str = "") -> Dict[
     return set_flag(workspace, flag, enabled=False, rollout_percent=0, reason=reason)
 
 
+def list_flags(workspace: str | Path, cohort: str = "") -> Dict[str, Any]:
+    """Return flag configs plus the current cohort's enabled decision."""
+
+    flags = _load(workspace)
+    result = {}
+    for flag, config in flags.items():
+        if not isinstance(config, dict):
+            continue
+        result[flag] = {**config, "enabled_for_cohort": is_enabled(workspace, flag, cohort)}
+    return result
+
+
 def is_enabled(workspace: str | Path, flag: str, cohort: str = "") -> bool:
     config = _load(workspace).get(str(flag or ""))
     if not isinstance(config, dict) or not config.get("enabled"):
@@ -98,5 +110,5 @@ def rollback_feature(workspace: str | Path, artifact_id: str, *, flag: str = "",
     return {"ok": bool(transition.get("ok")), "rollback": row}
 
 
-__all__ = ["FLAGS_REL", "ROLLBACK_REL", "disable_flag", "is_enabled", "rollback_feature",
-           "set_flag"]
+__all__ = ["FLAGS_REL", "ROLLBACK_REL", "disable_flag", "is_enabled", "list_flags",
+           "rollback_feature", "set_flag"]

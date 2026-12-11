@@ -1,5 +1,20 @@
 # Changelog
 
+## [1.3.32] - 2026-12-11 (Runtime wiring: feedback API, flags endpoint, opt-in auto-lab)
+
+### Added
+
+- `POST /api/feedback`: authenticated web feedback -> governed user signal
+  (explicit consent/privacy; user scope from session; no auto product change).
+- `GET /api/runtime/flags`: current cohort feature-flag config +
+  `enabled_for_cohort`.
+- executor terminal-failure hook: when `PARTNER_AUTO_LAB_RUNTIME=1`, failed
+  non-self-evolution Jobs may trigger the budgeted auto-lab (2/day, 6h cooldown,
+  apply_production=False; self-evolution jobs excluded).
+- `rollout.list_flags`, `auto_lab.maybe_trigger_runtime_auto_lab`; tests for
+  endpoint feedback/flags and runtime auto-lab opt-in/exclusion.
+- public doc `docs/rsi/evolution/runtime-wiring.md`.
+
 ## [1.3.31] - 2026-12-11 (User-driven docs/evolution acceptance report)
 
 - public report docs/rsi/evolution/user-driven-evolution-report.md: real

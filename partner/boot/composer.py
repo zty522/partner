@@ -182,6 +182,12 @@ def _build_task_scheduler(
     )
 
 
+def _maybe_trigger_runtime_auto_lab(*args: Any, **kwargs: Any) -> Any:
+    from partner.evolution.auto_lab import maybe_trigger_runtime_auto_lab
+
+    return maybe_trigger_runtime_auto_lab(*args, **kwargs)
+
+
 def _providers() -> "dict[str, Any]":
     from partner.adapters import direct_api
     from partner.events import _llm as _events_llm_utils
@@ -263,6 +269,7 @@ def _providers() -> "dict[str, Any]":
             "files": _flow_candidate_files,
         },
         "flow_catalog": {"definitions": _load_flow_definitions},
+        "auto_lab": {"maybe_trigger_runtime_auto_lab": _maybe_trigger_runtime_auto_lab},
         "event_llm": {"call_model": call_model},
         "events_definitions": {
             "builtin_definitions": builtin_definitions,

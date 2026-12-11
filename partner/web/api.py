@@ -87,6 +87,39 @@ def register_api_routes(app: Any) -> None:
     if not _HAVE_FLASK:
         return
 
+    @app.get("/api/runtime/flags")
+    def runtime_flags() -> Any:
+        from partner.evolution.rollout import list_flags
+
+        subject = _resolve_caller_subject()
+        cohort = str(subject.get("subject_id") or "default")
+        workspace = app.config.get("PARTNER_WORKSPACE") or ""
+        flags = list_flags(workspace, cohort) if workspace else {}
+        return jsonify({"ok": True, "cohort": cohort, "flags": flags})
+
+    @app.post("/api/feedback")
+    def feedback() -> Any:
+        from partner.evolution.user_signals import record_signal
+
+        body = request.get_json(silent=True) or {}
+        summary = str(body.get("message") or "").strip()
+        if not summary:
+            abort(400, description="message is required")
+        subject = _resolve_caller_subject()
+        kind = str(body.get("kind") or "outcome_feedback").strip().lower()
+        consent = str(body.get("consent") or "none").strip().lower()
+        privacy = str(body.get("privacy") or "private").strip().lower()
+        result = record_signal(
+            app.config.get("PARTNER_WORKSPACE") or "",
+            kind, summary, user_scope=str(subject.get("subject_id") or "workspace"),
+            consent=consent, privacy=privacy, source="web_feedback",
+            metadata={"needs": body.get("needs") or [], "rating": body.get("rating")},
+        )
+        if not result.get("ok"):
+            abort(400, description=str(result.get("reason") or "invalid feedback"))
+        return jsonify({"ok": True, "signal_id": result["signal"]["id"],
+                        "consent": consent, "privacy": privacy})
+
     @app.post("/api/submit")
     def submit() -> Any:
         started_at = time.perf_counter()

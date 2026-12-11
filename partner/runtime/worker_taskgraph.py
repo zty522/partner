@@ -247,6 +247,16 @@ class TaskGraphMixin:
         except Exception:
             logger.debug("task graph projection close skipped for %s", job.job_id,
                          exc_info=True)
+        if job.status == "failed":
+            try:
+                from partner.kernel.ports import auto_lab_runtime
+
+                auto_lab_runtime()(
+                    self.root, job_id=job.job_id, status=job.status,
+                    project_id=str(job.project_id or ""),
+                    flow_type=str(job.flow_type or ""))
+            except Exception:  # noqa: BLE001 - auto-lab must never affect terminal delivery
+                logger.debug("runtime auto-lab hook skipped", exc_info=True)
 
     def _repair_terminal_task_graphs(self, limit: int = 200) -> int:
         bridge = self._task_graph_bridge()
