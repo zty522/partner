@@ -86,3 +86,12 @@ def test_round_plan_uses_contract_round_for_continuation(tmp_path, monkeypatch):
     assert result["semantic_output"]["round"] == 2
     assert Path(result["path"]).name == "round_002.json"
     assert "第二轮" in captured["prompt"] or REQUEST in captured["prompt"]
+
+
+def test_notes_scope_blocks_cross_project_evidence():
+    from partner.events.research.supervision import _note_in_scope
+
+    allowed = {"job_current", "job_prev"}
+    assert _note_in_scope({"evidence_refs": []}, allowed) is True
+    assert _note_in_scope({"evidence_refs": ["/ws/state/job_prev/source.json"]}, allowed) is True
+    assert _note_in_scope({"evidence_refs": ["/ws/state/job_other/source.json"]}, allowed) is False

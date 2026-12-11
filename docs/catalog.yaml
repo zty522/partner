@@ -611,7 +611,7 @@ documents:
   owner: partner
   schema_ref: ''
   max_chars: 10000
-  chars: 1079
+  chars: 1361
 - id: rsi_interface_research_brief
   path: docs/rsi/interfaces/research_brief.md
   title: research_brief 研究简报 flow

@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.3.43] - 2026-12-11 (Notes provenance isolation for continuation planning)
+
+- round_plan now filters notes by evidence provenance: universal notes (no
+  evidence_refs) and notes whose evidence refs belong to any Job in the same
+  root_event_id chain are kept; notes whose evidence belongs only to other jobs
+  are excluded.  This prevents old project memories from steering a new
+  project's continuation plan, without hard-coding topics.
+- docs updated; tests for cross-project note exclusion.
+
 ## [1.3.42] - 2026-12-11 (Continuation bubbles + source admissibility gate)
 
 - continuation visibility: executor writes terminal continuation rows to
