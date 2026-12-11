@@ -1,5 +1,16 @@
 # Changelog
 
+## [1.3.53] - 2026-12-11 (Critic must not shorten research reports)
+
+- real user turn (job_9e375ad08f204d19) had a long, substantive compose message but
+  message_critic rewrote it into a 3-sentence status note because the static
+  format rule still said "通常1至4句 / 超过400字必须精简".
+- research/project/cycle-round critic prompt now explicitly forbids compressing a
+  complete report into a short status message; it must preserve what was executed,
+  what evidence was obtained, what is missing and limitations, and only shorten
+  when the 2000-char limit is exceeded.
+- docs/changelog 1.3.53.
+
 ## [1.3.52] - 2026-12-11 (Candidate evidence extraction for selector)
 
 - candidate selector now extracts message/summary/evidence_refs/files from
