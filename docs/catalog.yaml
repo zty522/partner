@@ -466,6 +466,22 @@ documents:
   schema_ref: ''
   max_chars: 14000
   chars: 2213
+- id: rsi_interface_semantic_routing
+  path: docs/rsi/interfaces/semantic-routing.md
+  title: 语义 flow 路由（入口决策）
+  tier: L2
+  authority: canonical
+  tags:
+  - rsi
+  - routing
+  - flow
+  - entry-decision
+  - quality
+  updated_at: '2026-12-11'
+  owner: partner
+  schema_ref: ''
+  max_chars: 12000
+  chars: 1247
 - id: rsi_interface_tool_pipeline
   path: docs/rsi/interfaces/tool_pipeline.md
   title: 工具执行流水线（关卡、审批、结果冻结）
@@ -545,7 +561,7 @@ documents:
   owner: partner
   schema_ref: ''
   max_chars: 16000
-  chars: 2005
+  chars: 2032
 - id: rsi_reference_index
   path: docs/reference/README.md
   title: 生成参考目录

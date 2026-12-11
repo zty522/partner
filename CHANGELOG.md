@@ -1,5 +1,26 @@
 # Changelog
 
+## [1.3.15] - 2026-12-11 (Semantic flow routing in the entry decision)
+
+### Added
+
+- entry-decision prompt now includes bounded workspace overview and a `flow`
+  recommendation among quick_action / research_brief / project_iteration, chosen
+  by required capability/quality (not speed).
+- `normalize_entry_flow()` guards model suggestions: research/quality-heavy work
+  cannot take quick_action; research_brief requires local evidence; otherwise
+  project_iteration.
+- worker can switch the pre-created flow before any node runs when the semantic
+  decision disagrees: old flow cancelled, new flow starts from the same root
+  event, Job identity kept, task graph re-seeded, `metadata.entry_flow_switch`
+  recorded.
+- tests: flow parsing/guarding, real worker flow switch (cancelled old state,
+  new state same root event), existing entry-decision tests still pass.
+
+Deterministic rules remain the submit-time prior and safety guard; the single
+entry-decision model call now refines flow selection.  This addresses the
+"keyword decides flow" smell without adding a second model call.
+
 ## [1.3.14] - 2026-12-11 (Quality-first canary rubric)
 
 ### Added

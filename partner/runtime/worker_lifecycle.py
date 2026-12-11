@@ -282,6 +282,9 @@ class LifecycleMixin:
             return True
         contract = dict(contract)
         contract.pop("entry", None)
+        _switch = getattr(self, "_apply_entry_flow_switch", None)
+        if callable(_switch):
+            _switch(job, decision)
         profile = str(decision.get("profile") or "").strip().lower()
         if profile not in ("quick", "deep"):
             profile = "deep"
@@ -309,6 +312,77 @@ class LifecycleMixin:
         except Exception:  # noqa: BLE001
             logger.debug("entry plan save skipped for %s", job.job_id, exc_info=True)
         return False
+
+    def _apply_entry_flow_switch(self, job: JobRecord, decision: dict[str, Any]) -> bool:
+        """Switch the pre-created flow when the semantic entry decision disagrees.
+
+        The service pre-creates a flow for fast submission; the executor's single
+        entry-decision model call may refine it (e.g. quick local listing vs
+        research_brief over local papers).  The old flow is cancelled and the new
+        one starts from the same root event, so the Job keeps one identity and
+        the contract/plan are written afterwards.
+        """
+
+        target = str((decision or {}).get("flow") or "").strip().lower()
+        if target not in {"quick_action", "research_brief", "project_iteration"}:
+            return False
+        if target == str(getattr(job, "flow_type", "") or ""):
+            return False
+        store = getattr(self, "store", None)
+        flows = getattr(self, "flows", None)
+        root = getattr(self, "root", None)
+        if store is None or flows is None or root is None:
+            return False
+        try:
+            from partner.event_fabric import (EventFlowController, EventFlowStore,
+                                              build_catalog)
+        except Exception:  # noqa: BLE001
+            return False
+        try:
+            old = store.load(job.flow_id)
+            definition = flows.get(target)
+            catalog = build_catalog(workspace=str(root))
+            controller = EventFlowController(store)
+            new_state = controller.start(
+                definition,
+                catalog_version=catalog.version,
+                builtin_catalog_version=catalog.builtin_version,
+                task_id=job.job_id,
+                project_id=str(getattr(job, "project_id", "") or ""),
+                instance_id=str(getattr(self, "instance_id", "") or ""),
+                run_context=dict(old.run_context or {}),
+            )
+            new_state.root_event_id = old.root_event_id
+            new_state.run_context = {**dict(old.run_context or {}),
+                                     "entry_flow_switch": {
+                                         "from": old.flow_type, "to": target,
+                                         "from_flow_id": old.flow_id,
+                                         "at": __import__("time").strftime("%Y-%m-%dT%H:%M:%S"),
+                                     }}
+            store.save(new_state)
+            old.status = "cancelled"
+            old.run_context = {**dict(old.run_context or {}),
+                               "superseded_by": new_state.flow_id}
+            store.save(old)
+            job.flow_id = new_state.flow_id
+            job.flow_type = target
+            job.flow_version = new_state.definition_version
+            metadata = dict(getattr(job, "metadata", {}) or {})
+            metadata["entry_flow_switch"] = {"from": old.flow_type, "to": target,
+                                              "from_flow_id": old.flow_id,
+                                              "to_flow_id": new_state.flow_id}
+            job.metadata = metadata
+            try:
+                bridge = getattr(self, "_task_graph_bridge", None)
+                if callable(bridge):
+                    bridge().seed(job)
+            except Exception:  # noqa: BLE001 - projection refresh is best-effort
+                logger.debug("task graph reseed after flow switch skipped", exc_info=True)
+            logger.info("entry flow switch %s: %s -> %s", job.job_id, old.flow_type, target)
+            return True
+        except Exception:  # noqa: BLE001 - keep the pre-created flow on any error
+            logger.exception("entry flow switch failed for %s", job.job_id)
+            return False
 
     async def _run_job_to_terminal(self, job: JobRecord) -> None:
         """Drive one claimed job through checkpoints until it reaches a
