@@ -73,6 +73,14 @@ flow 候选（增删节点/依赖/参数/event_type/continue_on_failure）；pro
 flow 使用的事件类型；通过后在隔离 git worktree 中同时应用代码补丁与 flow 候选跑 canary，
 结束删除 worktree。纯 flow 候选不能绕过 handler 实现缺失的问题。
 
+## 防 reward-hacking 与预算（1.3.22）
+
+- `freeze_boundary.yaml` 现在真正生效（修了路径 bug），并把行为评测器
+  `flow_canary.py`/`flow_search.py`/`flow_code.py` 与 `benchmark/flow_canary/**`
+  冻结，自进化候选不能改自己的测试；
+- 拒绝/不通过的 flow 候选写入 negative knowledge，后续搜索直接跳过；
+- 每次搜索最多 4 个候选、3 个 attempt；canary receipt 记录 median/ok-rate 稳定性指标。
+
 ## 多候选搜索（1.3.18）
 
 `flow_search.py` 对 N 个候选逐个跑 canary（共享一次 baseline，失败 baseline 自动重试），

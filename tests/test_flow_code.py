@@ -82,3 +82,13 @@ def test_composite_canary_reuses_worktree_and_cleans_up(tmp_path, monkeypatch):
     assert seen["repo"] == str(repo)
     assert cleaned == [str(repo)]
     assert (tmp_path / "state/evolution/composite" / receipt["composite_id"] / "composite.json").is_file()
+
+
+def test_freeze_boundary_protects_canary_evaluator_and_scenarios():
+    from partner.events.improvement.self_evolution import _freeze_boundary_check
+
+    for target in ("benchmark/flow_canary/scenarios/research_brief_papers/scenario.json",
+                   "partner/evolution/flow_canary.py",
+                   "partner/evolution/flow_search.py"):
+        result = _freeze_boundary_check([target])
+        assert result["violated"] is True, target

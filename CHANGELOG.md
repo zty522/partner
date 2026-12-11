@@ -1,5 +1,25 @@
 # Changelog
 
+## [1.3.22] - 2026-12-11 (Anti-reward-hacking: frozen evaluator/scenarios, negative knowledge, budgets)
+
+### Added / fixed
+
+- freeze boundary was silently ineffective: `_freeze_boundary_check` looked under
+  `partner/events/governance/freeze_boundary.yaml` (missing) and always returned
+  "no rule".  Fixed to `partner/governance/freeze_boundary.yaml`, so code
+  candidates touching frozen paths are now actually rejected.
+- frozen the behavioural evaluator and scenarios from self-evolution:
+  `partner/evolution/flow_canary.py`, `flow_search.py`, `flow_code.py`,
+  `benchmark/flow_canary/**`.
+- negative knowledge: rejected/inconclusive flow candidates are fingerprinted and
+  stored in `state/evolution/negative_knowledge.jsonl`; `flow_search` skips known
+  bad candidates without spending canary budget.
+- search budgets: at most 4 candidates and 3 attempts per search (hard reject on
+  over-budget requests).
+- canary receipts record stability metrics (median seconds, ok rate per side).
+- tests: freeze boundary enforcement/protection, negative knowledge skip, budget
+  caps, known_bad receipt field.
+
 ## [1.3.21] - 2026-12-11 (Real lab e2e: auto canary -> compare -> decision)
 
 ### Added / fixed
