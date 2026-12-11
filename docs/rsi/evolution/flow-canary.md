@@ -81,7 +81,8 @@ canary 记录每次运行的 `quality.{ok,checks,score}` 与 `candidate_quality_
   建议与风险；
 - 场景支持 `files`/`files_content`（文件可位于 workspace 任意子目录）与 `forbidden_files`
   （防止伪造交付物）；
-- `attempts>1`：每侧运行多次，取“先 ok、再最快”的一次，降低模型波动误判；
+- `attempts>1`：每侧运行多次；单 attempt 用 best-of，attempts>=2 使用 median/ok-rate
+  稳定门禁，避免 best-of 偶然更快被当作稳定改进；
 - held-out 场景 `research_brief_missing` 校验缺少证据时必须诚实 blocked、不得伪造 report.md。
 
 ## 已知限制
@@ -89,3 +90,11 @@ canary 记录每次运行的 `quality.{ok,checks,score}` 与 `candidate_quality_
 - canary 使用真实模型/端点，不进 GitHub CI，只作为本地/自进化门禁；
 - 场景仍以 research_brief 为主，其他 flow 需先补场景才能应用候选；
 - 稳定性依赖多 attempt，成本较高；下一步做中位数/置信区间与更细质量断言。
+
+## 失败回执与 quality/stability 字段阅读
+
+canary 未通过时，先在目标 workspace 下查看 `state/evolution/canary/<id>/canary.json` 回执。`decision` 为 `rejected` 或 `inconclusive` 时，结合回执中的场景运行记录、`quality` 与 `stability` 判断原因：是质量回退、稳定性门禁未过，还是场景/运行失败导致无法得出晋升结论。缺失或失败的回执按 inconclusive 处理，不能仅凭结构校验晋升。
+
+`quality` 记录每次运行的质量断言结果：`quality.ok` 表示该次运行的质量检查是否全部通过，`quality.checks` 列出各检查项结果，`quality.score` 为质量分；`candidate_quality_mean` 是候选运行的质量分均值。候选质量分低于 baseline 即 `rejected`，即使更快也不应用。质量检查可包括消息完整性、链接/引用、禁止占位词和必需章节等，具体以场景声明与回执 checks 为准。
+
+`stability.stable_gate` 记录本次晋升使用哪种稳定性门禁：单 attempt 使用 best-of；`attempts>=2` 时使用稳定门禁，要求 candidate ok-rate=100% 且 candidate median seconds <= baseline median seconds。阅读回执时先看 `stable_gate` 标记，再结合对应运行记录判断是否只是 best-of 偶然更快；稳定门禁未满足时不应视为稳定改进。
