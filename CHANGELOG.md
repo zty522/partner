@@ -1,5 +1,15 @@
 # Changelog
 
+## [1.3.49] - 2026-12-11 (Continuation retrieval ignores artifact filenames)
+
+- continuation intent contract carries attachment_excerpt, so the retriever can
+  derive English project-scope queries without parsing the request text.
+- source query extraction rejects file-like tokens (*.json/*.csv, URLs,
+  job_/flow_/artifact_ ids); previously a continuation request containing
+  previous evidence paths could turn `input_consumption.json` into an arXiv query
+  and fetch off-topic finance sources.  Falls back to project-scope queries.
+- docs/changelog 1.3.49.
+
 ## [1.3.48] - 2026-12-11 (Unbounded conversation paging + adjustable DSH font)
 
 - GET /api/conversations is paginated (`offset`, `limit` 1-200) and returns

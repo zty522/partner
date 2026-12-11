@@ -639,6 +639,7 @@ class IterationMixin:
         prev_block = ("\n上一轮已留证据（先核验再复用，失败或不适用的结果不能当成有效输入）：\n  - " +
                       "\n  - ".join(prev_evidence)) if prev_evidence else ""
         followup_block = (f"\n仲裁器提出的下一步建议（不是用户约束，可根据原始目标和实际预算修正）：{followup}" if followup else "")
+        attachment_excerpt = ""
         attachment_block = ""
         if root_attachments:
             attachment_block = "\n项目附件（必须先用工具读取内容，不得忽略）：\n" + "\n".join(
@@ -650,7 +651,8 @@ class IterationMixin:
                 if excerpt:
                     excerpts.append(excerpt)
             if excerpts:
-                attachment_block += "\n\n附件内容摘要（用于确定项目主题与检索方向，仍须回读原文件核验）：\n" + "\n\n".join(excerpts)
+                attachment_excerpt = "\n\n".join(excerpts)
+                attachment_block += "\n\n附件内容摘要（用于确定项目主题与检索方向，仍须回读原文件核验）：\n" + attachment_excerpt
         request = (
             f"【继续迭代 · 第 {round_number}/{max_rounds} 轮 · 必须产生新证据】"
             f"原始目标：{job.intent_contract.get('original_request') or job.request}\n"
@@ -684,6 +686,7 @@ class IterationMixin:
                 "continuation_round": round_number,
                 "web_conversation_id": job.intent_contract.get("web_conversation_id") or "",
                 "web_message_id": job.intent_contract.get("web_message_id") or "",
+                "attachment_excerpt": attachment_excerpt,
                 # mode 显式标注续轮类型，避免 /api/jobs 把续轮 job 误投影成
                 # route=enqueue_work 的报告 job。
                 "mode":"project_iteration",
