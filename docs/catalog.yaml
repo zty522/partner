@@ -319,6 +319,22 @@ documents:
   schema_ref: ''
   max_chars: 40000
   chars: 1010
+- id: rsi_evolution_preferences_approval
+  path: docs/rsi/evolution/preferences-and-approval.md
+  title: 偏好运行时与风险审批
+  tier: L2
+  authority: canonical
+  tags:
+  - rsi
+  - evolution
+  - preferences
+  - approval
+  - rollback
+  updated_at: '2026-12-11'
+  owner: partner
+  schema_ref: ''
+  max_chars: 9000
+  chars: 1020
 - id: rsi_evolution_user_signals_change_router
   path: docs/rsi/evolution/user-signals-and-change-router.md
   title: 用户信号与变更路由器

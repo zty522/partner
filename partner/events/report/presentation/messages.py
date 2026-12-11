@@ -209,8 +209,11 @@ def message_compose(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
     # A1（2026-10-31）：数字事实表确定性注入——消息正文出现的数字必须来自
     # flow 数值产物（grouped_metrics.json 等），禁止 LLM 自由发挥数字。
     _fact_block, _fact_table = _number_fact_inject(ctx, params)
+    _style_hint = str((params.get("intent_contract") or {}).get("response_style_hint") or "").strip()
+    _preference_block = (f"\n【用户偏好（仅影响表达方式，不得改变事实/质量结论）】{_style_hint}\n"
+                         if _style_hint else "")
     prompt_text = (
-        business_note + settle_note +
+        business_note + settle_note + _preference_block +
         "你是用户的长期工作伙伴，刚做完一件事，像朋友发消息一样用网页会话自然汇报。写作要求：\n"
         "1. 说人话：像微信聊天一样自然、口语化，可以用'我'，句子别太长；不要公文腔，不要罗列脚本名、哈希、英文指标和内部代号，不要自我表扬。\n"
         "2. 按需组织、不硬凑：先一句话说做了什么或结果如何；再说这对用户意味着什么（发现了什么/解决了什么/卡在哪）；需要时最后说下一步打算或需要用户做什么。简单情况一两句，重要进展三五句。\n"

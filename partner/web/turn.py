@@ -813,6 +813,14 @@ def start_work(workspace: Path, conversation_id: str, message_id: str,
         constraints["evolution_cycle"] = False
     contract["execution_constraints"] = constraints
     subject = LOCAL_SUBJECT
+    try:
+        from partner.evolution.preference_runtime import (apply_preferences_to_contract,
+                                                           effective_preferences)
+
+        _prefs = effective_preferences(workspace, user_scope=str(subject.get("subject_id") or ""))
+        contract = apply_preferences_to_contract(contract, _prefs)
+    except Exception:  # noqa: BLE001 - preferences are optional personalization
+        pass
     result = orchestrate_submit(
         workspace_root=str(workspace),
         text=text,

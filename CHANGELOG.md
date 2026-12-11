@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.3.29] - 2026-12-11 (Preference runtime + risk approval state machine)
+
+### Added
+
+- `preference_runtime.py`: only consent=personalize preferences are used;
+  effective preferences merge defaults, produce expression style hints, and are
+  applied to the turn contract (`user_preferences`, `response_style_hint`)
+  without changing flow/profile/workstream.  Web turn reads preferences before
+  creating the Job; message_compose adds a style-only hint to its prompt.
+- `approval.py`: hash-chained state machine
+  proposed -> approved/rejected, approved -> applied, applied -> rolled_back;
+  invalid transitions rejected; rollback reason/evidence recorded.
+- tests: preference merge/contract, approval happy path/invalid transitions.
+
 ## [1.3.28] - 2026-12-11 (Feature composite candidates)
 
 ### Added
