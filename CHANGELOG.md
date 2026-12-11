@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.3.23] - 2026-12-11 (Flow self-evolution acceptance report)
+
+- public report `docs/rsi/evolution/flow-self-evolution-report.md`: applied
+  improvement (research_brief v1.1.0, canary 33.7%), robust rejections
+  (quality-regression search candidate, lab e2e canary rejection), capability
+  map, reproduce commands, and remaining risks.
+- version bump only; no behaviour change.
+
 ## [1.3.22] - 2026-12-11 (Anti-reward-hacking: frozen evaluator/scenarios, negative knowledge, budgets)
 
 ### Added / fixed
