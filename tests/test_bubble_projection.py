@@ -60,3 +60,15 @@ def test_get_conversation_repairs_raw_json_work_bubble_for_display(tmp_path, mon
     assistant = projected["messages"][1]
     assert "这是修正后的真实回复" in assistant["text"]
     assert assistant["extra"]["projection_repaired"] is True
+
+
+def test_research_message_has_room_for_findings():
+    from partner.events.report.presentation.messages import _message_limit
+
+    assert _message_limit({"flow_type": "project_iteration",
+                           "intent_contract": {"research_intent": True}}) == 800
+    assert _message_limit({"flow_type": "project_iteration",
+                           "intent_contract": {}}) == 800
+    assert _message_limit({"intent_contract": {}}) == 240
+    assert _message_limit({"flow_outputs": {"answer": {"x": 1}},
+                           "intent_contract": {}}) == 400

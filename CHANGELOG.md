@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.3.41] - 2026-12-11 (Substantive research replies + continuation context/rounds)
+
+- research/project/cycle-round messages now have an 800-char critic limit (default
+  240, direct/detailed 400) and the composer/critic must include main findings,
+  key evidence and limitations in the message, not just artifact links.
+- continuation rounds carry real round numbers (`intent_contract.round`) into
+  round_plan, so plans persist to round_002/round_003 instead of always round_001.
+- uploaded attachments are summarized into `intent_contract.attachment_excerpt`;
+  continuation jobs collect attachments from the whole root chain, re-extract the
+  excerpt and prepend it to the continuation request (round_plan/source_retrieve
+  can see the project scope instead of only "继续上一轮").
+- docs: interfaces/reply-and-continuation.md; known limitation: round_plan.flows
+  remains advisory, no multi-child-flow/candidate execution yet.
+
 ## [1.3.40] - 2026-12-11 (Work bubble text projection + order/width fixes)
 
 - bubble projection: `delivery_text` now falls back to the legacy run log when the

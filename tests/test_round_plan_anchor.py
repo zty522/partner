@@ -64,3 +64,25 @@ def test_quick_profile_skips_the_anchor_prompt(tmp_path: Path, monkeypatch):
               "intent_contract": {"request": "读取根目录", "profile": "quick"}}
     result = sup.round_plan(ctx, params)
     assert result["semantic_output"]["model_usage"]["model_calls"] == 0
+
+
+def test_round_plan_uses_contract_round_for_continuation(tmp_path, monkeypatch):
+    captured = {}
+
+    def fake_call_model(ctx, *, purpose, prompt):
+        captured["prompt"] = prompt
+        return json.dumps({"goal": "第二轮", "flows": [{"flow": "project_iteration",
+                                                      "goal": "g", "acceptance": ["a"]}],
+                           "acceptance_criteria": ["a"]}, ensure_ascii=False), {"model_calls": 1}
+
+    monkeypatch.setattr(sup, "call_model", fake_call_model)
+    ctx = SimpleNamespace(workspace=str(tmp_path), request="")
+    result = sup.round_plan(ctx, {
+        "mode": "project_iteration",
+        "request": REQUEST,
+        "intent_contract": {"request": REQUEST, "profile": "deep", "round": 2,
+                            "precomputed_plan": [ROUTE_STEP]},
+    })
+    assert result["semantic_output"]["round"] == 2
+    assert Path(result["path"]).name == "round_002.json"
+    assert "第二轮" in captured["prompt"] or REQUEST in captured["prompt"]

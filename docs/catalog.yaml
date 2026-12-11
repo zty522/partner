@@ -580,6 +580,22 @@ documents:
   schema_ref: ''
   max_chars: 12000
   chars: 1231
+- id: rsi_interface_reply_continuation
+  path: docs/rsi/interfaces/reply-and-continuation.md
+  title: 研究/项目回复内容与多轮续跑上下文
+  tier: L2
+  authority: canonical
+  tags:
+  - rsi
+  - reply
+  - continuation
+  - context
+  - attachments
+  updated_at: '2026-12-11'
+  owner: partner
+  schema_ref: ''
+  max_chars: 10000
+  chars: 883
 - id: rsi_interface_research_brief
   path: docs/rsi/interfaces/research_brief.md
   title: research_brief 研究简报 flow

@@ -574,11 +574,13 @@ def _quick_round_plan(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
     ws = Path(str(getattr(ctx, "workspace", "") or getattr(ctx, "workspace_root", "")))
     contract = intent_contract_of(params)
     request = str(contract.get("request") or params.get("request") or "")
+    if contract.get("attachment_excerpt"):
+        request = (request + "\n\n附件内容摘要：\n" + str(contract.get("attachment_excerpt")))[:6000]
     steps = [str(step) for step in (contract.get("precomputed_plan") or []) if str(step).strip()]
     if not steps:
         steps = build_plan(request, profile_of(params, "quick"))
     engine_id = str(params.get("engine_id") or "engine_default")
-    round_no = int(params.get("round") or 1)
+    round_no = int(params.get("round") or contract.get("round") or 1)
     mode = str(params.get("mode") or "")
     plan = {
         "round": round_no,
@@ -626,12 +628,14 @@ def _research_round_plan(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
     contract = intent_contract_of(params)
     request = str(contract.get("request") or contract.get("original_request")
                   or params.get("request") or getattr(ctx, "request", "") or "").strip()
+    if contract.get("attachment_excerpt"):
+        request = (request + "\n\n附件内容摘要：\n" + str(contract.get("attachment_excerpt")))[:6000]
     steps = [str(step).strip() for step in (contract.get("precomputed_plan") or [])
              if str(step).strip()]
     if not steps:
         steps = build_plan(request, "deep", research_intent=True)
     engine_id = str(params.get("engine_id") or "engine_default")
-    round_no = int(params.get("round") or 1)
+    round_no = int(params.get("round") or contract.get("round") or 1)
     mode = str(params.get("mode") or "project_iteration")
     ws = Path(str(getattr(ctx, "workspace", "") or getattr(ctx, "workspace_root", "")))
     plan = {
@@ -684,7 +688,8 @@ def round_plan(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
     _contract = intent_contract_of(params)
     _constraints = _contract.get("execution_constraints") if isinstance(
         _contract.get("execution_constraints"), dict) else {}
-    _single_round = int(params.get("round") or 1) == 1 and not any(
+    _round_no = int(params.get("round") or _contract.get("round") or 1)
+    _single_round = _round_no == 1 and not any(
         _constraints.get(key) for key in ("max_rounds", "run_duration_seconds", "run_until_epoch"))
     if _contract.get("research_intent") and _single_round:
         return _research_round_plan(ctx, params)
@@ -693,6 +698,9 @@ def round_plan(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
                         or params.get("request")
                         or getattr(ctx, "request", "")
                         or "").strip()
+    _attachment_excerpt = str(_contract.get("attachment_excerpt") or "").strip()
+    if _attachment_excerpt:
+        _user_request = (_user_request + "\n\n附件内容摘要：\n" + _attachment_excerpt)[:6000]
     _route_plan = [str(step).strip() for step in (_contract.get("precomputed_plan") or [])
                    if str(step).strip()]
     ws = Path(str(getattr(ctx, "workspace", "") or getattr(ctx, "workspace_root", "")))
@@ -701,7 +709,7 @@ def round_plan(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
     all_notes = store.list_all()
     active = [n for n in all_notes if (n.get("status") or "open") not in ("dismissed",)]
     engine_id = str(params.get("engine_id") or "engine_default")
-    round_no = int(params.get("round") or 1)
+    round_no = int(params.get("round") or _contract.get("round") or 1)
     mode = str(params.get("mode") or "self_improvement")
     run_context = params.get("run_context") if isinstance(params.get("run_context"), dict) else {}
     flow_pool = params.get("flow_pool_hint") or [
