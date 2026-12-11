@@ -14,8 +14,11 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from partner.evolution.flow_canary import evaluate_flow_candidate
+from partner.evolution.negative_knowledge import known_bad, record_outcome
 
 SEARCH_STATE_REL = Path("state") / "evolution" / "search"
+MAX_SEARCH_CANDIDATES = 4
+MAX_SEARCH_ATTEMPTS = 3
 
 
 def _rank_key(row: Dict[str, Any]) -> tuple:
@@ -42,6 +45,20 @@ def evaluate_flow_candidates(repo_root: str | Path, documents: List[Dict[str, An
     out_dir = ws / SEARCH_STATE_REL / search_id
     out_dir.mkdir(parents=True, exist_ok=True)
     documents = [doc for doc in documents if isinstance(doc, dict)]
+    if len(documents) > MAX_SEARCH_CANDIDATES:
+        receipt = {"ok": False, "decision": "rejected",
+                   "reason": f"search budget: at most {MAX_SEARCH_CANDIDATES} candidates",
+                   "search_id": search_id, "candidates": []}
+        (out_dir / "search.json").write_text(json.dumps(receipt, ensure_ascii=False, indent=2) + "\n",
+                                             encoding="utf-8")
+        return receipt
+    if int(attempts) > MAX_SEARCH_ATTEMPTS:
+        receipt = {"ok": False, "decision": "rejected",
+                   "reason": f"search budget: at most {MAX_SEARCH_ATTEMPTS} attempts",
+                   "search_id": search_id, "candidates": []}
+        (out_dir / "search.json").write_text(json.dumps(receipt, ensure_ascii=False, indent=2) + "\n",
+                                             encoding="utf-8")
+        return receipt
     if not documents:
         receipt = {"ok": False, "decision": "rejected", "reason": "no candidate documents",
                    "search_id": search_id, "candidates": []}
@@ -52,6 +69,19 @@ def evaluate_flow_candidates(repo_root: str | Path, documents: List[Dict[str, An
     rows: List[Dict[str, Any]] = []
     for index, document in enumerate(documents):
         candidate_id = str(document.get("name") or f"candidate_{index}")
+        flow_name = str(document.get("name") or "")
+        bad = known_bad(ws, flow_name, document)
+        if bad:
+            rows.append({"index": index, "candidate_id": candidate_id,
+                         "decision": "rejected", "ok": False,
+                         "quality_mean": bad.get("quality_mean"),
+                         "speedup_ratio": None, "candidate_seconds": None,
+                         "baseline_seconds": bad.get("baseline_seconds"),
+                         "quality_regressed": None,
+                         "known_bad": True, "skip_reason": "known bad candidate",
+                         "receipt": {"ok": False, "decision": "rejected",
+                                     "reason": "known bad candidate (negative knowledge)"}})
+            continue
         receipt = evaluate_flow_candidate(
             root, document,
             scenario_ids=scenario_ids or None,
@@ -62,6 +92,7 @@ def evaluate_flow_candidates(repo_root: str | Path, documents: List[Dict[str, An
             runner=runner,
             baseline_receipt=baseline_receipt,
         )
+        record_outcome(ws, flow_name, document, receipt, candidate_id=candidate_id)
         rows.append({"index": index, "candidate_id": candidate_id,
                      "decision": receipt.get("decision"),
                      "ok": bool(receipt.get("ok")),
@@ -89,7 +120,7 @@ def evaluate_flow_candidates(repo_root: str | Path, documents: List[Dict[str, An
         "candidates": [{key: row.get(key) for key in (
             "index", "candidate_id", "decision", "ok", "quality_mean",
             "speedup_ratio", "candidate_seconds", "baseline_seconds",
-            "quality_regressed")} for row in rows],
+            "quality_regressed", "known_bad")} for row in rows],
         "evidence_refs": [str(out_dir / "search.json")],
         "generated_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
     }
@@ -98,4 +129,5 @@ def evaluate_flow_candidates(repo_root: str | Path, documents: List[Dict[str, An
     return receipt
 
 
-__all__ = ["SEARCH_STATE_REL", "evaluate_flow_candidates"]
+__all__ = ["MAX_SEARCH_ATTEMPTS", "MAX_SEARCH_CANDIDATES", "SEARCH_STATE_REL",
+           "evaluate_flow_candidates"]

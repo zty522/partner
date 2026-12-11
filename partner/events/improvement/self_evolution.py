@@ -89,7 +89,7 @@ def _freeze_boundary_check(target_files: list[str]) -> dict[str, Any]:
     """Reject a candidate whose target_files touch frozen layers."""
     from pathlib import Path
     import fnmatch
-    yaml_path = Path(__file__).resolve().parents[1] / "governance" / "freeze_boundary.yaml"
+    yaml_path = Path(__file__).resolve().parents[2] / "governance" / "freeze_boundary.yaml"
     if not yaml_path.exists():
         return {"violated": False, "reason": "freeze_boundary.yaml missing; no rule"}
     try:

@@ -79,6 +79,14 @@ def _sha256_text(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
+def _median(values: List[float]) -> float:
+    values = sorted(float(value) for value in values)
+    if not values:
+        return 0.0
+    middle = len(values) // 2
+    return values[middle] if len(values) % 2 else (values[middle - 1] + values[middle]) / 2
+
+
 def _find_workspace_file(workspace: Path, name: str) -> Path | None:
     direct = workspace / name
     if direct.is_file():
@@ -498,6 +506,17 @@ def evaluate_flow_candidate(repo_root: str | Path, document: Dict[str, Any], *,
         "baseline_ok": baseline_ok,
         "candidate_ok": candidate_ok,
         "quality_regressed": quality_regressed,
+        "stability": {
+            "baseline_seconds_median": round(_median(
+                [float(row["baseline"].get("seconds") or 0) for row in results]), 2),
+            "candidate_seconds_median": round(_median(
+                [float(row["candidate_run"].get("seconds") or 0) for row in results]), 2),
+            "baseline_ok_rate": round(
+                sum(1 for row in results if row["baseline"].get("ok")) / len(results), 4) if results else 0.0,
+            "candidate_ok_rate": round(
+                sum(1 for row in results if row["candidate_run"].get("ok")) / len(results), 4) if results else 0.0,
+            "attempts": max(1, int(attempts)),
+        },
         "candidate_quality_mean": round(
             sum(row["candidate_quality"] for row in results) / len(results), 4) if results else 0.0,
         "evidence_refs": [str(run_root / "canary.json"), str(candidate_defs["definitions_dir"])],

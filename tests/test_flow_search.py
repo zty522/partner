@@ -74,11 +74,57 @@ def test_search_quality_regression_is_not_selected(tmp_path):
         calls.append(kwargs.get("flows_dir"))
         return dict(outcomes[len(calls) - 1])
 
+    second = _candidate("1.2.6")
+    for node in second["nodes"]:
+        if node["node_id"] == "execute":
+            node["parameters"] = {"inline_execute": True, "quality_mode": "test"}
     receipt = evaluate_flow_candidates(
-        ROOT, [_candidate("1.2.5"), _candidate("1.2.6")],
+        ROOT, [_candidate("1.2.5"), second],
         scenario_ids=["research_brief_papers"],
         workspace_root=tmp_path, runner=runner)
     # candidate 0 is much faster but quality 0.5 < baseline 1.0 => not promoted
     assert receipt["candidates"][0]["quality_regressed"] is True
     assert receipt["selected_index"] == 1
     assert receipt["decision"] == "promoted"
+
+
+def test_known_bad_candidate_is_skipped_without_canary(tmp_path):
+    from partner.evolution.flow_search import evaluate_flow_candidates
+    from partner.evolution.negative_knowledge import record_outcome
+
+    document = _candidate("1.2.9")
+    record_outcome(tmp_path, "research_brief", document,
+                   {"decision": "rejected", "candidate_quality_mean": 0.5},
+                   candidate_id="cand_bad")
+    calls = []
+
+    def runner(*args, **kwargs):  # pragma: no cover - must not be called
+        calls.append(1)
+        return {"ok": True, "seconds": 1.0}
+
+    receipt = evaluate_flow_candidates(
+        ROOT, [document], scenario_ids=["research_brief_papers"],
+        workspace_root=tmp_path, runner=runner)
+    assert calls == []
+    assert receipt["decision"] == "rejected"
+    assert receipt["candidates"][0]["known_bad"] is True
+
+
+def test_search_budget_caps_candidates_and_attempts(tmp_path):
+    from partner.evolution.flow_search import (MAX_SEARCH_ATTEMPTS,
+                                               MAX_SEARCH_CANDIDATES,
+                                               evaluate_flow_candidates)
+
+    def runner(*args, **kwargs):  # pragma: no cover
+        raise AssertionError("over-budget search must not run canary")
+
+    too_many = [_candidate(f"1.3.{index}") for index in range(MAX_SEARCH_CANDIDATES + 1)]
+    receipt = evaluate_flow_candidates(ROOT, too_many, scenario_ids=["research_brief_papers"],
+                                       workspace_root=tmp_path, runner=runner)
+    assert receipt["ok"] is False and "at most" in receipt["reason"]
+
+    receipt2 = evaluate_flow_candidates(ROOT, [_candidate("1.3.0")],
+                                        scenario_ids=["research_brief_papers"],
+                                        workspace_root=tmp_path, attempts=MAX_SEARCH_ATTEMPTS + 1,
+                                        runner=runner)
+    assert receipt2["ok"] is False and "attempts" in receipt2["reason"]

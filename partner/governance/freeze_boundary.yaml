@@ -20,6 +20,11 @@ frozen_layers:
   - "partner/event_fabric/catalog.py"
   - "partner/events/_llm.py"
   # 文档不是代码，自进化不改文档
+  # 自进化的行为评测器/场景不能成为候选自己能改的对象（防 reward hacking）
+  - "partner/evolution/flow_canary.py"
+  - "partner/evolution/flow_search.py"
+  - "partner/evolution/flow_code.py"
+  - "benchmark/flow_canary/**"
   - "docs/architecture/**"
   - "AGENTS.md"
   - "CLAUDE.md"
