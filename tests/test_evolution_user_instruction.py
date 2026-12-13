@@ -89,3 +89,18 @@ def test_source_inventory_prioritizes_frontend_for_presentation_requests():
     inventory = _source_inventory()
     assert any("/frontend_src/src/" in path for path in inventory)
     assert any(path.endswith((".tsx", ".css")) for path in inventory)
+
+
+def test_frontend_runtime_dom_layout_hack_is_rejected(tmp_path):
+    from partner.events.improvement.autonomous_evolution import _candidate_static_check
+
+    target = tmp_path / "partner/web/frontend_src/src/components/Bubble.tsx"
+    target.parent.mkdir(parents=True)
+    target.write_text("export function Bubble() { return <div />; }\n")
+    problems = _candidate_static_check(str(tmp_path), [{
+        "path": "partner/web/frontend_src/src/components/Bubble.tsx",
+        "old": "export function Bubble() { return <div />; }",
+        "new": ("export function Bubble() { document.querySelectorAll('.work-card')"
+                ".forEach((node) => node.style.order = '1'); return <div />; }"),
+    }])
+    assert any("运行时 DOM 操纵" in problem for problem in problems)
