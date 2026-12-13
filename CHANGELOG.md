@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.3.83] - 2026-12-14 (Rollback reads the passing benchmark gate)
+
+- benchmark gate writes under ctx.working_dir while rollback read only
+  directory(ctx); a passing gate looked missing and the verified production
+  patch was rolled back. Rollback now checks both locations.
+
 ## [1.3.82] - 2026-12-13 (Benchmark gate uses real repo/test paths)
 
 - benchmark_gate used cwd `"~/partner"` (literal, unexpanded), a nonexistent
