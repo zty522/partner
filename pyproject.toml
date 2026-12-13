@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "partner-research"
-version = "1.3.81"
+version = "1.3.82"
 description = "Partner - an event-driven AI companion for staged execution, memory, growth, and long-running work."
 readme = "README.md"
 license = {text = "Apache-2.0"}

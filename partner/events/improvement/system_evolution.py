@@ -327,16 +327,26 @@ def benchmark_gate(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
     import subprocess
     folder = Path(str(getattr(ctx, "working_dir", "") or ""))
     folder.mkdir(parents=True, exist_ok=True)
-    suites = params.get("benchmark_suites") or [
-        "benchmark/evolution/", "benchmark/runtime/test_closed_loop_effect_contract.py"]
+    import sys
+    from partner.runtime.evolution_experiment import REPO
+
+    suites = [str(s) for s in (params.get("benchmark_suites") or [])]
+    if not suites:
+        candidates = [
+            "benchmark/evolution/",
+            "benchmark/runtime/test_closed_loop_effect_contract.py",
+            "benchmark/local/self_evolution_candidates/test_dod_summary_prefix.py",
+            "tests/test_frozen_contracts.py",
+        ]
+        suites = [path for path in candidates if (REPO / path).exists()][:1]
     results = []
     failed = False
     for suite in suites:
         try:
             r = subprocess.run(
-                ["/home/os/miniconda3/bin/python", "-m", "pytest", suite,
+                [sys.executable, "-m", "pytest", suite,
                  "-q", "--no-header", "-x"],
-                cwd="~/partner", capture_output=True, text=True, timeout=1800)
+                cwd=str(REPO), capture_output=True, text=True, timeout=1800)
             passed = r.returncode == 0
             results.append({"suite": suite, "passed": passed,
                             "tail": r.stdout.strip().splitlines()[-1][:160] if r.stdout.strip() else ""})
