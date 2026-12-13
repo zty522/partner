@@ -4,46 +4,33 @@ import { describe, expect, it, vi } from "vitest";
 
 const snapshot = {
   generated_at: "2026-12-10T10:00:00+00:00",
-  daemon: {
+  self_evolution: {
     status: "idle",
-    owner_id: "daemon_test",
-    cycles_completed: 3,
-    cycles_today: 1,
-    last_cycle_at: "2026-12-10T09:58:00+00:00",
-    budget: { max_cycles_per_day: 24 },
-    checkpoint: { phase: "completed", cycle: 3 },
+    current: null,
+    last: {
+      when: "2026-12-10T09:58:00+00:00",
+      outcome: "已完成",
+      summary: "检查了最近的失败任务，留下了一条改进记录。",
+    },
+    records: [
+      {
+        when: "2026-12-10T09:58:00+00:00",
+        outcome: "已完成",
+        summary: "检查了最近的失败任务，留下了一条改进记录。",
+      },
+      {
+        when: "2026-12-10T08:00:00+00:00",
+        outcome: "未完成",
+        summary: "这次自进化没有完成，系统保留了失败记录。",
+      },
+    ],
+    instructions: [
+      { when: "2026-12-10T09:50:00+00:00", text: "改进气泡呈现", status: "已完成" },
+    ],
   },
-  timeline: [
-    { seq: 1, at: "2026-12-10T09:58:00+00:00", event: "cycle_started", cycle: 3 },
-    { seq: 2, at: "2026-12-10T09:58:01+00:00", event: "cycle_completed", cycle: 3 },
-  ],
-  cycles: [],
-  candidates: [
-    {
-      candidate_id: "usage_correction",
-      kind: "correction",
-      title: "用户纠正：把纠正点变成回归用例/提示约束",
-      status: "open",
-      score: 42.5,
-      evidence_strength: 40,
-    },
-  ],
-  candidate_total: 1,
-  applied: [
-    {
-      candidate_id: "cand_1",
-      applied: true,
-      production_effective: true,
-      rolled_back: false,
-      benchmark_ok: true,
-    },
-  ],
-  knowledge: [{ id: "kn_a", title: "知识 A", version: 1 }],
-  active_learning: [{ candidate_id: "kn_ext_a", title: "外部候选 A", status: "candidate" }],
-  instructions: [],
 };
 
-const evolutionAction = vi.fn(async () => ({ ok: true }));
+const evolutionAction = vi.fn(async () => ({ ok: true, submitted: true }));
 const evolution = vi.fn(async () => snapshot);
 
 vi.mock("../lib/api", () => ({
@@ -57,39 +44,25 @@ vi.mock("../lib/api", () => ({
 import { EvolutionPanel } from "../components/EvolutionPanel";
 
 describe("EvolutionPanel", () => {
-  it("renders daemon, candidates, applied changes and knowledge from the API", async () => {
+  it("renders readable status, records and user instructions", async () => {
     render(<EvolutionPanel open onClose={vi.fn()} csrf="csrf" />);
-    await waitFor(() => expect(screen.getByText(/累计 cycle/)).toBeInTheDocument());
-    expect(screen.getByText("3")).toBeInTheDocument();
-    expect(screen.getByText(/用户纠正/)).toBeInTheDocument();
-    expect(screen.getByText(/benchmark 通过/)).toBeInTheDocument();
-    expect(screen.getByText("知识 A")).toBeInTheDocument();
-    expect(screen.getByText(/外部候选 A/)).toBeInTheDocument();
-    expect(screen.getByText(/cycle_started/)).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByText("当前空闲")).toBeInTheDocument());
+    expect(screen.getAllByText(/检查了最近的失败任务/).length).toBeGreaterThan(0);
+    expect(screen.getByText(/这次自进化没有完成/)).toBeInTheDocument();
+    expect(screen.getByText("改进气泡呈现")).toBeInTheDocument();
+    expect(screen.queryByText(/cycle/i)).toBeNull();
+    expect(screen.queryByText(/candidate/)).toBeNull();
   });
 
-  it("sends pause and approve actions with CSRF", async () => {
+  it("starts evolution and submits a natural-language instruction", async () => {
     const user = userEvent.setup();
     render(<EvolutionPanel open onClose={vi.fn()} csrf="csrf-123" />);
-    await waitFor(() => expect(screen.getByText(/用户纠正/)).toBeInTheDocument());
-    await user.click(screen.getByRole("button", { name: "暂停" }));
-    expect(evolutionAction).toHaveBeenCalledWith("pause", { reason: "console" }, "csrf-123");
-    await user.click(screen.getByRole("button", { name: "审批通过" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "开始自进化" })).toBeInTheDocument());
+    await user.click(screen.getByRole("button", { name: "开始自进化" }));
+    expect(evolutionAction).toHaveBeenCalledWith("run_now", {}, "csrf-123");
+    await user.type(screen.getByLabelText("给自进化的要求"), "把气泡改得更好读");
+    await user.click(screen.getByRole("button", { name: "提交" }));
     expect(evolutionAction).toHaveBeenCalledWith(
-      "approve",
-      { kind: "backlog", target: "usage_correction" },
-      "csrf-123",
-    );
-  });
-
-  it("sends an instruction and run_now", async () => {
-    const user = userEvent.setup();
-    render(<EvolutionPanel open onClose={vi.fn()} csrf="csrf" />);
-    await waitFor(() => expect(screen.getByLabelText(/给进化 daemon 的指令/)).toBeInTheDocument());
-    await user.type(screen.getByLabelText(/给进化 daemon 的指令/), "先跑 benchmark");
-    await user.click(screen.getByRole("button", { name: "发送指令" }));
-    expect(evolutionAction).toHaveBeenCalledWith("instruct", { text: "先跑 benchmark" }, "csrf");
-    await user.click(screen.getByRole("button", { name: "立即运行" }));
-    expect(evolutionAction).toHaveBeenCalledWith("run_now", {}, "csrf");
+      "instruct", { text: "把气泡改得更好读" }, "csrf-123");
   });
 });
