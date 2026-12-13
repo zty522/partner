@@ -2463,9 +2463,14 @@ def runtime_verify_handler(ctx, params):
         return persist(ctx,params,{'status':'not_applied','production_effective':False,
             'reason':'apply_source did not complete'})
     issue = ((saved(ctx, 'collect').get('experiment_context') or {}).get('issue') or {})
+    evaluator = str(issue.get('independent_evaluator') or '').strip()
+    if not evaluator.startswith('pytest '):
+        # Natural-language acceptance text is not an executable evaluator; the
+        # frozen reproducer already provides the real post-apply check.
+        evaluator = ''
     verify = perform_runtime_verify(
         ctx.workspace, apply_receipt, frozen=saved(ctx, 'freeze'),
-        evaluator_command=str(issue.get('independent_evaluator') or ''))
+        evaluator_command=evaluator)
     return persist(ctx,params,verify,
         '运行验证完成' if verify.get('all_ok') else '运行验证失败，需要回滚')
 

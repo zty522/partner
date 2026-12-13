@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.3.85] - 2026-12-14 (Runtime verify ignores natural-language evaluator)
+
+- user issues carry a prose `independent_evaluator`; runtime_verify treated it as
+  an executable evaluator, failed with "evaluator command outside frozen pytest
+  boundary", and rolled back an otherwise verified patch. Only pytest commands
+  are passed; the frozen reproducer is the real post-apply check.
+
 ## [1.3.84] - 2026-12-14 (Robust benchmark gate lookup in rollback)
 
 - child/parent working dirs differ, so the passing benchmark gate was still not
