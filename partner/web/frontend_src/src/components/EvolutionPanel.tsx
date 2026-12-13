@@ -148,6 +148,18 @@ export function EvolutionPanel({
           {!snapshot && loading ? <p className="system-muted">正在读取进化状态…</p> : null}
           {snapshot ? (
             <>
+              <section className="evolution-overview" aria-label="进化概览">
+                <div>
+                  <h3>现在的情况</h3>
+                  <p>
+                    后台进化当前{STATUS_LABEL[daemon?.status || ""] || "状态未知"}，
+                    今日已完成 {daemon?.cycles_today ?? 0} 个 cycle（上限 {daemon?.budget?.max_cycles_per_day ?? 24}）。
+                    候选池有 {snapshot.candidate_total ?? candidates.length} 项，已应用 {applied.length} 项，
+                    知识 {knowledge.length} 条，主动学习记录 {activeLearning.length} 条。
+                  </p>
+                </div>
+              </section>
+
               <section className="system-section" aria-label="daemon 状态">
                 <div className="system-section-head">
                   <h3>后台 daemon</h3>
