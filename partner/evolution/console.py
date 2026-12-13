@@ -154,8 +154,8 @@ def _submit_evolution_instruction(workspace: Path, text: str) -> Dict[str, Any]:
         from partner.kernel.ports import submit_self_improvement
 
         result = submit_self_improvement()(
-            workspace_root=str(workspace), text=text, channel="evolution",
-            sender_id="evolution-console", sender_name="进化控制台",
+            workspace_root=str(workspace), text=text, channel="web",
+            sender_id="web:local-operator:01", sender_name="本机管理员",
             persona_hint="01", project_id="agent_self_evolution",
             mode="self_improvement", scope="",
             execution_constraints={"evolution_cycle": True},

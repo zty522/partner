@@ -3,13 +3,11 @@ import { FontSizeControl } from "./FontSizeControl";
 // The one and only top bar: product identity, backend status entry, new chat.
 // Model selection lives in the composer only — never in two places at once.
 export function AppTopBar({
-  backendLabel,
   onNewChat,
   onOpenSidebar,
   onOpenSystem,
   onOpenEvolution,
 }: {
-  backendLabel: string;
   onNewChat: () => void;
   onOpenSidebar: () => void;
   onOpenSystem: () => void;
@@ -34,11 +32,6 @@ export function AppTopBar({
       </div>
       <div className="topbar-right">
         <FontSizeControl />
-        {backendLabel ? (
-          <span className="backend-chip" title={"当前后端：" + backendLabel}>
-            {backendLabel}
-          </span>
-        ) : null}
         <button
           type="button"
           className="ghost topbar-evolution"

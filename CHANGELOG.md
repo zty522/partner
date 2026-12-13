@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.3.63] - 2026-12-13 (Duplicate backend chip removed; evolution delivery channel)
+
+- remove the top-right backend chip; the sidebar footer already shows the server.
+- evolution console instruction submission now uses the supported `web` channel,
+  fixing `unsupported delivery channel: 'evolution'` in the self-improvement Job.
+- docs/changelog.
+
 ## [1.3.62] - 2026-12-13 (Evolution instructions actually start a job)
 
 - root cause of "no reaction": the console only appended instructions.jsonl; no

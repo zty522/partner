@@ -609,7 +609,6 @@ export function Chat({ csrf, backend }: { csrf: string; backend?: BackendInfo })
   return (
     <div className="app-shell">
       <AppTopBar
-        backendLabel={backend?.label || ""}
         onNewChat={newChat}
         onOpenSidebar={() => setSidebarOpen(true)}
         onOpenSystem={() => setSystemOpen(true)}
