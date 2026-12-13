@@ -6,6 +6,7 @@ kept minimal so callers can plug in their own evidence collection.
 """
 from __future__ import annotations
 import json
+import re
 from pathlib import Path
 from typing import Any
 import time
@@ -332,6 +333,40 @@ def improvement_evidence_seal(ctx, params):
         f"EvidenceBundle {bundle.bundle_id} sealed ({bundle.origin})")
 
 
+def _looks_like_user_change_request(text: str) -> bool:
+    """A user explicitly asks to change Partner's own product behaviour."""
+
+    value = str(text or "")
+    if not value:
+        return False
+    self_target = bool(re.search(
+        r"自进化|改进\s*Partner|修改\s*Partner|Partner\s*自身|界面|气泡|呈现|前端|Web|按钮|表格|文案",
+        value, re.IGNORECASE))
+    action = bool(re.search(
+        r"改|修改|实现|添加|删除|移除|调整|优化|重排|替换|做成|支持",
+        value))
+    return self_target and action
+
+
+def _user_instruction_issue(target: dict) -> dict:
+    """Turn an explicit user change request into the child Flow's hard-gated issue."""
+
+    request = str(target.get("desired_behavior") or target.get("current_behavior") or "").strip()
+    digest = str(abs(hash(request)) % 10**12)
+    return {
+        "id": "user-request-" + digest,
+        "symptom": "用户明确要求修改产品行为：" + request[:1500],
+        "evidence_refs": list(target.get("evidence_refs") or []),
+        "user_request": request[:5000],
+        "partner_target_files": [],
+        "reproducer": ("按用户需求修改实现，并运行针对该行为的测试、相关回归和构建检查；"
+                       "用户可见行为必须在真实运行中验证"),
+        "independent_evaluator": "focused behavior tests + related regression + CI/build checks",
+        "expected_fix": request[:5000],
+        "origin": "user_instruction",
+    }
+
+
 def improvement_opportunity_assess(ctx, params):
     """Promote one evidence finding into an OpportunityRecord draft.
 
@@ -367,6 +402,30 @@ def improvement_opportunity_assess(ctx, params):
                                     or '找问题' in request_text
                                     or '不符合预期' in request_text
                                     or '深度检查' in request_text)
+    if not learning and _looks_like_user_change_request(request_text):
+        opp = OpportunityRecord(
+            opportunity_id=f"opp-user-{int(time.time())}-{hash(request_text)&0xffff:04x}",
+            origin="user_instruction",
+            type="optimize",
+            instance_id=instance_id,
+            scope="partner",
+            capability="user-requested-change",
+            current_behavior="用户要求改变 Partner 当前的产品行为：" + request_text[:600],
+            desired_behavior=request_text[:5000],
+            evidence_refs=[],
+            bundle_id=bundle_id,
+            source_version=bundle_info.get("source_version", ""),
+            unknowns=["需要先在隔离副本中实现并验证用户可见行为"],
+            expected_value="按用户明确要求改变产品行为并留下可验证证据",
+            cost_and_risk="isolated experiment + rollback; focused implementation",
+            minimum_probe="按需求实现候选改动，编写/运行针对性测试和相关回归，通过后再生产",
+        )
+        opp.write(ctx.workspace)
+        return _semantic({"opportunities": [opp.to_dict()],
+            "draft_opportunity_id": opp.opportunity_id,
+            "origin": "user_instruction",
+            "user_change_request": True},
+            "用户明确产品修改需求：优先按该需求生成自进化候选")
     if not learning and not observed_anomalies and system_supervision_requested:
         # The user asked for system-level self-evolution: even when no typed
         # mechanism anomaly was reproduced, a bounded regression run with live
@@ -705,7 +764,10 @@ def improvement_experiment_request(ctx, params):
         for anomaly in row.get('anomalies') or []
     ]
     issue = {}
-    if anomalies:
+    if str(target.get("origin") or "") == "user_instruction" or _looks_like_user_change_request(
+            str(target.get("desired_behavior") or "")):
+        issue = _user_instruction_issue(target)
+    elif anomalies:
         anomaly_names = [str(row.get('anomaly') or '') for row in anomalies]
         primary = anomaly_names[0]
         specifications = {

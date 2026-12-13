@@ -1,5 +1,16 @@
 # Changelog
 
+## [1.3.65] - 2026-12-13 (Explicit user change request is a self-evolution target)
+
+- improvement opportunity assessment now detects an explicit user request to
+  change Partner's own product behaviour and creates an `origin=user_instruction`
+  opportunity before system-regression/self-check fallbacks.
+- experiment_request turns that opportunity into a hard-gated issue carrying the
+  user request, reproducer and evaluator, so the autonomous child cannot substitute
+  an unrelated timestamp/regression issue.
+- tests for detection and issue construction; next stage extends the isolated
+  patch/test boundary to frontend presentation files.
+
 ## [1.3.64] - 2026-12-13 (Readable self-evolution records)
 
 - evolution console redesigned around what users need: current status, records,
