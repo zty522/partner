@@ -1057,7 +1057,7 @@ def test_terminal_upsert_repairs_legacy_fabricated_finish_time(tmp_path):
     # Exact raw source prevents line-number-prefixed code entering patches/tests.
     context={}
     for relative in (design_value.get('target_files') or design_value.get('verification_files') or []):
-        try: context[relative]=experiment.safe_source(relative).read_text()[:48000]
+        try: context[relative]=experiment.safe_source(relative).read_text()[:12000]
         except ValueError: pass
     frontend_targets = [str(path) for path in (
         design_value.get('target_files') or design_value.get('verification_files') or [])
@@ -1084,7 +1084,7 @@ def test_terminal_upsert_repairs_legacy_fabricated_finish_time(tmp_path):
          '若需要 Node，可在环境中加入 ~/.local/node/bin。\n'
          if frontend_targets else '')
         + '测试只建立与原问题等价的最小fixture，不伪造生产错误。',
-        {'design':design_value,'source':context,'existing_tests':source['existing_tests'],
+        {'design':design_value,'source':context,'existing_tests':list(source.get('existing_tests') or [])[:20],
          'import_contract':'直接 import partner 的真实模块；禁止替换sys.modules或伪造Partner包、校验器、source_catalog、executable_choices。只mock外部LLM调用，文件用tmp_path真实创建。',
          'runtime_environment':'当前worker与隔离pytest使用同一Python解释器，真实Partner模块和依赖已经可导入。不要为假想的heavy optional stack伪造模块。',
          'actual_imported_helpers':verification_dependencies(ctx),

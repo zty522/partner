@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.3.69] - 2026-12-13 (Cap test-generation context for frontend candidates)
+
+- frontend test generation embedded three full source files (48k chars each),
+  causing repeated model-call timeouts. Context per file is now 12k chars and the
+  existing-test catalog is capped, keeping the request within budget.
+
 ## [1.3.68] - 2026-12-13 (Cap frontend design targets to patch contract)
 
 - frontend design selected five files, exceeding the one-to-three-file candidate
