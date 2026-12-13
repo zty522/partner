@@ -704,7 +704,7 @@ def _monitor_job(workspace_str: str, conversation_id: str, message_id: str,
                 _append_work_step(
                     workspace, conversation_id, message_id,
                     _event_label(str(row.get("event_type") or "")),
-                    str(row.get("event_type") or ""),
+                    "该阶段执行失败，详情保留在运行记录" if _step_status == "failed" else "",
                     status=_step_status, event_id=event_id,
                 )
             elapsed = _elapsed_seconds(record) if record else 0.0

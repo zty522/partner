@@ -1,5 +1,16 @@
 # Changelog
 
+## [1.3.58] - 2026-12-13 (Copyable bubbles, result-first bubble order, human trace)
+
+- every chat bubble has a copy action outside the bubble; it copies answer,
+  findings and source links, never execution trace, internal event names or the
+  artifact appendix.
+- work bubbles are result-first: answer -> findings -> sources -> artifacts ->
+  collapsed process trace; completed runs already start folded.
+- trace details no longer print raw event types; users see human stage labels,
+  with failure details left to the run record.
+- frontend rebuilt; tests for copy content and new order.
+
 ## [1.3.57] - 2026-12-13 (Continuation queries: no job ids/hashes; CJK request scope)
 
 - continuation retrieval was extracting a job-id fragment (`f7eaacc0b28441d`) as the
