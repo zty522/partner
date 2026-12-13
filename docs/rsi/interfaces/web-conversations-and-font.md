@@ -25,6 +25,13 @@ max_chars: 9000
 `conversation_page()` 先流式读取每个会话的摘要（标题/时间/最后一条用户消息），
 排序后只返回一页；`list_conversations()` 保留为兼容包装。
 
+## 进化控制台
+
+- 指令提交现在会真正启动 `self_improvement_cycle` Job（含 autonomous evolution），
+  不再只写 `instructions.jsonl`；
+- `run_now` 会优先提交最近一条未处理指令；
+- 控制台以自然语言概览开头，长指令折叠、列表限高滚动，降低信息噪音。
+
 ## 字体与字号
 
 - 文本字体栈与 DeepSeek Harness 一致：

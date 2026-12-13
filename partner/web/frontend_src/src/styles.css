@@ -2779,3 +2779,21 @@ a.artifact-row:hover {
   font-size: calc(10.5px * var(--font-scale));
   font-weight: 600;
 }
+
+/* Evolution lists are scrollable summaries, not an unbounded wall of rows. */
+.evolution-list {
+  max-height: 320px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+.evolution-instruction summary {
+  cursor: pointer;
+  color: var(--text-2);
+  margin-top: 2px;
+}
+.evolution-instruction p {
+  margin: 4px 0 0;
+  color: var(--muted);
+  white-space: pre-wrap;
+  line-height: 1.55;
+}

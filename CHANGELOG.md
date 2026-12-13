@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.3.62] - 2026-12-13 (Evolution instructions actually start a job)
+
+- root cause of "no reaction": the console only appended instructions.jsonl; no
+  daemon consumed it and the default daemon cycle only refreshed a backlog.
+- `instruct` now records the instruction and submits a real
+  self_improvement_cycle Job (autonomous evolution path), with an active-job
+  guard; `run_now` submits the latest pending instruction when present.  The
+  console notice shows the submitted job id.
+- readability: evolution overview, long instructions collapsed, lists capped and
+  scrollable.
+- docs/changelog; backend/frontend tests.
+
 ## [1.3.61] - 2026-12-13 (Workspace task prompt/artifact/verify closure)
 
 - workspace-task prompt now forbids writing deliverables into the runtime audit

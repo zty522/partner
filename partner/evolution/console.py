@@ -120,6 +120,60 @@ def evolution_snapshot(workspace: str | Path, *, repo_root: str | Path | None = 
     }
 
 
+def _active_evolution_job(workspace: Path) -> str:
+    """Return an active self-improvement/evolution Job id, if any."""
+
+    jobs_dir = workspace / "state" / "application" / "jobs"
+    for path in sorted(jobs_dir.glob("job_*.json"), key=lambda p: p.stat().st_mtime, reverse=True):
+        try:
+            row = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        flow_type = str(row.get("flow_type") or "")
+        if flow_type not in {"self_improvement_cycle", "self_evolution",
+                             "autonomous_evolution"}:
+            continue
+        if str(row.get("status") or "") in {"queued", "dispatched", "running", "checkpointed"}:
+            return str(row.get("job_id") or "")
+    return ""
+
+
+def _submit_evolution_instruction(workspace: Path, text: str) -> Dict[str, Any]:
+    """Start a real self-improvement Job for the console instruction.
+
+    The old console only appended to instructions.jsonl; no daemon consumed it,
+    so the user saw no reaction.  The instruction now enters the same Event Flow
+    path as a normal self-improvement cycle.
+    """
+
+    active = _active_evolution_job(workspace)
+    if active:
+        return {"submitted": False, "reason": "evolution job already active",
+                "job_id": active}
+    try:
+        from partner.kernel.ports import submit_self_improvement
+
+        result = submit_self_improvement()(
+            workspace_root=str(workspace), text=text, channel="evolution",
+            sender_id="evolution-console", sender_name="进化控制台",
+            persona_hint="01", project_id="agent_self_evolution",
+            mode="self_improvement", scope="",
+            execution_constraints={"evolution_cycle": True},
+            report_policy="none",
+            intent_contract={
+                "workstream_type": "self_improvement",
+                "original_request": text,
+                "profile": "deep",
+                "execution_constraints": {"evolution_cycle": True},
+            },
+        )
+        return {"submitted": bool(result.job_id), "job_id": result.job_id,
+                "route": result.route, "status": result.status,
+                "message": result.message}
+    except Exception as exc:  # noqa: BLE001 - console must report, not crash
+        return {"submitted": False, "reason": f"{type(exc).__name__}: {exc}"}
+
+
 def _record_instruction(workspace: Path, text: str) -> Dict[str, Any]:
     path = workspace / "state" / "evolution" / "instructions.jsonl"
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -147,8 +201,17 @@ def run_action(workspace: str | Path, action: str, payload: Optional[Dict[str, A
         text = str(payload.get("text") or "").strip()
         if not text:
             return {"ok": False, "error": "instruction text is required"}
-        return _record_instruction(ws, text)
+        recorded = _record_instruction(ws, text)
+        submitted = _submit_evolution_instruction(ws, text)
+        return {**recorded, "submission": submitted,
+                "job_id": submitted.get("job_id") or ""}
     if action == "run_now":
+        instructions = _read_jsonl(ws / "state" / "evolution" / "instructions.jsonl", limit=1)
+        latest = str((instructions[-1] or {}).get("instruction") or "").strip() if instructions else ""
+        if latest:
+            submitted = _submit_evolution_instruction(ws, latest)
+            if submitted.get("submitted"):
+                return {"ok": True, "accepted": True, "started": True, **submitted}
         result: Dict[str, Any] = {"accepted": True, "started": True}
 
         def _run() -> None:

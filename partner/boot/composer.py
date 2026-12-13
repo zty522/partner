@@ -182,6 +182,12 @@ def _build_task_scheduler(
     )
 
 
+def _submit_self_improvement(*args: Any, **kwargs: Any) -> Any:
+    from partner.application.orchestrator import orchestrate_submit
+
+    return orchestrate_submit(*args, **kwargs)
+
+
 def _resource_catalog_cls() -> Any:
     from partner.index.resource_catalog import ResourceCatalog
 
@@ -277,6 +283,7 @@ def _providers() -> "dict[str, Any]":
         "flow_catalog": {"definitions": _load_flow_definitions},
         "auto_lab": {"maybe_trigger_runtime_auto_lab": _maybe_trigger_runtime_auto_lab},
         "resource_catalog": {"ResourceCatalog": _resource_catalog_cls},
+        "self_improvement_submit": {"submit": _submit_self_improvement},
         "event_llm": {"call_model": call_model},
         "events_definitions": {
             "builtin_definitions": builtin_definitions,

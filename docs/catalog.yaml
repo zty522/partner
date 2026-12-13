@@ -757,7 +757,7 @@ documents:
   owner: partner
   schema_ref: ''
   max_chars: 9000
-  chars: 1112
+  chars: 1284
 - id: rsi_interface_web_upload
   path: docs/rsi/interfaces/web-upload.md
   title: Web 对话附件上传
