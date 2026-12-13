@@ -46,7 +46,7 @@ export function AppTopBar({
           className="ghost topbar-system"
           onClick={onOpenSystem}
           aria-label="打开系统与运行详情"
-          title="系统与运行详情：后端位置 / 架构 / 组件 / 契约 / 任务图"
+          title="系统与运行详情：架构 / 组件 / 契约 / 任务图"
         >
           <span aria-hidden="true">⚙</span> 系统
         </button>
