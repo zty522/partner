@@ -695,7 +695,8 @@ def counter(ctx, params):
 def _source_inventory() -> list[str]:
     """Bounded inventory of files the self-evolution lab may touch."""
 
-    out = []
+    frontend: list[str] = []
+    backend: list[str] = []
     roots = [experiment.REPO / "partner"]
     for root in roots:
         if not root.is_dir():
@@ -707,16 +708,19 @@ def _source_inventory() -> list[str]:
             if suffix not in {".py", ".tsx", ".ts", ".css"}:
                 continue
             relative = str(path.relative_to(experiment.REPO))
-            if "/frontend_src/src/" not in relative and suffix != ".py":
-                continue
             try:
                 experiment.safe_source(relative)
             except ValueError:
                 continue
-            out.append(relative)
-            if len(out) >= 160:
-                return out
-    return out
+            if "/frontend_src/src/" in relative:
+                frontend.append(relative)
+            elif suffix == ".py":
+                backend.append(relative)
+            if len(frontend) >= 80 and len(backend) >= 80:
+                break
+    # Frontend first: a user presentation request must not be buried behind 160
+    # Python files in the inventory cap.
+    return (frontend[:80] + backend[:80])[:160]
 
 
 def design(ctx, params):
