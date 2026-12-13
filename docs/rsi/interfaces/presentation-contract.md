@@ -46,5 +46,7 @@ Trajectory 单独承载轨迹；deliverables 在 turn 尾部显示文件卡片�
 
 - `source_retrieve` 增加 Crossref 兜底（arXiv/OpenAlex 为空或结果过薄时）；
 - 外部 provider 不可用/限流时保留结构化错误与统计，不静默当作“0 结果”；
+- 提供方返回真实摘要但 landing page 抓取失败时，保存 `metadata_only=true` 的摘要来源
+  （明确标记，不冒充全文），避免 execute 用模拟候选替代真实文献；
 - 后续把 arXiv/OpenAlex/Crossref/PubMed 收敛为统一 `SearchProvider` seam，并参考 DSH 的
   provider readiness / structured error / 多查询合并设计。
