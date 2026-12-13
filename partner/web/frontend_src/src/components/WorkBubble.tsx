@@ -128,6 +128,52 @@ export function WorkBubble({ item, onRetry }: { item: ChatItem; onRetry: () => v
         </span>
       </button>
 
+        {traceOpen ? (
+          <div className="work-trace">
+            <div className="work-sec-head">
+              <span>过程轨迹</span>
+              <span className="work-sec-meta">{steps.length ? `${steps.length} 步` : ""}</span>
+              <button
+                type="button"
+                className={"work-dev-toggle" + (devOpen ? " active" : "")}
+                onClick={() => setDevOpen((value) => !value)}
+                title="显示内部事件名，仅用于诊断"
+              >
+                {devOpen ? "诊断中" : "诊断"}
+              </button>
+            </div>
+            {steps.length ? (
+              <ol className="flow-list" ref={flowRef}>
+                {steps.map((step, index) => (
+                  <li
+                    key={`${item.id}-step-${index}`}
+                    className={"flow-step" + (step.status ? " " + step.status : "")}
+                  >
+                    <span className="flow-dot" aria-hidden="true" />
+                    <div className="flow-main">
+                      <div className="flow-line">
+                        {step.label ? <span className="flow-label">{step.label}</span> : null}
+                        {step.ts ? <time className="flow-time">{fmtClock(step.ts)}</time> : null}
+                      </div>
+                      {devOpen && step.rawDetail
+                        ? <p className="flow-detail mono">{step.rawDetail}</p>
+                        : step.detail
+                          ? <p className="flow-detail">{step.detail}</p>
+                          : null}
+                    </div>
+                  </li>
+                ))}
+              </ol>
+            ) : (
+              <p className="work-hint">
+                {state === "running"
+                  ? "正在执行，还没有可显示的事件…"
+                  : "本次运行没有记录 flow 事件。"}
+              </p>
+            )}
+          </div>
+        ) : null}
+
       <div className="work-body">
         {state !== "running" && body ? (
           <div className="work-result-block">
@@ -245,51 +291,6 @@ export function WorkBubble({ item, onRetry }: { item: ChatItem; onRetry: () => v
           </div>
         ) : null}
 
-        {traceOpen ? (
-          <div className="work-trace">
-            <div className="work-sec-head">
-              <span>过程轨迹</span>
-              <span className="work-sec-meta">{steps.length ? `${steps.length} 步` : ""}</span>
-              <button
-                type="button"
-                className={"work-dev-toggle" + (devOpen ? " active" : "")}
-                onClick={() => setDevOpen((value) => !value)}
-                title="显示内部事件名，仅用于诊断"
-              >
-                {devOpen ? "诊断中" : "诊断"}
-              </button>
-            </div>
-            {steps.length ? (
-              <ol className="flow-list" ref={flowRef}>
-                {steps.map((step, index) => (
-                  <li
-                    key={`${item.id}-step-${index}`}
-                    className={"flow-step" + (step.status ? " " + step.status : "")}
-                  >
-                    <span className="flow-dot" aria-hidden="true" />
-                    <div className="flow-main">
-                      <div className="flow-line">
-                        {step.label ? <span className="flow-label">{step.label}</span> : null}
-                        {step.ts ? <time className="flow-time">{fmtClock(step.ts)}</time> : null}
-                      </div>
-                      {devOpen && step.rawDetail
-                        ? <p className="flow-detail mono">{step.rawDetail}</p>
-                        : step.detail
-                          ? <p className="flow-detail">{step.detail}</p>
-                          : null}
-                    </div>
-                  </li>
-                ))}
-              </ol>
-            ) : (
-              <p className="work-hint">
-                {state === "running"
-                  ? "正在执行，还没有可显示的事件…"
-                  : "本次运行没有记录 flow 事件。"}
-              </p>
-            )}
-          </div>
-        ) : null}
 
         {state !== "running" && !body && !artifacts.length ? (
           <p className="work-hint">这次工作没有返回文字结果或交付产物。</p>

@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.3.89] - 2026-12-14 (Trace-first bubble + styled table blocks)
+
+- WorkBubble now renders the folded trace between the status header and the main
+  answer (previously after artifacts), matching the requested reader order.
+- Markdown table blocks from the self-evolution candidate get scoped styles.
+- WorkBubble test updated to assert trace -> answer -> artifacts order.
+
 ## [1.3.88] - 2026-12-14 (Self-evolution applies Markdown table block)
 
 - focused self-evolution candidate applied a real rich.tsx change: Markdown
