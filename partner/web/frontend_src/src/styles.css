@@ -2571,3 +2571,52 @@ a.artifact-row:hover {
   font-size: calc(11px * var(--font-scale));
   color: var(--faint);
 }
+
+/* Sources and findings are first-class parts of the answer, not hidden in attachments. */
+.work-findings,
+.work-sources {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  min-width: 0;
+}
+.source-card-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.source-card {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 9px 11px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-soft);
+  text-decoration: none;
+}
+.source-card:hover {
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+  text-decoration: none;
+}
+.source-card-title {
+  color: var(--text);
+  font-size: calc(13px * var(--font-scale));
+  font-weight: 600;
+  line-height: 1.45;
+}
+.source-card-url {
+  color: var(--faint);
+  font-size: calc(11px * var(--font-scale));
+  overflow-wrap: anywhere;
+}
+.source-card-snippet {
+  color: var(--text-2);
+  font-size: calc(12px * var(--font-scale));
+  line-height: 1.5;
+  margin-top: 2px;
+}

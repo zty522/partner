@@ -26,6 +26,20 @@ export interface ArtifactRow {
   download_url: string;
 }
 
+export interface WorkSource {
+  url: string;
+  title: string;
+  snippet: string;
+  published: string;
+}
+
+export interface WorkPresentation {
+  answer: string;
+  findings: string;
+  sources: WorkSource[];
+  artifacts: ArtifactRow[];
+}
+
 export interface WorkInfo {
   job_id: string;
   model: string;
@@ -36,6 +50,7 @@ export interface WorkInfo {
   state: WorkState;
   current_event: string;
   completed_events: number | null;
+  presentation: WorkPresentation | null;
 }
 
 export interface ChatItem {
@@ -144,6 +159,27 @@ function completedEventCount(value: RawProgress["completed_events"]): number | n
   return numberOrNull(value);
 }
 
+function presentationFrom(raw: unknown): WorkPresentation | null {
+  if (!raw || typeof raw !== "object") return null;
+  const value = raw as Record<string, unknown>;
+  const sources = Array.isArray(value.sources)
+    ? value.sources
+        .filter((item): item is Record<string, unknown> => !!item && typeof item === "object")
+        .map((item) => ({
+          url: text(item.url),
+          title: text(item.title) || text(item.url),
+          snippet: text(item.snippet),
+          published: text(item.published),
+        }))
+    : [];
+  return {
+    answer: text(value.answer),
+    findings: text(value.findings),
+    sources,
+    artifacts: [],
+  };
+}
+
 export function normalizeMessage(raw: RawTurnMessage, index: number): ChatItem {
   const extra =
     raw.extra && typeof raw.extra === "object" ? (raw.extra as Record<string, unknown>) : {};
@@ -193,6 +229,7 @@ export function normalizeMessage(raw: RawTurnMessage, index: number): ChatItem {
       state,
       current_event: text(progress?.current_event_id).trim(),
       completed_events: completedEventCount(progress?.completed_events),
+      presentation: presentationFrom(extra.presentation),
     },
   };
 }

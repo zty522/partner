@@ -524,6 +524,76 @@ def _openalex_fallback_rows(query_texts: list[str], topic_terms: set[str],
     return collected, stats
 
 
+def _crossref_fallback_rows(query_texts: list[str], topic_terms: set[str],
+                            max_queries: int = 2, per_query: int = 10) -> tuple[list[dict], dict]:
+    """Crossref fallback for literature turns when arXiv/OpenAlex are empty.
+
+    Returns DOI landing URLs plus real metadata; failures are reported in stats
+    instead of being silently treated as zero results.
+    """
+
+    import html as _html
+    import json as _json
+    import re as _re
+    import time
+    import urllib.error
+    import urllib.parse
+    import urllib.request
+
+    stats = {"crossref_queries": 0, "crossref_rows": 0, "crossref_kept": 0,
+             "crossref_relevance_filtered": 0, "crossref_seconds": 0.0,
+             "crossref_used": False, "crossref_errors": []}
+    started = time.monotonic()
+    collected: list[dict] = []
+    for query in [q for q in query_texts if str(q).strip()][:max_queries]:
+        stats["crossref_queries"] += 1
+        url = "https://api.crossref.org/works?" + urllib.parse.urlencode({
+            "query.bibliographic": str(query), "rows": max(1, per_query),
+            "select": "DOI,title,abstract,URL,published,container-title",
+        })
+        try:
+            req = urllib.request.Request(url, headers={
+                "User-Agent": "Partner/0.1 (https://github.com/zty522/partner)"})
+            with urllib.request.urlopen(req, timeout=25) as response:
+                payload = _json.loads(response.read().decode("utf-8", "replace"))
+            items = ((payload or {}).get("message") or {}).get("items") or []
+        except Exception as exc:  # noqa: BLE001 - provider failures are data
+            stats["crossref_errors"].append(str(exc)[:200])
+            continue
+        rows = []
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            doi = str(item.get("DOI") or "").strip()
+            if not doi:
+                continue
+            title = item.get("title") or []
+            title = str(title[0]) if isinstance(title, list) and title else str(title or "")
+            abstract = _re.sub(r"<[^>]+>", " ", str(item.get("abstract") or ""))
+            abstract = _html.unescape(_re.sub(r"\s+", " ", abstract)).strip()
+            published = item.get("published") or {}
+            date_parts = published.get("date-parts") if isinstance(published, dict) else None
+            year = None
+            if isinstance(date_parts, list) and date_parts and isinstance(date_parts[0], list):
+                year = date_parts[0][0] if date_parts[0] else None
+            rows.append({"url": "https://doi.org/" + doi, "title": title,
+                         "snippet": abstract[:800], "published": str(year or ""),
+                         "published_year": year, "source_kind": "paper",
+                         "provider": "crossref"})
+        stats["crossref_rows"] += len(rows)
+        if topic_terms:
+            relevant = [row for row in rows if _paper_relevant(row, topic_terms)]
+            stats["crossref_relevance_filtered"] += len(rows) - len(relevant)
+            rows = relevant
+        collected.extend(rows[:5])
+        if collected:
+            break
+    stats["crossref_kept"] = len(collected)
+    stats["crossref_used"] = bool(collected)
+    stats["crossref_seconds"] = round(time.monotonic() - started, 2)
+    return collected, stats
+
+
 def _expand_local_project(root: Path, directory: Path) -> list[dict]:
     """Expand a local project directory into receipts the research pass can read.
 
@@ -1512,6 +1582,20 @@ def source_retrieve(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
                 query_texts, _topic_terms_set)
             _arxiv_stats.update(_openalex_stats)
             collected.extend(_openalex_rows_found)
+        if not collected and _wants_papers and query_texts:
+            _crossref_rows, _crossref_stats = _crossref_fallback_rows(
+                query_texts, _topic_terms_set)
+            _arxiv_stats.update(_crossref_stats)
+            collected.extend(_crossref_rows)
+        elif collected and len(collected) < 3 and _wants_papers and query_texts:
+            # Complement a thin result set rather than presenting 1-2 papers as
+            # a systematic review.
+            _crossref_rows, _crossref_stats = _crossref_fallback_rows(
+                query_texts[:1], _topic_terms_set, max_queries=1)
+            _arxiv_stats.update(_crossref_stats)
+            _collected_urls = {str(row.get("url") or "") for row in collected}
+            collected.extend(row for row in _crossref_rows
+                             if str(row.get("url") or "") not in _collected_urls)
         # 年份是"优先匹配"而非硬过滤：该主题最新成果常晚于请求年份（如 2025
         # 要求、2026 才有综述）。先选匹配年份的，不足 3 篇再用最近的补足。
         matched, fallback = [], []
@@ -1937,6 +2021,8 @@ def source_retrieve(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
             "summary": (f"实际下载并提取 {len(downloaded)} 份来源（{sum(1 for r in downloaded if r.get('source_kind') in ('paper','code','doc','search_fallback'))} 份外部，其中 {sum(1 for r in downloaded if r.get('source_kind') == 'search_fallback')} 份为正文镜像）；{len(failures)} 份失败"
                         + (f"；arXiv {_arxiv_stats['queries']} 次查询、保留 {_arxiv_stats.get('arxiv_kept', _arxiv_stats['kept'])} 篇、过滤 {_arxiv_stats['relevance_filtered']} 篇离题" if _arxiv_stats['queries'] else "")
                         + (f"；arXiv {'被限流(429)' if _arxiv_stats.get('throttled') else '零命中'}，OpenAlex 兜底 {_arxiv_stats['openalex_queries']} 次查询、保留 {_arxiv_stats['openalex_kept']} 篇" if _arxiv_stats.get('openalex_queries') and not _arxiv_stats.get('arxiv_kept') else "")
+                        + (f"；Crossref 保留 {_arxiv_stats.get('crossref_kept', 0)} 篇"
+                           if _arxiv_stats.get('crossref_queries') else "")
                         + f"；耗时 {round(_time.monotonic() - _t0, 2)}s")}
 
 

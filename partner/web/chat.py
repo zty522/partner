@@ -324,6 +324,7 @@ def project_continuation_messages(workspace: Path | str, conversation: dict) -> 
             "status": "done" if str(result.get("status")) == "completed" else "error",
             "extra": {"kind": "work", "job_id": job_id,
                       "artifacts": result.get("artifacts") or [],
+                      "presentation": result.get("presentation") or {},
                       "steps": steps[-40:],
                       "progress": {"status": str(result.get("status") or ""),
                                    "current_event_id": "",
@@ -385,6 +386,8 @@ def _normalise_extra(message: dict) -> dict:
         "steps": _normalise_steps(raw.get("steps")),
         "artifacts": [dict(item) for item in artifacts if isinstance(item, dict)]
         if isinstance(artifacts, list) else [],
+        "presentation": dict(raw.get("presentation"))
+        if isinstance(raw.get("presentation"), dict) else {},
         "progress": _normalise_progress(raw.get("progress")),
     }
 

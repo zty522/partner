@@ -1,5 +1,5 @@
 version: 1
-updated_at: '2026-12-11'
+updated_at: '2026-12-13'
 authority_order:
 - canonical
 - current
@@ -595,6 +595,23 @@ documents:
   schema_ref: ''
   max_chars: 40000
   chars: 719
+- id: rsi_interface_presentation_contract
+  path: docs/rsi/interfaces/presentation-contract.md
+  title: 用户呈现契约：正文优先、证据卡片、附件附录
+  tier: L2
+  authority: canonical
+  tags:
+  - rsi
+  - web
+  - presentation
+  - reply
+  - sources
+  - artifacts
+  updated_at: '2026-12-13'
+  owner: partner
+  schema_ref: ''
+  max_chars: 10000
+  chars: 1295
 - id: rsi_interface_quick_action
   path: docs/rsi/interfaces/quick_action.md
   title: quick_action 有界快速档与防泛化护栏

@@ -46,6 +46,8 @@ def test_source_retrieve_uses_openalex_when_arxiv_returns_nothing(tmp_path, monk
     monkeypatch.setattr(module, "_arxiv_search", lambda query, max_results=5: [])
     monkeypatch.setattr(module, "_openalex_search",
                         lambda query, max_results=5: [dict(row) for row in FAKE_ROWS])
+    monkeypatch.setattr(module, "_crossref_fallback_rows",
+                        lambda *args, **kwargs: ([], {"crossref_used": False}))
 
     def fake_fetch(url, directory):
         directory.mkdir(parents=True, exist_ok=True)
@@ -74,6 +76,8 @@ def test_source_retrieve_records_openalex_failure_honestly(tmp_path, monkeypatch
     (tmp_path / "ws").mkdir(parents=True, exist_ok=True)
     monkeypatch.setattr(module, "_arxiv_search", lambda query, max_results=5: [])
     monkeypatch.setattr(module, "_openalex_search", lambda query, max_results=5: [])
+    monkeypatch.setattr(module, "_crossref_fallback_rows",
+                        lambda *args, **kwargs: ([], {"crossref_used": False}))
     monkeypatch.setattr(evidence, "fetch",
                         lambda url, directory: {"url": url, "text_path": "", "text_chars": 0})
 

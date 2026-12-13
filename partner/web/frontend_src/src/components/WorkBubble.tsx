@@ -66,7 +66,12 @@ export function WorkBubble({ item, onRetry }: { item: ChatItem; onRetry: () => v
   const steps = info?.steps || [];
   const artifacts = info?.artifacts || [];
   const elapsed = info?.elapsed_seconds ?? null;
-  const body = info ? cleanBody(item.text, artifacts) : "";
+  const presentation = info?.presentation;
+  const body = info
+    ? (presentation?.answer?.trim() || cleanBody(item.text, artifacts))
+    : "";
+  const findings = presentation?.findings?.trim() || "";
+  const sources = presentation?.sources || [];
   const stage = state === "running" && info ? stageText(info) : "";
 
   // Keep the newest flow step visible inside its own scroll area.
@@ -152,6 +157,42 @@ export function WorkBubble({ item, onRetry }: { item: ChatItem; onRetry: () => v
         {state !== "running" && body ? (
           <div className="work-result-block">
             <RichText text={body} className="work-result" />
+          </div>
+        ) : null}
+
+        {findings ? (
+          <div className="work-findings">
+            <div className="work-sec-head">
+              <span>主要发现</span>
+            </div>
+            <RichText text={findings} className="work-result" />
+          </div>
+        ) : null}
+
+        {sources.length ? (
+          <div className="work-sources">
+            <div className="work-sec-head">
+              <span>来源</span>
+              <span className="work-sec-meta">{sources.length} 条，可逐条打开</span>
+            </div>
+            <ul className="source-card-list">
+              {sources.map((source, index) => (
+                <li key={`${source.url}-${index}`}>
+                  <a
+                    className="source-card"
+                    href={source.url}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    <span className="source-card-title">{source.title || source.url}</span>
+                    <span className="source-card-url">{source.url}</span>
+                    {source.snippet ? (
+                      <span className="source-card-snippet">{source.snippet}</span>
+                    ) : null}
+                  </a>
+                </li>
+              ))}
+            </ul>
           </div>
         ) : null}
 
