@@ -34,7 +34,8 @@ max_chars: 9000
 超声/生物力学调研）。
 
 续跑 Job 的 request 会列出上一轮证据路径；检索查询提取必须过滤 `*.json/*.csv`、URL、
-`job_/flow_/artifact_` 等文件型 token，否则会把 `input_consumption.json` 当论文检索词。
+`job_/flow_/artifact_` 等文件型 token，以及 job id/hash（如 `f7eaacc0b28441d`），否则会把
+证据路径当论文检索词。没有附件摘要时，中文 request 本身仍可作为项目 scope 生成英文查询。
 续跑 `intent_contract` 也必须携带 `attachment_excerpt`，让 source_retrieve 不依赖 request 文本。
 
 注意：Event 输入里的 `intent_contract` 可能被大 payload 截断为 `{ref, truncated}`；

@@ -65,6 +65,9 @@ def test_queries_from_project_scope_uses_adapter_and_parses_json():
     assert rows == ["ultrasound elastography", "inverse problem elasticity", "4D ultrasound cardiac"]
     assert "项目书摘要" in adapter.prompt
     assert _queries_from_project_scope(adapter, "research", "") == []
+    # A CJK request can supply the scope even when no attachment excerpt exists.
+    assert _queries_from_project_scope(adapter, "研究超声弹性成像", "") == [
+        "ultrasound elastography", "inverse problem elasticity", "4D ultrasound cardiac"]
 
 
 def test_crossref_fallback_parses_real_metadata(monkeypatch):
@@ -92,3 +95,12 @@ def test_crossref_fallback_parses_real_metadata(monkeypatch):
     assert rows[0]["published"] == "2024"
     assert "tissue elasticity" in rows[0]["snippet"]
     assert stats["crossref_kept"] == 1
+
+
+def test_noise_query_tokens_are_rejected():
+    from partner.events.research.active_learning import _looks_like_noise_token
+
+    assert _looks_like_noise_token("f7eaacc0b28441d")
+    assert _looks_like_noise_token("/ws/state/input_consumption.json")
+    assert _looks_like_noise_token("job_adc9739177534623")
+    assert not _looks_like_noise_token("ultrasound elastography")

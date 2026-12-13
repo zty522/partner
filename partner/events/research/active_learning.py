@@ -1305,6 +1305,24 @@ def _admissible_source_rows(sources: list[dict], gate_terms: set[str]) -> tuple[
     return kept, rejected
 
 
+def _looks_like_noise_token(token: str) -> bool:
+    """File names, hashes, job ids and URL fragments are not search queries."""
+
+    value = str(token or "").strip()
+    if not value:
+        return True
+    lowered = value.lower()
+    if any(marker in lowered for marker in ("/", "\\", ".json", ".csv", ".md",
+                                            "http", "job_", "flow_", "artifact_",
+                                            "evt_", "msg_")):
+        return True
+    if " " not in value and len(value) >= 8 and any(ch.isdigit() for ch in value):
+        return True
+    if re.fullmatch(r"[0-9a-fA-F]{8,}", value):
+        return True
+    return False
+
+
 def _queries_from_project_scope(adapter: Any, request: str,
                                 attachment_excerpt: str) -> list[str]:
     """Translate a CJK project scope into English arXiv queries via the adapter.
@@ -1314,7 +1332,8 @@ def _queries_from_project_scope(adapter: Any, request: str,
     """
 
     excerpt = str(attachment_excerpt or "").strip()
-    if not excerpt or not re.search(r"[\u4e00-\u9fff]", excerpt):
+    scope = excerpt or str(request or "").strip()
+    if not scope or not re.search(r"[\u4e00-\u9fff]", scope):
         return []
     if not hasattr(adapter, "execute_task"):
         return []
@@ -1323,7 +1342,7 @@ def _queries_from_project_scope(adapter: Any, request: str,
         "每条只保留学术主题词，不要年份、不要句子、不要项目名。"
         "只输出 JSON：{\"queries\":[\"...\"]}。\n"
         "项目范围：" + str(request or "")[:1200] + "\n"
-        "项目书摘要：" + excerpt[:2500]
+        "项目书摘要：" + scope[:2500]
     )
     try:
         value = json_object(str(adapter.execute_task(prompt) or ""))
@@ -1441,9 +1460,8 @@ def source_retrieve(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
             # 裁剪请求。
             en_phrases = re.findall(r'[A-Za-z][A-Za-z0-9\-\.]{2,}(?:\s+[A-Za-z][A-Za-z0-9\-\.]{2,}){0,4}', request)
             en_phrases = [p for p in en_phrases if re.search(r'[a-zA-Z]{4}', p)]
-            # Never use file paths/artifact names as academic search queries.
-            en_phrases = [p for p in en_phrases
-                          if not re.search(r'[/\\._]|https?|job_|flow_|artifact_|\bjson\b|\bcsv\b', p, re.IGNORECASE)]
+            # Never use file paths/artifact names/job ids/hashes as search queries.
+            en_phrases = [p for p in en_phrases if not _looks_like_noise_token(p)]
             if en_phrases:
                 query_texts = [max(en_phrases, key=len)]
             else:
