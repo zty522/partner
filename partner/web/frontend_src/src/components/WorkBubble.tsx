@@ -62,10 +62,7 @@ function artifactTime(value: number | string | null): string {
 
 export function WorkBubble({ item, onRetry }: { item: ChatItem; onRetry: () => void }) {
   const info = item.work;
-  const [traceOpen, setTraceOpen] = useState<boolean>(() => {
-    const state = info?.state;
-    return state !== "completed" && state !== "cancelled";
-  });
+  const [traceOpen, setTraceOpen] = useState<boolean>(false);
   const [devOpen, setDevOpen] = useState(false);
   const flowRef = useRef<HTMLOListElement | null>(null);
 

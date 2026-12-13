@@ -1,5 +1,15 @@
 # Changelog
 
+## [1.3.86] - 2026-12-14 (Self-evolution applies a verified production change)
+
+- first end-to-end self-evolution success: explicit user request → target →
+  candidate → critic accepted → isolated baseline/candidate → frontend
+  build/test + frozen replay → feature_validated → production apply → retained.
+- applied production changes: WorkBubble trace defaults collapsed; top bar title
+  no longer mentions backend location.
+- benchmark gate path/read and runtime-evaluator boundary fixes made retention
+  possible; records mark production_effective truthfully.
+
 ## [1.3.85] - 2026-12-14 (Runtime verify ignores natural-language evaluator)
 
 - user issues carry a prose `independent_evaluator`; runtime_verify treated it as
