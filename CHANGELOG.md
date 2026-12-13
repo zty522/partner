@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.3.76] - 2026-12-13 (User-request candidate may be a nonempty target subset)
+
+- for explicit user product-change requests, a candidate may target any nonempty
+  subset of design targets; omitted targets are suggestions, not blockers, so a
+  valid minimal frontend patch can enter isolation instead of being rejected
+  because the design listed an already-correct or unneeded file.
+
 ## [1.3.75] - 2026-12-13 (Standalone regression test for frontend candidates)
 
 - frontend deterministic contract picked a scenario-workspace test that imports
