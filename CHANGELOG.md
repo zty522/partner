@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.3.68] - 2026-12-13 (Cap frontend design targets to patch contract)
+
+- frontend design selected five files, exceeding the one-to-three-file candidate
+  patch contract and producing an oversized/slow test context. target consistency
+  now keeps the top three targets and rewrites design/design_confirm accordingly.
+
 ## [1.3.67] - 2026-12-13 (Self-evolution source inventory prioritizes frontend)
 
 - design source inventory now puts frontend presentation sources first (up to 80
