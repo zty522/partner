@@ -919,6 +919,16 @@ def target_consistency(ctx, params):
                     or any(symbol in test_source for symbol in symbols)):
                 verification_links.append({'verification_file': verify_path,
                                            'target_file': target})
+    if len(targets) > 3:
+        # Candidate patch contract is one-to-three source files.  Designs that
+        # list five frontend files otherwise produce an oversized test context
+        # and later fail the patch contract; keep the highest-priority three.
+        targets = targets[:3]
+        design_value = dict(design_value)
+        design_value['target_files'] = targets
+        design_value['target_files_truncated'] = True
+        write_json(directory(ctx) / 'design.json', design_value)
+        write_json(directory(ctx) / 'design_confirm.json', design_value)
     verification_covered = bool(verification_links)
     no_change = design_value.get('no_change') is True
     reasons = []
