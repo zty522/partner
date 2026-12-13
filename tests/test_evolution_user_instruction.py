@@ -81,3 +81,11 @@ def test_evolution_patch_boundary_includes_frontend_sources():
         "partner/web/frontend_src/src/components/WorkBubble.tsx").is_file()
     with pytest.raises(ValueError):
         experiment.safe_source("README.md")
+
+
+def test_source_inventory_prioritizes_frontend_for_presentation_requests():
+    from partner.events.improvement.autonomous_evolution import _source_inventory
+
+    inventory = _source_inventory()
+    assert any("/frontend_src/src/" in path for path in inventory)
+    assert any(path.endswith((".tsx", ".css")) for path in inventory)

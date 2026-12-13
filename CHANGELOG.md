@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.3.67] - 2026-12-13 (Self-evolution source inventory prioritizes frontend)
+
+- design source inventory now puts frontend presentation sources first (up to 80
+  TSX/TS/CSS paths) before Python paths, so a user presentation request can
+  actually select a frontend target instead of receiving an empty frontend list.
+- test for frontend inventory presence.
+
 ## [1.3.66] - 2026-12-13 (Frontend candidates enter self-evolution isolation)
 
 - self-evolution patch boundary now allows controlled frontend sources
