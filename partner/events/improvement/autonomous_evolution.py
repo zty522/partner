@@ -692,6 +692,33 @@ def counter(ctx, params):
     return persist(ctx, params, value)
 
 
+def _source_inventory() -> list[str]:
+    """Bounded inventory of files the self-evolution lab may touch."""
+
+    out = []
+    roots = [experiment.REPO / "partner"]
+    for root in roots:
+        if not root.is_dir():
+            continue
+        for path in root.rglob("*"):
+            if not path.is_file():
+                continue
+            suffix = path.suffix.lower()
+            if suffix not in {".py", ".tsx", ".ts", ".css"}:
+                continue
+            relative = str(path.relative_to(experiment.REPO))
+            if "/frontend_src/src/" not in relative and suffix != ".py":
+                continue
+            try:
+                experiment.safe_source(relative)
+            except ValueError:
+                continue
+            out.append(relative)
+            if len(out) >= 160:
+                return out
+    return out
+
+
 def design(ctx, params):
     mech_issue = (saved(ctx, 'counter') or {}).get('selected_issue')
     sup_issue = None
@@ -761,6 +788,12 @@ def design(ctx, params):
                              'least one real partner/ source path that exists on disk; design will then trigger '
                              'an evidence-constrained behavior verification rather than an empty no-change.\n')
     existing_paths = list(source_records(ctx).get('files',{}))
+    inventory = _source_inventory()
+    if not existing_paths:
+        existing_paths = inventory[:60]
+    gated_issue_for_design = ((saved(ctx, 'collect').get('experiment_context') or {}).get('issue') or {})
+    frontend_targets = [path for path in inventory
+                        if "/frontend_src/src/" in path]
     mutable_paths = []
     for relative in existing_paths:
         try:
@@ -784,6 +817,10 @@ def design(ctx, params):
         '"falsification_conditions":[],"risks":[],"rollback":"..."}。'
         '每项预期必须能被Python测试或冻结行为重放观测。不能只预测产出candidate、测试通过率或减少critic拒绝。'
         '保持用户需求、事实审查与正确交付。禁止改 freeze_boundary.yaml 的 frozen_layers 文件（见输入里的 frozen_layers 列表）。'
+        '若 gated_issue 来自用户明确需求且 source 为空：可从 source_inventory 选择一个最小目标；'
+        '允许接口/后端 Python 或前端 partner/web/frontend_src/src/*.tsx/.ts/.css。'
+        '前端目标的 verification_files 留空，由下一步 tests 生成 Python 前端构建测试；'
+        '验收必须包含真实 npm run build 与 npm test，不能只检查源码字符串。'
         '若输入含 regression_messages / regression_pdf（系统回归任务的真实消息与 PDF），必须一并审阅其面向用户可读性：'
         '消息应讲清本轮做了什么、查阅了什么来源及它们讲什么、发现了什么、卡在哪、下一步做什么；'
         '禁止出现哈希/签名、allowlist/verifier/审计、函数名、文件名、内部文档代号（如 ADR 0112、Expected Effect 第X版）、'
@@ -795,6 +832,9 @@ def design(ctx, params):
          'current_runtime_contract':runtime_contract(),
          'permitted_existing_source_paths':existing_paths,
          'permitted_mutable_source_paths':mutable_paths,
+         'source_inventory': inventory,
+         'frontend_source_inventory': frontend_targets,
+         'gated_issue': gated_issue_for_design,
          'supervision_boundary':'本周期supervised_cycle_recovery与supervisor_changes是Codex人工监督恢复/源码修改的历史记录，不是Partner自动恢复Event、常驻config guard或未来可依赖的自动兜底。必须以实际代码确认机制，不能把人工作业当自动能力。',
          'sources':sources,
          'audit':compact(saved(ctx,'audit')),
@@ -827,19 +867,29 @@ def target_consistency(ctx, params):
         try:
             path = experiment.safe_source(relative)
             source = path.read_text(encoding='utf-8')
-            tree = ast.parse(source)
-        except (ValueError, OSError, SyntaxError):
+        except (ValueError, OSError):
             inspected.append({'path': relative, 'readable': False})
             continue
-        symbols = sorted({node.name for node in ast.walk(tree)
-                          if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))})
+        is_frontend = not relative.endswith('.py')
+        if is_frontend:
+            symbols = []
+            probe_functions = []
+        else:
+            try:
+                tree = ast.parse(source)
+            except SyntaxError:
+                inspected.append({'path': relative, 'readable': False})
+                continue
+            symbols = sorted({node.name for node in ast.walk(tree)
+                              if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))})
+            probe_functions = [row.get('function') for row in
+                               (probe.get('files', {}).get(relative, {}).get('functions') or [])]
         hits = sorted(token for token in tokens if token in source)
-        probe_functions = [row.get('function') for row in
-                           (probe.get('files', {}).get(relative, {}).get('functions') or [])]
         row = {'path': relative, 'readable': True, 'symbols': symbols[:80],
-               'issue_token_hits': hits[:20], 'probe_functions': probe_functions}
+               'issue_token_hits': hits[:20], 'probe_functions': probe_functions,
+               'frontend': is_frontend}
         inspected.append(row)
-        if hits or probe_functions or not tokens:
+        if hits or probe_functions or not tokens or is_frontend:
             relevant.append(relative)
     verification_links = []
     verification_inspected = []
@@ -995,6 +1045,9 @@ def test_terminal_upsert_repairs_legacy_fabricated_finish_time(tmp_path):
     for relative in (design_value.get('target_files') or design_value.get('verification_files') or []):
         try: context[relative]=experiment.safe_source(relative).read_text()[:48000]
         except ValueError: pass
+    frontend_targets = [str(path) for path in (
+        design_value.get('target_files') or design_value.get('verification_files') or [])
+        if not str(path).endswith('.py')]
     produced = ask(ctx,params,
         '在候选修改之前编写独立复现测试。测试按设计的预期行为断言，baseline应因原缺陷失败，'
         'candidate应通过；禁止按源码字符串或固定版本判成功。允许mock外部网络/LLM，但必须实际调用被测函数。'
@@ -1010,8 +1063,13 @@ def test_terminal_upsert_repairs_legacy_fabricated_finish_time(tmp_path):
         '"subprocess_isolation":true}。'
         '覆盖design所有强制预期；每个expectation对应真实test函数。原有回归从existing_tests选择相关文件，不能随机挑sanity测试。'
         '[硬约束] reproducer_names 必须是 expectations 全部 test_name 的超集，包括 test_old_behavior_* 等 non_regression tests；少 1 个 freeze 都会拒。'
-
-        '测试只建立与原问题等价的最小fixture，不伪造生产错误。',
+        + ('【前端目标】target_files/verification 含前端源码（' + ', '.join(frontend_targets[:4]) + '）。'
+         'test_code 必须是 Python pytest：在 frozen repo 的 partner/web/frontend_src 下通过 '
+         'subprocess.run(["npm","run","build"]) 与 ["npm","test","--","--run"] 运行真实构建/测试，'
+         '断言 returncode==0，并把构建/测试输出作为 verify 依据；不得只检查源码字符串。'
+         '若需要 Node，可在环境中加入 ~/.local/node/bin。\n'
+         if frontend_targets else '')
+        + '测试只建立与原问题等价的最小fixture，不伪造生产错误。',
         {'design':design_value,'source':context,'existing_tests':source['existing_tests'],
          'import_contract':'直接 import partner 的真实模块；禁止替换sys.modules或伪造Partner包、校验器、source_catalog、executable_choices。只mock外部LLM调用，文件用tmp_path真实创建。',
          'runtime_environment':'当前worker与隔离pytest使用同一Python解释器，真实Partner模块和依赖已经可导入。不要为假想的heavy optional stack伪造模块。',
