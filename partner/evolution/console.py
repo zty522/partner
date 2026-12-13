@@ -336,13 +336,13 @@ def _submit_evolution_instruction(workspace: Path, text: str) -> Dict[str, Any]:
             sender_id="web:local-operator:01", sender_name="本机管理员",
             persona_hint="01", project_id="agent_self_evolution",
             mode="self_improvement", scope="",
-            execution_constraints={"evolution_cycle": True},
+            execution_constraints={"evolution_cycle": True, "evolution_apply": True},
             report_policy="none",
             intent_contract={
                 "workstream_type": "self_improvement",
                 "original_request": text,
                 "profile": "deep",
-                "execution_constraints": {"evolution_cycle": True},
+                "execution_constraints": {"evolution_cycle": True, "evolution_apply": True},
             },
         )
         return {"submitted": bool(result.job_id), "job_id": result.job_id,

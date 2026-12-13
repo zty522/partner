@@ -1992,10 +1992,30 @@ def compare(ctx, params):
     # frozen expectations met.  improved alone is NOT enough to publish.
     qualified = bool(value.get('improved') and value.get('regression_passed')
                      and expectations and all(e['status']=='met' for e in expectations))
+    candidate = saved(ctx, f'candidate_{n}') or {}
+    issue = ((saved(ctx, 'collect') or {}).get('experiment_context') or {}).get('issue') or {}
+    frontend_feature = bool(
+        str(issue.get('origin') or '') == 'user_instruction'
+        and any(not str(path).endswith('.py')
+                for path in (candidate.get('target_files') or []))
+        and value.get('regression_passed')
+        and expectations and all(e['status'] == 'met' for e in expectations)
+        and before.get('executed') and after.get('executed')
+        and before.get('exit_code') == 0 and after.get('exit_code') == 0
+    )
+    if frontend_feature:
+        # A requested frontend feature has no pre-existing failing target test:
+        # build + frontend test suites are the real, frozen verification.  Mark
+        # it as feature-validated (not as a repaired behavioral defect).
+        qualified = True
+        value['feature_change'] = True
+        value['feature_verified'] = True
+        value['improved'] = True
     value.update(
         expectation_results=expectations,
         qualified=qualified,
-        decision=('promoted' if qualified else
+        decision=('feature_validated' if value.get('feature_change') else
+                  'promoted' if qualified else
                   'rejected' if value.get('criteria_results', {}).get('matched_tests') else
                   'inconclusive'),
     )
