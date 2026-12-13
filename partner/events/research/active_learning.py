@@ -12,6 +12,7 @@ from partner.event_fabric.catalog import EventDefinition
 from partner.events._llm import call_model, json_object
 from .quality import build_claims_table, expand_queries, synthesize_research
 from partner.runtime.action_execution import write_json
+from partner.adapters.search_providers import receipt_from_stats
 
 
 def _semantic(params: dict[str, Any], *node_ids: str) -> dict[str, Any]:
@@ -2062,6 +2063,15 @@ def source_retrieve(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
                                 'search_mirrors': sum(1 for r in downloaded if r.get('source_kind') == 'search_fallback'),
                                 'retrieval_skipped': not bool(downloaded),
                                 'arxiv': _arxiv_stats,
+                                'provider_receipts': [
+                                    receipt_from_stats('arxiv', {
+                                        'arxiv_queries': _arxiv_stats['queries'],
+                                        'arxiv_rows': _arxiv_stats['rows'],
+                                        'arxiv_kept': _arxiv_stats.get('arxiv_kept', 0),
+                                        'arxiv_seconds': _arxiv_stats['seconds']}).as_dict(),
+                                    receipt_from_stats('openalex', _arxiv_stats).as_dict(),
+                                    receipt_from_stats('crossref', _arxiv_stats).as_dict(),
+                                ],
                                 'query_texts': query_texts[:6],
                                 'timings': {'total_seconds': round(_time.monotonic() - _t0, 2),
                                             'arxiv_seconds': _arxiv_stats['seconds'],

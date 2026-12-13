@@ -649,6 +649,23 @@ export function Chat({ csrf, backend }: { csrf: string; backend?: BackendInfo })
                   <span className="conv-item-last">
                     {truncate(item.last_message || "（还没有消息）", 52)}
                   </span>
+                  <span className="conv-item-meta">
+                    <span className={"conv-status " + (item.status || "idle")}>
+                      {item.status === "running"
+                        ? "进行中"
+                        : item.status === "error"
+                          ? "未完成"
+                          : item.status === "done"
+                            ? "已完成"
+                            : "暂无任务"}
+                    </span>
+                    {item.artifact_count ? (
+                      <span>{item.artifact_count} 个产物</span>
+                    ) : null}
+                    {item.last_elapsed ? (
+                      <span>{Math.max(1, Math.round(Number(item.last_elapsed) / 60))} 分钟</span>
+                    ) : null}
+                  </span>
                 </button>
               ))}
               {conversationsHasMore ? (

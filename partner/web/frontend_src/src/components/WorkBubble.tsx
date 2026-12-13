@@ -53,12 +53,20 @@ function artifactBadge(artifact: ArtifactRow): string {
   return "FILE";
 }
 
+function artifactTime(value: number | string | null): string {
+  if (value === null || value === undefined || value === "") return "";
+  const date = typeof value === "number" ? new Date(value * 1000) : new Date(value);
+  if (Number.isNaN(date.getTime())) return "";
+  return fmtClock(date.toISOString());
+}
+
 export function WorkBubble({ item, onRetry }: { item: ChatItem; onRetry: () => void }) {
   const info = item.work;
   const [traceOpen, setTraceOpen] = useState<boolean>(() => {
     const state = info?.state;
     return state !== "completed" && state !== "cancelled";
   });
+  const [devOpen, setDevOpen] = useState(false);
   const flowRef = useRef<HTMLOListElement | null>(null);
 
   const state: WorkState = info?.state || "running";
@@ -72,7 +80,11 @@ export function WorkBubble({ item, onRetry }: { item: ChatItem; onRetry: () => v
     : "";
   const findings = presentation?.findings?.trim() || "";
   const sources = presentation?.sources || [];
-  const stage = state === "running" && info ? stageText(info) : "";
+  const execution = presentation?.execution || null;
+  const contextBlocks = presentation?.contextBlocks || [];
+  const stage = state === "running" && info
+    ? (info.phase_label || stageText(info))
+    : "";
 
   // Keep the newest flow step visible inside its own scroll area.
   useEffect(() => {
@@ -126,6 +138,18 @@ export function WorkBubble({ item, onRetry }: { item: ChatItem; onRetry: () => v
           </div>
         ) : null}
 
+        {execution && state !== "running" ? (
+          <div className={"work-execution" + (execution.failed_steps ? " has-failures" : "")}>
+            <span>来源 {execution.sources}</span>
+            <span>产物 {execution.artifacts}</span>
+            <span>事件 {execution.events}</span>
+            {execution.failed_steps ? <span>失败 {execution.failed_steps}</span> : null}
+            <span className={execution.verified ? "is-verified" : "is-unverified"}>
+              {execution.verified ? "已核验" : "未通过核验"}
+            </span>
+          </div>
+        ) : null}
+
         {findings ? (
           <div className="work-findings">
             <div className="work-sec-head">
@@ -133,6 +157,20 @@ export function WorkBubble({ item, onRetry }: { item: ChatItem; onRetry: () => v
             </div>
             <RichText text={findings} className="work-result" />
           </div>
+        ) : null}
+
+        {contextBlocks.length ? (
+          <details className="work-context">
+            <summary>任务上下文 · {contextBlocks.length} 项</summary>
+            <div className="work-context-list">
+              {contextBlocks.map((block, index) => (
+                <div className="work-context-item" key={`${block.type}-${index}`}>
+                  <span className="work-context-title">{block.title || block.type}</span>
+                  <p>{block.text}</p>
+                </div>
+              ))}
+            </div>
+          </details>
         ) : null}
 
         {sources.length ? (
@@ -180,6 +218,12 @@ export function WorkBubble({ item, onRetry }: { item: ChatItem; onRetry: () => v
                     {artifact.size_bytes ? (
                       <span className="artifact-size">{formatBytes(artifact.size_bytes)}</span>
                     ) : null}
+                    {artifact.created_at ? (
+                      <span className="artifact-time">{artifactTime(artifact.created_at)}</span>
+                    ) : null}
+                    {artifact.verified ? (
+                      <span className="artifact-verified">已验证</span>
+                    ) : null}
                     <span className="artifact-dl">下载</span>
                   </>
                 );
@@ -207,8 +251,16 @@ export function WorkBubble({ item, onRetry }: { item: ChatItem; onRetry: () => v
         {traceOpen ? (
           <div className="work-trace">
             <div className="work-sec-head">
-              <span>轨迹链</span>
+              <span>过程轨迹</span>
               <span className="work-sec-meta">{steps.length ? `${steps.length} 步` : ""}</span>
+              <button
+                type="button"
+                className={"work-dev-toggle" + (devOpen ? " active" : "")}
+                onClick={() => setDevOpen((value) => !value)}
+                title="显示内部事件名，仅用于诊断"
+              >
+                {devOpen ? "诊断中" : "诊断"}
+              </button>
             </div>
             {steps.length ? (
               <ol className="flow-list" ref={flowRef}>
@@ -223,7 +275,11 @@ export function WorkBubble({ item, onRetry }: { item: ChatItem; onRetry: () => v
                         {step.label ? <span className="flow-label">{step.label}</span> : null}
                         {step.ts ? <time className="flow-time">{fmtClock(step.ts)}</time> : null}
                       </div>
-                      {step.detail ? <p className="flow-detail">{step.detail}</p> : null}
+                      {devOpen && step.rawDetail
+                        ? <p className="flow-detail mono">{step.rawDetail}</p>
+                        : step.detail
+                          ? <p className="flow-detail">{step.detail}</p>
+                          : null}
                     </div>
                   </li>
                 ))}

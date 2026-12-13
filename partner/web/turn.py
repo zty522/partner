@@ -270,6 +270,9 @@ def _public_artifact(row: dict) -> dict:
         "kind": str(row.get("kind") or ""),
         "path": path,
         "size_bytes": int(row.get("byte_size") or 0),
+        "sha256": str(row.get("sha256") or ""),
+        "media_type": str(row.get("media_type") or ""),
+        "created_at": row.get("created_at"),
         "download_url": f"/api/artifacts/{artifact_id}/download" if artifact_id else "",
     }
 
@@ -436,6 +439,40 @@ def _event_rows(workspace: Path, job_id: str) -> list[dict]:
     return rows
 
 
+_HUMAN_PHASES = (
+    ("source_retrieve", "收集资料"),
+    ("retrieve", "收集资料"),
+    ("fetch", "收集资料"),
+    ("read", "阅读资料"),
+    ("execute", "执行分析"),
+    ("action", "执行分析"),
+    ("verify", "核验结论"),
+    ("checked", "核验结论"),
+    ("compose", "整理回复"),
+    ("message_critic", "审查回复"),
+    ("send", "发送结果"),
+    ("delivery", "发送结果"),
+    ("settl", "结算"),
+    ("reflect", "反思"),
+    ("remember", "整理经验"),
+    ("promote", "整理经验"),
+    ("plan", "规划"),
+    ("route", "路由"),
+    ("understand", "理解请求"),
+    ("background", "等待后台回执"),
+)
+
+
+def human_phase(event_id: str) -> str:
+    """Human-readable current phase for the running work header."""
+
+    lowered = str(event_id or "").lower()
+    for needle, label in _HUMAN_PHASES:
+        if needle in lowered:
+            return label
+    return "执行"
+
+
 def _event_label(event_type: str) -> str:
     lowered = str(event_type or "").lower()
     for needle, label in _EVENT_LABEL_RULES:
@@ -446,14 +483,15 @@ def _event_label(event_type: str) -> str:
 
 def _append_work_step(workspace: Path, conversation_id: str, message_id: str,
                       label: str, detail: str, status: str = "ok",
-                      event_id: str = "") -> dict | None:
+                      event_id: str = "", raw_detail: str = "") -> dict | None:
     """Append one step to a work bubble (never touched text; idempotent)."""
     from partner.web import chat as chat_store
     return chat_store.append_step(
         workspace=workspace, conversation_id=conversation_id,
         message_id=message_id, label=label,
         detail=str(detail or "")[:WORK_STEP_DETAIL_LIMIT],
-        status=status, event_id=event_id, limit=WORK_STEP_LIMIT,
+        status=status, event_id=event_id, raw_detail=raw_detail,
+        limit=WORK_STEP_LIMIT,
     )
 
 
@@ -466,9 +504,11 @@ def append_step(workspace: Path, conversation_id: str, message_id: str,
 
 def _job_progress(workspace: Path, job_id: str, record: dict) -> dict:
     rows = _event_rows(workspace, job_id)
+    current = str(record.get("current_event_id") or "")
     return {
         "status": str(record.get("status") or ""),
-        "current_event_id": str(record.get("current_event_id") or ""),
+        "current_event_id": current,
+        "phase_label": human_phase(current),
         "completed_events": len(rows),
     }
 
@@ -535,18 +575,23 @@ def _split_reply_sections(text: str) -> dict:
             "source_text": sections.get("## 来源", "")}
 
 
-def _flow_sources(workspace: Path, record: dict) -> list[dict]:
+def _load_flow(workspace: Path, record: dict):
     flow_id = str(record.get("flow_id") or "")
     if not flow_id:
-        return []
+        return None
     try:
         from partner.event_fabric import EventFlowStore
 
-        flow = EventFlowStore(workspace).load(flow_id)
-        rows = (((flow.node_outputs or {}).get("source_retrieve") or {})
-                .get("semantic_output") or {}).get("sources") or []
-    except Exception:  # noqa: BLE001 - sources are additive presentation data
+        return EventFlowStore(workspace).load(flow_id)
+    except Exception:  # noqa: BLE001 - presentation is best-effort
+        return None
+
+
+def _flow_sources_from_flow(flow) -> list[dict]:
+    if flow is None:
         return []
+    rows = (((flow.node_outputs or {}).get("source_retrieve") or {})
+            .get("semantic_output") or {}).get("sources") or []
     out = []
     for row in rows:
         if not isinstance(row, dict) or not row.get("url"):
@@ -570,15 +615,63 @@ def _flow_sources(workspace: Path, record: dict) -> list[dict]:
 def _work_presentation(workspace: Path, record: dict, summary: str,
                        artifacts: list[dict]) -> dict:
     sections = _split_reply_sections(summary)
-    sources = _flow_sources(workspace, record)
+    flow = _load_flow(workspace, record)
+    sources = _flow_sources_from_flow(flow)
     if not sources and sections.get("source_text"):
         for match in re.finditer(r"\[([^\]]+)\]\((https?://[^)]+)\)", sections["source_text"]):
             sources.append({"url": match.group(2), "title": match.group(1),
                             "snippet": "", "published": ""})
+    verify_sem = {}
+    reflect_sem = {}
+    round_plan_sem = {}
+    try:
+        outputs = (flow.node_outputs or {}) if flow is not None else {}
+        verify_sem = dict((outputs.get("verify") or {}).get("semantic_output") or {})
+        reflect_sem = dict((outputs.get("reflect") or {}).get("semantic_output") or {})
+        round_plan_sem = dict((outputs.get("round_plan") or {}).get("semantic_output") or {})
+    except Exception:  # noqa: BLE001
+        pass
+    events = _event_rows(workspace, str(record.get("job_id") or ""))
+    failed_steps = sum(1 for row in events
+                       if str(row.get("status") or "").lower() in {"failed", "error"})
+    verified = bool(verify_sem.get("verified")
+                    or verify_sem.get("scientific_claim_supported")
+                    or verify_sem.get("business_delta"))
+    next_question = str(reflect_sem.get("next_question") or "").strip()
+    original = str(record.get("request") or "")
+    context_blocks = []
+    if original:
+        context_blocks.append({"type": "intent", "title": "用户目标",
+                               "text": original[:1600]})
+    scope_goal = str(round_plan_sem.get("goal") or "").strip()
+    if scope_goal:
+        context_blocks.append({"type": "scope", "title": "本轮范围",
+                               "text": scope_goal[:1200]})
+    if sources:
+        context_blocks.append({"type": "evidence", "title": "证据来源",
+                               "text": "\n".join(
+                                   f"- {row.get('title') or row.get('url')}"
+                                   for row in sources[:12])})
+    if verify_sem:
+        context_blocks.append({"type": "decision", "title": "核验结论",
+                               "text": "已验证" if verified else "未通过可核验验收"})
+    if next_question:
+        context_blocks.append({"type": "next", "title": "下一步",
+                               "text": next_question[:1200]})
+    verify_evidence = verify_sem.get("evidence") if isinstance(verify_sem.get("evidence"), list) else []
+    verified_paths = {str(row.get("path") or "") for row in verify_evidence if isinstance(row, dict)}
+    for artifact in artifacts:
+        path = str(artifact.get("path") or "")
+        artifact["verified"] = bool(path and (path in verified_paths or verified))
+        artifact["source_stage"] = "执行与核验"
     return {"answer": sections.get("answer") or str(summary or ""),
             "findings": sections.get("findings") or "",
             "sources": sources,
-            "artifacts": artifacts}
+            "artifacts": artifacts,
+            "execution": {"sources": len(sources), "artifacts": len(artifacts),
+                          "events": len(events), "failed_steps": failed_steps,
+                          "verified": verified},
+            "context_blocks": context_blocks}
 
 
 def work_result(workspace: Path, job_id: str) -> dict:
@@ -706,6 +799,7 @@ def _monitor_job(workspace_str: str, conversation_id: str, message_id: str,
                     _event_label(str(row.get("event_type") or "")),
                     "该阶段执行失败，详情保留在运行记录" if _step_status == "failed" else "",
                     status=_step_status, event_id=event_id,
+                    raw_detail=str(row.get("event_type") or ""),
                 )
             elapsed = _elapsed_seconds(record) if record else 0.0
             signature = (status, str(record.get("current_event_id") or ""),

@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.3.59] - 2026-12-13 (Layered work bubbles, sidebar status, provider seam)
+
+- work bubble layers: status header, answer/findings, execution summary
+  (sources/artifacts/events/failures/verified), typed context blocks, source and
+  artifact cards (created time + verified), folded process trace with an optional
+  developer diagnostic mode exposing raw event types.
+- running phase is humanized (collect/analyze/verify/compose/...); sidebar
+  conversations show running/done/error, artifact count and elapsed time.
+- execution projection carries answer/findings/sources/artifacts/execution/context.
+- retrieval provider seam (`adapters/search_providers.py`) with readiness,
+  provider selection and uniform receipts; arXiv/OpenAlex/Crossref stats are
+  exposed as provider_receipts.
+- docs/changelog; frontend rebuilt.
+
 ## [1.3.58] - 2026-12-13 (Copyable bubbles, result-first bubble order, human trace)
 
 - every chat bubble has a copy action outside the bubble; it copies answer,
