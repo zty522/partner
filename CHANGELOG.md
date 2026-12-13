@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.3.57] - 2026-12-13 (Continuation queries: no job ids/hashes; CJK request scope)
+
+- continuation retrieval was extracting a job-id fragment (`f7eaacc0b28441d`) as the
+  arXiv query because the request contains previous evidence paths.  Query
+  extraction now rejects file names, URLs, job/event/artifact ids and hex/hash
+  tokens, and can use the CJK request itself as project scope when no attachment
+  excerpt exists, producing real English domain queries.
+- docs/changelog 1.3.57; tests for noise tokens and CJK-request scope.
+
 ## [1.3.56] - 2026-12-13 (Metadata abstracts when full-text fetch fails)
 
 - when a real provider (OpenAlex/Crossref) returns a paper but its landing page

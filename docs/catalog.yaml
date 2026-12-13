@@ -415,7 +415,7 @@ documents:
   owner: partner
   schema_ref: ''
   max_chars: 9000
-  chars: 1524
+  chars: 1580
 - id: rsi_evolution_user_driven_report
   path: docs/rsi/evolution/user-driven-evolution-report.md
   title: 用户需求驱动的 docs/能力进化：验收报告
