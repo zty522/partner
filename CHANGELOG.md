@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.3.81] - 2026-12-13 (Frontend replay test resolves production repo)
+
+- runtime replay copies the frozen test outside the repo; its ROOT used
+  `__file__` and looked for a nonexistent frontend dir. It now resolves
+  PARTNER_REPO/cwd first, so post-apply build verification can pass and the
+  candidate is not rolled back incorrectly.
+
 ## [1.3.80] - 2026-12-13 (Frontend test plan declares subprocess isolation)
 
 - deterministic frontend plan omitted `subprocess_isolation`, so freeze marked
