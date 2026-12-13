@@ -1930,6 +1930,41 @@ def source_retrieve(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
             receipt['source_kind'] = kind
             downloaded.append(receipt)
         else:
+            # Keep real provider metadata/abstracts usable when the landing page
+            # is unreachable.  This is explicitly marked metadata_only so execute
+            # cannot present it as full-text evidence, but it is still far more
+            # useful than letting the turn synthesize simulated candidates.
+            snippet = str(row.get('snippet') or '').strip()
+            if len(snippet) >= 80:
+                try:
+                    import hashlib as _hl
+                    folder = directory / _hl.sha256(url.encode()).hexdigest()[:20]
+                    folder.mkdir(parents=True, exist_ok=True)
+                    text = (f"# {row.get('title') or url}\nURL: {url}\n"
+                            f"Provider: {row.get('provider') or 'metadata'}\n\n{snippet}")
+                    body = text.encode('utf-8')
+                    raw_path, txt_path = folder / 'source.bin', folder / 'source.txt'
+                    raw_path.write_bytes(body)
+                    txt_path.write_text(text, encoding='utf-8')
+                    from partner.runtime.action_execution import write_json
+                    receipt = {'url': url, 'final_url': url,
+                               'content_type': 'application/x-research-metadata',
+                               'bytes': len(body), 'raw_path': str(raw_path),
+                               'text_path': str(txt_path),
+                               'sha256': _hl.sha256(body).hexdigest(),
+                               'text_sha256': _hl.sha256(body).hexdigest(),
+                               'text_chars': len(text), 'source_kind': kind,
+                               'metadata_only': True,
+                               'title': str(row.get('title') or '')}
+                    write_json(folder / 'receipt.json', receipt)
+                    downloaded.append(receipt)
+                    failures.append({'url': url, 'error': last_err,
+                                     'fallback': 'metadata_abstract', 'source_kind': kind})
+                    continue
+                except Exception as exc:  # noqa: BLE001
+                    failures.append({'url': url, 'error': f'{last_err}; metadata fallback failed: {str(exc)[:120]}',
+                                     'source_kind': kind})
+                    continue
             failures.append({'url': row['url'], 'error': last_err, 'source_kind': kind})
     # v2 rule: if external URLs were planned but all failed, do NOT succeed with local-only.
     # (2026-10-26 问题84c) 检索是增强性节点：外部全部失败时降级为 completed +

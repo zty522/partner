@@ -1,5 +1,15 @@
 # Changelog
 
+## [1.3.56] - 2026-12-13 (Metadata abstracts when full-text fetch fails)
+
+- when a real provider (OpenAlex/Crossref) returns a paper but its landing page
+  cannot be fetched, source_retrieve now saves the provider abstract as a
+  `metadata_only` source with an explicit marker instead of dropping it and
+  letting execute synthesize simulated candidates.
+- real latest run had OpenAlex 5 kept but only 2 downloaded; this keeps the
+  abstract evidence usable while remaining honest about not being full text.
+- docs/changelog 1.3.56.
+
 ## [1.3.55] - 2026-12-13 (Human-readable evolution overview)
 
 - Evolution console gains a natural-language overview before the technical
