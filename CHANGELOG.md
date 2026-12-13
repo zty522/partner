@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.3.72] - 2026-12-13 (Frontend deterministic test plan satisfies freeze)
+
+- freeze required the design's speculative expectation names to appear in the
+  deterministic frontend plan, rejecting before candidate generation.  The
+  deterministic build/test contract now supplies its own bound expectations.
+
 ## [1.3.71] - 2026-12-13 (Freeze keeps the partner.workspace package)
 
 - freeze's ignore pattern `workspace` also excluded the real Python package

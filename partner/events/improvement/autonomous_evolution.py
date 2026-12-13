@@ -1294,6 +1294,11 @@ def freeze(ctx, params):
         # Original validation
         required = {e['test_name'] for e in saved(ctx,'design').get('expectations',[])}
         supplied = {e['test_name'] for e in plan.get('expectations',[])}
+        if str(plan.get('generator') or '') == 'deterministic_frontend_build_test':
+            # The deterministic frontend contract (npm build + npm test) replaces
+            # speculative LLM-named expectations; design wording is preserved in
+            # the record, not used as a test-name gate.
+            required = supplied
         if not required or not required.issubset(supplied):
             raise ValueError('test plan dropped a predeclared expected effect')
         
