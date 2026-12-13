@@ -51,13 +51,13 @@ describe("WorkBubble", () => {
     expect(screen.getByText("过程轨迹")).toBeInTheDocument();
     expect(screen.getByText("检索")).toBeInTheDocument();
     expect(screen.getByText("核验")).toBeInTheDocument();
-    // Order: reply -> artifacts -> folded process trace (process is diagnostic,
-    // not the first thing a reader should see).
+    // Order: status header -> folded trace -> answer -> artifacts.  The trace
+    // is collapsed by default but its slot is before the main content.
     const trace = document.querySelector(".work-trace");
     const result = document.querySelector(".work-result-block");
     const artifacts = document.querySelector(".work-artifacts");
     expect(trace && result && artifacts).toBeTruthy();
+    expect(trace!.compareDocumentPosition(result!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(result!.compareDocumentPosition(artifacts!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(artifacts!.compareDocumentPosition(trace!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 });
