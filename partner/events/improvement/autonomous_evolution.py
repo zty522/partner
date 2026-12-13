@@ -1644,6 +1644,10 @@ def _candidate_static_check(repo: str, edits: list[dict]) -> list[str]:
             continue
         old = str(e.get('old') or '')
         new = str(e.get('new') or '')
+        if not path.endswith('.py'):
+            if old and old not in file_src:
+                problems.append(f'edit[{i}] old 片段在 {path} 中不存在（必须逐字复制当前源码）')
+            continue
         try:
             compile(new, path, 'exec')
         except SyntaxError as ex:
@@ -1688,7 +1692,15 @@ def _ask_candidate_checked(ctx, params, instructions, payload, required, frozen)
         (directory(ctx) / (params['node_id'] + f'.{tag}.prompt.txt')).write_text(prompt)
         raw, usage = call_model(ctx, purpose='autoevolution_' + params['node_id'], prompt=prompt)
         (directory(ctx) / (params['node_id'] + f'.{tag}.response.raw')).write_text(raw)
-        value = json_object(raw)
+        try:
+            value = json_object(raw)
+        except ValueError:
+            # Some providers return a valid object followed by another JSON
+            # object; the first complete object is still the candidate.
+            start = raw.find('{')
+            value, _ = json.JSONDecoder().raw_decode(raw[start:]) if start >= 0 else ({}, 0)
+            if not isinstance(value, dict):
+                raise ValueError('expected a JSON object')
         if any(k not in value for k in required):
             raise ValueError('required autonomous output missing: ' + str(required))
         return value, usage

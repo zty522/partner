@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.3.74] - 2026-12-13 (Candidate JSON/frontend static gate)
+
+- candidate model can return a valid JSON object followed by trailing JSON;
+  accept the first complete object instead of failing `expected a JSON object`.
+- frontend edits skip Python compile/undefined-name checks; old-snippet and real
+  npm build/test are the gates.
+
 ## [1.3.73] - 2026-12-13 (Candidate target_files + subset acceptance)
 
 - candidate output now deterministically records target_files from its edits;
