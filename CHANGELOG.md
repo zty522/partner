@@ -1,5 +1,16 @@
 # Changelog
 
+## [1.3.66] - 2026-12-13 (Frontend candidates enter self-evolution isolation)
+
+- self-evolution patch boundary now allows controlled frontend sources
+  (`partner/web/frontend_src/src/**/*.{tsx,ts,css}`), not only `partner/**/*.py`.
+- freeze keeps frontend sources and links the controlled node_modules; test
+  generation is instructed to run real `npm run build`/`npm test` via Python
+  pytest for frontend targets; production runtime verify rebuilds frontend.
+- design gets a bounded source inventory + frontend inventory for explicit user
+  requests with no preselected target; target consistency accepts frontend files.
+- tests for frontend safe_source boundary; docs/changelog.
+
 ## [1.3.65] - 2026-12-13 (Explicit user change request is a self-evolution target)
 
 - improvement opportunity assessment now detects an explicit user request to

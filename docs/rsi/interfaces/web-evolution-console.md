@@ -35,6 +35,13 @@ Job 与 Flow 投影：
   completed 当成成功；
 - 总结优先取 flow 的 narrative/send_message 文本，清理内部编号/路径/英文术语。
 
+## 前端候选边界
+
+自进化的自动补丁不再只允许 `partner/**/*.py`：受控允许
+`partner/web/frontend_src/src/**/*.{tsx,ts,css}`。隔离 freeze 保留前端源码并链接
+受控 node_modules；tests 阶段对前端目标生成 Python pytest，通过 subprocess 运行
+`npm run build` / `npm test`，失败不晋升。后端发布后执行相同前端构建验证。
+
 ## 指令触发
 
 “提交要求”不再只写 instructions.jsonl：它会提交真实的

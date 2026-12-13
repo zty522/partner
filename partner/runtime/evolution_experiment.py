@@ -44,16 +44,23 @@ def sha(path):
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
 
+_FRONTEND_SOURCE_PREFIX = 'partner/web/frontend_src/src/'
+_FRONTEND_SUFFIXES = {'.tsx', '.ts', '.css'}
+
+
 def safe_source(relative):
     path = (REPO / relative).resolve()
     import fnmatch
     frozen = _frozen_patterns()
     if (not relative.startswith('partner/')
             or any(fnmatch.fnmatch(relative, p) for p in frozen)
-            or not relative.endswith('.py')
             or REPO not in path.parents or not path.is_file()):
         raise ValueError('source outside automatic patch boundary: ' + relative)
-    return path
+    if relative.endswith('.py'):
+        return path
+    if relative.startswith(_FRONTEND_SOURCE_PREFIX) and path.suffix.lower() in _FRONTEND_SUFFIXES:
+        return path
+    raise ValueError('source outside automatic patch boundary: ' + relative)
 
 
 def freeze(directory, tests, expectations):
@@ -91,11 +98,26 @@ def freeze(directory, tests, expectations):
         path = (REPO / relative).resolve()
         if not relative.startswith('benchmark/') or REPO not in path.parents or not path.is_file():
             raise ValueError('nonexistent regression test')
+    frontend = target / 'partner/web/frontend_src'
+    production_frontend = REPO / 'partner/web/frontend_src'
+    if frontend.is_dir() and (production_frontend / 'node_modules').is_dir():
+        link = frontend / 'node_modules'
+        if not link.exists():
+            try:
+                link.symlink_to(production_frontend / 'node_modules', target_is_directory=True)
+            except OSError:
+                pass
     (target / overlay).write_text(code)
     value = {'repo':str(target), 'test_file':overlay, 'test_sha256':sha(target/overlay),
         'reproducer_tests':[overlay+'::'+n for n in selected],
         'regression_tests':regressions, 'expectations':expectations,
-        'source_hashes':{str(p.relative_to(target)):sha(p) for p in (target/'partner').rglob('*.py')},
+        'source_hashes':{
+            **{str(p.relative_to(target)): sha(p)
+               for p in (target/'partner').rglob('*.py')},
+            **{str(p.relative_to(target)): sha(p)
+               for suffix in _FRONTEND_SUFFIXES
+               for p in (target/'partner/web/frontend_src/src').rglob('*'+suffix)},
+        },
         'created_at':time.time(), 'production_effective':False}
     write_json(directory/'freeze.json',value)
     return value
@@ -143,7 +165,8 @@ def patch_from_edits(frozen, edits):
         raise ValueError('one to three source files per candidate')
     patch = ''
     for relative, content in targets.items():
-        compile(content,relative,'exec')
+        if relative.endswith('.py'):
+            compile(content, relative, 'exec')
         patch += ''.join(difflib.unified_diff((repo/relative).read_text().splitlines(True),
             content.splitlines(True), fromfile='a/'+relative,tofile='b/'+relative))
     return patch, list(targets), corrections
@@ -177,6 +200,7 @@ def test_preflight(directory, plan, frozen=None):
         frozen=frozen or freeze(location,plan,plan.get('expectations',[]))
         log=location/'baseline.log'
         env={k:v for k,v in os.environ.items() if k in ('PATH','LANG','LC_ALL','SYSTEMROOT')}
+        env['PATH'] = str(Path.home() / '.local/node/bin') + os.pathsep + env.get('PATH', '')
         env.update(HOME=str(location/'home'),PYTHONPATH=frozen['repo'],OPENBLAS_NUM_THREADS='1',OMP_NUM_THREADS='1')
         command=[sys.executable,'-m','pytest','-q',frozen['test_file'],
                  *(frozen['regression_tests'] if frozen_verification else []),'--tb=short', '--junitxml='+str(location/'junit.xml')]
@@ -497,6 +521,10 @@ def perform_runtime_verify(workspace, applied_receipt, *, frozen=None,
     targets = sorted((applied_receipt or {}).get('files') or [])
     results = []
     for relative in targets:
+        if not relative.endswith('.py'):
+            results.append({'module': relative, 'ok': True,
+                            'note': 'frontend source; verified by frontend build below'})
+            continue
         module = _module_name(relative)
         try:
             env = os.environ.copy()
@@ -509,6 +537,19 @@ def perform_runtime_verify(workspace, applied_receipt, *, frozen=None,
                             'stdout':run.stdout[-500:],'stderr':run.stderr[-500:]})
         except Exception as exc:
             results.append({'module':module,'ok':False,'error':str(exc)})
+    frontend_targets = [r for r in targets if not r.endswith('.py')]
+    if frontend_targets:
+        frontend_dir = REPO / 'partner/web/frontend_src'
+        build_env = os.environ.copy()
+        node_bin = str(Path.home() / '.local/node/bin')
+        build_env['PATH'] = node_bin + os.pathsep + build_env.get('PATH', '')
+        try:
+            proc = _sp.run(['npm', 'run', 'build'], cwd=frontend_dir, env=build_env,
+                           capture_output=True, text=True, timeout=600)
+            results.append({'module': 'frontend_build', 'ok': proc.returncode == 0,
+                            'stdout': proc.stdout[-1000:], 'stderr': proc.stderr[-1000:]})
+        except Exception as exc:  # noqa: BLE001
+            results.append({'module': 'frontend_build', 'ok': False, 'error': str(exc)})
     replays = []
     env = os.environ.copy()
     existing_path = env.get('PYTHONPATH', '')

@@ -70,3 +70,14 @@ def test_experiment_request_uses_user_issue(monkeypatch):
     assert issue["origin"] == "user_instruction"
     assert issue["user_request"].startswith("把气泡轨迹")
     assert "timestamp" not in issue["symptom"].lower()
+
+
+def test_evolution_patch_boundary_includes_frontend_sources():
+    import pytest
+    from partner.runtime import evolution_experiment as experiment
+
+    assert experiment.safe_source("partner/web/frontend_src/src/styles.css").is_file()
+    assert experiment.safe_source(
+        "partner/web/frontend_src/src/components/WorkBubble.tsx").is_file()
+    with pytest.raises(ValueError):
+        experiment.safe_source("README.md")
