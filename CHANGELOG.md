@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.3.71] - 2026-12-13 (Freeze keeps the partner.workspace package)
+
+- freeze's ignore pattern `workspace` also excluded the real Python package
+  `partner/workspace`, so isolated preflight failed importing
+  `partner.projects.project_state`; the pattern is removed so frontend/Python
+  candidates can run tests in the frozen copy.
+
 ## [1.3.70] - 2026-12-13 (Deterministic frontend build/test contract)
 
 - frontend targets now use a deterministic frozen pytest overlay that runs
