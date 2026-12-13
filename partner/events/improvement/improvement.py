@@ -860,6 +860,10 @@ def improvement_outcome_settle(ctx, params):
     for key, row in (record.get('node_outputs') or {}).items():
         if key == 'compare' and isinstance(row, dict):
             comparisons.append(row.get('semantic_output') or {})
+    decision_value = final.get('decision') if isinstance(final.get('decision'), dict) else {}
+    for row in (decision_value.get('comparisons') or {}).values():
+        if isinstance(row, dict):
+            comparisons.append(row)
     accepted = any(bool(row.get('qualified')) and (row.get('feature_change') or row.get('improved'))
                    for row in comparisons)
     constraints = ((params.get('intent_contract') or {}).get('execution_constraints') or {})
@@ -868,12 +872,18 @@ def improvement_outcome_settle(ctx, params):
         try:
             from partner.runtime import evolution_experiment as experiment
 
-            record_path_obj = Path(record_path)
-            evolution_dir = record_path_obj.parent.parent
+            evolution_dir = Path(ctx.workspace) / 'state' / 'cycles' / str(ctx.job_id) / 'evolution'
             frozen = json.loads((evolution_dir / 'freeze.json').read_text())
-            isolate_rows = [row for key, row in (record.get('node_outputs') or {}).items()
-                            if key == 'isolate' and isinstance(row, dict)]
-            isolate = (isolate_rows[0].get('semantic_output') or {}) if isolate_rows else {}
+            isolate = {}
+            for attempt_path in sorted((evolution_dir / 'attempts').glob('attempt_*.json')):
+                attempt = json.loads(attempt_path.read_text())
+                isolate_row = (attempt.get('node_outputs') or {}).get('isolate') or {}
+                candidate_isolate = isolate_row.get('semantic_output') or {}
+                compare_row = (attempt.get('node_outputs') or {}).get('compare') or {}
+                compare_sem = compare_row.get('semantic_output') or {}
+                if compare_sem.get('qualified') or compare_sem.get('feature_verified'):
+                    isolate = candidate_isolate
+                    break
             if isolate.get('directory') and isolate.get('target_files'):
                 applied = experiment.apply_source(
                     evolution_dir, {'directory': isolate['directory']}, frozen,
