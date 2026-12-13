@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.3.80] - 2026-12-13 (Frontend test plan declares subprocess isolation)
+
+- deterministic frontend plan omitted `subprocess_isolation`, so freeze marked
+  the experiment diagnostic-degraded and production apply was refused.  The plan
+  now declares subprocess isolation explicitly.
+
 ## [1.3.79] - 2026-12-13 (Detect accepted child compare for production apply)
 
 - outcome settle checked only node-output compares; the child's accepted
