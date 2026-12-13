@@ -1116,6 +1116,7 @@ def test_terminal_upsert_repairs_legacy_fabricated_finish_time(tmp_path):
                 {'test_name': 'test_frontend_tests', 'expected_behavior': 'baseline passes', 'assertion': 'returncode == 0'},
             ],
             'generator': 'deterministic_frontend_build_test',
+            'subprocess_isolation': True,
         }
         return persist(ctx, params, value, '已冻结前端构建/测试验收（npm build + npm test）')
     produced = ask(ctx,params,
