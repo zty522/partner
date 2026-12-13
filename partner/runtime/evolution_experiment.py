@@ -72,7 +72,7 @@ def freeze(directory, tests, expectations):
     for name in ('partner','benchmark','scripts','shells'):
         if (REPO / name).exists():
             shutil.copytree(REPO/name, target/name, dirs_exist_ok=True,
-                ignore=shutil.ignore_patterns('__pycache__','*.pyc','.pytest_cache','node_modules','.git','workspace'))
+                ignore=shutil.ignore_patterns('__pycache__','*.pyc','.pytest_cache','node_modules','.git'))
     for name in ('pyproject.toml','pytest.ini','setup.cfg','conftest.py'):
         if (REPO/name).is_file(): shutil.copy2(REPO/name,target/name)
     overlay = 'benchmark/test_autonomous_cycle_reproducer.py'
