@@ -1881,8 +1881,8 @@ def critic(ctx, params):
     return ask(ctx,params,
         '你是 self-evolution 的 candidate critic。判断 candidate patch 是否可以进入隔离实验（isolate）。'
         '接受标准 (accepted=true)：(1) candidate.target_files 与 design.target_files 一致；'
-        '若 design.issue.origin=user_instruction 或用户在改自身产品，则允许 candidate.target_files 是 design.target_files 的子集，'
-        '但必须非空、每个路径都在 design.target_files 中，且 reason 说明未改文件已经满足或无需改动；'
+        '若 design.issue.origin=user_instruction 或用户在改自身产品，则允许 candidate.target_files 是 design.target_files 的非空子集，'
+        '每个路径都在 design.target_files 中即可；未改文件可作为 suggested_polish，不阻断 isolate。'
         '(2) candidate.edits 的 old 片段在当前冻结源码中唯一出现（patch 可应用）；'
         '(3) candidate 已在 reason 中逐条回应上一轮 critic_$attempt-1 的 required_changes（attempt=1 时跳过此条）。'
         '进入 isolate 后 baseline/candidate/compare 会真实跑，量化表达质量。不要在批评阶段要求 root cause 完整证据或要求所有分支回归覆盖。'
