@@ -7,6 +7,7 @@ audited and bounded; no UI-only state exists.
 from __future__ import annotations
 
 import json
+import re
 import threading
 from datetime import datetime, timezone
 from pathlib import Path
@@ -45,6 +46,181 @@ def _read_json(path: Path, default: Any) -> Any:
         return json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return default
+
+
+_SELF_EVOLUTION_FLOWS = {
+    "self_improvement_cycle", "self_evolution", "autonomous_evolution",
+}
+_PHASE_LABELS = (
+    ("regression_trigger", "正在运行回归检查"),
+    ("regression_track", "正在跟踪回归结果"),
+    ("collect", "正在收集问题证据"),
+    ("read_plan", "正在阅读问题与计划"),
+    ("audit", "正在审查现有实现"),
+    ("supervise_synthesize", "正在归纳可改进点"),
+    ("route_plan", "正在规划下一步"),
+    ("route_dispatch", "正在分派下一步"),
+    ("issue_select", "正在选择要修的问题"),
+    ("design", "正在设计候选改动"),
+    ("reconsider", "正在复核候选"),
+    ("tests", "正在生成验证测试"),
+    ("attempt_loop", "正在隔离尝试修改"),
+    ("decision", "正在判断结果"),
+    ("release", "正在比较发布结果"),
+    ("observe_plan", "正在观察运行情况"),
+    ("opportunity_assess", "正在整理改进建议"),
+    ("opportunity_select", "正在选择改进建议"),
+    ("experiment_request", "正在发起隔离实验"),
+    ("outcome_settle", "正在核验实验结果"),
+    ("narrative", "正在整理记录"),
+    ("send_message", "正在写自进化记录"),
+    ("promote", "正在记录结果"),
+    ("candidate", "正在生成候选改动"),
+    ("critic", "正在审查候选改动"),
+    ("isolate", "正在隔离验证"),
+    ("baseline", "正在记录基线"),
+    ("candidate_run", "正在运行候选"),
+    ("compare", "正在比较结果"),
+)
+
+
+def _human_phase(job: dict, flow: dict | None = None) -> str:
+    current = str(job.get("current_event_id") or "")
+    if not current and flow:
+        ready = list(flow.get("ready_node_ids") or [])
+        current = str(ready[0]) if ready else ""
+    lowered = current.lower()
+    for needle, label in _PHASE_LABELS:
+        if needle in lowered:
+            return label
+    completed = list((flow or {}).get("completed_node_ids") or [])
+    if completed:
+        for needle, label in _PHASE_LABELS:
+            if needle in str(completed[-1]).lower():
+                return label
+    return "正在处理"
+
+
+def _read_job(path: Path) -> dict:
+    try:
+        value = json.loads(path.read_text(encoding="utf-8"))
+        return value if isinstance(value, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _read_flow(workspace: Path, job: dict) -> dict:
+    flow_id = str(job.get("flow_id") or "")
+    if not flow_id:
+        return {}
+    return _read_job(workspace / "state" / "event_flows" / f"{flow_id}.json")
+
+
+def _self_evolution_jobs(workspace: Path, limit: int = 8) -> List[dict]:
+    rows = []
+    directory = workspace / "state" / "application" / "jobs"
+    for path in directory.glob("job_*.json"):
+        row = _read_job(path)
+        if str(row.get("flow_type") or "") not in _SELF_EVOLUTION_FLOWS:
+            continue
+        rows.append(row)
+    rows.sort(key=lambda row: str(row.get("created_at") or ""), reverse=True)
+    return rows[:limit]
+
+
+def _flow_summary(flow: dict) -> str:
+    outputs = flow.get("node_outputs") if isinstance(flow.get("node_outputs"), dict) else {}
+    for node in ("narrative", "send_message", "send", "final_summary",
+                 "final_state", "outcome_settle", "decision"):
+        row = outputs.get(node) if isinstance(outputs.get(node), dict) else {}
+        sem = row.get("semantic_output") if isinstance(row.get("semantic_output"), dict) else {}
+        text = str(row.get("message") or sem.get("message") or "").strip()
+        if text:
+            return text
+    return ""
+
+
+def _clean_evolution_text(text: str, limit: int = 700) -> str:
+    value = str(text or "")
+    value = re.sub(r"`?job_[0-9a-fA-F]+`?", "", value)
+    value = re.sub(r"`?cand_[0-9A-Za-z_-]+`?", "", value)
+    value = re.sub(r"/[A-Za-z0-9_./-]{12,}", "", value)
+    value = re.sub(r"\b(?:cycle|candidate_id|flow_id|job_id|benchmark|pytest)\b", "", value, flags=re.I)
+    value = re.sub(r"\n{3,}", "\n\n", value).strip()
+    return value[:limit]
+
+
+def _flow_outcome(flow: dict, job_status: str) -> str:
+    """Outcome for a user record: job completion alone is not success."""
+
+    outputs = flow.get("node_outputs") if isinstance(flow.get("node_outputs"), dict) else {}
+    settle = outputs.get("outcome_settle") if isinstance(outputs.get("outcome_settle"), dict) else {}
+    settle_sem = settle.get("semantic_output") if isinstance(settle.get("semantic_output"), dict) else {}
+    if settle_sem.get("child_status") in {"failed", "cancelled"}:
+        return "未完成"
+    if settle_sem.get("production_effective") is False and settle_sem:
+        return "未完成"
+    decision = outputs.get("decision") if isinstance(outputs.get("decision"), dict) else {}
+    decision_sem = decision.get("semantic_output") if isinstance(decision.get("semantic_output"), dict) else {}
+    if str(decision_sem.get("decision") or "") in {"reject", "rejected", "inconclusive", "revise"}:
+        return "未完成"
+    if job_status == "completed":
+        return "已完成"
+    if job_status == "cancelled":
+        return "已取消"
+    return "未完成"
+
+
+def _self_evolution_view(workspace: Path) -> Dict[str, Any]:
+    jobs = _self_evolution_jobs(workspace, limit=8)
+    current = None
+    last = None
+    records: List[Dict[str, Any]] = []
+    for job in jobs:
+        flow = _read_flow(workspace, job)
+        status = str(job.get("status") or "")
+        active = status in {"queued", "dispatched", "running", "checkpointed"}
+        if active and current is None:
+            current = {"when": str(job.get("created_at") or ""),
+                       "phase": _human_phase(job, flow),
+                       "summary": _flow_summary(flow) or _human_phase(job, flow)}
+        outcome = "正在自进化" if active else _flow_outcome(flow, status)
+        summary = ""
+        if active:
+            summary = _human_phase(job, flow)
+        else:
+            summary = _flow_summary(flow) or (
+                "这次自进化完成了流程，但没有留下可读总结。"
+                if outcome == "已完成" else
+                "这次自进化没有形成可落地的改进，系统保留了记录。")
+        record = {"when": str(job.get("finished_at") or job.get("updated_at") or job.get("created_at") or ""),
+                  "outcome": outcome,
+                  "summary": _clean_evolution_text(summary)}
+        records.append(record)
+        if not active and last is None:
+            last = record
+    instructions = _read_jsonl(workspace / "state" / "evolution" / "instructions.jsonl", limit=8)
+    feed: List[Dict[str, Any]] = []
+    for row in instructions[-5:][::-1]:
+        text = str(row.get("instruction") or "").strip()
+        at = str(row.get("at") or "")
+        status = "尚未开始"
+        for job in jobs:
+            created = str(job.get("created_at") or "")
+            if not created or not at or created < at:
+                continue
+            job_status = str(job.get("status") or "")
+            if job_status in {"queued", "dispatched", "running", "checkpointed"}:
+                status = "正在自进化"
+            elif job_status == "completed":
+                status = _flow_outcome(_read_flow(workspace, job), "completed")
+            else:
+                status = "未完成"
+            break
+        feed.append({"when": at, "text": text, "status": status})
+    return {"status": "running" if current else "idle",
+            "current": current, "last": last, "records": records,
+            "instructions": feed}
 
 
 def evolution_snapshot(workspace: str | Path, *, repo_root: str | Path | None = None,
@@ -103,10 +279,12 @@ def evolution_snapshot(workspace: str | Path, *, repo_root: str | Path | None = 
                                     "kind": str(row.get("kind") or "knowledge"),
                                     "title": str((row.get("knowledge") or {}).get("title") or "")})
     instructions = _read_jsonl(evo / "instructions.jsonl", limit=20)
+    self_evolution = _self_evolution_view(ws)
     return {
         "schema_version": 1,
         "generated_at": _now(),
         "workspace": str(ws),
+        "self_evolution": self_evolution,
         "daemon": daemon,
         "timeline": events,
         "cycles": cycles,

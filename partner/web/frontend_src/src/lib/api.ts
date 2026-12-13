@@ -200,6 +200,26 @@ export interface EvolutionInstruction {
   instruction?: string;
 }
 
+export interface EvolutionRecord {
+  when: string;
+  outcome: string;
+  summary: string;
+}
+
+export interface EvolutionInstructionRow {
+  when: string;
+  text: string;
+  status: string;
+}
+
+export interface EvolutionSelfView {
+  status: string;
+  current: EvolutionRecord | null;
+  last: EvolutionRecord | null;
+  records: EvolutionRecord[];
+  instructions: EvolutionInstructionRow[];
+}
+
 export interface EvolutionSnapshot {
   schema_version?: number;
   generated_at?: string;
@@ -214,6 +234,7 @@ export interface EvolutionSnapshot {
   active_learning: EvolutionActiveLearningRow[];
   instructions: EvolutionInstruction[];
   actions?: Record<string, { enabled?: boolean }>;
+  self_evolution?: EvolutionSelfView;
 }
 
 // GET /api/arch — the architecture self-inspection snapshot.  Layers hold the

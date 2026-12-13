@@ -1,5 +1,20 @@
 # Changelog
 
+## [1.3.64] - 2026-12-13 (Readable self-evolution records)
+
+- evolution console redesigned around what users need: current status, records,
+  and the user's own instructions.  Removed cycle counts/daily budget,
+  daemon owner/lease, raw timeline, candidate backlog JSON, external knowledge
+  candidates, IDs and English internal terms.
+- records derive outcome from the actual Flow (child failed / production_effective
+  false => 未完成), not just Job completed; summaries are cleaned natural language.
+- evolution_snapshot exposes a `self_evolution` projection; instruction feed shows
+  submitted/running/completed/failed state.
+- latest user self-evolution instruction was triggered and monitored: it reached
+  the autonomous-evolution candidate/test path but did not produce a landed fix
+  (`未完成`); no production change was applied.
+- docs/web-evolution-console.md; frontend rebuilt/tests.
+
 ## [1.3.63] - 2026-12-13 (Duplicate backend chip removed; evolution delivery channel)
 
 - remove the top-right backend chip; the sidebar footer already shows the server.
