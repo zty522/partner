@@ -1695,12 +1695,16 @@ def _ask_candidate_checked(ctx, params, instructions, payload, required, frozen)
 
     repo = str(frozen.get('repo') or '')
     value, usage = _run(base, 'v1')
+    value['target_files'] = sorted({str(edit.get('path')) for edit in (value.get('edits') or [])
+                                    if isinstance(edit, dict) and edit.get('path')})
     problems = _candidate_static_check(repo, value.get('edits') or [])
     if problems:
         retry = base + '\n\n[deterministic_static_check] 上一版补丁未通过机器静态检查（不是模型偏好）：' + json.dumps(problems, ensure_ascii=False) + '\n必须逐条修复这些具体问题后重新输出完整 edits；old 必须仍从 source 逐字复制。'
         value2, usage2 = _run(retry, 'v2')
         for k in ('prompt_tokens', 'completion_tokens', 'total_tokens'):
             usage[k] = int(usage.get(k) or 0) + int(usage2.get(k) or 0)
+        value2['target_files'] = sorted({str(edit.get('path')) for edit in (value2.get('edits') or [])
+                                         if isinstance(edit, dict) and edit.get('path')})
         problems2 = _candidate_static_check(repo, value2.get('edits') or [])
         value = value2
         value['static_check'] = {'passed': not problems2, 'problems': problems2 or problems, 'retried': True}
@@ -1816,7 +1820,8 @@ def candidate(ctx, params):
                           list((saved(ctx, 'design') or {}).get('target_files') or []))
     return _ask_candidate_checked(ctx, params,
         '实现已设计的修复。输出 {"candidate_id":"...","causal_hypothesis":"...",'
-        '"edits":[{"path":"partner/...py","old":"当前源码中唯一存在的精确完整片段","new":"替换内容"}],'
+        '"target_files":["仅列实际编辑的文件路径"],'
+        '"edits":[{"path":"partner/...","old":"当前源码中唯一存在的精确完整片段","new":"替换内容"}],'
         '"expectation_mapping":[],"reason":"..."}。最多修改3个源码文件；不得修改测试、验收门或保护层。'
         'old必须从提供的 source 中逐字复制（保留全部注释与缩进，禁止改写、省略行、添加/删除注释、合并或拆分语句）；优先选择 issue 触发点所在完整函数或语句块。第二次候选始终相对同一frozen baseline编写，读取前次失败日志再修订。'
         + issue_hint
@@ -1852,6 +1857,8 @@ def critic(ctx, params):
     return ask(ctx,params,
         '你是 self-evolution 的 candidate critic。判断 candidate patch 是否可以进入隔离实验（isolate）。'
         '接受标准 (accepted=true)：(1) candidate.target_files 与 design.target_files 一致；'
+        '若 design.issue.origin=user_instruction 或用户在改自身产品，则允许 candidate.target_files 是 design.target_files 的子集，'
+        '但必须非空、每个路径都在 design.target_files 中，且 reason 说明未改文件已经满足或无需改动；'
         '(2) candidate.edits 的 old 片段在当前冻结源码中唯一出现（patch 可应用）；'
         '(3) candidate 已在 reason 中逐条回应上一轮 critic_$attempt-1 的 required_changes（attempt=1 时跳过此条）。'
         '进入 isolate 后 baseline/candidate/compare 会真实跑，量化表达质量。不要在批评阶段要求 root cause 完整证据或要求所有分支回归覆盖。'

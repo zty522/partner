@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.3.73] - 2026-12-13 (Candidate target_files + subset acceptance)
+
+- candidate output now deterministically records target_files from its edits;
+  frontend critic previously rejected every candidate because the field was
+  absent.
+- for explicit user change requests, a candidate may edit a subset of design
+  targets when reason explains the omitted file is already correct.
+
 ## [1.3.72] - 2026-12-13 (Frontend deterministic test plan satisfies freeze)
 
 - freeze required the design's speculative expectation names to appear in the
