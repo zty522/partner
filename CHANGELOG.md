@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.3.77] - 2026-12-13 (Frontend feature verification/promotion + apply authorization)
+
+- a user-requested frontend feature has no pre-existing failing behavior test;
+  when the isolated baseline and candidate both pass the frozen frontend
+  build/test suites and no regression, compare marks it `feature_validated`
+  (not a repaired defect) and release-qualified.
+- console self-evolution authorizes apply for this verified path, so a verified
+  frontend candidate can reach production.
+
 ## [1.3.76] - 2026-12-13 (User-request candidate may be a nonempty target subset)
 
 - for explicit user product-change requests, a candidate may target any nonempty
