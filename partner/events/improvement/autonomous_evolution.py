@@ -2479,12 +2479,21 @@ def rollback_handler(ctx, params):
         # benchmark_gate writes under ctx.working_dir; other evolution receipts
         # live under directory(ctx).  Read both locations so a passing gate is
         # not mistaken for a missing/failed gate and rolled back.
-        candidate_gate = Path(str(getattr(ctx, 'working_dir', '') or '')) / 'benchmark_gate.json'
-        if candidate_gate.is_file():
-            try:
-                bench_gate = json.loads(candidate_gate.read_text())
-            except (OSError, ValueError):
-                bench_gate = {}
+        gate_paths = [
+            Path(str(getattr(ctx, 'working_dir', '') or '')) / 'benchmark_gate.json',
+            Path(ctx.workspace) / 'state' / 'event_runtime' / 'work' / str(ctx.job_id) / 'benchmark_gate.json',
+        ]
+        gate_paths.extend(sorted(
+            (Path(ctx.workspace) / 'state' / 'event_runtime' / 'work').glob('*/benchmark_gate.json'),
+            key=lambda path: path.stat().st_mtime, reverse=True)[:4])
+        for candidate_gate in gate_paths:
+            if candidate_gate.is_file():
+                try:
+                    bench_gate = json.loads(candidate_gate.read_text())
+                except (OSError, ValueError):
+                    bench_gate = {}
+                if bench_gate:
+                    break
     gate_failed = bench_gate.get('gate_passed') is False
     if (runtime_verify.get('all_ok') and runtime_verify.get('production_effective')
             and not gate_failed):
