@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.3.88] - 2026-12-14 (Self-evolution applies Markdown table block)
+
+- focused self-evolution candidate applied a real rich.tsx change: Markdown
+  pipe tables render as a dedicated table block with a table-only copy payload,
+  instead of being swallowed by paragraph RichText.
+- isolated baseline/candidate build/tests and frozen replay passed; production
+  apply retained, production_effective=true.
+
 ## [1.3.87] - 2026-12-14 (Reject runtime DOM layout hacks in candidates)
 
 - a candidate moved the trace with document.querySelectorAll + style.order and
