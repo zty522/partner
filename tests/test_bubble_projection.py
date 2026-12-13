@@ -66,12 +66,12 @@ def test_research_message_has_room_for_findings():
     from partner.events.report.presentation.messages import _message_limit
 
     assert _message_limit({"flow_type": "project_iteration",
-                           "intent_contract": {"research_intent": True}}) == 2000
+                           "intent_contract": {"research_intent": True}}) == 10**9
     assert _message_limit({"flow_type": "project_iteration",
-                           "intent_contract": {}}) == 2000
-    assert _message_limit({"intent_contract": {}}) == 240
+                           "intent_contract": {}}) == 10**9
+    assert _message_limit({"intent_contract": {}}) == 10**9
     assert _message_limit({"flow_outputs": {"answer": {"x": 1}},
-                           "intent_contract": {}}) == 400
+                           "intent_contract": {}}) == 10**9
 
 
 def test_continuation_outbox_is_projected_idempotently(tmp_path, monkeypatch):
@@ -120,3 +120,13 @@ def test_conversation_page_has_no_total_cap(tmp_path):
     assert middle["total"] == 3 and middle["offset"] == 1 and middle["has_more"]
     last = chat.conversation_page(tmp_path, limit=1, offset=2)
     assert last["total"] == 3 and last["has_more"] is False
+
+
+def test_split_reply_sections_keeps_answer_findings_and_sources():
+    from partner.web.turn import _split_reply_sections
+
+    text = "正文结论。\n\n## 来源\n- [A](https://a.example/x)\n\n## 要点\n1. 发现一"
+    sections = _split_reply_sections(text)
+    assert sections["answer"] == "正文结论。"
+    assert "A" in sections["source_text"]
+    assert "发现一" in sections["findings"]

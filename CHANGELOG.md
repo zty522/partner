@@ -1,5 +1,16 @@
 # Changelog
 
+## [1.3.54] - 2026-12-13 (Presentation contract: unbounded answer, source cards, Crossref fallback)
+
+- no user-visible reply cap/truncation: removed compose_work_text body/summary/
+  finalize text caps; research/project critic limit is effectively unbounded and
+  must not compress a report into a status note; direct-answer 1500 cap removed.
+- structured presentation: work_result now returns `presentation` with answer,
+  findings, sources and artifacts; bubbles render findings + source cards before
+  the artifact appendix; continuation/finalize/projection carry it.
+- retrieval: source_retrieve adds Crossref fallback when arXiv/OpenAlex are empty
+  or too thin, with provider stats/errors; docs presentation-contract.md.
+
 ## [1.3.53] - 2026-12-11 (Critic must not shorten research reports)
 
 - real user turn (job_9e375ad08f204d19) had a long, substantive compose message but

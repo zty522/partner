@@ -220,7 +220,7 @@ def message_compose(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
         "3. 真实优先：只说自己实际做的；没做的别说'正在做'，计划中的说'打算'，不确定的说'可能'；旧轮结果别当新发现。\n"
         "4. 面向用户：解释结果的意义而不堆细节；精确位置、数字清单和核验细节放报告。"
         "研究/项目汇报不能只说“详见交付物/报告”：必须把主要发现、关键证据和限制写进消息正文，"
-        "正文是用户看到的首要内容，可 8-15 句、可以比报告更完整；交付物只是辅助，可少而精。\n"
+        "正文是用户看到的首要内容；篇幅以讲清为准，可以比报告更完整，交付物只是辅助。\n"
         "5. 不自夸：不说'已诚实标记''证据扎实''完整收口'这类评价自己的话，直接说具体做成什么、还缺什么。\n"
         "6. 失败如实说：若本轮业务改动未通过验证/结算（见【本轮业务结果】），先如实说'这轮的改动还没通过验收/被卡在XX'，再说什么完成了（如报告、学习）；"
         "不得用'调研完成/任务完成'掩盖业务未推进，也不得把计划说成已做。\n"
@@ -346,11 +346,10 @@ def _message_limit(params: dict[str, Any]) -> int:
     research = bool(contract.get('research_intent')) or flow_type in {
         'project_iteration', 'research_brief', 'research_explain', 'project_cycle_round'
     } or workstream in {'project_research', 'research_brief'}
-    if research:
-        return 2000
-    if (params.get('flow_outputs') or {}).get('answer') or contract.get('message_detail') == 'detailed':
-        return 400
-    return 240
+    # No user-visible length cap: the model decides how much is needed to
+    # explain the work.  Research/project reports must not be compressed into a
+    # short status note; short chat answers simply stay short naturally.
+    return 10**9
 
 
 def message_critic(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
@@ -483,14 +482,15 @@ def message_critic(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
         '若消息措辞与事实一致或消息主题不涉及这些事实,按既有格式规则审查。\n'
     )
     limit=_message_limit(params)
-    instructions += (f'本条消息上限{limit}字。以用户能一眼读懂为准；非详细问答不出现代码调用、params、patch_application或字段清单。'
+    cap_text = '无用户可见上限' if limit >= 1000 else f'{limit}字'
+    instructions += (f'本条消息上限：{cap_text}。以用户能一眼读懂为准；非详细问答不出现代码调用、params、patch_application或字段清单。'
                      '研究/项目汇报必须保留主要发现、核心证据和限制，不能只写“详见交付物/产物”；至少两条实质结论。'
                      '格式检查中任何超限或违规为true时，必须返回accepted=false及消除该问题的revised_message，不能只口头判定通过。数字超限时删除次要数值，不通过改写成中文数字规避。\n')
     if limit >= 1000:
         instructions += ('【研究/项目汇报特别规则】这是完整工作汇报，不是短状态通知；'
                          '即使验收未通过，也必须保留已执行/已获取/缺失/限制/下一步的具体内容，'
                          '不能压缩成“检索已执行、验收未通过”这类三句话。'
-                         '除非超过字数上限，否则不要改写为更短版本。\n')
+                         '研究/项目汇报没有用户可见字数上限；不要为了简洁而删减实质内容。\n')
     usage = {}; reviews = []; accepted = False; start_attempt = 0; cached_audit = None
     downgrade_note = ''
     tool_payload = False; plain_language_violations = []

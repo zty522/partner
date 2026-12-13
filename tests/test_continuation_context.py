@@ -65,3 +65,30 @@ def test_queries_from_project_scope_uses_adapter_and_parses_json():
     assert rows == ["ultrasound elastography", "inverse problem elasticity", "4D ultrasound cardiac"]
     assert "项目书摘要" in adapter.prompt
     assert _queries_from_project_scope(adapter, "research", "") == []
+
+
+def test_crossref_fallback_parses_real_metadata(monkeypatch):
+    import io
+    import json
+    import urllib.request
+
+    class Response:
+        def __enter__(self): return self
+        def __exit__(self, *args): return False
+        def read(self):
+            return json.dumps({"message": {"items": [{
+                "DOI": "10.1234/abc",
+                "title": ["Ultrasound elastography inverse problem"],
+                "abstract": "<jats:p>tissue elasticity</jats:p>",
+                "published": {"date-parts": [[2024]]},
+            }]}}).encode()
+
+    monkeypatch.setattr(urllib.request, "urlopen", lambda *a, **k: Response())
+    from partner.events.research.active_learning import _crossref_fallback_rows
+
+    rows, stats = _crossref_fallback_rows(["ultrasound elastography"],
+                                          {"ultrasound", "elastography"})
+    assert rows and rows[0]["url"] == "https://doi.org/10.1234/abc"
+    assert rows[0]["published"] == "2024"
+    assert "tissue elasticity" in rows[0]["snippet"]
+    assert stats["crossref_kept"] == 1

@@ -42,7 +42,7 @@ MAX_UPLOAD_TOTAL_BYTES = 60 * 1024 * 1024
 # Append-only work bubbles: at most this many steps are kept, the final text is
 # capped so one bubble stays readable.
 WORK_STEP_LIMIT = 40
-WORK_TEXT_LIMIT = 6000
+WORK_TEXT_LIMIT = 0  # 0 = no user-visible cap
 # The bounded action reply ends with a four-line receipt contract.  When two
 # nodes both surface that terminal block the bubble printed it twice; keep the
 # first copy of each labelled line so the user sees one truthful receipt.
@@ -512,6 +512,75 @@ def _register_work_outputs(workspace: Path, job_id: str) -> int:
     return registered
 
 
+def _split_reply_sections(text: str) -> dict:
+    """Split the composed reply into primary answer, findings and source links."""
+
+    body = str(text or "")
+    headings = ("## 来源", "## 要点", "## 产物")
+    positions = []
+    for heading in headings:
+        index = body.find(heading)
+        if index >= 0:
+            positions.append((index, heading))
+    if not positions:
+        return {"answer": body.strip(), "findings": "", "source_text": ""}
+    positions.sort()
+    first = positions[0][0]
+    answer = body[:first].strip()
+    sections = {}
+    for order, (start, heading) in enumerate(positions):
+        end = positions[order + 1][0] if order + 1 < len(positions) else len(body)
+        sections[heading] = body[start + len(heading):end].strip()
+    return {"answer": answer, "findings": sections.get("## 要点", ""),
+            "source_text": sections.get("## 来源", "")}
+
+
+def _flow_sources(workspace: Path, record: dict) -> list[dict]:
+    flow_id = str(record.get("flow_id") or "")
+    if not flow_id:
+        return []
+    try:
+        from partner.event_fabric import EventFlowStore
+
+        flow = EventFlowStore(workspace).load(flow_id)
+        rows = (((flow.node_outputs or {}).get("source_retrieve") or {})
+                .get("semantic_output") or {}).get("sources") or []
+    except Exception:  # noqa: BLE001 - sources are additive presentation data
+        return []
+    out = []
+    for row in rows:
+        if not isinstance(row, dict) or not row.get("url"):
+            continue
+        url = str(row.get("url"))
+        title = str(row.get("title") or row.get("label") or "")
+        if not title:
+            try:
+                from urllib.parse import urlparse
+
+                host = urlparse(url).netloc.replace("www.", "")
+                title = host or url
+            except Exception:  # noqa: BLE001
+                title = url
+        out.append({"url": url, "title": title,
+                    "snippet": str(row.get("snippet") or "")[:1000],
+                    "published": str(row.get("published") or "")})
+    return out
+
+
+def _work_presentation(workspace: Path, record: dict, summary: str,
+                       artifacts: list[dict]) -> dict:
+    sections = _split_reply_sections(summary)
+    sources = _flow_sources(workspace, record)
+    if not sources and sections.get("source_text"):
+        for match in re.finditer(r"\[([^\]]+)\]\((https?://[^)]+)\)", sections["source_text"]):
+            sources.append({"url": match.group(2), "title": match.group(1),
+                            "snippet": "", "published": ""})
+    return {"answer": sections.get("answer") or str(summary or ""),
+            "findings": sections.get("findings") or "",
+            "sources": sources,
+            "artifacts": artifacts}
+
+
 def work_result(workspace: Path, job_id: str) -> dict:
     """Summary + artifacts for one work job (used by the bubble and the API)."""
     record = _record(workspace, job_id)
@@ -532,17 +601,19 @@ def work_result(workspace: Path, job_id: str) -> dict:
         except Exception:  # noqa: BLE001
             summary = ""
     summary = _dedupe_contract_lines(summary)
+    presentation = _work_presentation(workspace, record, summary, artifacts)
     return {
         "job_id": job_id,
         "kind": kind,
         "reply": reply,
+        "presentation": presentation,
         "status": status,
         "title": str(record.get("title") or ""),
         "request": str(record.get("request") or ""),
         "error": str(record.get("error") or ""),
         "current_event_id": str(record.get("current_event_id") or ""),
         "elapsed_seconds": round(_elapsed_seconds(record), 1),
-        "summary": str(summary or "")[:6000],
+        "summary": str(summary or ""),
         "artifacts": artifacts,
     }
 
@@ -551,7 +622,7 @@ def compose_work_text(result: dict) -> str:
     """Render the assistant bubble text for a finished work job."""
     if str(result.get("kind") or "") == "direct_answer":
         text = str(result.get("reply") or result.get("summary") or "").strip()
-        return text[:1500] or "抱歉，这一轮没有生成可用的回答。"
+        return text or "抱歉，这一轮没有生成可用的回答。"
     status = str(result.get("status") or "")
     elapsed = _format_elapsed(float(result.get("elapsed_seconds") or 0.0))
     if status == "completed":
@@ -568,7 +639,7 @@ def compose_work_text(result: dict) -> str:
     lines = [header]
     if body:
         lines.append("")
-        lines.append(body[:6000])
+        lines.append(body)
     artifacts = result.get("artifacts") or []
     if artifacts:
         lines.append("")
@@ -686,7 +757,7 @@ def finalize_work_message(workspace: Path, conversation_id: str,
         return None
     done_status = "done" if status == "completed" else "error"
     is_chat = str(result.get("kind") or "") == "direct_answer"
-    text = compose_work_text(result)[:WORK_TEXT_LIMIT]
+    text = compose_work_text(result)
     elapsed = result.get("elapsed_seconds")
     rows = _event_rows(workspace, job_id)
     updated = chat_store.update_message(
@@ -697,6 +768,7 @@ def finalize_work_message(workspace: Path, conversation_id: str,
             "model": str(extra.get("model") or ""),
             "elapsed_seconds": elapsed,
             "artifacts": [] if is_chat else (result.get("artifacts") or []),
+            "presentation": {} if is_chat else (result.get("presentation") or {}),
             "progress": {"status": status, "current_event_id": "",
                          "completed_events": len(rows)},
             "finalized": True,
