@@ -15,6 +15,8 @@ function workItem(): ChatItem {
       presentation: {
         answer: "主要结论", findings: "要点一", sources: [{ url: "https://x", title: "论文",
           snippet: "", published: "" }], artifacts: [],
+        execution: { sources: 1, artifacts: 0, events: 1, failed_steps: 0, verified: true },
+        contextBlocks: [],
       },
     },
   };

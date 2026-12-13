@@ -611,7 +611,7 @@ documents:
   owner: partner
   schema_ref: ''
   max_chars: 10000
-  chars: 1599
+  chars: 2076
 - id: rsi_interface_quick_action
   path: docs/rsi/interfaces/quick_action.md
   title: quick_action 有界快速档与防泛化护栏

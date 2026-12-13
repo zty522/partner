@@ -44,11 +44,11 @@ describe("WorkBubble", () => {
     expect(screen.getByText("交付产物")).toBeInTheDocument();
     expect(screen.getByText("调研结论.md")).toBeInTheDocument();
     // finished history starts folded; the trace is behind the toggle
-    expect(screen.queryByText("轨迹链")).toBeNull();
+    expect(screen.queryByText("过程轨迹")).toBeNull();
     expect(screen.getByText("轨迹")).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: /工作 · 已完成/ }));
-    expect(screen.getByText("轨迹链")).toBeInTheDocument();
+    expect(screen.getByText("过程轨迹")).toBeInTheDocument();
     expect(screen.getByText("检索")).toBeInTheDocument();
     expect(screen.getByText("核验")).toBeInTheDocument();
     // Order: reply -> artifacts -> folded process trace (process is diagnostic,

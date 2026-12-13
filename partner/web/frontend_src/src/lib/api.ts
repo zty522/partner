@@ -49,12 +49,17 @@ export interface ConversationSummary {
   created_at?: string | number | null;
   updated_at?: string | number | null;
   last_message?: string | null;
+  status?: "idle" | "running" | "error" | "done" | string;
+  artifact_count?: number;
+  last_job_id?: string;
+  last_elapsed?: number | null;
 }
 
 export interface RawStep {
   ts?: string | number | null;
   label?: string | null;
   detail?: string | null;
+  raw_detail?: string | null;
   status?: string | null;
   // tolerated aliases from older/newer server shapes
   name?: string | null;
@@ -69,6 +74,11 @@ export interface RawArtifact {
   path?: string | null;
   size_bytes?: number | null;
   byte_size?: number | null;
+  sha256?: string | null;
+  media_type?: string | null;
+  created_at?: number | string | null;
+  verified?: boolean | null;
+  source_stage?: string | null;
   download_url?: string | null;
 }
 

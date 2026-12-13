@@ -40,6 +40,22 @@ trace        执行轨迹（默认折叠）
 工作轨迹默认放在回复与产物之后折叠；轨迹 detail 不再直接暴露内部 event type，
 只显示人类可读阶段标签，失败时说明详情在运行记录中。
 
+## 工作气泡分层
+
+1. 状态头：完成/失败、耗时、模型、事件数；
+2. 主回答与主要发现；
+3. 执行摘要：来源/产物/事件/失败阶段/是否核验；
+4. 任务上下文（typed context blocks：目标/范围/证据/核验结论/下一步）；
+5. 来源卡片与产物卡片（产物含生成时间、是否已验证）；
+6. 折叠的过程轨迹；诊断模式可显示原始 event type。
+
+运行中的阶段显示由 `human_phase()` 映射为“收集资料/执行分析/核验结论/整理回复”等
+人类可读文案；侧栏会话显示进行中/已完成/未完成、产物数与耗时。
+
+检索侧已有 provider seam（`partner/adapters/search_providers.py`）：
+`SearchProvider` / `ProviderReceipt` / readiness / choose，并把 arXiv/OpenAlex/Crossref
+的统计映射成统一 provider receipts；后续把各 provider 实际实现迁入该 seam。
+
 ## 实现
 
 - `partner/web/turn.py::_work_presentation` 提取 answer/findings/sources/artifacts；

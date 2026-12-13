@@ -347,6 +347,7 @@ def _normalise_steps(raw: object) -> list[dict]:
             "ts": str(item.get("ts") or ""),
             "label": str(item.get("label") or ""),
             "detail": str(item.get("detail") or "")[:WORK_STEP_DETAIL_LIMIT],
+            "raw_detail": str(item.get("raw_detail") or "")[:240],
             "status": str(item.get("status") or "ok"),
         })
     return steps
@@ -445,12 +446,38 @@ def _conversation_summaries(workspace: Path | str) -> list[dict]:
                 break
         if not last_text and messages:
             last_text = str(messages[-1].get("text") or "")
+        status = "idle"
+        artifact_count = 0
+        last_job_id = ""
+        last_elapsed = None
+        for message in reversed(messages):
+            if message.get("role") != "assistant":
+                continue
+            extra = message.get("extra") if isinstance(message.get("extra"), dict) else {}
+            artifact_count += len(extra.get("artifacts") or [])
+            last_job_id = str(extra.get("job_id") or last_job_id)
+            last_elapsed = extra.get("elapsed_seconds", last_elapsed)
+            msg_status = str(message.get("status") or "").lower()
+            progress = extra.get("progress") if isinstance(extra.get("progress"), dict) else {}
+            progress_status = str((progress or {}).get("status") or "").lower()
+            if msg_status in {"running", "thinking"} or progress_status in {"running", "queued", "dispatched"}:
+                status = "running"
+                break
+            if msg_status in {"error", "failed"} or progress_status in {"failed", "blocked"}:
+                status = "error"
+                break
+            status = "done"
+            break
         rows.append({
             "conversation_id": str(conversation.get("conversation_id") or path.stem),
             "title": str(conversation.get("title") or "新对话"),
             "created_at": str(conversation.get("created_at") or ""),
             "updated_at": str(conversation.get("updated_at") or ""),
             "last_message": last_text,
+            "status": status,
+            "artifact_count": artifact_count,
+            "last_job_id": last_job_id,
+            "last_elapsed": last_elapsed,
         })
     rows.sort(key=lambda row: str(row.get("updated_at") or ""), reverse=True)
     return rows
@@ -815,7 +842,8 @@ def _mutate_message(workspace: Path | str, conversation_id: str, message_id: str
 
 def append_step(*, workspace: Path | str, conversation_id: str, message_id: str,
                 label: str, detail: str, status: str = "ok",
-                event_id: str = "", limit: int = WORK_STEP_LIMIT) -> dict | None:
+                event_id: str = "", raw_detail: str = "",
+                limit: int = WORK_STEP_LIMIT) -> dict | None:
     """Append one step to a work bubble.  Never touches ``text``.
 
     ``event_id`` (optional) makes the append idempotent: an event that was
@@ -838,6 +866,8 @@ def append_step(*, workspace: Path | str, conversation_id: str, message_id: str,
             "detail": str(detail or "")[:WORK_STEP_DETAIL_LIMIT],
             "status": str(status or "ok"),
         }
+        if raw_detail:
+            step["raw_detail"] = str(raw_detail)[:240]
         if seen_event:
             step["event_id"] = seen_event
         steps.append(step)

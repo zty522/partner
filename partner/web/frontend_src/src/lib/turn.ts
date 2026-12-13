@@ -15,6 +15,7 @@ export interface FlowStep {
   ts: string;
   label: string;
   detail: string;
+  rawDetail: string;
   status: string;
 }
 
@@ -23,6 +24,9 @@ export interface ArtifactRow {
   name: string;
   kind: string;
   size_bytes: number;
+  created_at: number | string | null;
+  verified: boolean;
+  source_stage: string;
   download_url: string;
 }
 
@@ -33,11 +37,27 @@ export interface WorkSource {
   published: string;
 }
 
+export interface WorkExecution {
+  sources: number;
+  artifacts: number;
+  events: number;
+  failed_steps: number;
+  verified: boolean;
+}
+
+export interface WorkContextBlock {
+  type: string;
+  title: string;
+  text: string;
+}
+
 export interface WorkPresentation {
   answer: string;
   findings: string;
   sources: WorkSource[];
   artifacts: ArtifactRow[];
+  execution: WorkExecution | null;
+  contextBlocks: WorkContextBlock[];
 }
 
 export interface WorkInfo {
@@ -49,6 +69,7 @@ export interface WorkInfo {
   progress: RawProgress | null;
   state: WorkState;
   current_event: string;
+  phase_label: string;
   completed_events: number | null;
   presentation: WorkPresentation | null;
 }
@@ -114,7 +135,7 @@ function stepsFrom(raw: Array<RawStep | string> | null | undefined): FlowStep[] 
   for (const entry of raw) {
     if (typeof entry === "string") {
       const label = entry.trim();
-      if (label) rows.push({ ts: "", label, detail: "", status: "" });
+      if (label) rows.push({ ts: "", label, detail: "", rawDetail: "", status: "" });
       continue;
     }
     if (!entry || typeof entry !== "object") continue;
@@ -122,6 +143,7 @@ function stepsFrom(raw: Array<RawStep | string> | null | undefined): FlowStep[] 
       ts: text(firstOf(entry.ts)),
       label: text(firstOf(entry.label, entry.name, entry.event_id)),
       detail: text(firstOf(entry.detail, entry.message)),
+      rawDetail: text(firstOf(entry.raw_detail)),
       status: text(firstOf(entry.status)).toLowerCase(),
     });
   }
@@ -137,6 +159,9 @@ function artifactsFrom(raw: RawArtifact[] | null | undefined): ArtifactRow[] {
       name: text(firstOf(entry.name, entry.path)) || "产物",
       kind: text(entry.kind),
       size_bytes: numberOrNull(firstOf(entry.size_bytes, entry.byte_size)) ?? 0,
+      created_at: firstOf(entry.created_at) ?? null,
+      verified: entry.verified === true,
+      source_stage: text(entry.source_stage),
       download_url: text(entry.download_url),
     }));
 }
@@ -172,11 +197,30 @@ function presentationFrom(raw: unknown): WorkPresentation | null {
           published: text(item.published),
         }))
     : [];
+  const executionRaw = value.execution && typeof value.execution === "object"
+    ? (value.execution as Record<string, unknown>) : null;
+  const context = Array.isArray(value.context_blocks)
+    ? value.context_blocks
+        .filter((item): item is Record<string, unknown> => !!item && typeof item === "object")
+        .map((item) => ({
+          type: text(item.type),
+          title: text(item.title),
+          text: text(item.text),
+        }))
+    : [];
   return {
     answer: text(value.answer),
     findings: text(value.findings),
     sources,
     artifacts: [],
+    execution: executionRaw ? {
+      sources: numberOrNull(executionRaw.sources) ?? 0,
+      artifacts: numberOrNull(executionRaw.artifacts) ?? 0,
+      events: numberOrNull(executionRaw.events) ?? 0,
+      failed_steps: numberOrNull(executionRaw.failed_steps) ?? 0,
+      verified: executionRaw.verified === true,
+    } : null,
+    contextBlocks: context,
   };
 }
 
@@ -228,6 +272,7 @@ export function normalizeMessage(raw: RawTurnMessage, index: number): ChatItem {
       progress,
       state,
       current_event: text(progress?.current_event_id).trim(),
+      phase_label: text((progress as Record<string, unknown> | null)?.phase_label),
       completed_events: completedEventCount(progress?.completed_events),
       presentation: presentationFrom(extra.presentation),
     },
