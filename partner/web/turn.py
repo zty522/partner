@@ -549,6 +549,41 @@ def _register_work_outputs(workspace: Path, job_id: str) -> int:
             continue
         if artifact_id:
             registered += 1
+    # A workspace task may legitimately write outside the Job work dir (the
+    # current project tree).  Register exactly the files the execute node
+    # declared as verified artifacts, never a full workspace scan.
+    try:
+        record = _record(workspace, job_id)
+        flow_id = str((record or {}).get("flow_id") or "")
+        if flow_id:
+            from partner.event_fabric import EventFlowStore
+
+            flow = EventFlowStore(workspace).load(flow_id)
+            outputs = (flow.node_outputs or {}) if flow is not None else {}
+            execute_sem = ((outputs.get("execute") or {}).get("semantic_output") or {})
+            checks = execute_sem.get("artifact_checks") if isinstance(execute_sem, dict) else []
+            if not checks and isinstance(execute_sem, dict):
+                checks = execute_sem.get("all_artifact_checks") or []
+            if not checks and isinstance(execute_sem, dict):
+                checks = [{"path": str(path), "valid": True}
+                          for path in (execute_sem.get("declared_artifacts") or [])]
+            for check in checks if isinstance(checks, list) else []:
+                if not isinstance(check, dict) or not check.get("valid"):
+                    continue
+                path = str(check.get("path") or "")
+                if not path or not Path(path).is_file():
+                    continue
+                kind = WORK_OUTPUT_KINDS.get(Path(path).suffix.lower())
+                if not kind:
+                    continue
+                artifact_id = repo.register_if_new(
+                    path=path, kind=kind, purpose="work_output",
+                    job_id=job_id, flow_id=flow_id,
+                )
+                if artifact_id:
+                    registered += 1
+    except Exception:  # noqa: BLE001 - artifact registration is additive
+        logger.exception("turn: flow artifact registration failed for %s", job_id)
     return registered
 
 

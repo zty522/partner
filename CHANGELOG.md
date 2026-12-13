@@ -1,5 +1,28 @@
 # Changelog
 
+## [1.3.61] - 2026-12-13 (Workspace task prompt/artifact/verify closure)
+
+- workspace-task prompt now forbids writing deliverables into the runtime audit
+  dir or state/event_runtime; the real project root is the only writable task
+  workspace.
+- verified workspace probes: declared `【业务产物】` files are accepted even when
+  artifact_checks classifies a markdown report as supporting document; limitation
+  text like "未运行项目" no longer marks a file task as simulated.
+- artifact registration uses declared/all checks so the workspace file appears
+  as a downloadable artifact.
+- real retest: Partner now reads repo root, README, writes probe at project root,
+  verify=true, 1m01s, artifacts=2.
+
+## [1.3.60] - 2026-12-13 (Workspace task mode + file-task verify)
+
+- current-workspace tasks resolve to the process project root instead of the Job
+  sandbox, while keeping the shared-tree boundary; executor-declared workspace
+  artifacts are registered by exact artifact_checks paths.
+- verify recognizes `file_task`: new readable artifacts, hashes, contract/root
+  are enough; no business metric or scientific claim required, and the final
+  summary no longer appends a contradictory "no verifiable business data".
+- docs/workspace-tasks.md; tests for detection/resolution.
+
 ## [1.3.59] - 2026-12-13 (Layered work bubbles, sidebar status, provider seam)
 
 - work bubble layers: status header, answer/findings, execution summary
