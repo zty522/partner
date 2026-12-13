@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.3.82] - 2026-12-13 (Benchmark gate uses real repo/test paths)
+
+- benchmark_gate used cwd `"~/partner"` (literal, unexpanded), a nonexistent
+  interpreter, and two benchmark paths that do not exist in this checkout, so
+  every verified frontend candidate was rolled back. It now uses the repo path,
+  sys.executable, and the first existing real suite.
+
 ## [1.3.81] - 2026-12-13 (Frontend replay test resolves production repo)
 
 - runtime replay copies the frozen test outside the repo; its ROOT used
