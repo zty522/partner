@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.3.70] - 2026-12-13 (Deterministic frontend build/test contract)
+
+- frontend targets now use a deterministic frozen pytest overlay that runs
+  `npm run build` and `npm test -- --run` in the isolated repo, instead of an
+  oversized LLM test-generation call that repeatedly timed out.
+- expectations are machine-bound to the two frontend test functions; existing
+  regression test is selected from the real catalog.
+
 ## [1.3.69] - 2026-12-13 (Cap test-generation context for frontend candidates)
 
 - frontend test generation embedded three full source files (48k chars each),

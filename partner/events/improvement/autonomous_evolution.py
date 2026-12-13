@@ -1062,6 +1062,50 @@ def test_terminal_upsert_repairs_legacy_fabricated_finish_time(tmp_path):
     frontend_targets = [str(path) for path in (
         design_value.get('target_files') or design_value.get('verification_files') or [])
         if not str(path).endswith('.py')]
+    if frontend_targets:
+        # Frontend targets need a deterministic build/test contract.  An LLM
+        # test-generation call over source files repeatedly exceeded the model
+        # budget; npm itself is the authoritative verifier here.
+        catalog = [str(path) for path in (source.get('existing_tests') or [])
+                   if str(path).split('::', 1)[0].endswith('.py')]
+        regressions = catalog[:1]
+        if not regressions:
+            candidates = sorted((experiment.REPO / 'benchmark').rglob('test_*.py'))
+            if candidates:
+                regressions = [str(candidates[0].relative_to(experiment.REPO))]
+        test_code = (
+            'import os\n'
+            'import subprocess\n'
+            'from pathlib import Path\n\n'
+            'ROOT = Path(__file__).resolve().parents[1]\n'
+            'FRONTEND = ROOT / "partner/web/frontend_src"\n\n'
+            'def _run(cmd):\n'
+            '    env = os.environ.copy()\n'
+            '    env["PATH"] = str(Path.home() / ".local/node/bin") + os.pathsep + env.get("PATH", "")\n'
+            '    proc = subprocess.run(cmd, cwd=FRONTEND, env=env, capture_output=True, text=True, timeout=600)\n'
+            '    assert proc.returncode == 0, (proc.stdout[-2000:] + proc.stderr[-2000:])\n\n'
+            'def test_frontend_build():\n'
+            '    _run(["npm", "run", "build"])\n\n'
+            'def test_frontend_tests():\n'
+            '    _run(["npm", "test", "--", "--run"])\n'
+        )
+        value = {
+            'test_code': test_code,
+            'reproducer_names': ['test_frontend_build', 'test_frontend_tests'],
+            'regression_tests': regressions,
+            'expectations': [
+                {'description': '前端构建通过', 'kind': 'non_regression',
+                 'test_name': 'test_frontend_build'},
+                {'description': '前端测试通过', 'kind': 'non_regression',
+                 'test_name': 'test_frontend_tests'},
+            ],
+            'baseline_expected': [
+                {'test_name': 'test_frontend_build', 'expected_behavior': 'baseline passes', 'assertion': 'returncode == 0'},
+                {'test_name': 'test_frontend_tests', 'expected_behavior': 'baseline passes', 'assertion': 'returncode == 0'},
+            ],
+            'generator': 'deterministic_frontend_build_test',
+        }
+        return persist(ctx, params, value, '已冻结前端构建/测试验收（npm build + npm test）')
     produced = ask(ctx,params,
         '在候选修改之前编写独立复现测试。测试按设计的预期行为断言，baseline应因原缺陷失败，'
         'candidate应通过；禁止按源码字符串或固定版本判成功。允许mock外部网络/LLM，但必须实际调用被测函数。'
