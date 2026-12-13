@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.3.75] - 2026-12-13 (Standalone regression test for frontend candidates)
+
+- frontend deterministic contract picked a scenario-workspace test that imports
+  a local config_loader and fails collection in the frozen repo.  Regression
+  selection now skips scenario/workspace tests and uses a standalone benchmark
+  regression that actually runs.
+
 ## [1.3.74] - 2026-12-13 (Candidate JSON/frontend static gate)
 
 - candidate model can return a valid JSON object followed by trailing JSON;

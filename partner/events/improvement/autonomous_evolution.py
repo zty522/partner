@@ -1068,11 +1068,23 @@ def test_terminal_upsert_repairs_legacy_fabricated_finish_time(tmp_path):
         # budget; npm itself is the authoritative verifier here.
         catalog = [str(path) for path in (source.get('existing_tests') or [])
                    if str(path).split('::', 1)[0].endswith('.py')]
-        regressions = catalog[:1]
+        # Scenario-workspace tests import their own local modules and cannot run
+        # from the frozen repo root.  Prefer a standalone benchmark regression.
+        regressions = []
+        for relative in catalog:
+            clean = relative.split('::', 1)[0]
+            if '/scenarios/' in clean or '/workspace/' in clean:
+                continue
+            if (experiment.REPO / clean).is_file():
+                regressions = [relative]
+                break
         if not regressions:
             candidates = sorted((experiment.REPO / 'benchmark').rglob('test_*.py'))
-            if candidates:
-                regressions = [str(candidates[0].relative_to(experiment.REPO))]
+            for path in candidates:
+                relative = str(path.relative_to(experiment.REPO))
+                if '/scenarios/' not in relative and '/workspace/' not in relative:
+                    regressions = [relative]
+                    break
         test_code = (
             'import os\n'
             'import subprocess\n'
