@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.3.84] - 2026-12-14 (Robust benchmark gate lookup in rollback)
+
+- child/parent working dirs differ, so the passing benchmark gate was still not
+  found during rollback. It now searches the working dir, the job work dir, and
+  recent work-dir gate files before deciding to roll back.
+
 ## [1.3.83] - 2026-12-14 (Rollback reads the passing benchmark gate)
 
 - benchmark gate writes under ctx.working_dir while rollback read only
