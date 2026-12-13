@@ -856,8 +856,42 @@ def improvement_outcome_settle(ctx, params):
     if record.get('status') not in {'completed','failed','cancelled'}:
         return _semantic({'settled':False,'reason':'child still active'})
     final=record.get('node_outputs',{}).get('record',{}).get('semantic_output',{})
+    comparisons = []
+    for key, row in (record.get('node_outputs') or {}).items():
+        if key == 'compare' and isinstance(row, dict):
+            comparisons.append(row.get('semantic_output') or {})
+    accepted = any(bool(row.get('qualified')) and (row.get('feature_change') or row.get('improved'))
+                   for row in comparisons)
+    constraints = ((params.get('intent_contract') or {}).get('execution_constraints') or {})
+    applied = None
+    if accepted and constraints.get('evolution_apply') is True:
+        try:
+            from partner.runtime import evolution_experiment as experiment
+
+            record_path_obj = Path(record_path)
+            evolution_dir = record_path_obj.parent.parent
+            frozen = json.loads((evolution_dir / 'freeze.json').read_text())
+            isolate_rows = [row for key, row in (record.get('node_outputs') or {}).items()
+                            if key == 'isolate' and isinstance(row, dict)]
+            isolate = (isolate_rows[0].get('semantic_output') or {}) if isolate_rows else {}
+            if isolate.get('directory') and isolate.get('target_files'):
+                applied = experiment.apply_source(
+                    evolution_dir, {'directory': isolate['directory']}, frozen,
+                    list(isolate['target_files']), True)
+                if applied.get('status') == 'applied':
+                    verify = experiment.perform_runtime_verify(
+                        ctx.workspace, applied, frozen=frozen)
+                    applied['runtime_verify'] = verify
+                    applied['production_effective'] = bool(verify.get('all_ok'))
+        except Exception as exc:  # noqa: BLE001 - settle must keep the child result visible
+            applied = {'status': 'apply_failed', 'error': f'{type(exc).__name__}: {exc}',
+                       'production_effective': False}
     return _semantic({'settled':True,'opportunity_id':opp_id,'child_status':record['status'],
-        'record_path':record_path,'result':final,'production_effective':bool(final.get('production_effective'))},'子流程真实终态已归集')
+        'record_path':record_path,'result':final,
+        'applied': applied,
+        'production_effective':bool((applied or {}).get('production_effective')
+                                    or final.get('production_effective'))},
+        '子流程真实终态已归集' + ('；已应用并验证生产改动' if applied and applied.get('production_effective') else ''))
 
 
 def improvement_memory_consolidate(ctx, params):
@@ -2065,7 +2099,7 @@ DEFINITIONS = [
     EventDefinition("improvement.experiment_request", "improvement", "spawn experiment child flow",
                     improvement_experiment_request, execution_method="local", timeout_seconds=60),
     EventDefinition("improvement.outcome_settle", "improvement", "settle outcome of child flow",
-                    improvement_outcome_settle, execution_method="local", timeout_seconds=60),
+                    improvement_outcome_settle, execution_method="local", timeout_seconds=600),
     EventDefinition("improvement.memory_consolidate", "improvement", "consolidate memory if outcome supports",
                     improvement_memory_consolidate, execution_method="local", timeout_seconds=60),
     EventDefinition("improvement.learning_commitment", "improvement", "freeze active-learning downstream task",

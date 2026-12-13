@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.3.78] - 2026-12-13 (Apply accepted verified self-evolution candidate)
+
+- the self-improvement parent previously only recorded an accepted child; it now
+  applies the frozen candidate to production when the child compare is
+  qualified/feature-verified and the request authorized evolution_apply, then
+  runs runtime verification and marks production_effective truthfully.
+- outcome-settle timeout raised for the real build/verify work.
+
 ## [1.3.77] - 2026-12-13 (Frontend feature verification/promotion + apply authorization)
 
 - a user-requested frontend feature has no pre-existing failing behavior test;
