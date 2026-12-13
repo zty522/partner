@@ -16,7 +16,7 @@ import type { ApprovalRecord, BackendInfo, ConversationSummary, RawConversation 
 import { fmtClock, fmtStamp, truncate } from "../lib/labels";
 import { useModelCatalog } from "../lib/model";
 import { RichText } from "../lib/rich";
-import { isPending, normalizeConversation, TERMINAL_WORK } from "../lib/turn";
+import { bubbleCopyText, isPending, normalizeConversation, TERMINAL_WORK } from "../lib/turn";
 import type { ChatItem } from "../lib/turn";
 
 const EXAMPLES = [
@@ -102,6 +102,45 @@ function ApprovalCard({
   );
 }
 
+function CopyBubbleButton({ text }: { text: string }) {
+  const [copied, setCopied] = useState(false);
+  const timer = useRef<number | null>(null);
+  useEffect(() => () => {
+    if (timer.current !== null) window.clearTimeout(timer.current);
+  }, []);
+  const copy = async () => {
+    const value = String(text || "").trim();
+    if (!value) return;
+    try {
+      await navigator.clipboard.writeText(value);
+    } catch {
+      const area = document.createElement("textarea");
+      area.value = value;
+      area.style.position = "fixed";
+      area.style.opacity = "0";
+      document.body.appendChild(area);
+      area.select();
+      document.execCommand("copy");
+      area.remove();
+    }
+    setCopied(true);
+    if (timer.current !== null) window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(() => setCopied(false), 1600);
+  };
+  return (
+    <button
+      type="button"
+      className={"copy-bubble" + (copied ? " is-copied" : "")}
+      onClick={() => void copy()}
+      aria-label={copied ? "已复制" : "复制此条内容"}
+      title={copied ? "已复制" : "复制此条内容"}
+    >
+      <span aria-hidden="true">{copied ? "✓" : "⧉"}</span>
+      <span>{copied ? "已复制" : "复制"}</span>
+    </button>
+  );
+}
+
 function MessageRow({ item, onRetry }: { item: ChatItem; onRetry: () => void }) {
   if (item.role === "user") {
     return (
@@ -110,6 +149,7 @@ function MessageRow({ item, onRetry }: { item: ChatItem; onRetry: () => void }) 
           <div className="bubble bubble-user">{item.text}</div>
           <div className="msg-meta">
             <span className="msg-time">{fmtClock(item.ts)}</span>
+            <CopyBubbleButton text={bubbleCopyText(item)} />
           </div>
         </div>
       </div>
@@ -145,6 +185,7 @@ function MessageRow({ item, onRetry }: { item: ChatItem; onRetry: () => void }) 
         <div className="msg-meta">
           <span className="msg-time">{fmtClock(item.ts)}</span>
           {item.model ? <span className="msg-model">{item.model}</span> : null}
+          <CopyBubbleButton text={bubbleCopyText(item)} />
           {item.status === "error" && !isWork ? (
             <>
               <span className="err">回答失败</span>

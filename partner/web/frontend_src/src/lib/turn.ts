@@ -245,3 +245,26 @@ export function isPending(item: ChatItem): boolean {
   if (item.status === "thinking" || item.status === "running") return true;
   return !!item.work && item.work.state === "running";
 }
+
+
+export function bubbleCopyText(item: ChatItem): string {
+  const work = item.kind === "work" ? item.work : null;
+  const presentation = work?.presentation;
+  if (presentation) {
+    const parts: string[] = [];
+    if (presentation.answer.trim()) parts.push(presentation.answer.trim());
+    if (presentation.findings.trim()) parts.push(presentation.findings.trim());
+    if (presentation.sources.length) {
+      parts.push(
+        "来源：\n" +
+          presentation.sources
+            .map((source) => `- ${source.title || source.url} ${source.url}`)
+            .join("\n"),
+      );
+    }
+    if (parts.length) return parts.join("\n\n");
+  }
+  // Legacy bubbles have no structured presentation: copy the visible text only
+  // (the work trace and artifact appendix live outside this string).
+  return String(item.text || "").replace(/^工作(已完成|失败|已取消)[^\n]*\n*/, "").trim();
+}

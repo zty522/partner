@@ -2639,3 +2639,23 @@ a.artifact-row:hover {
   font-size: calc(13px * var(--font-scale));
   line-height: 1.65;
 }
+
+/* Copy action sits after the bubble, never inside the copied content. */
+.copy-bubble {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: 0;
+  background: transparent;
+  color: var(--faint);
+  padding: 2px 4px;
+  border-radius: 6px;
+  font-size: calc(11px * var(--font-scale));
+}
+.copy-bubble:hover {
+  color: var(--text-2);
+  background: var(--surface-soft);
+}
+.copy-bubble.is-copied {
+  color: var(--success);
+}
