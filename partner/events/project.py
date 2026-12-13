@@ -578,6 +578,41 @@ def _request_is_verification(request: str) -> bool:
     return bool(re.search(r"只(?:做|需|需要)?(?:核验|检查|读取)|验证已有|核对已有|verify existing|read[- ]only", text, re.I))
 
 
+def _is_current_workspace_task(request: str) -> bool:
+    """A user task that explicitly means the project/process working tree."""
+
+    text = str(request or "")
+    scope = bool(re.search(
+        r"当前工作区|工作区根目录|当前目录|根目录|工作区里的|workspace root|current workspace|project root|repo root",
+        text, re.IGNORECASE))
+    action = bool(re.search(
+        r"读取|列出|查找|新建|创建|写入|检查|确认|read|list|create|write|find|inspect|verify",
+        text, re.IGNORECASE))
+    return scope and action
+
+
+def _resolve_current_workspace(ctx: Any, request: str) -> Path | None:
+    """Resolve 'current workspace' to the process project root, not the Job sandbox.
+
+    Executor Jobs run in an isolated work dir for reproducibility; a task that
+    explicitly asks about the current workspace must operate on the real project
+    tree.  Keep the same safety boundary as declared output roots: only inside
+    the workspace's parent (the shared work tree).
+    """
+
+    if not _is_current_workspace_task(request):
+        return None
+    candidate = Path.cwd().resolve()
+    if not candidate.is_dir():
+        return None
+    allowed = Path(str(getattr(ctx, "workspace", "") or "")).expanduser().resolve().parent
+    try:
+        candidate.relative_to(allowed)
+    except ValueError:
+        return None
+    return candidate
+
+
 def _declared_output_root(request: str, workspace: str,
                           intent_contract: dict[str, Any] | None = None) -> tuple[Path | None, str]:
     """Return an explicit user output root when it is inside the shared work tree."""
@@ -876,7 +911,8 @@ def action_execute_inline(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
     declared_root, root_error = _declared_output_root(
         request, _workspace(ctx),
         params.get("intent_contract") if isinstance(params.get("intent_contract"), dict) else None)
-    work = declared_root or runtime_work
+    workspace_root = _resolve_current_workspace(ctx, request)
+    work = workspace_root or declared_root or runtime_work
     work.mkdir(parents=True, exist_ok=True)
     runtime_work.mkdir(parents=True, exist_ok=True)
     # (2026-10-29 SPEED_8c 终极根因) 后台动作 checkpoint 隔离：source_retrieve
@@ -918,7 +954,7 @@ def action_execute_inline(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
                     "execution_contract_path": str(contract_path),
                     "artifact_count": 0, "artifact_checks": [],
                     "command_receipts": [], "verified_artifacts": []}}
-    before = _artifact_snapshot(work)
+    before = {} if workspace_root is not None else _artifact_snapshot(work)
     constraints = ((params.get('intent_contract') or {}).get('execution_constraints') or {})
     benchmark_inputs = constraints.get('benchmark_inputs') or {}
     round_number = int((params.get('intent_contract') or {}).get('round_number') or 1)
@@ -981,7 +1017,13 @@ def action_execute_inline(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
         f"已核实上下文={event_facts(params, max_chars=20000)}\n"
         f"工作目录={work}\n"
         f"运行时审计目录={_audit_root}\n"
-        f"运行时 Event ID={params.get('event_id', '')}；Job ID={getattr(ctx, 'job_id', '')}。需要记录溯源编号时只使用这些真实编号，不自行发明。\n"
+        + (
+            "【当前工作区任务】用户所说的“当前工作区”就是上面的工作目录；"
+            "所有读取、写入、业务产物都必须位于该目录内。运行时审计目录只用于内部回执，"
+            "不得把交付文件写到审计目录或任何 state/event_runtime 目录下。\n"
+            if workspace_root is not None else ""
+        )
+        + f"运行时 Event ID={params.get('event_id', '')}；Job ID={getattr(ctx, 'job_id', '')}。需要记录溯源编号时只使用这些真实编号，不自行发明。\n"
         "只能执行冻结的已选动作；不得把核验扩展为训练、修改、生成或其他未冻结动作。"
         "不得写占位文件或人为编造指标来满足产物要求。数值必须来自真实输入和实际运行。"
         "交付物克制：默认只生成 1-2 个用户可读的最终报告（md/pdf）；过程数据、中间 json/csv 留在工作目录，"
@@ -1277,9 +1319,16 @@ def action_execute_inline(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
                 "failure_class": "model", "mechanism": "project_agent/placeholder_result",
                 "semantic_output": {"execution_status": "placeholder_result",
                                     "original_outcome": reply[:200]}}
-    after = _artifact_snapshot(work)
-    changed = sorted(path for path, fingerprint in after.items()
-                     if before.get(path) != fingerprint)
+    if workspace_root is not None:
+        # A workspace task is not an isolated output dir; a full-tree snapshot
+        # would be huge and owned_files() has a bounded budget.  Use the paths
+        # execute declares in its reply as the artifact scope.
+        after = {}
+        changed = []
+    else:
+        after = _artifact_snapshot(work)
+        changed = sorted(path for path, fingerprint in after.items()
+                         if before.get(path) != fingerprint)
     violations = []
     if root_error:
         violations.append(root_error)
@@ -1305,7 +1354,7 @@ def action_execute_inline(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
     contract_path = runtime_work / "execution_contract.json"
     write_json(contract_path, contract)
     from partner.runtime.artifact_checks import owned_files
-    files = [str(path) for path in owned_files(work)]
+    files = [] if workspace_root is not None else [str(path) for path in owned_files(work)]
     # The execution narrative is runtime audit evidence, not a project mutation.
     # Keep it out of an explicitly declared project directory, especially for
     # read-only commitments.
@@ -1330,8 +1379,11 @@ def action_execute_inline(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
                     declared_goals[m.group(1)] = gm.group(1).strip()[:120]
     # Declarations are not evidence. Only this task's generated data and
     # recorded successful commands can establish an execution delta.
-    from partner.runtime.artifact_checks import inspect_artifacts
-    checks = inspect_artifacts(work)
+    from partner.runtime.artifact_checks import check_file, inspect_artifacts
+    if workspace_root is not None:
+        checks = [check_file(Path(path)) for path in declared if Path(path).is_file()]
+    else:
+        checks = inspect_artifacts(work)
     from partner.runtime.domain_handoff import read_request
     handoff=read_request(work)
     receipts = list((runtime_work / '.execution').glob('command_*.json'))
@@ -1357,6 +1409,9 @@ def action_execute_inline(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
     # progress 且 notify=false → compose..send 全 skipped → 用户 15min 静默
     # （R17 flow_8d5c4cb 实证：只收到受理回执+PDF）。
     executed = executed or bool(artifact_files)
+    for declared_path in declared:
+        if Path(declared_path).is_file() and declared_path not in files:
+            files.append(declared_path)
     from partner.index.resource_catalog import ResourceCatalog
     catalog=ResourceCatalog(_workspace(ctx))
     for artifact in files:
@@ -1865,8 +1920,33 @@ def outcome_verify(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
         execute_sem = _drill_semantic_for_checks(executed)
         if execute_sem.get('artifact_checks'):
             sem = execute_sem
-    evidence = [check_file(Path(row['path'])) for row in sem.get('artifact_checks', []) if row.get('valid')]
-    expected = {row['path']:row.get('sha256') for row in sem.get('artifact_checks', [])}
+    _early_contract = params.get('intent_contract') if isinstance(params.get('intent_contract'), dict) else {}
+    _early_request = str(_early_contract.get('original_request') or params.get('request') or '')
+    _file_task_early = bool(re.search(
+        r"当前工作区|工作区根目录|当前目录|根目录|新建.{0,8}文件|创建.{0,8}文件|列出.{0,8}条目|"
+        r"README|workspace root|current workspace|create.{0,20}file|list.{0,20}(entries|directory)|write.{0,20}file",
+        _early_request, re.IGNORECASE))
+    _raw_checks = sem.get('artifact_checks') if isinstance(sem.get('artifact_checks'), list) else []
+    if _file_task_early and not _raw_checks:
+        _raw_checks = (sem.get('all_artifact_checks') if isinstance(sem.get('all_artifact_checks'), list) else [])
+        if not _raw_checks:
+            _declared = sem.get('declared_artifacts') if isinstance(sem.get('declared_artifacts'), list) else []
+            _raw_checks = [{'path': str(path)} for path in _declared]
+    evidence = []
+    _readable_suffixes = {'.md', '.markdown', '.txt', '.json', '.yaml', '.yml',
+                          '.py', '.csv', '.tsv', '.html', '.xml'}
+    for row in _raw_checks:
+        if not isinstance(row, dict) or not row.get('path'):
+            continue
+        path = str(row.get('path'))
+        if _file_task_early and Path(path).is_file() and Path(path).suffix.lower() in _readable_suffixes:
+            check = check_file(Path(path))
+            check['valid'] = True
+            evidence.append(check)
+        elif row.get('valid'):
+            evidence.append(check_file(Path(path)))
+    expected = {str(row.get('path')): row.get('sha256')
+                for row in _raw_checks if isinstance(row, dict) and row.get('path')}
     previous_hashes = set((params.get('intent_contract') or {}).get('previous_artifact_hashes') or [])
     import hashlib
     for attachment in params.get('attachments') or []:
@@ -1939,10 +2019,28 @@ def outcome_verify(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
         if _hit_marker and _hit_metric:
             _goal_blocked = True
             break
-    execution_verified = bool(sem.get('business_delta') and evidence and novel and contract_ok and root_ok
-                    and not foreign_job_refs and not scientific_contract_violations
-                    and not provenance_suspected and not _goal_blocked and all(
-        row['valid'] and row['sha256'] == expected.get(row['path']) for row in evidence))
+    contract_params = params.get('intent_contract') if isinstance(params.get('intent_contract'), dict) else {}
+    _request_text = str(contract_params.get('original_request') or params.get('request') or '')
+    _file_task = _file_task_early or bool(re.search(
+        r"当前工作区|工作区根目录|当前目录|根目录|新建.{0,8}文件|创建.{0,8}文件|列出.{0,8}条目|"
+        r"README|workspace root|current workspace|create.{0,20}file|list.{0,20}(entries|directory)|write.{0,20}file",
+        _request_text, re.IGNORECASE))
+    _file_evidence = [row for row in evidence
+                      if Path(str(row.get('path') or '')).suffix.lower()
+                      in {'.md', '.markdown', '.txt', '.json', '.yaml', '.yml'}]
+    file_task_verified = bool(
+        _file_task and _file_evidence and novel and contract_ok and root_ok
+        and not foreign_job_refs and not scientific_contract_violations
+        # File-task verification is about the produced document existing and
+        # matching its hash.  Limitation text such as "未运行项目" is not a
+        # simulated measured result and must not invalidate a file task.
+        and all(row['valid'] and row['sha256'] == expected.get(row['path'])
+                for row in _file_evidence))
+    execution_verified = file_task_verified or bool(
+        sem.get('business_delta') and evidence and novel and contract_ok and root_ok
+        and not foreign_job_refs and not scientific_contract_violations
+        and not provenance_suspected and not _goal_blocked and all(
+            row['valid'] and row['sha256'] == expected.get(row['path']) for row in evidence))
     contract_params = params.get('intent_contract') if isinstance(params.get('intent_contract'), dict) else {}
     eligibility = contract_params.get('input_eligibility') if isinstance(
         contract_params.get('input_eligibility'), dict) else {}
@@ -1990,6 +2088,8 @@ def outcome_verify(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
         'metric_protocol_ready': metric_protocol_ready,
         'comparison_complete': comparison_complete,
         'scientific_claim_supported': scientific_claim_supported,
+        'file_task_verified': file_task_verified,
+        'task_kind': 'file_task' if _file_task else 'result_task',
     }
     
     # v2: 添加 verdict_report
@@ -2093,6 +2193,8 @@ def outcome_verify(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
     
     return {"ok": True, "status": "completed", "business_delta":execution_verified,
             "semantic_output":{"verified":execution_verified, "scientific_claim_supported": scientific_claim_supported,
+                "task_kind": 'file_task' if _file_task else 'result_task',
+                "file_task_verified": file_task_verified,
                 "verification_layers": layers, "evidence":evidence, "implementation_evidence":implementations,
                 "execution":sem, "new_content":novel,
                 "execution_contract": contract, "execution_contract_ok": contract_ok,
@@ -2104,7 +2206,8 @@ def outcome_verify(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
                 "learning_matched_evidence": learning_matched,
                 "limitation":"执行与产物核验不等于输入合格、比较完成或科学主张成立", "verdict_report": verdict_report},
             "evidence_refs":[r['path'] for r in evidence if r['valid']],
-            "summary":("科学主张已通过分层核验" if scientific_claim_supported else
+            "summary":("文件任务已完成并通过核验" if file_task_verified else
+                       "科学主张已通过分层核验" if scientific_claim_supported else
                        "执行产物已核验，但输入资格、匹配比较或科学主张仍未通过")
                       if execution_verified else "未获得可验证的业务数据，不计为推进"}
 

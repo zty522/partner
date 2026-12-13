@@ -773,6 +773,21 @@ documents:
   schema_ref: ''
   max_chars: 8000
   chars: 1000
+- id: rsi_interface_workspace_tasks
+  path: docs/rsi/interfaces/workspace-tasks.md
+  title: 当前工作区任务模式与文件任务验证
+  tier: L2
+  authority: canonical
+  tags:
+  - rsi
+  - workspace
+  - verification
+  - file-task
+  updated_at: '2026-12-13'
+  owner: partner
+  schema_ref: ''
+  max_chars: 7000
+  chars: 1015
 - id: rsi_knowledge_index_doc
   path: docs/rsi/knowledge/README.md
   title: RSI 知识库
