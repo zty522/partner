@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.3.87] - 2026-12-14 (Reject runtime DOM layout hacks in candidates)
+
+- a candidate moved the trace with document.querySelectorAll + style.order and
+  passed build/tests; this is brittle and not structural. Frontend static gate
+  and critic now reject runtime DOM reordering and require JSX changes.
+
 ## [1.3.86] - 2026-12-14 (Self-evolution applies a verified production change)
 
 - first end-to-end self-evolution success: explicit user request → target →

@@ -1662,6 +1662,15 @@ def _candidate_static_check(repo: str, edits: list[dict]) -> list[str]:
         if not path.endswith('.py'):
             if old and old not in file_src:
                 problems.append(f'edit[{i}] old 片段在 {path} 中不存在（必须逐字复制当前源码）')
+            forbidden_runtime_layout = (
+                'document.querySelector', 'querySelectorAll(', 'insertAdjacentElement',
+                'style.order', 'style.flexDirection', 'document.body',
+            )
+            used = [token for token in forbidden_runtime_layout if token in new]
+            if used:
+                problems.append(
+                    f'edit[{i}] {path} 用运行时 DOM 操纵改布局（{", ".join(used)}）；'
+                    '必须直接修改 JSX/组件结构，不能依赖 querySelector/style.order 重排')
             continue
         try:
             compile(new, path, 'exec')
@@ -1884,6 +1893,7 @@ def critic(ctx, params):
     return ask(ctx,params,
         '你是 self-evolution 的 candidate critic。判断 candidate patch 是否可以进入隔离实验（isolate）。'
         '接受标准 (accepted=true)：(1) candidate.target_files 与 design.target_files 一致；'
+        '前端布局/顺序修改必须改 JSX 结构；禁止 document.querySelectorAll + style.order、insertAdjacentElement 等运行时 DOM 重排，违反即拒绝。'
         '若 design.issue.origin=user_instruction 或用户在改自身产品，则允许 candidate.target_files 是 design.target_files 的非空子集，'
         '每个路径都在 design.target_files 中即可；未改文件可作为 suggested_polish，不阻断 isolate。'
         '(2) candidate.edits 的 old 片段在当前冻结源码中唯一出现（patch 可应用）；'
