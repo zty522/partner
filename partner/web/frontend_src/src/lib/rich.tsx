@@ -87,6 +87,58 @@ export function RichText({ text, className }: { text: string; className?: string
       );
       continue;
     }
+    if (
+      line.trim().startsWith('|') &&
+      line.trim().endsWith('|') &&
+      i + 1 < lines.length &&
+      /-{3,}/.test(lines[i + 1])
+    ) {
+      const tableRows: string[][] = [];
+      tableRows.push(line.trim().slice(1, -1).split('|').map((cell) => cell.trim()));
+      i += 2;
+      while (i < lines.length && lines[i].trim().startsWith('|') && lines[i].trim().endsWith('|')) {
+        tableRows.push(lines[i].trim().slice(1, -1).split('|').map((cell) => cell.trim()));
+        i += 1;
+      }
+      const [header, ...rows] = tableRows;
+      const payload = [header, ...rows]
+        .map((cells) => `| ${cells.join(' | ')} |`)
+        .join('\n');
+      blocks.push(
+        <div key={`b-${key++}`} className='rich-table-block'>
+          <button
+            type='button'
+            className='rich-table-copy'
+            onClick={() => {
+              void navigator.clipboard?.writeText(payload);
+            }}
+          >
+            复制表格
+          </button>
+          <table className='rich-table'>
+            <thead>
+              <tr>
+                {header.map((cell, cellIndex) => (
+                  <th key={`th-${key}-${cellIndex}`}>{inlineNodes(cell, `th-${key}-${cellIndex}`)}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((cells, rowIndex) => (
+                <tr key={`tr-${key}-${rowIndex}`}>
+                  {cells.map((cell, cellIndex) => (
+                    <td key={`td-${key}-${rowIndex}-${cellIndex}`}>
+                      {inlineNodes(cell, `td-${key}-${rowIndex}-${cellIndex}`)}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>,
+      );
+      continue;
+    }
     const heading = HEADING.exec(line);
     if (heading) {
       const level = heading[1].length;
