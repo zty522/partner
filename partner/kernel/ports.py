@@ -239,6 +239,10 @@ def event_llm_call_model(ctx: Any, **kwargs: Any) -> Any:
     return _port("event_llm")["call_model"](ctx, **kwargs)
 
 
+def submit_self_improvement() -> Any:
+    return _port("self_improvement_submit")["submit"]
+
+
 def resource_catalog() -> Any:
     return _port("resource_catalog")["ResourceCatalog"]()
 
@@ -300,6 +304,7 @@ __all__ = [
     "flow_registry",
     "auto_lab_runtime",
     "resource_catalog",
+    "submit_self_improvement",
     "event_llm_call_model",
     "event_builtin_definitions",
     "flow_candidate_files",

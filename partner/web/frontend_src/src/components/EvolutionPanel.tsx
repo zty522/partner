@@ -92,8 +92,9 @@ export function EvolutionPanel({
       setBusy(action);
       setNotice("");
       try {
-        await api.evolutionAction(action, payload, csrf);
-        setNotice(`已执行：${action}`);
+        const result = await api.evolutionAction(action, payload, csrf);
+        const jobId = String(result.job_id || "");
+        setNotice(jobId ? `已提交自进化任务：${jobId}` : `已执行：${action}`);
         await load();
       } catch (err) {
         setNotice(`执行失败：${errText(err)}`);
@@ -321,11 +322,22 @@ export function EvolutionPanel({
                     <h3>最近指令</h3>
                   </div>
                   <ul className="evolution-list">
-                    {instructions.slice(-5).reverse().map((row, index) => (
-                      <li key={`${row.at ?? index}`}>
-                        <span className="system-muted">{fmtWhen(row.at)}</span> · {row.instruction}
-                      </li>
-                    ))}
+                    {instructions.slice(-5).reverse().map((row, index) => {
+                      const text = String(row.instruction || "");
+                      return (
+                        <li key={`${row.at ?? index}`}>
+                          <span className="system-muted">{fmtWhen(row.at)}</span>
+                          {text.length > 180 ? (
+                            <details className="evolution-instruction">
+                              <summary>{text.slice(0, 180)}…</summary>
+                              <p>{text}</p>
+                            </details>
+                          ) : (
+                            <> · {text}</>
+                          )}
+                        </li>
+                      );
+                    })}
                   </ul>
                 </section>
               ) : null}
