@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.3.79] - 2026-12-13 (Detect accepted child compare for production apply)
+
+- outcome settle checked only node-output compares; the child's accepted
+  comparison lives in `final.decision.comparisons`, so accepted candidates were
+  not applied. It now inspects both and locates the attempt isolate/freeze under
+  the job's evolution dir.
+
 ## [1.3.78] - 2026-12-13 (Apply accepted verified self-evolution candidate)
 
 - the self-improvement parent previously only recorded an accepted child; it now
