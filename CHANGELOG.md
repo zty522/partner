@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.3.55] - 2026-12-13 (Human-readable evolution overview)
+
+- Evolution console gains a natural-language overview before the technical
+  daemon/candidate/applied/knowledge lists: current state, today's cycles,
+  candidate/applied/knowledge counts; rest remains progressively disclosed.
+- frontend rebuilt; docs unchanged.
+
 ## [1.3.54] - 2026-12-13 (Presentation contract: unbounded answer, source cards, Crossref fallback)
 
 - no user-visible reply cap/truncation: removed compose_work_text body/summary/

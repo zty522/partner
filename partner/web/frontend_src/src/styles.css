@@ -2620,3 +2620,22 @@ a.artifact-row:hover {
   line-height: 1.5;
   margin-top: 2px;
 }
+
+/* Evolution console: a human-readable overview before the technical detail. */
+.evolution-overview {
+  border: 1px solid var(--accent-border);
+  border-radius: var(--radius);
+  background: var(--accent-soft);
+  padding: 14px 16px;
+}
+.evolution-overview h3 {
+  margin: 0 0 6px;
+  font-size: calc(14px * var(--font-scale));
+  color: var(--accent-strong);
+}
+.evolution-overview p {
+  margin: 0;
+  color: var(--text-2);
+  font-size: calc(13px * var(--font-scale));
+  line-height: 1.65;
+}
