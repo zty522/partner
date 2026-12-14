@@ -102,6 +102,28 @@ def register_cua_routes(app: Any) -> None:
         )
         return record
 
+    @app.post("/api/cua/actions")
+    def cua_request_action():
+        """Create a pending CUA action from the authenticated web session.
+
+        It only queues an approval request; execution still requires an explicit
+        human approval and a paired bridge.  Used by operator UI and for live
+        bridge verification without a model tool call.
+        """
+        claims = _subject()
+        _require_enabled()
+        payload = request.get_json(silent=True) or {}
+        app_id = str(payload.get("app") or "")
+        action = str(payload.get("action") or "")
+        params = payload.get("params") if isinstance(payload.get("params"), dict) else {}
+        session_id = str(payload.get("session_id") or claims.get("subject_id") or "default")
+        record = _service().request_action(
+            call_id=str(payload.get("call_id") or f"web-{int(time.time() * 1000)}"),
+            app=app_id, action=action, params=params, session_id=session_id,
+            model_fingerprint=str(load_config(_workspace()).get("model_fingerprint") or "web"),
+        )
+        return record, 201
+
     @app.get("/api/cua/actions")
     def cua_actions():
         _subject()
