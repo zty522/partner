@@ -1329,7 +1329,7 @@ a.artifact-row:hover {
   background: none;
   padding: 2px 2px 6px;
   max-height: 200px;
-  min-height: 26px;
+  min-height: calc(3.2em + 8px);
   line-height: 1.6;
   font-size: calc(14px * var(--font-scale));
   color: var(--text);
@@ -3140,3 +3140,8 @@ a.artifact-row:hover {
 .composer-bar .attach-btn { margin-right: auto; }
 .composer-bar .model-select { margin-inline-end: 0; }
 .rich-pre { padding: 10px 12px; color: #e2e8f0; font-family: var(--mono); font-size: calc(12px * var(--font-scale)); }
+
+.msg-avatar.user-avatar { background: var(--accent-soft); color: var(--accent-strong); }
+.msg-row.user .msg-stack { min-width: 0; }
+.conv-row-meta { display: flex; align-items: baseline; gap: 6px; }
+.conv-running-label { font-size: calc(11px * var(--font-scale)); color: var(--accent-strong); }

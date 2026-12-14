@@ -118,6 +118,10 @@ function CopyBubbleButton({ text }: { text: string }) {
   );
 }
 
+function UserAvatar() {
+  return <span className="msg-avatar user-avatar" aria-label="我">I</span>;
+}
+
 function MessageRow({ item, onRetry }: { item: ChatItem; onRetry: () => void }) {
   if (item.role === "user") {
     return (
@@ -129,6 +133,7 @@ function MessageRow({ item, onRetry }: { item: ChatItem; onRetry: () => void }) 
             <CopyBubbleButton text={bubbleCopyText(item)} />
           </div>
         </div>
+        <UserAvatar />
       </div>
     );
   }
@@ -628,12 +633,14 @@ export function Chat({ csrf, backend }: { csrf: string; backend?: BackendInfo })
                     className="conv-item"
                     onClick={() => void openConversation(item.conversation_id)}
                   >
-                    {item.status === "running" && <span className="work-spinner" role="img" aria-label="运行中" />}
                     <span className="conv-row-copy">
                       <span className="conv-row-title">{item.title || "新对话"}</span>
-                      <time className="conv-row-time" dateTime={String(item.last_activity_at || item.updated_at || "")}>
+                      <span className="conv-row-meta">
+                        <time className="conv-row-time" dateTime={String(item.last_activity_at || item.updated_at || "")}>
                         {fmtStamp(item.last_activity_at || item.updated_at)}
-                      </time>
+                        </time>
+                        {item.status === "running" && <span className="conv-running-label">运行中</span>}
+                      </span>
                     </span>
                   </button>
                   <button
@@ -768,6 +775,7 @@ export function Chat({ csrf, backend }: { csrf: string; backend?: BackendInfo })
                       <span className="msg-time">发送中…</span>
                     </div>
                   </div>
+                  <UserAvatar />
                 </div>
               ) : null}
 
@@ -831,7 +839,7 @@ export function Chat({ csrf, backend }: { csrf: string; backend?: BackendInfo })
                 <textarea
                   ref={textareaRef}
                   value={draft}
-                  rows={1}
+                  rows={2}
                   placeholder="说你要做什么，例如：把最近三次实验的结论汇成一份报告。"
                   onChange={(event) => setDraft(event.target.value)}
                   onKeyDown={onComposerKeyDown}
@@ -862,7 +870,6 @@ export function Chat({ csrf, backend }: { csrf: string; backend?: BackendInfo })
                     event.target.value = "";
                   }}
                 />
-                  <span className="composer-hint">Enter 发送 · Shift + Enter 换行</span>
                   <ModelSelect state={modelPicker} label="模型" />
                   <button
                     type="button"
