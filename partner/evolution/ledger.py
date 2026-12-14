@@ -105,6 +105,9 @@ def append_event(
     record["event_hash"] = hashlib.sha256((prev_hash + body).encode("utf-8")).hexdigest()
     with p.open("a", encoding="utf-8") as f:
         f.write(json.dumps(record, ensure_ascii=False) + "\n")
+    anchored, anchor_error = _write_anchor(workspace_root, record)
+    if not anchored:
+        record["anchor_error"] = anchor_error
     return record
 
 
@@ -171,3 +174,125 @@ __all__ = [
     "ledger_path",
     "SCHEMA_VERSION",
 ]
+
+
+# ---------------------------------------------------------------------------
+# External anchor + chain verification
+# ---------------------------------------------------------------------------
+ANCHOR_DIR_ENV = "PARTNER_EVOLUTION_ANCHOR_DIR"
+DEFAULT_ANCHOR_DIR = Path("/var/tmp/partner_evolution_anchors")
+_ANCHOR_FAILURES_REL = Path("state") / "evolution" / "ledger_anchor_failures.jsonl"
+
+
+def anchor_path(workspace_root: Path | str) -> Path:
+    root = Path(workspace_root).expanduser().resolve()
+    base = Path(os.environ.get(ANCHOR_DIR_ENV) or DEFAULT_ANCHOR_DIR)
+    digest = hashlib.sha256(str(root).encode("utf-8")).hexdigest()[:16]
+    return base / f"ledger-{digest}.jsonl"
+
+
+def _write_anchor(workspace_root: Path | str, record: dict[str, Any]) -> tuple[bool, str]:
+    path = anchor_path(workspace_root)
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        anchor = {
+            "schema_version": 1,
+            "seq": int(record.get("seq") or 0),
+            "event_hash": str(record.get("event_hash") or ""),
+            "ledger": str(ledger_path(workspace_root)),
+            "anchored_at": datetime.now(timezone.utc).astimezone().isoformat(),
+        }
+        with path.open("a", encoding="utf-8") as handle:
+            handle.write(json.dumps(anchor, ensure_ascii=False) + "\n")
+        return True, ""
+    except Exception as exc:  # noqa: BLE001 - anchor failure is surfaced below
+        failure = {
+            "at": datetime.now(timezone.utc).astimezone().isoformat(),
+            "anchor_path": str(path),
+            "event_hash": str(record.get("event_hash") or ""),
+            "error": f"{type(exc).__name__}: {exc}",
+        }
+        failure_path = Path(workspace_root) / _ANCHOR_FAILURES_REL
+        try:
+            failure_path.parent.mkdir(parents=True, exist_ok=True)
+            with failure_path.open("a", encoding="utf-8") as handle:
+                handle.write(json.dumps(failure, ensure_ascii=False) + "\n")
+        except Exception:
+            pass
+        import logging
+        logging.getLogger(__name__).warning("ledger external anchor failed: %s", failure["error"])
+        return False, failure["error"]
+
+
+def _verify_records(records: list[dict[str, Any]]) -> list[str]:
+    errors: list[str] = []
+    prev = ""
+    expected_seq = 1
+    for record in records:
+        seq = record.get("seq")
+        if seq != expected_seq:
+            errors.append(f"seq mismatch at {expected_seq}: {seq}")
+        if str(record.get("prev_hash") or "") != prev:
+            errors.append(f"prev_hash mismatch at seq {seq}")
+        body = {key: value for key, value in record.items() if key != "event_hash"}
+        recomputed = hashlib.sha256(
+            (prev + json.dumps(body, ensure_ascii=False, sort_keys=True)).encode("utf-8")
+        ).hexdigest()
+        if str(record.get("event_hash") or "") != recomputed:
+            errors.append(f"event_hash mismatch at seq {seq}")
+        prev = str(record.get("event_hash") or "")
+        expected_seq += 1
+    return errors
+
+
+def verify_chain(workspace_root: Path | str, *, require_anchor: bool = True) -> dict[str, Any]:
+    """Verify the hash chain and its external anchor.
+
+    Recomputing the whole chain locally is not enough: the latest event hash
+    must also match the newest external anchor written outside the workspace.
+    """
+
+    path = ledger_path(workspace_root)
+    records: list[dict[str, Any]] = []
+    if path.exists():
+        for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+            if not line.strip():
+                continue
+            try:
+                value = json.loads(line)
+            except ValueError:
+                errors = ["unreadable ledger line"]
+                return {"ok": False, "errors": errors, "events": len(records),
+                        "last_hash": records[-1].get("event_hash") if records else "",
+                        "anchor_ok": False, "anchored": False}
+            if isinstance(value, dict):
+                records.append(value)
+    errors = _verify_records(records)
+    last_hash = str(records[-1].get("event_hash") or "") if records else ""
+    anchor = anchor_path(workspace_root)
+    anchors: list[dict[str, Any]] = []
+    if anchor.is_file():
+        for line in anchor.read_text(encoding="utf-8", errors="replace").splitlines():
+            try:
+                value = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(value, dict):
+                anchors.append(value)
+    anchored = bool(anchors)
+    anchor_ok = False
+    if anchored:
+        latest = anchors[-1]
+        anchor_ok = (str(latest.get("event_hash") or "") == last_hash
+                     and int(latest.get("seq") or 0) == len(records))
+        if not anchor_ok:
+            errors.append("ledger head does not match external anchor")
+    elif require_anchor:
+        errors.append("external anchor missing")
+    return {"ok": bool(not errors and (anchor_ok or not require_anchor)),
+            "errors": errors, "events": len(records), "last_hash": last_hash,
+            "anchor_ok": anchor_ok, "anchored": anchored,
+            "anchor_path": str(anchor)}
+
+
+__all__ += ["ANCHOR_DIR_ENV", "anchor_path", "verify_chain"]
