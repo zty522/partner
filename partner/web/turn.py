@@ -108,6 +108,8 @@ ARTIFACT_PRIORITY = {
     "image": 4,
     "chart": 4,
     "table": 5,
+    "source_file": 6,
+    "document": 7,
 }
 # Work outputs are written by the flow into the job working directory.  The
 # artifact index only tracks runtime JSON receipts by default, so the console
@@ -278,21 +280,14 @@ def _public_artifact(row: dict) -> dict:
 
 
 _EXPLICIT_ARTIFACT_REQUEST = (
-    "生成", "导出", "保存为", "输出为", "给我", "附件", "报告", "表格",
-    "图片", "图", "pdf", "csv", "docx", "xlsx", "markdown", ".md",
-    "report", "export", "generate", "file", "artifact",
+    r"(?:生成|给我|制作|输出)(?:一[个份张])?(?:可下载的|可下载)?(?:附件|文件|图片|报告)|"
+    r"(?:导出|保存为|另存为|下载|附件交付)|\b(?:downloadable|export|deliverable|artifact)\b|"
+    r"\.(?:md|pdf|docx|xlsx|csv|tsv|json|py|png|jpe?g)\b"
 )
 
 
 def _wants_explicit_artifact(request: str) -> bool:
-    """True when the user explicitly asked for a file/deliverable product."""
-
-    text = str(request or "").lower()
-    if not text:
-        return False
-    if any(needle in text for needle in _EXPLICIT_ARTIFACT_REQUEST):
-        return True
-    return False
+    return bool(re.search(_EXPLICIT_ARTIFACT_REQUEST, str(request or ""), re.I))
 
 
 def _bubble_deliverable(item: dict) -> bool:
@@ -313,10 +308,18 @@ def _bubble_artifacts(rows: list[dict], request: str = "") -> list[dict]:
     relative path from flow events); collapse those to one bubble entry by name.
     """
 
-    artifacts = [_public_artifact(row) for row in rows]
+    from partner.routing.classifier import requests_inline_content
+    if requests_inline_content(request) or re.search(
+            r"(?:不要|无需|不用|不需要)(?:生成|提供|创建|给我)?(?:附件|文件|报告)", request or ""):
+        return []
     explicit = _wants_explicit_artifact(request)
+    if request and not explicit:
+        from partner.routing import needs_external_retrieval
+        if not needs_external_retrieval(request):
+            return []
+    artifacts = [_public_artifact(row) for row in rows]
     if explicit:
-        allowed = {"report_markdown", "report_pdf"}
+        allowed = {"report_markdown", "report_pdf", "source_file", "document", "run_summary"}
         text = str(request or "").lower()
         if any(needle in text for needle in ("csv", "tsv", "表格", "table")):
             allowed.add("table")
@@ -573,9 +576,15 @@ def _register_work_outputs(workspace: Path, job_id: str) -> int:
                 path = str(check.get("path") or "")
                 if not path or not Path(path).is_file():
                     continue
-                kind = WORK_OUTPUT_KINDS.get(Path(path).suffix.lower())
+                ext = Path(path).suffix.lower()
+                kind = WORK_OUTPUT_KINDS.get(ext)
                 if not kind:
-                    continue
+                    if ext in {".py", ".js", ".ts", ".sh"}:
+                        kind = "source_file"
+                    elif ext in {".docx", ".xlsx", ".pptx"}:
+                        kind = "document"
+                    else:
+                        continue
                 artifact_id = repo.register_if_new(
                     path=path, kind=kind, purpose="work_output",
                     job_id=job_id, flow_id=flow_id,
@@ -715,9 +724,9 @@ def work_result(workspace: Path, job_id: str) -> dict:
     status = str(record.get("status") or "")
     reply = str((record.get("metadata") or {}).get("turn_reply") or "").strip()
     kind = "direct_answer" if reply else "work"
-    if status in TERMINAL_STATUSES:
+    if status in TERMINAL_STATUSES and not reply:
         _register_work_outputs(workspace, job_id)
-    rows = _artifact_rows(workspace, job_id)
+    rows = [] if reply else _artifact_rows(workspace, job_id)
     artifacts = _bubble_artifacts(rows, str(record.get("request") or ""))
     from partner.web import job_views
     summary = reply or job_views._delivery_text(workspace, job_id) or ""
@@ -1147,6 +1156,15 @@ def start_work(workspace: Path, conversation_id: str, message_id: str,
     job_id = str(getattr(result, "job_id", "") or "")
     if not job_id:
         raise RuntimeError("work submission did not return a job id")
+    # Context words like “代码” can occur in both an example and a file task.
+    # Keep the tracking Job, but show a normal pending answer for inline work.
+    from partner.routing.classifier import requests_inline_content
+    if not attachments and requests_inline_content(text):
+        chat_store.update_message(workspace=workspace, conversation_id=conversation_id,
+                                  message_id=message_id, text="", status="thinking",
+                                  extra={"kind": "chat", "job_id": job_id, "finalized": False})
+        _start_monitor(workspace, conversation_id, message_id, job_id)
+        return job_id
     catalog = model_catalog(workspace)
     chat_store.update_message(
         workspace=workspace, conversation_id=conversation_id,

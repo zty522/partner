@@ -131,12 +131,6 @@ def sanitize_message(text: str) -> str:
     result = re.sub(r'[=:]\s*(?:true|false|\d+)\b', '[状态]', result, flags=re.IGNORECASE)
     result = re.sub(r'\b(?:true|false)\s*=\s*[^\s,，。；：]+', '[状态]', result, flags=re.IGNORECASE)
     
-    # P1-②/③ (2026-11-03) 认人锚点：如果消息开头没有称呼，加自然称呼
-    _first_line = result.strip().split(chr(10))[0] if result.strip() else ""
-    if not any(_first_line.startswith(x) for x in ("你", "天宇", "嗨", "嘿", "喂", "好")):
-        if len(result.strip()) > 20:
-            result = "你好，" + result.lstrip()
-
     # P1-②/③ 口语化替换（机器词 → 人话）
     _casual_map = {
         "任务遇到阻碍": "卡住了",

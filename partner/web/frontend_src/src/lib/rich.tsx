@@ -1,7 +1,4 @@
-// Markdown-lite renderer for backend text: paragraphs, headings, lists,
-// quotes, fenced code and links such as "- [report.pdf](/api/artifacts/x/download)".
-// Deliberately small: no HTML injection, only http(s)/root-relative hrefs.
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 
 const INLINE = /\[([^\]]+)\]\(([^)\s]+)\)|\*\*([^*]+)\*\*|`([^`]+)`/g;
 
@@ -56,6 +53,47 @@ function Heading({ level, children }: { level: number; children: ReactNode }) {
   return <h4 className="rich-heading">{children}</h4>;
 }
 
+function CodeBlock({ language, code }: { language: string; code: string }) {
+  const [copied, setCopied] = useState(false);
+
+  async function copyCode() {
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(code);
+      } else {
+        const area = document.createElement("textarea");
+        area.value = code;
+        area.setAttribute("readonly", "true");
+        area.style.position = "fixed";
+        area.style.opacity = "0";
+        document.body.appendChild(area);
+        try {
+          area.select();
+          if (!document.execCommand("copy")) return;
+        } finally {
+          area.remove();
+        }
+      }
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1400);
+    } catch {
+      setCopied(false);
+    }
+  }
+
+  return (
+    <div className="rich-code-block" data-language={language}>
+      <div className="rich-code-toolbar">
+        <span className="rich-code-language">{language || "text"}</span>
+        <button type="button" className="rich-code-copy" onClick={() => void copyCode()}>
+          {copied ? "已复制" : "复制代码"}
+        </button>
+      </div>
+      <pre className="rich-pre"><code>{code}</code></pre>
+    </div>
+  );
+}
+
 const BULLET = /^\s*[-*+]\s+/;
 const ORDERED = /^\s*\d+[.)]\s+/;
 const HEADING = /^(#{1,4})\s+(.*)$/;
@@ -73,18 +111,15 @@ export function RichText({ text, className }: { text: string; className?: string
       continue;
     }
     if (/^\s*```/.test(line)) {
+      const language = line.replace(/^\s*```/, "").trim() || "text";
       const code: string[] = [];
       i += 1;
       while (i < lines.length && !/^\s*```/.test(lines[i])) {
         code.push(lines[i]);
         i += 1;
       }
-      i += 1;
-      blocks.push(
-        <pre key={`b-${key++}`} className="rich-pre">
-          <code>{code.join("\n")}</code>
-        </pre>,
-      );
+      if (i < lines.length) i += 1;
+      blocks.push(<CodeBlock key={`b-${key++}`} language={language} code={code.join("\n")} />);
       continue;
     }
     if (
@@ -154,36 +189,20 @@ export function RichText({ text, className }: { text: string; className?: string
       const items: ReactNode[] = [];
       while (i < lines.length && BULLET.test(lines[i])) {
         const content = lines[i].replace(BULLET, "");
-        items.push(
-          <li key={`li-${key}-${items.length}`}>
-            {inlineNodes(content, `li-${key}-${items.length}`)}
-          </li>,
-        );
+        items.push(<li key={`li-${key}-${items.length}`}>{inlineNodes(content, `li-${key}-${items.length}`)}</li>);
         i += 1;
       }
-      blocks.push(
-        <ul key={`b-${key++}`} className="rich-list">
-          {items}
-        </ul>,
-      );
+      blocks.push(<ul key={`b-${key++}`} className="rich-list">{items}</ul>);
       continue;
     }
     if (ORDERED.test(line)) {
       const items: ReactNode[] = [];
       while (i < lines.length && ORDERED.test(lines[i])) {
         const content = lines[i].replace(ORDERED, "");
-        items.push(
-          <li key={`oli-${key}-${items.length}`}>
-            {inlineNodes(content, `oli-${key}-${items.length}`)}
-          </li>,
-        );
+        items.push(<li key={`oli-${key}-${items.length}`}>{inlineNodes(content, `oli-${key}-${items.length}`)}</li>);
         i += 1;
       }
-      blocks.push(
-        <ol key={`b-${key++}`} className="rich-list">
-          {items}
-        </ol>,
-      );
+      blocks.push(<ol key={`b-${key++}`} className="rich-list">{items}</ol>);
       continue;
     }
     if (QUOTE.test(line)) {
@@ -192,11 +211,7 @@ export function RichText({ text, className }: { text: string; className?: string
         quoted.push(lines[i].replace(QUOTE, ""));
         i += 1;
       }
-      blocks.push(
-        <blockquote key={`b-${key++}`} className="rich-quote">
-          {inlineNodes(quoted.join("\n"), `q-${key}`)}
-        </blockquote>,
-      );
+      blocks.push(<blockquote key={`b-${key++}`} className="rich-quote">{inlineNodes(quoted.join("\n"), `q-${key}`)}</blockquote>);
       continue;
     }
     const paragraph: string[] = [];
@@ -216,11 +231,7 @@ export function RichText({ text, className }: { text: string; className?: string
       i += 1;
       continue;
     }
-    blocks.push(
-      <p key={`b-${key++}`} className="rich-p">
-        {inlineNodes(paragraph.join("\n"), `p-${key}`)}
-      </p>,
-    );
+    blocks.push(<p key={`b-${key++}`} className="rich-p">{inlineNodes(paragraph.join("\n"), `p-${key}`)}</p>);
   }
   return <div className={"rich-text" + (className ? " " + className : "")}>{blocks}</div>;
 }

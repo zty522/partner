@@ -1104,15 +1104,41 @@ a.artifact-row:hover {
   border-radius: 0 6px 6px 0;
 }
 
-.rich-pre {
+.rich-code-block {
   margin: 0 0 8px;
-  padding: 10px 12px;
+  min-width: 0;
+  max-width: 100%;
+  border: 1px solid var(--border);
   border-radius: 8px;
+  overflow: hidden;
   background: #0f172a;
-  color: #e2e8f0;
+}
+.rich-code-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 8px;
+  color: #cbd5e1;
+  background: #1e293b;
   font-family: var(--mono);
-  font-size: calc(12px * var(--font-scale));
+  font-size: calc(11px * var(--font-scale));
+}
+.rich-code-language { opacity: 0.9; }
+.rich-code-copy {
+  border: 1px solid rgba(226, 232, 240, 0.3);
+  border-radius: 5px;
+  padding: 2px 7px;
+  background: transparent;
+  color: #e2e8f0;
+  font-size: inherit;
+}
+.rich-code-copy:hover { background: rgba(226, 232, 240, 0.12); }
+.rich-code-block .rich-pre {
+  margin: 0;
+  max-width: 100%;
   overflow-x: auto;
+  white-space: pre;
 }
 
 .rich-text code {
@@ -3075,4 +3101,42 @@ a.artifact-row:hover {
 }
 
 /* Align the trace heading with the event text column. */
+:root { --sidebar-w: 304px; }
 .work-trace .work-sec-head { padding-left: 28px; }
+.conv-item-row { padding-block: 3px; }
+.conv-row-copy { display: flex; min-width: 0; flex: 1; flex-direction: column; gap: 2px; }
+.conv-item-row .conv-row-time { margin-inline-start: 0; }
+.conv-item-row .conv-item { align-items: flex-start; }
+
+.chat-empty {
+  margin-top: 14vh;
+}
+.chat-thread.is-empty {
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+}
+.chat-thread.is-empty .thread-inner {
+  width: 100%;
+}
+
+.msg-row.assistant .msg-stack {
+  width: min(100%, 720px);
+  flex: 0 1 720px;
+}
+.msg-row.assistant .bubble,
+.msg-row.assistant .work-card {
+  width: 100%;
+  max-width: none;
+}
+
+.composer-tools { position: relative; }
+.composer-bar { justify-content: flex-end; gap: 8px; }
+.composer-bar .model-select { margin-inline-end: auto; }
+
+.chat-thread.is-empty { flex: 0 1 auto; padding-bottom: 0; }
+.chat-thread.is-empty .chat-empty p { margin-bottom: 0; }
+.chat-thread.is-empty + .chat-composer { padding-top: 12px; }
+.composer-bar .attach-btn { margin-right: auto; }
+.composer-bar .model-select { margin-inline-end: 0; }
+.rich-pre { padding: 10px 12px; color: #e2e8f0; font-family: var(--mono); font-size: calc(12px * var(--font-scale)); }

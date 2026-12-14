@@ -531,7 +531,7 @@ def chat(prompt: str, max_tokens: int = 4096, temperature: float = 0.0,
                          "total_tokens": _pe + _ec}
             else:
                 resp_content = data["choices"][0]["message"].get("content") or ""
-                if not resp_content:
+                if not resp_content and purpose not in {"title", "entry_decision", "chat", "direct_reply"}:
                     resp_content = (data["choices"][0]["message"].get("reasoning_content") or "")
                 finish_reason = data["choices"][0].get("finish_reason", "")
                 usage = data.get("usage") or {}

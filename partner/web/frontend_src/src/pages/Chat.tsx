@@ -582,7 +582,7 @@ export function Chat({ csrf, backend }: { csrf: string; backend?: BackendInfo })
     [draft, submit],
   );
 
-  const showEmpty = !activeId && messages.length === 0 && !loadingConversation;
+  const showEmpty = !activeId && messages.length === 0 && !loadingConversation && !sending && !pendingText;
   const pendingVisible =
     pendingText.length > 0 &&
     !messages.some((item) => item.role === "user" && item.text === pendingText);
@@ -629,8 +629,12 @@ export function Chat({ csrf, backend }: { csrf: string; backend?: BackendInfo })
                     onClick={() => void openConversation(item.conversation_id)}
                   >
                     {item.status === "running" && <span className="work-spinner" role="img" aria-label="运行中" />}
-                    <span className="conv-row-title">{item.title || "新对话"}</span>
-                    <time className="conv-row-time" dateTime={String(item.last_activity_at || item.updated_at || "")}>{fmtStamp(item.last_activity_at || item.updated_at)}</time>
+                    <span className="conv-row-copy">
+                      <span className="conv-row-title">{item.title || "新对话"}</span>
+                      <time className="conv-row-time" dateTime={String(item.last_activity_at || item.updated_at || "")}>
+                        {fmtStamp(item.last_activity_at || item.updated_at)}
+                      </time>
+                    </span>
                   </button>
                   <button
                     type="button"
@@ -715,8 +719,7 @@ export function Chat({ csrf, backend }: { csrf: string; backend?: BackendInfo })
             </div>
           ) : null}
 
-          <div
-            className="chat-thread"
+          <div className={"chat-thread" + (showEmpty ? " is-empty" : "")}
             ref={threadRef}
             onScroll={() => {
               const element = threadRef.current;
@@ -804,31 +807,9 @@ export function Chat({ csrf, backend }: { csrf: string; backend?: BackendInfo })
                   ) : null}
                 </div>
               ) : null}
-              <div className="composer-tools">
-                <ModelSelect state={modelPicker} label="模型" />
-                <button
-                  type="button"
-                  className="ghost attach-btn"
-                  onClick={() => fileInputRef.current?.click()}
-                  title="上传附件"
-                >
-                  附件
-                </button>
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  multiple
-                  style={{ display: "none" }}
-                  onChange={(event) => {
-                    const picked = Array.from(event.target.files || []);
-                    if (picked.length) setAttachments((prev) => [...prev, ...picked].slice(0, 5));
-                    event.target.value = "";
-                  }}
-                />
                 {modelsError ? (
                   <span className="composer-tip err">模型列表读取失败：{modelsError}</span>
                 ) : null}
-              </div>
               {attachments.length ? (
                 <div className="attachment-chips">
                   {attachments.map((file, index) => (
@@ -861,8 +842,28 @@ export function Chat({ csrf, backend }: { csrf: string; backend?: BackendInfo })
                     composeRef.current = false;
                   }}
                 />
-                <div className="composer-bar">
+                  <div className="composer-bar">
+                <button
+                  type="button"
+                  className="ghost attach-btn"
+                  onClick={() => fileInputRef.current?.click()}
+                  title="上传附件"
+                >
+                  附件
+                </button>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  multiple
+                  style={{ display: "none" }}
+                  onChange={(event) => {
+                    const picked = Array.from(event.target.files || []);
+                    if (picked.length) setAttachments((prev) => [...prev, ...picked].slice(0, 5));
+                    event.target.value = "";
+                  }}
+                />
                   <span className="composer-hint">Enter 发送 · Shift + Enter 换行</span>
+                  <ModelSelect state={modelPicker} label="模型" />
                   <button
                     type="button"
                     className="send-btn"
