@@ -508,6 +508,17 @@ export const api = {
   getConversation(conversationId: string): Promise<RawConversation> {
     return request("/api/chat/" + encodeURIComponent(conversationId));
   },
+  renameConversation(
+    conversationId: string,
+    title: string,
+    csrf: string,
+  ): Promise<{ conversation_id: string; title: string }> {
+    return request("/api/conversations/" + encodeURIComponent(conversationId), {
+      method: "PATCH",
+      headers: { "X-CSRF": csrf },
+      body: JSON.stringify({ title }),
+    });
+  },
   // Fallback for a bubble stuck on running while its job is already terminal
   // (e.g. the in-process monitor thread died with a server restart).
   finalizeTurn(

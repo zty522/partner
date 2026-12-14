@@ -133,6 +133,47 @@ def _title_from(text: str) -> str:
     return flat[:40] or "新对话"
 
 
+def update_title(workspace: Path | str, conversation_id: str, title: str) -> dict | None:
+    """User- or model-authored conversation title."""
+
+    clean = " ".join(str(title or "").split())[:60].strip()
+    if not clean or not valid_conversation_id(conversation_id):
+        return None
+    path = _conversation_path(workspace, conversation_id)
+    with _WRITE_LOCK:
+        conversation = _read(path)
+        if conversation is None:
+            return None
+        conversation["title"] = clean
+        conversation["updated_at"] = _now()
+        _write(path, conversation)
+        return {"conversation_id": conversation_id, "title": clean}
+
+
+def _summarize_title(workspace: Path | str, conversation_id: str, message: str,
+                     provider: str = "") -> None:
+    """Generate a short title from the first user turn in a background thread."""
+
+    fallback = _title_from(message)
+    title = fallback
+    try:
+        from partner.adapters import direct_api
+
+        answer = direct_api.chat(
+            "为用户的第一条消息生成一个简短中文标题，不超过 12 个字。"
+            "只输出标题本身，不要引号、标点或解释。\n用户消息："
+            + str(message)[:1200],
+            max_tokens=32, temperature=0.0, purpose="title",
+            timeout=25, provider=provider,
+        )
+        clean = " ".join(str(answer or "").split()).strip(" \t\n\r\"'“”‘’：:。.")
+        if clean:
+            title = clean[:24]
+    except Exception:  # noqa: BLE001 - title generation must not break chat
+        title = fallback
+    update_title(workspace, conversation_id, title)
+
+
 # ---------------------------------------------------------------------------
 # persistence
 # ---------------------------------------------------------------------------
@@ -540,16 +581,19 @@ def post_message(*, workspace: Path | str, conversation_id: str, text: str,
     if conversation_id and not valid_conversation_id(conversation_id):
         raise ValueError("invalid conversation_id")
 
+    is_new = False
     with _WRITE_LOCK:
         if conversation_id:
             path = _conversation_path(workspace, conversation_id)
             conversation = _read(path)
             if conversation is None:
                 conversation = _new_conversation(workspace, conversation_id, message)
+                is_new = True
         else:
             conversation_id = new_conversation_id()
             path = _conversation_path(workspace, conversation_id)
             conversation = _new_conversation(workspace, conversation_id, message)
+            is_new = True
         now = _now()
         user_turn = {
             "message_id": _message_id(), "role": "user", "text": message,
@@ -573,6 +617,13 @@ def post_message(*, workspace: Path | str, conversation_id: str, text: str,
     )
     _ACTIVE[conversation_id] = thread
     thread.start()
+    if is_new:
+        threading.Thread(
+            target=_summarize_title,
+            args=(str(Path(workspace).expanduser().resolve()), conversation_id, message,
+                  str(provider or "")),
+            name=f"chat-title-{conversation_id}", daemon=True,
+        ).start()
     return {
         "conversation_id": conversation_id,
         "message_id": reply_turn["message_id"],
@@ -594,16 +645,19 @@ def post_pending_message(*, workspace: Path | str, conversation_id: str,
     if conversation_id and not valid_conversation_id(conversation_id):
         raise ValueError("invalid conversation_id")
 
+    is_new = False
     with _WRITE_LOCK:
         if conversation_id:
             path = _conversation_path(workspace, conversation_id)
             conversation = _read(path)
             if conversation is None:
                 conversation = _new_conversation(workspace, conversation_id, message)
+                is_new = True
         else:
             conversation_id = new_conversation_id()
             path = _conversation_path(workspace, conversation_id)
             conversation = _new_conversation(workspace, conversation_id, message)
+            is_new = True
         now = _now()
         user_turn = {
             "message_id": _message_id(), "role": "user", "text": message,
@@ -617,6 +671,12 @@ def post_pending_message(*, workspace: Path | str, conversation_id: str,
         conversation["messages"].append(reply_turn)
         conversation["updated_at"] = now
         _write(path, conversation)
+    if is_new:
+        threading.Thread(
+            target=_summarize_title,
+            args=(str(Path(workspace).expanduser().resolve()), conversation_id, message),
+            name=f"chat-title-{conversation_id}", daemon=True,
+        ).start()
     return {
         "conversation_id": conversation_id,
         "message_id": reply_turn["message_id"],

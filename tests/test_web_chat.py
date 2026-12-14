@@ -97,7 +97,7 @@ def test_chat_roundtrip_is_fast_and_reply_is_stored(web, monkeypatch):
     assert messages[1]["status"] == "done"
     assert conversation["title"]
     # The system prompt is used and the history is passed to the model.
-    assert "Partner 研究助手" in fake.calls[0]
+    assert any("Partner 研究助手" in call for call in fake.calls)
     assert "你好，介绍一下你自己" in fake.calls[0]
 
     # The conversation file lives where the contract says.

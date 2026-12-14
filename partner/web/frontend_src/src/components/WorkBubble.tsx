@@ -1,7 +1,7 @@
 // A work bubble: the final result and the necessary deliverables are always
 // visible; only the flow trajectory (extra.steps) is collapsible.  Running
 // cards start with the trace open, finished history starts with it folded.
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { currentStepLabel, fmtClock, formatBytes, formatElapsed } from "../lib/labels";
 import { RichText } from "../lib/rich";
 import type { ArtifactRow, ChatItem, WorkInfo, WorkState } from "../lib/turn";
@@ -63,13 +63,10 @@ function artifactTime(value: number | string | null): string {
 export function WorkBubble({ item, onRetry }: { item: ChatItem; onRetry: () => void }) {
   const info = item.work;
   const [traceOpen, setTraceOpen] = useState<boolean>(false);
-  const [devOpen, setDevOpen] = useState(false);
-  const flowRef = useRef<HTMLOListElement | null>(null);
 
   const state: WorkState = info?.state || "running";
   const meta = META[state];
   const steps = info?.steps || [];
-  const hasRawStepDetail = steps.some((step) => Boolean(step.rawDetail));
   const artifacts = info?.artifacts || [];
   const elapsed = info?.elapsed_seconds ?? null;
   const presentation = info?.presentation;
@@ -83,13 +80,6 @@ export function WorkBubble({ item, onRetry }: { item: ChatItem; onRetry: () => v
   const stage = state === "running" && info
     ? (info.phase_label || stageText(info))
     : "";
-
-  // Keep the newest flow step visible inside its own scroll area.
-  useEffect(() => {
-    const element = flowRef.current;
-    if (!element || !traceOpen) return;
-    element.scrollTop = element.scrollHeight;
-  }, [traceOpen, steps.length, state]);
 
   return (
     <div className={"work-card bubble-partner " + state} data-role="partner">
@@ -122,8 +112,6 @@ export function WorkBubble({ item, onRetry }: { item: ChatItem; onRetry: () => v
         {info?.completed_events ? (
           <span className="work-events">{info.completed_events} 个事件</span>
         ) : null}
-        {info?.model ? <span className="work-model">{info.model}</span> : null}
-        <span className="work-trace-toggle">{traceOpen ? "收起轨迹" : "轨迹"}</span>
         <span className="work-caret" aria-hidden="true">
           {traceOpen ? "▾" : "▸"}
         </span>
@@ -134,19 +122,9 @@ export function WorkBubble({ item, onRetry }: { item: ChatItem; onRetry: () => v
             <div className="work-sec-head">
               <span>过程轨迹</span>
               <span className="work-sec-meta">{steps.length ? `${steps.length} 步` : ""}</span>
-              {hasRawStepDetail ? (
-                <button
-                  type="button"
-                  className={"work-dev-toggle" + (devOpen ? " active" : "")}
-                  onClick={() => setDevOpen((value) => !value)}
-                  title="显示内部事件名（诊断信息），不会启动任何任务"
-                >
-                  {devOpen ? "收起内部事件" : "内部事件"}
-                </button>
-              ) : null}
             </div>
             {steps.length ? (
-              <ol className="flow-list" ref={flowRef}>
+              <ol className="flow-list">
                 {steps.map((step, index) => (
                   <li
                     key={`${item.id}-step-${index}`}
@@ -158,7 +136,7 @@ export function WorkBubble({ item, onRetry }: { item: ChatItem; onRetry: () => v
                         {step.label ? <span className="flow-label">{step.label}</span> : null}
                         {step.ts ? <time className="flow-time">{fmtClock(step.ts)}</time> : null}
                       </div>
-                      {devOpen && step.rawDetail
+                      {step.rawDetail
                         ? <p className="flow-detail mono">{step.rawDetail}</p>
                         : step.detail
                           ? <p className="flow-detail">{step.detail}</p>

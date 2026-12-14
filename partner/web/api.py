@@ -291,6 +291,19 @@ def register_api_routes(app: Any) -> None:
             logger.exception("chat_get: lazy work finalize failed")
         return jsonify(chat_store.public_conversation(conversation))
 
+    @app.patch("/api/conversations/<conversation_id>")
+    def conversation_rename(conversation_id: str) -> Any:
+        _resolve_caller_subject()
+        body = request.get_json(silent=True) or {}
+        title = str(body.get("title") or "").strip()
+        if not title:
+            return jsonify({"error": "title is required"}), 400
+        from partner.web import chat as chat_store
+        updated = chat_store.update_title(_workspace_root(), conversation_id, title)
+        if updated is None:
+            return jsonify({"error": "conversation not found"}), 404
+        return jsonify(updated)
+
     @app.get("/api/conversations")
     def conversations_list() -> Any:
         _resolve_caller_subject()

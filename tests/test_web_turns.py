@@ -261,7 +261,7 @@ def test_start_work_creates_append_only_bubble_without_auto_report(tmp_path, mon
     bubble = _stored(ws, conversation_id, message_id)
     assert bubble["text"] == ""  # never pre-fills text
     assert bubble["extra"]["job_id"] == "job_test_submit"
-    assert [step["label"] for step in bubble["extra"]["steps"]] == ["计划", "路由"]
+    assert [step["label"] for step in bubble["extra"]["steps"]] == ["已收到消息", "路由"]
     assert bubble["extra"]["progress"]["completed_events"] == 0
     assert started and started[0][3] == "job_test_submit"
 
