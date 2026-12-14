@@ -51,6 +51,9 @@ fi
 echo "== flow definitions (JSON is the single source) =="
 "$PY" tools/export_flow_definitions.py --check
 
+echo "== RSI field wiring =="
+"$PY" scripts/check_field_wiring.py
+
 echo "== architecture =="
 "$PY" scripts/check_architecture.py
 
