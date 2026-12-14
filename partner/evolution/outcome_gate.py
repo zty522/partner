@@ -1,54 +1,162 @@
-"""Outcome-based promotion gate (arXiv 2604.18131).
+"""Structured outcome contract gate.
 
-Training LLM Agents for Spontaneous, Reward-Free Self-Evolution via World
-Knowledge Exploration (2026-04) uses an outcome-based reward mechanism: the
-reward measures how much the agent's self-generated change improves the success
-rate on downstream tasks, rather than rewarding intermediate/process signals.
-
-Here the "downstream task" is the real business run of a self-evolution
-candidate: promotion must be judged by outcome evidence (actual business
-artifacts + business_delta), not by process evidence (tests / intermediate
-files) alone.
-
-Deterministic and LLM-free.
+Promotion is based on a frozen, machine-checkable prediction-vs-actual
+contract, not on filenames that look like reports.  The contract names the
+metric, prediction, criterion and an evidence artifact with its sha256; the
+actual value is read from that artifact and hashed before comparison.
 """
 from __future__ import annotations
 
-from typing import Any
+import hashlib
+import json
+from pathlib import Path
+from typing import Any, Mapping
 
-# Filenames that count as downstream outcome artifacts (business result files),
-# as opposed to pure process/test files.
-_OUTCOME_NAME_MARKS = (
-    "grouped_metrics", "comparison", "执行结果", "调研结论", "execution_contract",
-    "prediction_vs_actual", "error_comparison", "result", "report",
-)
-
-
-def _is_outcome_ref(ref: str) -> bool:
-    name = str(ref or "").lower()
-    if name.endswith((".csv", ".json", ".md")) and any(m in name for m in _OUTCOME_NAME_MARKS):
-        return True
-    return False
+_REQUIRED_KEYS = ("metric", "predicted", "criterion", "actual", "artifact")
+_ALLOWED_OPS = {"gte", "lte", "gt", "lt", "eq", "in_range", "between"}
 
 
-def outcome_gate(business_delta: Any, outcome_refs: list[str]) -> tuple[bool, str]:
-    """Return (ok, reason).  Promote requires both a confirmed business delta
-    and at least one downstream outcome artifact; tests alone are not enough.
+def _number(value: Any) -> float | None:
+    if isinstance(value, bool) or value is None:
+        return None
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _artifact_value(artifact: Any, value_path: str) -> tuple[Any, str]:
+    """Read a JSON artifact and return the declared metric value."""
+
+    if not isinstance(artifact, Mapping):
+        return None, "artifact must be an object with path and sha256"
+    raw_path = str(artifact.get("path") or "").strip()
+    expected_sha = str(artifact.get("sha256") or "").strip().lower()
+    if not raw_path or not expected_sha:
+        return None, "artifact.path and artifact.sha256 are required"
+    path = Path(raw_path).expanduser()
+    if not path.is_absolute():
+        path = Path.cwd() / path
+    if not path.is_file():
+        return None, f"artifact not found: {raw_path}"
+    try:
+        digest = hashlib.sha256(path.read_bytes()).hexdigest()
+    except OSError as exc:
+        return None, f"artifact unreadable: {exc}"
+    if digest != expected_sha:
+        return None, "artifact sha256 mismatch"
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        return None, f"artifact is not valid JSON: {exc}"
+    if value_path:
+        current: Any = data
+        for part in value_path.split("."):
+            if not isinstance(current, Mapping) or part not in current:
+                return None, f"value_path not found: {value_path}"
+            current = current[part]
+        return current, ""
+    if isinstance(data, Mapping):
+        for key in ("actual", "value", "metric_value"):
+            if key in data:
+                return data[key], ""
+        return None, "artifact has no actual/value/metric_value"
+    return data, ""
+
+
+def _criterion_ok(actual: float, criterion: Mapping[str, Any],
+                  contract: Mapping[str, Any]) -> tuple[bool, str]:
+    op = str(criterion.get("op") or "").strip().lower()
+    if op not in _ALLOWED_OPS:
+        return False, f"unsupported criterion op: {op or 'missing'}"
+    target = _number(criterion.get("target", criterion.get("value")))
+    lo = _number(criterion.get("min"))
+    hi = _number(criterion.get("max"))
+    if op in {"gte", "lte", "gt", "lt", "eq"} and target is None:
+        return False, f"criterion target required for {op}"
+    if op in {"in_range", "between"} and (lo is None or hi is None):
+        return False, "criterion min/max required for range"
+    passed = {
+        "gte": target is not None and actual >= target,
+        "lte": target is not None and actual <= target,
+        "gt": target is not None and actual > target,
+        "lt": target is not None and actual < target,
+        "eq": target is not None and abs(actual - target) <= 1e-9,
+        "in_range": lo is not None and hi is not None and lo <= actual <= hi,
+        "between": lo is not None and hi is not None and lo <= actual <= hi,
+    }[op]
+    if not passed:
+        return False, f"actual {actual} does not satisfy {op} criterion"
+    direction = str(contract.get("direction") or "").strip().lower()
+    base = _number(contract.get("baseline"))
+    if direction in {"increase", "decrease"}:
+        if base is None:
+            return False, "direction requires baseline numeric value"
+        if direction == "increase" and not actual > base:
+            return False, f"actual {actual} did not increase from baseline {base}"
+        if direction == "decrease" and not actual < base:
+            return False, f"actual {actual} did not decrease from baseline {base}"
+    return True, ""
+
+
+def outcome_gate(business_delta: Any, outcome_refs: list[str], *,
+                 outcome_contract: Mapping[str, Any] | None = None,
+                 workspace: str | Path | None = None) -> tuple[bool, str]:
+    """Return (ok, reason) using a structured prediction-vs-actual contract.
+
+    ``business_delta`` and ``outcome_refs`` remain accepted for source
+    compatibility but can no longer make a candidate pass by themselves.
     """
-    refs = list(outcome_refs or [])
-    has_delta = bool(business_delta)
-    outcome_evidence = [r for r in refs if _is_outcome_ref(r)]
-    if not has_delta:
-        return False, "outcome_based: business_delta 未确认（True），不能以过程信号晋升"
-    if not outcome_evidence:
-        return False, ("outcome_based: 仅有过程/测试证据，无下游 outcome 产物"
-                       "（business_delta=True 但 outcome_evidence 为空）")
+
+    del business_delta, outcome_refs
+    contract = outcome_contract if isinstance(outcome_contract, Mapping) else None
+    if not contract:
+        return False, ("outcome_based: missing structured outcome_contract"
+                       " (metric/predicted/criterion/actual/artifact+sha256)")
+    missing = [key for key in _REQUIRED_KEYS if key not in contract]
+    if missing:
+        return False, "outcome_based: outcome_contract missing fields: " + ", ".join(missing)
+    metric = str(contract.get("metric") or "").strip()
+    if not metric:
+        return False, "outcome_based: outcome_contract.metric is empty"
+    criterion = contract.get("criterion")
+    if not isinstance(criterion, Mapping):
+        return False, "outcome_based: outcome_contract.criterion must be an object"
+    value_path = str(contract.get("value_path") or "").strip()
+    artifact = dict(contract.get("artifact") or {})
+    if workspace is not None and str(artifact.get("path") or "").strip():
+        raw = Path(str(artifact["path"])).expanduser()
+        if not raw.is_absolute():
+            artifact["path"] = str(Path(workspace) / raw)
+    artifact_actual, artifact_error = _artifact_value(artifact, value_path)
+    if artifact_error:
+        return False, "outcome_based: " + artifact_error
+    actual = _number(artifact_actual)
+    if actual is None:
+        return False, "outcome_based: actual metric is not numeric"
+    declared_actual = _number(contract.get("actual"))
+    if declared_actual is None:
+        return False, "outcome_based: outcome_contract.actual must be numeric"
+    if abs(actual - declared_actual) > 1e-9:
+        return False, (f"outcome_based: declared actual {declared_actual} does not match "
+                       f"artifact actual {actual}")
+    ok, reason = _criterion_ok(actual, criterion, contract)
+    if not ok:
+        return False, "outcome_based: " + reason
+    predicted = contract.get("predicted")
+    if _number(predicted) is None and not isinstance(predicted, Mapping):
+        return False, "outcome_based: predicted must be a number or range object"
     return True, ""
 
 
 def outcome_gate_for(comparison: dict[str, Any], business_delta: Any,
-                     evidence_refs: list[str]) -> tuple[bool, str]:
-    """Convenience wrapper: outcome evidence = comparison.outcome_evidence or
-    business artifacts inside evidence_refs."""
-    refs = list(comparison.get("outcome_evidence") or []) + list(evidence_refs or [])
-    return outcome_gate(business_delta, refs)
+                     evidence_refs: list[str], *,
+                     outcome_contract: Mapping[str, Any] | None = None,
+                     workspace: str | Path | None = None) -> tuple[bool, str]:
+    """Convenience wrapper for C3; contract is authoritative."""
+
+    contract = outcome_contract
+    if contract is None and isinstance(comparison, Mapping):
+        contract = comparison.get("outcome_contract")
+    return outcome_gate(business_delta, evidence_refs, outcome_contract=contract,
+                        workspace=workspace)

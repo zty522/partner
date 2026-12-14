@@ -194,7 +194,7 @@ def candidate_propose(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
               'existing_regression_tests':contract.get('regression_tests') or [],
               'freeze_boundary':boundary, **params}
     return _llm(ctx, params, "self_evolution_candidate_propose",
-        "针对已证实机制提出最小代码或配置 Candidate。字段 candidate_id,target,change,causal_hypothesis,unified_diff,reproducer_tests,regression_tests,success_criteria,rollback,risk。unified_diff 必须能精确应用于现有源文件。reproducer_tests / regression_tests 必须从 tests_catalog 列表里选 — 不要拼造路径。如果现有测试不覆盖该 bug, 允许 reproduction_strategy = 'inconclusive', 此时不要编造测试路径, unified_diff 仍要给出但 paired_tests=[], decision=skipped_isolated。没有源码证据时明确缺失, 不能捏造补丁。不得扩大修改面。每次 candidate 必须 1-3 个 target_files。")
+        "针对已证实机制提出最小代码或配置 Candidate。字段 candidate_id,target,change,causal_hypothesis,unified_diff,reproducer_tests,regression_tests,success_criteria,rollback,risk,outcome_contract。outcome_contract 必填：metric,predicted,criterion(op/target或min/max),actual,artifact{path,sha256}；actual 从 artifact 读取并在晋升时由确定性代码核验哈希与判据。unified_diff 必须能精确应用于现有源文件。reproducer_tests / regression_tests 必须从 tests_catalog 列表里选 — 不要拼造路径。如果现有测试不覆盖该 bug, 允许 reproduction_strategy = 'inconclusive', 此时不要编造测试路径, unified_diff 仍要给出但 paired_tests=[], decision=skipped_isolated。没有源码证据时明确缺失, 不能捏造补丁。不得扩大修改面。每次 candidate 必须 1-3 个 target_files。")
 
 
 def candidate_critic(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
@@ -1049,7 +1049,16 @@ def promotion_decide(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
         outcome_refs = list(evidence_paths) + [str(value) for value in
                                                (intent_contract.get("outcome_evidence") or [])
                                                if str(value)]
-        c3_ok, c3_reason = outcome_gate_for(comparison, bd, outcome_refs)
+        outcome_contract = params.get("outcome_contract")
+        if outcome_contract is None:
+            outcome_contract = candidate.get("outcome_contract")
+        if outcome_contract is None:
+            outcome_contract = reg_contract.get("outcome_contract")
+        if outcome_contract is None:
+            outcome_contract = intent_contract.get("outcome_contract")
+        c3_ok, c3_reason = outcome_gate_for(
+            comparison, bd, outcome_refs, outcome_contract=outcome_contract,
+            workspace=_workspace(ctx))
         criteria["outcome_based"] = {"ok": c3_ok, "reason": c3_reason}
         if not c3_ok:
             requested = "inconclusive"
