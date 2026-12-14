@@ -39,7 +39,7 @@ from typing import Any
 
 logger = logging.getLogger("partner.web.chat")
 
-SYSTEM_PROMPT = "你是 Partner 研究助手，直接、诚实地回答，不确定就说不确定。"
+SYSTEM_PROMPT = "你是 Partner 研究助手，开头直接给出答案，省去问候。代码示例用带语言标签的 Markdown 代码块。不确定的内容明确说明。"
 MAX_REPLY_TOKENS = 2048
 MAX_HISTORY_MESSAGES = 40
 STALE_THINKING_SECONDS = 900.0
@@ -130,10 +130,13 @@ def _message_id() -> str:
 
 def _title_from(text: str) -> str:
     flat = " ".join(str(text or "").split())
-    return flat[:40] or "新对话"
+    flat = re.sub(r"^(?:你好[，,！! ]*)?(?:请问|麻烦|请)?(?:帮我|给我)?(?:写|展示|介绍|解释|讲解|生成)(?:一下|一个|一段|一份)?", "", flat)
+    flat = re.sub(r"(?:给我看(?:看)?|给我|一下)[。！？? ]*$", "", flat)
+    return flat.strip(" ，,。！？?")[:12] or "新对话"
 
 
-def update_title(workspace: Path | str, conversation_id: str, title: str) -> dict | None:
+def update_title(workspace: Path | str, conversation_id: str, title: str, *,
+                 automatic: bool = False) -> dict | None:
     """User- or model-authored conversation title."""
 
     clean = " ".join(str(title or "").split())[:60].strip()
@@ -144,7 +147,10 @@ def update_title(workspace: Path | str, conversation_id: str, title: str) -> dic
         conversation = _read(path)
         if conversation is None:
             return None
+        if automatic and conversation.get("title_source") == "user":
+            return None
         conversation["title"] = clean
+        conversation["title_source"] = "automatic" if automatic else "user"
         conversation["updated_at"] = _now()
         _write(path, conversation)
         return {"conversation_id": conversation_id, "title": clean}
@@ -160,18 +166,22 @@ def _summarize_title(workspace: Path | str, conversation_id: str, message: str,
         from partner.adapters import direct_api
 
         answer = direct_api.chat(
-            "为用户的第一条消息生成一个简短中文标题，不超过 12 个字。"
-            "只输出标题本身，不要引号、标点或解释。\n用户消息："
-            + str(message)[:1200],
-            max_tokens=32, temperature=0.0, purpose="title",
+            '根据首条消息提炼简短的主题词组，保留具体对象与任务，使用消息的语言。'
+            '只返回 JSON 对象 {"title":"标题"}，标题最多12个字。省略问候、请求套话和解释。\n'
+            + json.dumps({"first_message": str(message)[:1200]}, ensure_ascii=False),
+            max_tokens=256, temperature=0.0, purpose="title",
             timeout=25, provider=provider,
         )
-        clean = " ".join(str(answer or "").split()).strip(" \t\n\r\"'“”‘’：:。.")
-        if clean:
-            title = clean[:24]
+        raw = str(answer or "").strip()
+        if raw.startswith("```json") and raw.endswith("```"):
+            raw = raw[7:-3].strip()
+        payload = json.loads(raw)
+        clean = payload.get("title") if isinstance(payload, dict) else None
+        if isinstance(clean, str) and 0 < len(clean.strip()) <= 12 and "\n" not in clean:
+            title = clean.strip()
     except Exception:  # noqa: BLE001 - title generation must not break chat
         title = fallback
-    update_title(workspace, conversation_id, title)
+    update_title(workspace, conversation_id, title, automatic=True)
 
 
 # ---------------------------------------------------------------------------

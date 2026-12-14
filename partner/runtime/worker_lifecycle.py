@@ -248,6 +248,7 @@ class LifecycleMixin:
                 text=str(job.request or ""),
                 messages=list(contract.get("recent_messages") or []),
                 provider=str(contract.get("entry_provider") or ""),
+                has_attachments=bool(getattr(job, "attachments", None) or contract.get("attachment_excerpt")),
             )
         except Exception as exc:  # noqa: BLE001 - fall back to the bounded flow
             logger.warning("entry decision failed for %s: %s", job.job_id, exc)

@@ -30,6 +30,8 @@ from partner.routing import (
     local_evidence_research,
 )
 
+from partner.routing.classifier import requests_inline_content
+
 logger = logging.getLogger("partner.runtime.entry_decision")
 
 DECISION_MODES = (DIRECT_ANSWER, PROJECT_ITERATION)
@@ -53,6 +55,7 @@ flow 建议（只在 project_iteration 时有意义；按任务需要的能力/�
 只输出 JSON，格式：
 {"mode": "direct_answer" 或 "project_iteration", "profile": "quick" 或 "deep", "flow": "quick_action 或 research_brief 或 project_iteration（project_iteration 时填）", "reply": "direct_answer 时填回答", "plan": ["步骤1", "步骤2"]}
 
+用户只要示例、解释、模板、翻译或代码片段时，直接内联给内容。代码用带语言名的 Markdown 围栏。开头直接给答案，省去寒暄。把给用户看的内容与需要真实读写、运行、检索、生成下载文件的请求区分开。
 不要输出 JSON 以外的任何内容。"""
 
 MAX_RECENT_MESSAGES = 12
@@ -197,10 +200,17 @@ def normalize_entry_flow(flow: str, decision: dict, rule: TurnDecision, text: st
 
 
 def decide_turn(*, workspace: Any, text: str, messages: Iterable[Any] = (),
-                provider: str = "", chat: Callable[[Any, str, str], str] | None = None) -> dict:
+                provider: str = "", chat: Callable[[Any, str, str], str] | None = None,
+                has_attachments: bool = False) -> dict:
     """One model call: answer directly, or return the plan for a work flow."""
     rule = classify_request(text, recent_messages=messages)
-    prompt = build_prompt(text, messages, rule, workspace=workspace)
+    inline = requests_inline_content(text) and not has_attachments
+    if inline:
+        prompt = ("直接回答最新消息，把所请求的内容写在聊天正文里。代码用带语言名的 Markdown 围栏，保留缩进。"
+                  "直接给答案，省去寒暄。仅提供示例，不声称已运行或生成附件。\n"
+                  f"【最近对话】\n{_recent_block(messages)}\n【最新消息】\n{text}")
+    else:
+        prompt = build_prompt(text, messages, rule, workspace=workspace)
     caller = chat or _default_chat
     try:
         raw = caller(workspace, str(provider or ""), prompt)
@@ -209,11 +219,15 @@ def decide_turn(*, workspace: Any, text: str, messages: Iterable[Any] = (),
         return {"mode": DIRECT_ANSWER, "profile": QUICK, "research_intent": False,
                 "flow": "", "reply": "模型服务暂时不可用，请稍后再试一次。",
                 "plan": [], "error": f"{type(exc).__name__}: {exc}"}
+    if inline:
+        reply = re.sub(r"^(?:你好|您好)[，,！!]\s*(?=\S)", "", str(raw or "").strip()) or "没有生成可用的回答，请重试。"
+        return {"mode": DIRECT_ANSWER, "profile": QUICK, "research_intent": False,
+                "flow": "", "reply": reply, "plan": [], "rule": rule.reason}
     decision = parse_decision(raw)
     # The deterministic rules win when they see a local action or an explicit
     # research request: a model that answers those with pure chat would silently
     # drop the user's request.
-    if rule.confident and rule.mode == PROJECT_ITERATION and decision["mode"] != PROJECT_ITERATION:
+    if (has_attachments or rule.mode == PROJECT_ITERATION) and decision["mode"] != PROJECT_ITERATION:
         logger.info("entry decision overridden by routing rules: %s", rule.reason)
         decision = {"mode": PROJECT_ITERATION, "profile": rule.profile,
                     "reply": "", "plan": build_plan(text, rule.profile,
