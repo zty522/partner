@@ -157,11 +157,13 @@ def test_normal_chat_self_evolution_request_enqueues_auto(tmp_path, monkeypatch)
     from partner.evolution import feedback_observer, queue
 
     calls = []
-    monkeypatch.setattr(queue, "enqueue", lambda workspace, text, origin="user": calls.append((text, origin)) or {"ok": True})
+    monkeypatch.setattr(queue, "enqueue", lambda workspace, text, **kwargs: calls.append((text, kwargs)) or {"ok": True})
     _conversation(tmp_path, "请对 Partner 自身做一次自进化：把工作台气泡里的轨迹放到正文前。")
     result = feedback_observer.tick(tmp_path)
     assert result["signals"] >= 1
-    assert calls and calls[0][1] == "auto"
+    assert calls and calls[0][1].get("origin") == "auto"
+    assert calls[0][1].get("apply") is True
+    assert calls[0][1].get("metadata", {}).get("conversation_id")
     assert "自进化" in calls[0][0]
 
 

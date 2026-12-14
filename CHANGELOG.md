@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.3.96] - 2026-12-14 (Chat auto-evolution continues; trace spacing; diagnostics label)
+
+- chat-detected self-evolution requests carry conversation/message metadata, are
+  authorized to apply after validation, and the queue appends the result back to
+  the originating conversation when finished.
+- event chain gets inner horizontal spacing; the ambiguous "诊断" toggle is now
+  "内部事件"/"收起内部事件" and only appears when raw internal details exist.
+- queue apply flag/metadata; docs/tests.
+
 ## [1.3.95] - 2026-12-14 (Self-evolution fixed Partner bubble width)
 
 - user-requested self-evolution applied: user messages size to content, Partner

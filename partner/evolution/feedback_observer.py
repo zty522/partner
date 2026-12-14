@@ -151,8 +151,9 @@ def tick(workspace: str | Path, *, now: Optional[float] = None,
                 try:
                     from partner.evolution.queue import enqueue
 
-                    enqueue(workspace, raw_text,
-                            origin="auto")
+                    enqueue(workspace, raw_text, origin="auto", apply=True,
+                            metadata={"conversation_id": conversation_id,
+                                      "message_id": message_id})
                     observations.append("auto self-evolution request from conversation")
                     signals += 1
                 except Exception:  # noqa: BLE001 - observer must survive

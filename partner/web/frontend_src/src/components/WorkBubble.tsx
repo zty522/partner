@@ -69,6 +69,7 @@ export function WorkBubble({ item, onRetry }: { item: ChatItem; onRetry: () => v
   const state: WorkState = info?.state || "running";
   const meta = META[state];
   const steps = info?.steps || [];
+  const hasRawStepDetail = steps.some((step) => Boolean(step.rawDetail));
   const artifacts = info?.artifacts || [];
   const elapsed = info?.elapsed_seconds ?? null;
   const presentation = info?.presentation;
@@ -133,14 +134,16 @@ export function WorkBubble({ item, onRetry }: { item: ChatItem; onRetry: () => v
             <div className="work-sec-head">
               <span>过程轨迹</span>
               <span className="work-sec-meta">{steps.length ? `${steps.length} 步` : ""}</span>
-              <button
-                type="button"
-                className={"work-dev-toggle" + (devOpen ? " active" : "")}
-                onClick={() => setDevOpen((value) => !value)}
-                title="显示内部事件名，仅用于诊断"
-              >
-                {devOpen ? "诊断中" : "诊断"}
-              </button>
+              {hasRawStepDetail ? (
+                <button
+                  type="button"
+                  className={"work-dev-toggle" + (devOpen ? " active" : "")}
+                  onClick={() => setDevOpen((value) => !value)}
+                  title="显示内部事件名（诊断信息），不会启动任何任务"
+                >
+                  {devOpen ? "收起内部事件" : "内部事件"}
+                </button>
+              ) : null}
             </div>
             {steps.length ? (
               <ol className="flow-list" ref={flowRef}>
