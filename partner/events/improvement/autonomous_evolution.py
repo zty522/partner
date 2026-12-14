@@ -1319,6 +1319,12 @@ def freeze(ctx, params):
         
         value = experiment.freeze(directory(ctx), plan, plan['expectations'])
         value.update(ready=True, plan_sha256=digest, preflight=review.get('preflight'))
+        frozen_contract = saved(ctx, 'design').get('outcome_contract')
+        if frozen_contract is None:
+            frozen_contract = (params.get('intent_contract') or {}).get('outcome_contract')
+        if isinstance(frozen_contract, dict) and frozen_contract:
+            value['outcome_contract'] = frozen_contract
+            write_json(directory(ctx) / 'outcome_contract.json', frozen_contract)
         if plan.get('test_code'):
             value['test_code'] = str(plan.get('test_code'))
             value['test_file'] = str(plan.get('test_file') or 'benchmark/test_autonomous_cycle_reproducer.py')
