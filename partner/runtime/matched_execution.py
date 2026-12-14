@@ -116,6 +116,13 @@ def isolate(workspace, candidate, repo=None):
         if not test_path_allowed(file):
             raise ValueError('only existing pytest tests under tests/ or benchmark/ can be executed')
         hashes[file] = file_hash(inside(repo, file))
+    held_out = [str(name) for name in (candidate.get('held_out_tests') or [])
+                if str(name) and str(name) not in set(tests) | set(regression)]
+    for name in held_out:
+        file = str(name).split('::', 1)[0]
+        if not test_path_allowed(file):
+            raise ValueError('held-out tests must be existing tests under tests/ or benchmark/')
+        hashes[file] = file_hash(inside(repo, file))
     extra_tests = dict(candidate.get('extra_tests') or {})
     extra_names = []
     extra_hashes = {}
@@ -190,7 +197,8 @@ def isolate(workspace, candidate, repo=None):
         target.write_text(code, encoding='utf-8')
     expectations = list(candidate.get('expectations') or [])
     manifest = {'experiment_id': directory.name, 'created_at': time.time(), 'tests': tests,
-                'regression_tests': regression, 'test_hashes': hashes, 'source_hashes': source_hashes,
+                'regression_tests': regression, 'held_out_tests': held_out,
+                'test_hashes': hashes, 'source_hashes': source_hashes,
                 'expectations': expectations, 'extra_tests': extra_names, 'extra_test_hashes': extra_hashes,
                 'patch_sha256': hashlib.sha256(patch.encode()).hexdigest(), 'timeout': 120,
                 'production_effective': False}
@@ -215,7 +223,7 @@ def execute(workspace, experiment_id, kind):
     repo = directory / kind
     for p, expected in manifest['test_hashes'].items():
         if file_hash(inside(repo, p)) != expected: raise ValueError('frozen test changed')
-    tests = manifest['tests'] + manifest['regression_tests']
+    tests = manifest['tests'] + manifest['regression_tests'] + list(manifest.get('held_out_tests') or [])
     if kind == 'candidate' and manifest.get('extra_tests'):
         tests = tests + list(manifest['extra_tests'])
     command = [sys.executable, '-m', 'pytest', '-q', *tests, '--tb=short', '--junitxml=' + str(directory / (kind + '.xml'))]
@@ -280,6 +288,7 @@ def compare(workspace, before, after):
         valid = bool(names(b) and names(b) == names(a) and not b['timed_out'] and not a['timed_out']
                      and not any(c['error'] or c['skipped'] for c in b['cases'] + a['cases']))
         _, manifest = load_manifest(workspace, b['experiment_id'])
+        held_out_names = {str(name).split('::')[-1] for name in (manifest.get('held_out_tests') or [])}
 
         # Target vs non-regression split comes from frozen expectations' kind,
         # NOT from manifest['tests'] (which mixes reproducers and invariants).
@@ -307,6 +316,8 @@ def compare(workspace, before, after):
             b_fail = failed(bm, n)
             a_fail = failed(am, n)
             is_target = n[1] in target_test_names
+            if n[1] in held_out_names:
+                continue
             if is_target:
                 if b_fail and not a_fail:
                     target_fixed.append(n)
@@ -327,8 +338,26 @@ def compare(workspace, before, after):
         def fmt(ns):
             return [f"{c}::{n}" for c, n in sorted(ns)]
 
+        def metrics_for(receipt, mapping):
+            cases = receipt.get('cases') or []
+            held_names = {n for n in held_out_names}
+            held_cases = [c for c in cases if str(c.get('name') or '') in held_names]
+            held_passed = sum(1 for c in held_cases if not c.get('failed') and not c.get('error') and not c.get('skipped'))
+            passed = sum(1 for c in cases if not c.get('failed') and not c.get('error') and not c.get('skipped'))
+            return {
+                'cases_total': len(cases),
+                'cases_passed': passed,
+                'pass_rate': (passed / len(cases)) if cases else 0.0,
+                'held_out_total': len(held_cases),
+                'held_out_passed': held_passed,
+                'held_out_pass_rate': (held_passed / len(held_cases)) if held_cases else 0.0,
+            }
+
+        metrics = {'baseline': metrics_for(b, bm), 'candidate': metrics_for(a, am)}
         return {
             'decision': decision,
+            'metrics': metrics,
+            'held_out_tests': list(manifest.get('held_out_tests') or []),
             'improved': improved,
             'regression_passed': regression_passed,
             'criteria_results': {

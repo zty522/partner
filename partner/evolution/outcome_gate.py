@@ -160,3 +160,37 @@ def outcome_gate_for(comparison: dict[str, Any], business_delta: Any,
         contract = comparison.get("outcome_contract")
     return outcome_gate(business_delta, evidence_refs, outcome_contract=contract,
                         workspace=workspace)
+
+
+def paired_metrics_gate(comparison: Mapping[str, Any] | None) -> tuple[bool, str]:
+    """Promotion requires a same-task baseline/candidate comparison with held-out metrics."""
+
+    comparison = comparison if isinstance(comparison, Mapping) else {}
+    metrics = comparison.get("metrics")
+    if not isinstance(metrics, Mapping):
+        return False, "missing paired baseline/candidate metrics"
+    baseline = metrics.get("baseline")
+    candidate = metrics.get("candidate")
+    if not isinstance(baseline, Mapping) or not isinstance(candidate, Mapping):
+        return False, "paired metrics require both baseline and candidate"
+    if not comparison.get("held_out_tests"):
+        return False, "no held-out scenario recorded in comparison"
+    try:
+        b_total = int(baseline.get("held_out_total") or 0)
+        a_total = int(candidate.get("held_out_total") or 0)
+        b_pass = int(baseline.get("held_out_passed") or 0)
+        a_pass = int(candidate.get("held_out_passed") or 0)
+        b_cases = int(baseline.get("cases_total") or 0)
+        a_cases = int(candidate.get("cases_total") or 0)
+    except (TypeError, ValueError):
+        return False, "paired metrics are not numeric"
+    if b_total < 1 or a_total < 1 or b_total != a_total:
+        return False, "held-out scenarios were not executed on both arms"
+    if b_cases < 1 or a_cases < 1:
+        return False, "baseline/candidate case counts missing"
+    if a_pass < b_pass:
+        return False, f"candidate held-out pass {a_pass}/{a_total} regressed from {b_pass}/{b_total}"
+    return True, ""
+
+
+__all__ = ["outcome_gate", "outcome_gate_for", "paired_metrics_gate"]

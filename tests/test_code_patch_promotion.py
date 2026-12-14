@@ -121,6 +121,15 @@ def _promotable_params(tmp_path: Path, *, business_delta: bool):
         "evidence_refs": [str(baseline), str(candidate)],
         "outcome_evidence": [str(outcome)],
         "outcome_contract": outcome_contract,
+        "held_out_tests": ["tests/test_frozen_contracts.py"],
+        "metrics": {
+            "baseline": {"cases_total": 2, "cases_passed": 1, "pass_rate": 0.5,
+                         "held_out_total": 1, "held_out_passed": 1,
+                         "held_out_pass_rate": 1.0},
+            "candidate": {"cases_total": 2, "cases_passed": 2, "pass_rate": 1.0,
+                          "held_out_total": 1, "held_out_passed": 1,
+                          "held_out_pass_rate": 1.0},
+        },
     }
     params = {
         "project_id": "agent_self_evolution",
