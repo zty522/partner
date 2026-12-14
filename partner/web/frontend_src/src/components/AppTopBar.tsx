@@ -28,10 +28,6 @@ export function AppTopBar({
         <span className="brand-mark" aria-hidden="true">
           <span className="brand-logo" role="img" aria-label="Partner" />
         </span>
-        <span className="topbar-brand-copy">
-          <strong>Partner</strong>
-          <small>可自进化的智能体工作台</small>
-        </span>
       </div>
       <div className="topbar-right">
         <ThemeControl />
