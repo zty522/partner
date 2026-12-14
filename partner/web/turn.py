@@ -308,8 +308,7 @@ def _bubble_artifacts(rows: list[dict], request: str = "") -> list[dict]:
     relative path from flow events); collapse those to one bubble entry by name.
     """
 
-    from partner.routing.classifier import requests_inline_content
-    if requests_inline_content(request) or re.search(
+    if re.search(
             r"(?:不要|无需|不用|不需要)(?:生成|提供|创建|给我)?(?:附件|文件|报告)", request or ""):
         return []
     explicit = _wants_explicit_artifact(request)
@@ -1156,12 +1155,12 @@ def start_work(workspace: Path, conversation_id: str, message_id: str,
     job_id = str(getattr(result, "job_id", "") or "")
     if not job_id:
         raise RuntimeError("work submission did not return a job id")
-    # Context words like “代码” can occur in both an example and a file task.
-    # Keep the tracking Job, but show a normal pending answer for inline work.
-    from partner.routing.classifier import requests_inline_content
-    if not attachments and requests_inline_content(text):
+    # The semantic entry decision runs in the executor.  Until it answers, use a
+    # normal pending chat bubble for requests the rules do not confidently mark
+    # as local work; explicit work requests keep the full work bubble.
+    if not attachments and _rule.mode != "project_iteration":
         chat_store.update_message(workspace=workspace, conversation_id=conversation_id,
-                                  message_id=message_id, text="", status="thinking",
+                                  message_id=message_id, text="", status="running",
                                   extra={"kind": "chat", "job_id": job_id, "finalized": False})
         _start_monitor(workspace, conversation_id, message_id, job_id)
         return job_id
