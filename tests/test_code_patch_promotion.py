@@ -8,6 +8,7 @@ delta / outcome artifacts for the C3 outcome gate.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 from pathlib import Path
 from types import SimpleNamespace
@@ -102,6 +103,15 @@ def _promotable_params(tmp_path: Path, *, business_delta: bool):
     outcome = tmp_path / "state" / "outcomes" / "执行结果.md"
     outcome.parent.mkdir(parents=True, exist_ok=True)
     outcome.write_text("# outcome\n", encoding="utf-8")
+    outcome_json = tmp_path / "state" / "outcomes" / "metrics.json"
+    outcome_json.write_text(json.dumps({"actual": 1.0}), encoding="utf-8")
+    sha = hashlib.sha256(outcome_json.read_bytes()).hexdigest()
+    outcome_contract = {
+        "metric": "pass_rate", "predicted": 1.0,
+        "criterion": {"op": "gte", "target": 0.9}, "actual": 1.0,
+        "artifact": {"path": str(outcome_json), "sha256": sha},
+        "value_path": "actual",
+    }
     comparison = {
         "decision": "promoted",
         "improved": True,
@@ -110,14 +120,24 @@ def _promotable_params(tmp_path: Path, *, business_delta: bool):
                              "no_new_regression": True},
         "evidence_refs": [str(baseline), str(candidate)],
         "outcome_evidence": [str(outcome)],
+        "outcome_contract": outcome_contract,
     }
     params = {
         "project_id": "agent_self_evolution",
         "intent_contract": {"business_delta": business_delta,
                             "outcome_evidence": [str(outcome)],
+                            "outcome_contract": outcome_contract,
                             "allowed_instances": ["01"]},
         "flow_outputs": {
-            "candidate": {"semantic_output": {"candidate_id": candidate_id}},
+            "candidate": {"semantic_output": {
+                "candidate_id": candidate_id,
+                "generator_source": {"kind": "model", "provider": "adream",
+                                     "model": "deepseek-flash"}}},
+            "critic": {"semantic_output": {
+                "accepted": True,
+                "reviewer_source": {"kind": "rules", "provider": "rules",
+                                    "model": "deterministic-review-v1",
+                                    "rule_set": "critic-rules-v1"}}},
             "isolate": {"experiment": {"experiment_id": experiment_id}},
             "compare": {"semantic_output": comparison},
         },
@@ -141,11 +161,12 @@ def test_code_patch_with_outcome_evidence_promotes(tmp_path):
     assert updated["promotion_decision_id"]
 
 
-def test_code_patch_without_business_delta_stays_inconclusive(tmp_path):
-    params = _promotable_params(tmp_path, business_delta=False)
+def test_code_patch_without_structured_outcome_contract_stays_inconclusive(tmp_path):
+    params = _promotable_params(tmp_path, business_delta=True)
+    params["intent_contract"].pop("outcome_contract", None)
+    params["flow_outputs"]["compare"]["semantic_output"].pop("outcome_contract", None)
     value = promotion_decide(_ctx(tmp_path), params)
     assert value["status"] == "inconclusive", value.get("reason")
     criteria = value["decision"]["criteria_results"]
     assert criteria["outcome_based"]["ok"] is False
-    assert "business_delta" in criteria["outcome_based"]["reason"] or \
-        "outcome" in criteria["outcome_based"]["reason"]
+    assert "outcome_contract" in criteria["outcome_based"]["reason"]
