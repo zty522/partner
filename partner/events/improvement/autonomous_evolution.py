@@ -1301,9 +1301,37 @@ def test_review(ctx, params):
          'regressions':context},('accepted',))
 
 
+def _held_out_tests(design_value, plan):
+    """Choose at least one existing test the candidate/design did not name."""
+    candidates = [
+        'tests/test_frozen_contracts.py',
+        'tests/test_feature_acceptance_gate.py',
+        'tests/test_evolution_ledger_anchor.py',
+        'tests/test_outcome_contract.py',
+    ]
+    named = set()
+    for item in (design_value.get('expectations') or []):
+        if isinstance(item, dict):
+            named.add(str(item.get('test_name') or ''))
+    for item in (plan.get('expectations') or []):
+        if isinstance(item, dict):
+            named.add(str(item.get('test_name') or ''))
+    for item in (plan.get('reproducer_tests') or []) + (plan.get('regression_tests') or []):
+        named.add(str(item).split('::')[0])
+    for item in (design_value.get('target_files') or []) + (design_value.get('verification_files') or []):
+        named.add(str(item))
+    for path in candidates:
+        if path not in named and (experiment.REPO / path).is_file():
+            return [path]
+    return []
+
+
 def freeze(ctx, params):
     plan = saved(ctx, 'tests')
     review = saved(ctx, 'test_review')
+    design_value = saved(ctx, 'design') or {}
+    if not plan.get('held_out_tests'):
+        plan = {**plan, 'held_out_tests': _held_out_tests(design_value, plan)}
     import hashlib
     digest = hashlib.sha256(json.dumps(plan, sort_keys=True).encode()).hexdigest()
     
@@ -1350,6 +1378,8 @@ def freeze(ctx, params):
         
         value = experiment.freeze(directory(ctx), plan, plan['expectations'])
         value.update(ready=True, plan_sha256=digest, preflight=review.get('preflight'))
+        if plan.get('held_out_tests'):
+            value['held_out_tests'] = list(plan.get('held_out_tests'))
         frozen_contract = saved(ctx, 'design').get('outcome_contract')
         if frozen_contract is None:
             frozen_contract = (params.get('intent_contract') or {}).get('outcome_contract')
@@ -1961,6 +1991,8 @@ def isolate(ctx, params):
         kwargs={'unified_diff':patch,**{k:frozen[k] for k in ('reproducer_tests','regression_tests','expectations')}}
         if frozen.get('test_code'):
             kwargs['extra_tests']={str(frozen.get('test_file') or 'benchmark/test_autonomous_cycle_reproducer.py'):str(frozen['test_code'])}
+        if frozen.get('held_out_tests'):
+            kwargs['held_out_tests'] = list(frozen.get('held_out_tests'))
         value=make(ctx.workspace,kwargs,repo=frozen['repo'])
         value.update(ready=True,target_files=targets,patch_corrections=corrections)
         (directory(ctx)/f'candidate_{n}.patch').write_text(patch)

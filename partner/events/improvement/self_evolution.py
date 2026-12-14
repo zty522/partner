@@ -376,6 +376,12 @@ def candidate_isolate(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
     critic = _semantic(params, "critic")
     if critic.get("accepted") and candidate.get("unified_diff"):
         from partner.runtime.matched_execution import isolate
+        held_out = (candidate.get("held_out_tests")
+                    or _semantic(params, "tests").get("held_out_tests")
+                    or _semantic(params, "freeze").get("held_out_tests")
+                    or (contract.get("held_out_tests") or []))
+        if held_out:
+            candidate = {**candidate, "held_out_tests": list(held_out)}
         try:
             value["isolation"] = isolate(_workspace(ctx), candidate)
             value["files"] = [value["isolation"]["directory"] + "/manifest.json"]
@@ -1066,9 +1072,14 @@ def promotion_decide(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
     if prev_decision and requested == "promoted":
         requested = "inconclusive"
         pc_reason += ("历史判定冲突（上次=" + prev_decision + "），按低一致性降级。")
-    # C3 (arXiv 2604.18131): outcome-based primary judge — promotion requires a
-    # confirmed business delta plus downstream outcome artifacts, not just tests.
-    from partner.evolution.outcome_gate import outcome_gate_for
+    # C3 (arXiv 2604.18131): structured outcome contract + paired held-out metrics.
+    from partner.evolution.outcome_gate import outcome_gate_for, paired_metrics_gate
+    if requested == "promoted":
+        paired_ok, paired_reason = paired_metrics_gate(comparison)
+        criteria["paired_metrics"] = {"ok": paired_ok, "reason": paired_reason}
+        if not paired_ok:
+            requested = "inconclusive"
+            pc_reason += ("C3 同题对照：" + paired_reason + "；保留候选未应用生产代码。")
     if requested == "promoted":
         reg_contract = (registered or {}).get("execution_contract") or {}
         intent_contract = params.get("intent_contract") if isinstance(params.get("intent_contract"), dict) else {}
