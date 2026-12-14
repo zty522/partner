@@ -1,0 +1,55 @@
+{
+  "name": "evidence_gate",
+  "version": "1.0.0",
+  "kind": "policy",
+  "summary": "独立证据门组件：以确定性规则校验契约完整性、同题同预算同模型对照、held-out、结构化 outcome、异源 reviewer、证据 sha256 与账本外部锚，输出可审计的 promotion.verdict。",
+  "api_version": 1,
+  "entrypoint": "component.py:build",
+  "docs": "README.md",
+  "provides": {
+    "policy": "evidence_gate@1"
+  },
+  "requires": {},
+  "inputs": {
+    "type": "object",
+    "properties": {
+      "contract": {
+        "type": "object",
+        "description": "证据评估契约，见 contract.schema.json"
+      },
+      "mode": {
+        "type": "string",
+        "enum": ["record_only", "enforce"],
+        "description": "覆盖组件默认模式"
+      }
+    },
+    "required": ["contract"]
+  },
+  "outputs": {
+    "type": "object",
+    "properties": {
+      "verdict": {
+        "type": "object",
+        "description": "promotion.verdict，见 verdict.schema.json"
+      },
+      "events": {
+        "type": "array",
+        "description": "emits evidence.recorded / promotion.verdict"
+      }
+    },
+    "required": ["verdict", "events"]
+  },
+  "emits": [
+    "evidence.recorded",
+    "promotion.verdict"
+  ],
+  "tags": [
+    "governance",
+    "rsi",
+    "evidence",
+    "gate",
+    "promotion"
+  ],
+  "owner": "partner",
+  "enabled": true
+}
