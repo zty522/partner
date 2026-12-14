@@ -109,6 +109,25 @@ def maybe_trigger_runtime_auto_lab(workspace: str | Path, *, job_id: str,
         evidence.extend(observer_evidence_refs(workspace, limit=3))
     except Exception:  # noqa: BLE001 - observer evidence is optional
         pass
+    if starter is None:
+        # Production path: auto-detected work joins the same single-process
+        # evolution queue as user requests instead of starting a parallel lab.
+        gate = should_trigger(workspace, now=now)
+        if not gate.get("ok"):
+            return {"ok": False, "reason": gate["reason"], "gate": gate}
+        try:
+            from partner.evolution.queue import enqueue
+
+            text = ("系统自动检测到运行问题，请进行自进化调查与修复："
+                    + "；".join(refs[:3]))
+            result = enqueue(workspace, text, origin="auto")
+            data = _load(workspace)
+            data["runs"] = list(data.get("runs") or []) + [float(now if now is not None else time.time())]
+            data["last_evidence"] = refs[:10]
+            _save(workspace, data)
+            return {"ok": bool(result.get("ok")), "queued": result, "gate": gate}
+        except Exception as exc:  # noqa: BLE001
+            return {"ok": False, "reason": f"{type(exc).__name__}: {exc}"}
     return trigger_auto_lab(workspace, evidence=evidence,
                             reason="auto lab from runtime job failure",
                             starter=starter, now=now)

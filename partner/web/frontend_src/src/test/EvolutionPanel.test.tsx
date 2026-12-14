@@ -7,30 +7,34 @@ const snapshot = {
   self_evolution: {
     status: "idle",
     current: null,
-    last: {
-      when: "2026-12-10T09:58:00+00:00",
-      outcome: "已完成",
-      summary: "检查了最近的失败任务，留下了一条改进记录。",
-    },
-    records: [
+    last: null,
+    records: [],
+    instructions: [],
+    queue: { running: null, pending: [], active_job: "" },
+    history: [
       {
         when: "2026-12-10T09:58:00+00:00",
+        source: "user",
+        source_label: "我提的要求",
+        request: "把气泡轨迹放到正文前",
         outcome: "已完成",
-        summary: "检查了最近的失败任务，留下了一条改进记录。",
+        summary: "已隔离验证并落地。",
+        production_effective: true,
       },
       {
         when: "2026-12-10T08:00:00+00:00",
+        source: "auto",
+        source_label: "系统自动检测",
+        request: "系统自动检测到的改进",
         outcome: "未完成",
-        summary: "这次自进化没有完成，系统保留了失败记录。",
+        summary: "候选未通过隔离验证。",
+        production_effective: false,
       },
-    ],
-    instructions: [
-      { when: "2026-12-10T09:50:00+00:00", text: "改进气泡呈现", status: "已完成" },
     ],
   },
 };
 
-const evolutionAction = vi.fn(async () => ({ ok: true, submitted: true }));
+const evolutionAction = vi.fn(async () => ({ ok: true, queued: true, started: true, position: 0 }));
 const evolution = vi.fn(async () => snapshot);
 
 vi.mock("../lib/api", () => ({
@@ -44,25 +48,24 @@ vi.mock("../lib/api", () => ({
 import { EvolutionPanel } from "../components/EvolutionPanel";
 
 describe("EvolutionPanel", () => {
-  it("renders readable status, records and user instructions", async () => {
+  it("renders one merged history with source and result", async () => {
     render(<EvolutionPanel open onClose={vi.fn()} csrf="csrf" />);
-    await waitFor(() => expect(screen.getByText("当前空闲")).toBeInTheDocument());
-    expect(screen.getAllByText(/检查了最近的失败任务/).length).toBeGreaterThan(0);
-    expect(screen.getByText(/这次自进化没有完成/)).toBeInTheDocument();
-    expect(screen.getByText("改进气泡呈现")).toBeInTheDocument();
-    expect(screen.queryByText(/cycle/i)).toBeNull();
-    expect(screen.queryByText(/candidate/)).toBeNull();
+    await waitFor(() => expect(screen.getByText("历史记录")).toBeInTheDocument());
+    expect(screen.getByText("把气泡轨迹放到正文前")).toBeInTheDocument();
+    expect(screen.getByText("系统自动检测到的改进")).toBeInTheDocument();
+    expect(screen.getByText("我提的要求")).toBeInTheDocument();
+    expect(screen.getByText("系统自动检测")).toBeInTheDocument();
+    expect(screen.getByText("已落地")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "开始自进化" })).toBeNull();
   });
 
-  it("starts evolution and submits a natural-language instruction", async () => {
+  it("sends a request from the input without a start button", async () => {
     const user = userEvent.setup();
     render(<EvolutionPanel open onClose={vi.fn()} csrf="csrf-123" />);
-    await waitFor(() => expect(screen.getByRole("button", { name: "开始自进化" })).toBeInTheDocument());
-    await user.click(screen.getByRole("button", { name: "开始自进化" }));
-    expect(evolutionAction).toHaveBeenCalledWith("run_now", {}, "csrf-123");
-    await user.type(screen.getByLabelText("给自进化的要求"), "把气泡改得更好读");
-    await user.click(screen.getByRole("button", { name: "提交" }));
+    await waitFor(() => expect(screen.getByLabelText("给自进化的要求")).toBeInTheDocument());
+    await user.type(screen.getByLabelText("给自进化的要求"), "把表格做成独立 block");
+    await user.click(screen.getByRole("button", { name: "发送" }));
     expect(evolutionAction).toHaveBeenCalledWith(
-      "instruct", { text: "把气泡改得更好读" }, "csrf-123");
+      "instruct", { text: "把表格做成独立 block" }, "csrf-123");
   });
 });

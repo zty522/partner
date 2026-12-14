@@ -9,7 +9,8 @@ patterns=("scripts/runtime/run_partner_web.py" \
           "scripts/runtime/run_shared_worker.py" \
           "partner.runtime.shared_worker" \
           "partner.evolution.feedback_observer" \
-          "scripts/runtime/run_feedback_observer.py")
+          "scripts/runtime/run_feedback_observer.py" \
+          "scripts/runtime/run_evolution_queue.py")
 
 for pattern in "${patterns[@]}"; do
   if pkill -f "$pattern" 2>/dev/null; then

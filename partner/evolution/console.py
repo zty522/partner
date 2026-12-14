@@ -13,6 +13,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+from partner.evolution import queue as evolution_queue
+
 MAX_EVENTS = 200
 MAX_CANDIDATES = 20
 ACTION_NAMES = ("pause", "resume", "run_now", "instruct", "approve")
@@ -218,9 +220,56 @@ def _self_evolution_view(workspace: Path) -> Dict[str, Any]:
                 status = "未完成"
             break
         feed.append({"when": at, "text": text, "status": status})
+    queue_state = evolution_queue.snapshot(workspace)
+    by_job = {str(job.get("job_id") or ""): job for job in jobs}
+    linked = {str(row.get("job_id") or "") for row in queue_state.get("entries") or []
+              if row.get("job_id")}
+    history: List[Dict[str, Any]] = []
+    for row in queue_state.get("entries") or []:
+        job = by_job.get(str(row.get("job_id") or ""))
+        status = str(row.get("status") or "")
+        if status == "queued":
+            outcome, summary = "排队中", "等待前面的自进化任务完成。"
+        elif status == "running":
+            outcome = "正在自进化"
+            summary = _human_phase(job or {}, _read_flow(workspace, job or {})) if job else "正在启动。"
+        else:
+            outcome = "已完成" if status == "done" else "未完成"
+            summary = str(row.get("summary") or "").strip() or "没有留下可读总结。"
+        history.append({
+            "when": str(row.get("finished_at") or row.get("started_at") or row.get("at") or ""),
+            "source": "user" if str(row.get("origin") or "user") == "user" else "auto",
+            "source_label": "我提的要求" if str(row.get("origin") or "user") == "user" else "系统自动检测",
+            "request": str(row.get("text") or ""),
+            "outcome": outcome,
+            "summary": _clean_evolution_text(summary),
+            "production_effective": bool(row.get("production_effective")),
+        })
+    for job in jobs:
+        job_id = str(job.get("job_id") or "")
+        if job_id in linked:
+            continue
+        flow = _read_flow(workspace, job)
+        status = str(job.get("status") or "")
+        active = status in {"queued", "dispatched", "running", "checkpointed"}
+        outcome = "正在自进化" if active else _flow_outcome(flow, status)
+        summary = _human_phase(job, flow) if active else (
+            _flow_summary(flow) or "没有留下可读总结。")
+        settle = (flow.get("node_outputs") or {}).get("outcome_settle") or {}
+        settle_sem = settle.get("semantic_output") or {}
+        history.append({
+            "when": str(job.get("finished_at") or job.get("updated_at") or job.get("created_at") or ""),
+            "source": "auto",
+            "source_label": "系统自动检测",
+            "request": str(job.get("request") or "系统自动检测到的改进"),
+            "outcome": outcome,
+            "summary": _clean_evolution_text(summary),
+            "production_effective": bool(settle_sem.get("production_effective")),
+        })
+    history.sort(key=lambda row: str(row.get("when") or ""), reverse=True)
     return {"status": "running" if current else "idle",
             "current": current, "last": last, "records": records,
-            "instructions": feed}
+            "instructions": feed, "queue": queue_state, "history": history[:30]}
 
 
 def evolution_snapshot(workspace: str | Path, *, repo_root: str | Path | None = None,
@@ -380,28 +429,13 @@ def run_action(workspace: str | Path, action: str, payload: Optional[Dict[str, A
         if not text:
             return {"ok": False, "error": "instruction text is required"}
         recorded = _record_instruction(ws, text)
-        submitted = _submit_evolution_instruction(ws, text)
-        return {**recorded, "submission": submitted,
-                "job_id": submitted.get("job_id") or ""}
+        queued = evolution_queue.enqueue(ws, text, origin="user")
+        return {**recorded, **queued}
     if action == "run_now":
-        instructions = _read_jsonl(ws / "state" / "evolution" / "instructions.jsonl", limit=1)
-        latest = str((instructions[-1] or {}).get("instruction") or "").strip() if instructions else ""
-        if latest:
-            submitted = _submit_evolution_instruction(ws, latest)
-            if submitted.get("submitted"):
-                return {"ok": True, "accepted": True, "started": True, **submitted}
-        result: Dict[str, Any] = {"accepted": True, "started": True}
-
-        def _run() -> None:
-            try:
-                EvolutionDaemon(ws).tick()
-            except Exception:  # noqa: BLE001 - action errors are recorded by daemon
-                pass
-
-        thread = threading.Thread(target=_run, name="evolution-console-run-now", daemon=True)
-        thread.start()
-        result["thread"] = thread.name
-        return result
+        # Kept for API compatibility; the console no longer exposes a button.
+        result = evolution_queue.tick(ws)
+        return {"ok": True, "accepted": True, "started": bool(result.get("running")),
+                "queue": result}
     kind = str(payload.get("kind") or "")
     target = str(payload.get("target") or payload.get("candidate_id") or "")
     if not target:

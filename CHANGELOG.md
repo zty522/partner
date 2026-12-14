@@ -1,5 +1,15 @@
 # Changelog
 
+## [1.3.90] - 2026-12-14 (Single-process evolution queue + merged history)
+
+- console input sits under current status and only has 发送; no start button.
+  Requests queue when a Job is active and auto-start when idle.
+- new `state/evolution/queue.json` + dedicated `run_evolution_queue.py` worker
+  serialize all self-evolution jobs; auto-detected requests enqueue too.
+- panel merges records and instructions into one history: source, request,
+  outcome, production effective; queue shows pending requests.
+- backend/queue/UI tests; runtime scripts start/stop/status include the worker.
+
 ## [1.3.89] - 2026-12-14 (Trace-first bubble + styled table blocks)
 
 - WorkBubble now renders the folded trace between the status header and the main

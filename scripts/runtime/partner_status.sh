@@ -27,6 +27,15 @@ if pgrep -f "run_instance_native_runtime.py|run_shared_worker.py|partner.runtime
 fi
 echo "== feedback observer"
 if pgrep -af "run_feedback_observer.py|partner.evolution.feedback_observer" | head -1; then :; else echo "  not running"; fi
+echo "== evolution queue"
+if pgrep -af "run_evolution_queue.py" | head -1; then :; else echo "  queue worker not running"; fi
+"$PY" - "$WS" <<'PYSTATUS' 2>/dev/null || true
+import sys
+from partner.evolution.queue import snapshot
+q = snapshot(sys.argv[1])
+print("  running:", (q.get("running") or {}).get("text") or "-")
+print("  queued:", len(q.get("pending") or []))
+PYSTATUS
 echo "== recent jobs"
 "$PY" - "$WS" <<'PY' 2>/dev/null || echo "  (job index unreadable)"
 import sys

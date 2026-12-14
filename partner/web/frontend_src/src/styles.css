@@ -2930,3 +2930,30 @@ a.artifact-row:hover {
   background: var(--surface-soft);
   font-weight: 600;
 }
+
+/* Evolution: single input + merged history. */
+.evo-instruct { display: flex; gap: 8px; margin: 12px 0 4px; }
+.evo-instruct input {
+  flex: 1;
+  min-width: 0;
+  border: 1px solid var(--border-2);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--text);
+  padding: 7px 10px;
+  font-size: calc(13px * var(--font-scale));
+}
+.evo-notice { margin: 6px 0 0; }
+.evo-queue { margin-top: 12px; }
+.evo-queue ol { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-direction: column; gap: 5px; }
+.evo-queue li { display: flex; gap: 8px; align-items: baseline; color: var(--text-2); font-size: calc(12.5px * var(--font-scale)); }
+.evo-queue-position { color: var(--faint); font-variant-numeric: tabular-nums; }
+.evo-history { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; max-height: 380px; overflow-y: auto; }
+.evo-history-row { border-left: 2px solid var(--border-2); padding-left: 10px; }
+.evo-history-head { display: flex; flex-wrap: wrap; gap: 7px; align-items: center; }
+.evo-source { border-radius: 999px; padding: 0 7px; font-size: calc(10.5px * var(--font-scale)); background: var(--surface-soft); color: var(--muted); }
+.evo-source.user { color: var(--accent-strong); background: var(--accent-soft); }
+.evo-source.auto { color: var(--warn); background: var(--warn-soft); }
+.evo-prod { color: var(--success); font-size: calc(10.5px * var(--font-scale)); }
+.evo-history-request { margin: 4px 0 0; color: var(--text); font-size: calc(12.5px * var(--font-scale)); white-space: pre-wrap; }
+.evo-history-result { margin: 2px 0 0; color: var(--text-2); font-size: calc(12px * var(--font-scale)); white-space: pre-wrap; }
