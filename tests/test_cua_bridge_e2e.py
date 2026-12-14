@@ -408,3 +408,33 @@ def test_pairing_token_expires_and_cancel_pending_never_executes(tmp_path):
     assert stored["status"] == "cancelled"
     assert client.post(f"/api/cua/approvals/{action_id}", json={"allow": True},
                        headers={"X-CSRF": "csrf-test"}).status_code == 409
+
+
+def test_web_session_action_is_queued_after_approval_and_bridge_delivers_it(tmp_path):
+    """Operator API path: no in-process tool waiter still promotes approved -> queued."""
+    app, client = _client(tmp_path)
+    with _live(app) as url:
+        pairing = client.post("/api/cua/pairing-token", headers={"X-CSRF": "csrf-test"}).get_json()["pairing_token"]
+        backend = FakeBackend()
+        bridge = BridgeClient(url, pairing_token=pairing, apps=["fake"], backend=backend,
+                              poll_wait=0.2, heartbeat_interval=0.05)
+        bridge.register()
+        bridge_thread = threading.Thread(target=bridge.run, kwargs={"max_actions": 1}, daemon=True)
+        bridge_thread.start()
+        created = client.post("/api/cua/actions", headers={"X-CSRF": "csrf-test"}, json={
+            "app": "fake", "action": "type", "params": {"text": "live token=SECRET"},
+            "session_id": "web-session"})
+        assert created.status_code == 201, created.get_data(as_text=True)
+        action_id = created.get_json()["action_id"]
+        time.sleep(0.25)
+        assert backend.executed == []
+        approved = client.post(f"/api/cua/approvals/{action_id}",
+                               json={"allow": True}, headers={"X-CSRF": "csrf-test"})
+        assert approved.status_code == 200
+        bridge_thread.join(6)
+        assert not bridge_thread.is_alive()
+        final = client.get(f"/api/cua/actions/{action_id}").get_json()["action"]
+        assert final["status"] == "done"
+        assert backend.executed == [{"app": "fake", "action": "type",
+                                     "params": {"text": "live token=SECRET"}}]
+        assert "SECRET" not in json.dumps(final["params_summary"])

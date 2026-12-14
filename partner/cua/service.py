@@ -306,11 +306,18 @@ class CuaService:
                     bridge["last_seen"] = _now()
                     queued = sorted(
                         (action for action in self._state["actions"].values()
-                         if action.get("status") == "queued"),
+                         if action.get("status") in {"queued", "approved"}),
                         key=lambda row: float(row.get("created_at") or 0.0),
                     )
                     if queued:
                         action = queued[0]
+                        if action.get("status") == "approved":
+                            # API/operator-requested actions have no in-process
+                            # tool waiter to promote approved -> queued; the
+                            # paired bridge's poll is the delivery signal.
+                            action["status"] = "queued"
+                            self._persist()
+                            self._audit("queued", action)
                         action["status"] = "running"
                         action["delivered_at"] = _now()
                         action["bridge_id"] = bridge.get("bridge_id")
