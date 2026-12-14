@@ -94,24 +94,6 @@ LOCAL_FILE_RE = re.compile(
 EDIT_HINT_RE = re.compile(r"(修复|更新|改成|改为|调整为|写入|写一个|补充|删除|移动|重命名)")
 
 
-# Asking to *see* an example is an in-chat deliverable, even if the subject
-# contains words such as “代码”, “命令” or “测试”. Actual side effects win.
-_INLINE_SUBJECT = re.compile(r"示例|例子|代码|函数|算法|脚本|伪代码|命令|片段|模板|文案|表达式|\b(?:sample|example|snippet|function|code)\b", re.I)
-_INLINE_REQUEST = re.compile(r"给我看|展示|举例|举个例子|示范|怎么写|如何写|写法|写[一段个份条篇则些]+|给[我出]+[一段个份条些]+|\b(?:show|example|write)\b", re.I)
-_EXTERNAL_ACTION = re.compile(
-    r"工作区|仓库|项目|附件|文件|目录|服务器|保存|写入|新建|导出|下载|上传|部署|提交|"
-    r"联网|查阅|搜索|检索|调研|修改|修复|更新|替换|删除|运行|执行|测试一下|跑一下|跑一遍|验证一下|"
-    r"\b(?:run|execute|deploy|export|save|attach|download|repository|workspace)\b", re.I)
-_NEGATED_ACTION = re.compile(r"(?:不用|不需要|无需|不要)(?:实际)?(?:运行|执行|创建文件|保存文件|生成附件|生成文件|写入文件)")
-
-
-def requests_inline_content(text: str) -> bool:
-    """High-confidence requests for examples in the answer itself."""
-    raw = _NEGATED_ACTION.sub("", str(text or ""))
-    return bool(_INLINE_SUBJECT.search(raw) and _INLINE_REQUEST.search(raw)
-                and not _EXTERNAL_ACTION.search(raw) and not _local_file_targets(raw))
-
-
 def _local_file_targets(text: str) -> list[str]:
     """Concrete local file paths in a message (relative or nested)."""
 
@@ -182,9 +164,6 @@ def classify_request(text: str, *, recent_messages: Iterable[Any] = (),
     raw = str(text or "").strip()
     if not raw:
         return TurnDecision(reason="empty")
-
-    if requests_inline_content(raw):
-        return TurnDecision(DIRECT_ANSWER, QUICK, reason="inline content request")
 
     research = _hits(raw, _words(rules, "research_words"))
     if research:
