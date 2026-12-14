@@ -173,12 +173,17 @@ def _tick_unlocked(workspace: Path) -> Dict[str, Any]:
     data = _load(workspace)
     entries: List[dict] = list(data.get("entries") or [])
     changed = False
+    active = active_job(workspace)
     for entry in entries:
         if entry.get("status") != "running" or not entry.get("job_id"):
             continue
         job = _job(workspace, str(entry["job_id"]))
         status = str(job.get("status") or "")
         if status in _ACTIVE_JOB_STATUSES or not status:
+            continue
+        # A root Job can complete while its self_evolution child is still active;
+        # keep the queue entry running until the whole lineage is idle.
+        if active:
             continue
         summary, production = _summary_and_effective(workspace, job)
         entry["status"] = "done" if status == "completed" else "failed"
@@ -187,7 +192,8 @@ def _tick_unlocked(workspace: Path) -> Dict[str, Any]:
         entry["finished_at"] = str(job.get("finished_at") or job.get("updated_at") or _now())
         changed = True
     active = active_job(workspace)
-    if not active:
+    has_running_entry = any(row.get("status") == "running" for row in entries)
+    if not active and not has_running_entry:
         queued = next((row for row in entries if row.get("status") == "queued"), None)
         if queued is not None:
             submitted = _submit(workspace, queued)

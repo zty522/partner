@@ -52,3 +52,38 @@ def test_queue_finishes_running_and_starts_next(tmp_path, monkeypatch):
     result = queue.tick(tmp_path)
     assert result["running"]["text"] == "second"
     assert started == ["first", "second"]
+
+
+def test_queue_waits_for_active_evolution_child(tmp_path, monkeypatch):
+    from partner.evolution import queue
+
+    started = []
+
+    def fake_submit(workspace, entry):
+        started.append(entry["text"])
+        job_id = f"job_{len(started)}"
+        jobs = tmp_path / "state/application/jobs"
+        jobs.mkdir(parents=True, exist_ok=True)
+        (jobs / f"{job_id}.json").write_text(json.dumps({
+            "job_id": job_id, "flow_type": "self_improvement_cycle",
+            "status": "running", "flow_id": "",
+        }), encoding="utf-8")
+        return {"submitted": True, "job_id": job_id}
+
+    monkeypatch.setattr(queue, "_submit", fake_submit)
+    queue.enqueue(tmp_path, "first", origin="user")
+    queue.enqueue(tmp_path, "second", origin="user")
+    jobs = tmp_path / "state/application/jobs"
+    # Root finished, but a self-evolution child is still running.
+    (jobs / "job_1.json").write_text(json.dumps({
+        "job_id": "job_1", "flow_type": "self_improvement_cycle",
+        "status": "completed", "flow_id": "",
+    }), encoding="utf-8")
+    (jobs / "job_child.json").write_text(json.dumps({
+        "job_id": "job_child", "flow_type": "self_evolution",
+        "status": "running", "flow_id": "",
+    }), encoding="utf-8")
+    queue.tick(tmp_path)
+    snap = queue.snapshot(tmp_path)
+    assert snap["running"]["text"] == "first"
+    assert [row["text"] for row in snap["pending"]] == ["second"]

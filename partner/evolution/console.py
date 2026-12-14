@@ -125,6 +125,11 @@ def _self_evolution_jobs(workspace: Path, limit: int = 8) -> List[dict]:
         row = _read_job(path)
         if str(row.get("flow_type") or "") not in _SELF_EVOLUTION_FLOWS:
             continue
+        contract = row.get("intent_contract") if isinstance(row.get("intent_contract"), dict) else {}
+        if (contract.get("candidate_flow") or contract.get("candidate_group")
+                or str(row.get("request") or "").startswith("【候选轮")):
+            # Candidate-round child jobs are internal lineage, not user history.
+            continue
         rows.append(row)
     rows.sort(key=lambda row: str(row.get("created_at") or ""), reverse=True)
     return rows[:limit]
