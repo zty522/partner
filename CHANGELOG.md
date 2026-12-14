@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.3.94] - 2026-12-14 (Recognize attempt flow; honest no-production outcome)
+
+- `autonomous_evolution_attempt` Jobs are now treated as active self-evolution
+  work, so queue/current status does not go idle while an attempt runs.
+- queue/history rows whose Job completed without production_effective are shown
+  as 未完成 instead of 已完成.
+- child candidate rounds remain filtered from user history.
+
 ## [1.3.93] - 2026-12-14 (Queue waits for child lineage; hide child history)
 
 - a root self-improvement Job can complete while its autonomous/self_evolution

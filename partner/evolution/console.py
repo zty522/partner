@@ -52,6 +52,7 @@ def _read_json(path: Path, default: Any) -> Any:
 
 _SELF_EVOLUTION_FLOWS = {
     "self_improvement_cycle", "self_evolution", "autonomous_evolution",
+    "autonomous_evolution_attempt",
 }
 _PHASE_LABELS = (
     ("regression_trigger", "正在运行回归检查"),
@@ -241,7 +242,8 @@ def _self_evolution_view(workspace: Path) -> Dict[str, Any]:
             outcome = "正在自进化"
             summary = _human_phase(job or {}, _read_flow(workspace, job or {})) if job else "正在启动。"
         else:
-            outcome = "已完成" if status == "done" else "未完成"
+            outcome = ("已完成" if status == "done" and row.get("production_effective")
+                       else "未完成")
             summary = str(row.get("summary") or "").strip() or "没有留下可读总结。"
         history.append({
             "when": str(row.get("finished_at") or row.get("started_at") or row.get("at") or ""),
@@ -266,6 +268,8 @@ def _self_evolution_view(workspace: Path) -> Dict[str, Any]:
             _flow_summary(flow) or "没有留下可读总结。")
         settle = (flow.get("node_outputs") or {}).get("outcome_settle") or {}
         settle_sem = settle.get("semantic_output") or {}
+        if outcome == "已完成" and not settle_sem.get("production_effective"):
+            outcome = "未完成"
         history.append({
             "when": str(job.get("finished_at") or job.get("updated_at") or job.get("created_at") or ""),
             "source": "auto",
