@@ -159,6 +159,11 @@ def _tool_names(workspace: Path) -> list[str]:
 
         registry = ToolRegistry()
         register_builtin_tools(registry, str(workspace))
+        try:
+            from partner.cua.registration import register_cua_tool
+            register_cua_tool(registry, workspace)
+        except Exception:  # noqa: BLE001 - tool listing must still work
+            pass
         describe = getattr(registry, "describe_all", None)
         if callable(describe):
             return sorted(str(row.get("name")) for row in describe())

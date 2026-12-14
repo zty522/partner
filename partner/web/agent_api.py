@@ -48,12 +48,16 @@ def _session(workspace: Path, session_id: str = ""):
     return SessionLog.create(workspace, title="", model="")
 
 
-def _pipeline(workspace: Path, session_log, approval=None):
+def _pipeline(workspace: Path, session_log, approval=None, *, model_fingerprint: str = ""):
     from partner.tools import ToolPipeline, ToolRegistry, register_builtin_tools
     from partner.tools.hooks import PathGuard, ReadOnlyGuard
+    from partner.cua.approval import wrap_approval_provider
 
     registry = ToolRegistry()
     register_builtin_tools(registry, str(workspace))
+    from partner.cua.registration import register_cua_tool
+    register_cua_tool(registry, workspace)
+    approval = wrap_approval_provider(workspace, approval, model_fingerprint=model_fingerprint)
     return ToolPipeline(
         registry,
         session_log=session_log,
@@ -141,7 +145,10 @@ def register_agent_routes(app: Any) -> None:
         # poll/decide requests on other threads meanwhile.  The store is shared
         # process-wide for this workspace, so a decision made by a *different*
         # request thread wakes this one through a threading.Event.
-        pipeline = _pipeline(ws, session, approval=make_approval_provider(ApprovalStore(ws)))
+        fingerprint = str(model or getattr(provider, "model", "") or "unknown")
+        pipeline = _pipeline(ws, session,
+                             approval=make_approval_provider(ApprovalStore(ws)),
+                             model_fingerprint=fingerprint)
         loop = AgentLoop(provider, pipeline, session, workspace=str(ws), max_steps=max_steps)
         import asyncio
 

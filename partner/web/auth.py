@@ -167,6 +167,9 @@ def install_auth(app: Any) -> None:
             # browser session/CSRF pair; its routes enforce their own token.
             if request.path.startswith("/api/host/"):
                 return None
+            # CUA bridge uses a bridge token, not a browser session/CSRF pair.
+            if request.path.startswith("/api/cua/bridge/"):
+                return None
             abort(403, description="missing or invalid CSRF token")
 
     @app.get("/login")

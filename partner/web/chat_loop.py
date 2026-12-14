@@ -176,11 +176,17 @@ def _run_agent_turn(session: SessionLog, workspace: Path, provider: str,
     llm = build_provider(workspace, str(provider or ""))
     registry = ToolRegistry()
     registry.register_many(builtin_tools(workspace, allow_workflow_run=True))
+    from partner.cua.registration import register_cua_tool
+    register_cua_tool(registry, workspace)
+    from partner.cua.approval import wrap_approval_provider
+    approval = wrap_approval_provider(
+        workspace, None,
+        model_fingerprint=str(getattr(llm, "model", "") or "unknown"))
     pipeline = ToolPipeline(
         registry,
         session_log=session,
         hooks=[PathGuard(workspace), ReadOnlyGuard()],
-        approval=None,
+        approval=approval,
     )
     loop = AgentLoop(
         llm,
