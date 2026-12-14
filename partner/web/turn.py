@@ -1165,9 +1165,8 @@ def start_work(workspace: Path, conversation_id: str, message_id: str,
             "finalized": False,
         },
     )
-    _append_work_step(workspace, conversation_id, message_id, "计划",
-                      f"已收到消息：{text}"
-                      + (f"（附件 {len(attachments)} 个）" if attachments else ""))
+    _append_work_step(workspace, conversation_id, message_id, "已收到消息",
+                      f"附件 {len(attachments)} 个" if attachments else "")
     _append_work_step(workspace, conversation_id, message_id, "路由",
                       f"已进入统一入口（Job {job_id}）")
     _start_monitor(workspace, conversation_id, message_id, job_id)

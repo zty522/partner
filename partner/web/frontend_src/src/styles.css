@@ -2989,3 +2989,72 @@ a.artifact-row:hover {
   padding-left: 14px;
   padding-right: 10px;
 }
+
+/* Conversation list: title only + rename icon. */
+.conv-item-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  min-width: 0;
+}
+.conv-item-row:hover { background: var(--surface-soft); }
+.conv-item-row.active {
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+}
+.conv-item-row .conv-item {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: none;
+  padding: 9px 4px 9px 10px;
+}
+.conv-item-row .conv-item strong {
+  font-size: calc(13px * var(--font-scale));
+  font-weight: 600;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  display: block;
+}
+.conv-rename {
+  flex: none;
+  border: 0;
+  background: none;
+  color: var(--faint);
+  padding: 6px 8px;
+  font-size: calc(13px * var(--font-scale));
+  line-height: 1;
+  opacity: 0;
+  transition: opacity 0.12s ease, color 0.12s ease;
+}
+.conv-item-row:hover .conv-rename,
+.conv-item-row.active .conv-rename { opacity: 1; }
+.conv-rename:hover { color: var(--accent-strong); }
+
+/* Top-right controls share one font size and height. */
+.topbar-right .ghost,
+.topbar-right .btn-primary {
+  height: 32px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 12px;
+  font-family: var(--font);
+  font-size: calc(13px * var(--font-scale));
+  font-weight: 600;
+}
+.topbar-right .ghost span[aria-hidden="true"] { font-size: calc(14px * var(--font-scale)); line-height: 1; }
+.font-size-control { height: 32px; }
+.font-size-btn,
+.font-size-value {
+  font-family: var(--font);
+  font-size: calc(13px * var(--font-scale));
+  font-weight: 600;
+}
+
+/* Align the trace heading with the event text column. */
+.work-trace .work-sec-head { padding-left: 28px; }

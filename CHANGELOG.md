@@ -1,5 +1,16 @@
 # Changelog
 
+## [1.3.97] - 2026-12-14 (Conversation titles, title-only sidebar, quieter bubbles)
+
+- new conversations get an LLM-written short title after the first user turn;
+  sidebar shows title only (no preview/artifact count/runtime) with a rename icon;
+  the conversation header subtitle was removed.
+- bubble model labels removed; the trace toggle is an arrow only and internal
+  event details are always visible; the "诊断" button is gone.
+- trace/page no longer auto-scroll to bottom; event chain has inner spacing and
+  the trace heading aligns with event rows.
+- top-right evolution/system/new-chat/font controls share font size and height.
+
 ## [1.3.96] - 2026-12-14 (Chat auto-evolution continues; trace spacing; diagnostics label)
 
 - chat-detected self-evolution requests carry conversation/message metadata, are

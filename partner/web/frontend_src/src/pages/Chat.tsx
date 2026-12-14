@@ -13,7 +13,7 @@ import { EvolutionPanel } from "../components/EvolutionPanel";
 import { WorkBubble } from "../components/WorkBubble";
 import { api } from "../lib/api";
 import type { ApprovalRecord, BackendInfo, ConversationSummary, RawConversation } from "../lib/api";
-import { fmtClock, fmtStamp, truncate } from "../lib/labels";
+import { fmtClock } from "../lib/labels";
 import { useModelCatalog } from "../lib/model";
 import { RichText } from "../lib/rich";
 import { bubbleCopyText, isPending, normalizeConversation, TERMINAL_WORK } from "../lib/turn";
@@ -184,7 +184,6 @@ function MessageRow({ item, onRetry }: { item: ChatItem; onRetry: () => void }) 
         )}
         <div className="msg-meta">
           <span className="msg-time">{fmtClock(item.ts)}</span>
-          {item.model ? <span className="msg-model">{item.model}</span> : null}
           <CopyBubbleButton text={bubbleCopyText(item)} />
           {item.status === "error" && !isWork ? (
             <>
@@ -374,9 +373,36 @@ export function Chat({ csrf, backend }: { csrf: string; backend?: BackendInfo })
     const raw = await api.getConversation(conversationId);
     setMessages(normalizeConversation(raw));
     setTitle(raw.title || "");
+    setConversations((prev) =>
+      prev.map((row) =>
+        row.conversation_id === conversationId ? { ...row, title: raw.title || row.title } : row,
+      ),
+    );
     setConversationError("");
     return raw;
   }, []);
+
+  const renameConversation = useCallback(
+    async (item: ConversationSummary) => {
+      const next = window.prompt("重命名对话", item.title || "新对话");
+      const clean = String(next || "").trim();
+      if (!clean || clean === item.title) return;
+      try {
+        const updated = await api.renameConversation(item.conversation_id, clean, csrf);
+        setConversations((prev) =>
+          prev.map((row) =>
+            row.conversation_id === item.conversation_id
+              ? { ...row, title: updated.title }
+              : row,
+          ),
+        );
+        if (activeId === item.conversation_id) setTitle(updated.title);
+      } catch (err) {
+        setSendError(errText(err));
+      }
+    },
+    [activeId, csrf],
+  );
 
   const newChat = useCallback(() => {
     setSidebarOpen(false);
@@ -577,11 +603,6 @@ export function Chat({ csrf, backend }: { csrf: string; backend?: BackendInfo })
   }, [refreshApprovals]);
 
   useEffect(() => {
-    const element = threadRef.current;
-    if (element && stickToBottom.current) element.scrollTop = element.scrollHeight;
-  }, [messages, pendingText, sending]);
-
-  useEffect(() => {
     const element = textareaRef.current;
     if (!element) return;
     element.style.height = "auto";
@@ -633,39 +654,32 @@ export function Chat({ csrf, backend }: { csrf: string; backend?: BackendInfo })
             ) : (
               <>
               {conversations.map((item) => (
-                <button
-                  type="button"
-                  key={item.conversation_id}
+                <div
                   className={
-                    "conv-item" + (item.conversation_id === activeId ? " active" : "")
+                    "conv-item-row" + (item.conversation_id === activeId ? " active" : "")
                   }
-                  onClick={() => void openConversation(item.conversation_id)}
+                  key={item.conversation_id}
                 >
-                  <span className="conv-item-head">
+                  <button
+                    type="button"
+                    className="conv-item"
+                    onClick={() => void openConversation(item.conversation_id)}
+                  >
                     <strong>{item.title || "新对话"}</strong>
-                    <time>{fmtStamp(item.updated_at)}</time>
-                  </span>
-                  <span className="conv-item-last">
-                    {truncate(item.last_message || "（还没有消息）", 52)}
-                  </span>
-                  <span className="conv-item-meta">
-                    <span className={"conv-status " + (item.status || "idle")}>
-                      {item.status === "running"
-                        ? "进行中"
-                        : item.status === "error"
-                          ? "未完成"
-                          : item.status === "done"
-                            ? "已完成"
-                            : "暂无任务"}
-                    </span>
-                    {item.artifact_count ? (
-                      <span>{item.artifact_count} 个产物</span>
-                    ) : null}
-                    {item.last_elapsed ? (
-                      <span>{Math.max(1, Math.round(Number(item.last_elapsed) / 60))} 分钟</span>
-                    ) : null}
-                  </span>
-                </button>
+                  </button>
+                  <button
+                    type="button"
+                    className="conv-rename"
+                    aria-label="重命名对话"
+                    title="重命名对话"
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      void renameConversation(item);
+                    }}
+                  >
+                    ✎
+                  </button>
+                </div>
               ))}
               {conversationsHasMore ? (
                 <button
@@ -709,7 +723,6 @@ export function Chat({ csrf, backend }: { csrf: string; backend?: BackendInfo })
           <div className="conversation-bar">
             <div className="conversation-title">
               <h1>{title || (activeId ? "对话" : "新对话")}</h1>
-              <small>单入口 · 自动路由 · 事件轨迹、结果、证据与产物留痕</small>
             </div>
           </div>
 

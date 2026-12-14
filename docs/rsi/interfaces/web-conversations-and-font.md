@@ -25,6 +25,12 @@ max_chars: 9000
 `conversation_page()` 先流式读取每个会话的摘要（标题/时间/最后一条用户消息），
 排序后只返回一页；`list_conversations()` 保留为兼容包装。
 
+## 对话标题与侧栏
+
+- 新对话首条用户消息后，后台调用 LLM 生成不超过 12 字的标题，失败时回退到截断原文；
+- 侧栏只显示标题，不显示消息预览、产物数量或运行时长；标题可点铅笔图标重命名；
+- 对话页标题栏不再显示“单入口/自动路由/留痕”等副标题。
+
 ## 进化控制台
 
 - 指令提交现在会真正启动 `self_improvement_cycle` Job（含 autonomous evolution），
@@ -39,5 +45,9 @@ max_chars: 9000
   "Microsoft YaHei", "Helvetica Neue", Helvetica, Arial, sans-serif`；
 - 代码字体使用 DSH 的 code stack（SF Mono / JetBrains Mono / Fira Code / Consolas…）；
 - 默认内容字号 **16px**（比旧的 14px 大两号）；可调范围 **10-22px**，与 DSH 一致；
+- 顶栏 `进化 / 系统 / 新对话 / A− 数字 A+` 使用同一字体、字号与按钮高度；
+- 气泡不再显示模型名，复制按钮旁也不显示；
+- 轨迹只保留箭头收展，不再显示“轨迹/收起轨迹/内部事件”文字按钮；
+- 轨迹与页面不会在新事件到达时自动滚到底部；
 - 顶栏 `A− / 数字 / A+` 控件调整全局字号，保存到浏览器 localStorage；
   CSS 通过 `--font-scale` 统一缩放所有显式 px 字号，不改变布局结构。
