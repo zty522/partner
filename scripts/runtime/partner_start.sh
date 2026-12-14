@@ -45,14 +45,14 @@ start_observer() {
 }
 
 start_evolution_queue() {
-  if pgrep -f "run_evolution_queue.py" >/dev/null 2>&1; then
+  if pgrep -f "$PY scripts/runtime/run_evolution_queue.py" >/dev/null 2>&1; then
     echo "evolution queue already running"
     return 0
   fi
   "${CLEAN_ENV[@]}" nohup "$PY" scripts/runtime/run_evolution_queue.py \
       --workspace "$WS" --interval 2 >> "$LOGS/evolution_queue.log" 2>&1 &
   sleep 1
-  if pgrep -f "run_evolution_queue.py" >/dev/null 2>&1; then
+  if pgrep -f "$PY scripts/runtime/run_evolution_queue.py" >/dev/null 2>&1; then
     echo "evolution queue started (log: $LOGS/evolution_queue.log)"
   else
     echo "evolution queue did not start; last log lines:" >&2
