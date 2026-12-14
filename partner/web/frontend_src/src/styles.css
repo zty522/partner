@@ -2982,3 +2982,10 @@ a.artifact-row:hover {
   min-width: 0;
   overflow-wrap: anywhere;
 }
+
+/* Keep the event chain off the bubble's inner horizontal edges. */
+.work-trace .flow-list {
+  margin: 2px 6px 2px 8px;
+  padding-left: 14px;
+  padding-right: 10px;
+}

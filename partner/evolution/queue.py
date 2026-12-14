@@ -98,11 +98,33 @@ def _summary_and_effective(workspace: Path, job: dict) -> tuple[str, bool]:
     return "", production
 
 
+def _notify_conversation(workspace: Path, entry: dict, outcome: str,
+                          summary: str, production: bool) -> None:
+    conversation_id = str(entry.get("conversation_id") or "")
+    if not conversation_id:
+        return
+    try:
+        text = f"自进化任务{outcome}。" + (f"{summary}\n" if summary else "")
+        if production:
+            text += "改动已通过隔离验证并落地生产。"
+        elif outcome != "已完成":
+            text += "这次没有形成可落地的改动，详情可在自进化面板查看。"
+        folder = workspace / "state" / "evolution" / "notifications"
+        folder.mkdir(parents=True, exist_ok=True)
+        payload = {"conversation_id": conversation_id, "text": text,
+                   "queue_id": entry.get("id"), "job_id": entry.get("job_id") or "",
+                   "production_effective": bool(production)}
+        (folder / f"{entry.get('id') or uuid.uuid4().hex}.json").write_text(
+            json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+    except Exception:  # noqa: BLE001 - notification must not break the queue
+        pass
+
+
 def _submit(workspace: Path, entry: dict) -> Dict[str, Any]:
     try:
         from partner.kernel.ports import submit_self_improvement
 
-        user_request = str(entry.get("origin") or "") == "user"
+        user_request = bool(entry.get("apply"))
         result = submit_self_improvement()(
             workspace_root=str(workspace), text=str(entry.get("text") or ""),
             channel="web", sender_id="web:local-operator:01",
@@ -127,15 +149,21 @@ def _submit(workspace: Path, entry: dict) -> Dict[str, Any]:
         return {"submitted": False, "error": f"{type(exc).__name__}: {exc}"}
 
 
-def enqueue(workspace: str | Path, text: str, *, origin: str = "user") -> Dict[str, Any]:
+def enqueue(workspace: str | Path, text: str, *, origin: str = "user",
+            apply: bool | None = None,
+            metadata: Dict[str, Any] | None = None) -> Dict[str, Any]:
     workspace = Path(workspace).expanduser().resolve()
     clean = str(text or "").strip()
     if not clean:
         return {"ok": False, "error": "empty request"}
     data = _load(workspace)
     entries: List[dict] = list(data.get("entries") or [])
+    meta = dict(metadata or {})
     entry = {"id": uuid.uuid4().hex, "at": _now(), "text": clean[:4000],
              "origin": "auto" if origin == "auto" else "user",
+             "apply": bool(origin == "user" if apply is None else apply),
+             "conversation_id": str(meta.get("conversation_id") or ""),
+             "message_id": str(meta.get("message_id") or ""),
              "status": "queued", "job_id": "", "summary": "",
              "production_effective": False}
     entries.append(entry)
@@ -191,6 +219,7 @@ def _tick_unlocked(workspace: Path) -> Dict[str, Any]:
         entry["summary"] = summary
         entry["production_effective"] = production
         entry["finished_at"] = str(job.get("finished_at") or job.get("updated_at") or _now())
+        _notify_conversation(workspace, entry, entry["status"], summary, production)
         changed = True
     active = active_job(workspace)
     has_running_entry = any(row.get("status") == "running" for row in entries)
@@ -206,6 +235,7 @@ def _tick_unlocked(workspace: Path) -> Dict[str, Any]:
                 queued["status"] = "failed"
                 queued["summary"] = str(submitted.get("error") or submitted.get("reason") or "提交失败")
                 queued["finished_at"] = _now()
+                _notify_conversation(workspace, queued, "未完成", queued["summary"], False)
             changed = True
     if changed:
         data["entries"] = entries[-200:]

@@ -204,9 +204,35 @@ def _recover_stale(conversation: dict) -> bool:
     return changed
 
 
+def consume_evolution_notifications(workspace: Path | str, conversation_id: str) -> None:
+    """Append queued self-evolution results to their originating conversation."""
+
+    folder = Path(workspace).expanduser() / "state" / "evolution" / "notifications"
+    if not folder.is_dir() or not valid_conversation_id(conversation_id):
+        return
+    for path in sorted(folder.glob("*.json")):
+        try:
+            payload = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            path.unlink(missing_ok=True)
+            continue
+        if str(payload.get("conversation_id") or "") != conversation_id:
+            continue
+        append_assistant_message(
+            workspace=workspace, conversation_id=conversation_id,
+            text=str(payload.get("text") or "自进化任务已结束。"),
+            status="done",
+            extra={"kind": "evolution", "queue_id": payload.get("queue_id") or "",
+                   "job_id": payload.get("job_id") or "",
+                   "production_effective": bool(payload.get("production_effective"))},
+        )
+        path.unlink(missing_ok=True)
+
+
 def get_conversation(workspace: Path | str, conversation_id: str) -> dict | None:
     if not valid_conversation_id(conversation_id):
         return None
+    consume_evolution_notifications(workspace, conversation_id)
     path = _conversation_path(workspace, conversation_id)
     with _WRITE_LOCK:
         conversation = _read(path)
