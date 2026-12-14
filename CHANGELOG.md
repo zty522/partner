@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.3.95] - 2026-12-14 (Self-evolution fixed Partner bubble width)
+
+- user-requested self-evolution applied: user messages size to content, Partner
+  work bubbles keep a fixed max width and stable box sizing so task-chain updates
+  do not resize the bubble.
+- history now shows no-production jobs as 未完成 and hides candidate-round child
+  jobs; queue waits for the whole child lineage.
+
 ## [1.3.94] - 2026-12-14 (Recognize attempt flow; honest no-production outcome)
 
 - `autonomous_evolution_attempt` Jobs are now treated as active self-evolution

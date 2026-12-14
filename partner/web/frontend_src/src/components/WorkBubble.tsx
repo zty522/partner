@@ -91,7 +91,7 @@ export function WorkBubble({ item, onRetry }: { item: ChatItem; onRetry: () => v
   }, [traceOpen, steps.length, state]);
 
   return (
-    <div className={"work-card " + state}>
+    <div className={"work-card bubble-partner " + state} data-role="partner">
       <button
         type="button"
         className="work-head"
