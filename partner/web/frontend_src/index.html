@@ -4,8 +4,8 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#a61b33" />
-    <link id="brand-favicon" rel="icon" type="image/png" href="/static/brand/favicon-crimson.png" />
-    <link id="brand-touch-icon" rel="apple-touch-icon" href="/static/brand/favicon-crimson-180.png" />
+    <link id="brand-favicon" rel="icon" type="image/png" href="/static/brand/favicon-crimson.png?v=cb320de9-8b902a87" />
+    <link id="brand-touch-icon" rel="apple-touch-icon" href="/static/brand/favicon-crimson-180.png?v=cb320de9-8b902a87" />
     <script>
       (function () {
         var themes = ["crimson", "rose", "indigo", "teal", "amber"];
@@ -14,9 +14,9 @@
           var theme = themes.indexOf(stored) >= 0 ? stored : "crimson";
           document.documentElement.dataset.accent = theme;
           var icon = document.getElementById("brand-favicon");
-          if (icon) icon.href = "/static/brand/favicon-" + theme + ".png";
+          if (icon) icon.href = "/static/brand/favicon-" + theme + ".png?v=cb320de9-8b902a87";
           var touch = document.getElementById("brand-touch-icon");
-          if (touch) touch.href = "/static/brand/favicon-" + theme + "-180.png";
+          if (touch) touch.href = "/static/brand/favicon-" + theme + "-180.png?v=cb320de9-8b902a87";
           var size = Number(localStorage.getItem("partner.font-size"));
           if (isFinite(size) && size >= 10 && size <= 22) {
             document.documentElement.style.setProperty("--font-scale", String(size / 14));

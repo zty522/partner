@@ -180,7 +180,7 @@ function EmptyState() {
   return (
     <div className="chat-empty">
       <div className="empty-mark">
-        <img src="/static/brand/favicon.png" alt="" />
+        <span className="empty-mark-art" aria-hidden="true" />
       </div>
       <h2>可自进化的智能体工作台</h2>
       <p>接收、检测用户使用过程中的个性化需求，自进化升级</p>

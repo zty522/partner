@@ -27,9 +27,9 @@ function readStoredTheme(): string {
 
 function applyFavicon(theme: string) {
   const link = document.getElementById("brand-favicon") as HTMLLinkElement | null;
-  if (link) link.href = `/static/brand/favicon-${theme}.png`;
+  if (link) link.href = `/static/brand/favicon-${theme}.png?v=cb320de9-8b902a87`;
   const touch = document.getElementById("brand-touch-icon") as HTMLLinkElement | null;
-  if (touch) touch.href = `/static/brand/favicon-${theme}-180.png`;
+  if (touch) touch.href = `/static/brand/favicon-${theme}-180.png?v=cb320de9-8b902a87`;
 }
 
 function applyTheme(id: string) {

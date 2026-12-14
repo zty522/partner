@@ -7,48 +7,48 @@
   --accent-strong: #7f1526;
   --accent-soft: #fbebee;
   --accent-border: #f0c0ca;
-  --brand-mark: url("/static/brand/mark-crimson-512.png");
-  --brand-wordmark: url("/static/brand/wordmark-crimson.png");
+  --brand-mark: url("/static/brand/mark-crimson-512.png?v=cb320de9-8b902a87");
+  --brand-wordmark: url("/static/brand/wordmark-crimson.png?v=cb320de9-8b902a87");
 }
 :root[data-accent="crimson"] {
   --accent: #a61b33;
   --accent-strong: #7f1526;
   --accent-soft: #fbebee;
   --accent-border: #f0c0ca;
-  --brand-mark: url("/static/brand/mark-crimson-512.png");
-  --brand-wordmark: url("/static/brand/wordmark-crimson.png");
+  --brand-mark: url("/static/brand/mark-crimson-512.png?v=cb320de9-8b902a87");
+  --brand-wordmark: url("/static/brand/wordmark-crimson.png?v=cb320de9-8b902a87");
 }
 :root[data-accent="rose"] {
   --accent: #c24163;
   --accent-strong: #9f2f4d;
   --accent-soft: #fdeef2;
   --accent-border: #f4c5d2;
-  --brand-mark: url("/static/brand/mark-rose-512.png");
-  --brand-wordmark: url("/static/brand/wordmark-rose.png");
+  --brand-mark: url("/static/brand/mark-rose-512.png?v=cb320de9-8b902a87");
+  --brand-wordmark: url("/static/brand/wordmark-rose.png?v=cb320de9-8b902a87");
 }
 :root[data-accent="indigo"] {
   --accent: #4f46e5;
   --accent-strong: #4338ca;
   --accent-soft: #eef2ff;
   --accent-border: #c7d2fe;
-  --brand-mark: url("/static/brand/mark-indigo-512.png");
-  --brand-wordmark: url("/static/brand/wordmark-indigo.png");
+  --brand-mark: url("/static/brand/mark-indigo-512.png?v=cb320de9-8b902a87");
+  --brand-wordmark: url("/static/brand/wordmark-indigo.png?v=cb320de9-8b902a87");
 }
 :root[data-accent="teal"] {
   --accent: #0f766e;
   --accent-strong: #0b5d57;
   --accent-soft: #e6f7f4;
   --accent-border: #b7e3dc;
-  --brand-mark: url("/static/brand/mark-teal-512.png");
-  --brand-wordmark: url("/static/brand/wordmark-teal.png");
+  --brand-mark: url("/static/brand/mark-teal-512.png?v=cb320de9-8b902a87");
+  --brand-wordmark: url("/static/brand/wordmark-teal.png?v=cb320de9-8b902a87");
 }
 :root[data-accent="amber"] {
   --accent: #b45309;
   --accent-strong: #8f4107;
   --accent-soft: #fdf3e4;
   --accent-border: #f0d3a8;
-  --brand-mark: url("/static/brand/mark-amber-512.png");
-  --brand-wordmark: url("/static/brand/wordmark-amber.png");
+  --brand-mark: url("/static/brand/mark-amber-512.png?v=cb320de9-8b902a87");
+  --brand-wordmark: url("/static/brand/wordmark-amber.png?v=cb320de9-8b902a87");
 }
 
 .accent-control {
@@ -109,8 +109,8 @@
 }
 .empty-mark-art {
   display: block;
-  width: min(260px, 52vw);
-  aspect-ratio: 1 / 1;
+  width: min(128px, 34vw);
+  aspect-ratio: 512 / 342;
   background: var(--brand-mark) center / contain no-repeat;
 }
 
