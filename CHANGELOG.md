@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.3.92] - 2026-12-14 (Conversation self-evolution auto-detection)
+
+- normal chat messages that explicitly ask Partner to evolve itself (self-evolution
+  keywords or a Partner/工作台 + presentation target with an action) are detected by
+  the feedback observer and enqueued as `auto` in the single-process queue.
+- tests for detection and auto enqueue; docs.
+
 ## [1.3.91] - 2026-12-14 (Queue tick serialization/dedupe)
 
 - web and worker could both tick and submit the same queued request; tick now
