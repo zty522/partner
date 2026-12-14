@@ -72,3 +72,21 @@ def test_anchor_write_failure_is_surfaced(tmp_path, monkeypatch):
     assert failures.is_file() and "anchor" in failures.read_text(encoding="utf-8")
     result = ledger.verify_chain(ws)
     assert result["ok"] is False and result["anchored"] is False
+
+
+def test_verify_chain_handles_governance_schema_v1_then_v2(tmp_path, monkeypatch):
+    monkeypatch.setenv(ledger.ANCHOR_DIR_ENV, str(tmp_path / "anchors"))
+    ws = tmp_path / "ws"
+    p = ledger.ledger_path(ws)
+    p.parent.mkdir(parents=True)
+    first = {"schema_version": 1, "seq": 1, "event_id": "evoevt_x", "event_type": "issue/recorded",
+             "occurred_at": "2026-12-14T00:00:00+00:00", "actor": "governance",
+             "subject_id": "s", "project_id": "p", "parents": [], "payload": {},
+             "evidence_refs": [], "idempotency_key": "k1", "prev_hash": "GENESIS"}
+    first["event_hash"] = hashlib.sha256(json.dumps(
+        first, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+    p.write_text(json.dumps(first, ensure_ascii=False) + "\n", encoding="utf-8")
+    ledger.append_event(ws, event_type="cua.audit", subject_id="s", project_id="p",
+                        actor="tester", payload={"n": 1})
+    result = ledger.verify_chain(ws)
+    assert result["ok"] is True and result["events"] == 2

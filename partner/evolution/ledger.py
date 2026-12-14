@@ -224,6 +224,20 @@ def _write_anchor(workspace_root: Path | str, record: dict[str, Any]) -> tuple[b
         return False, failure["error"]
 
 
+def _record_hash(record: dict[str, Any], prev: str) -> str:
+    body = {key: value for key, value in record.items() if key != "event_hash"}
+    # Governance schema-v1 events hash the compact canonical body (no prev
+    # prefix).  The older unkeyed writer and this module's schema-v2 records
+    # hash ``prev + default json``.
+    if record.get("event_id") or record.get("idempotency_key"):
+        body_bytes = json.dumps(body, ensure_ascii=False, sort_keys=True,
+                                separators=(",", ":")).encode("utf-8")
+        return hashlib.sha256(body_bytes).hexdigest()
+    return hashlib.sha256(
+        (prev + json.dumps(body, ensure_ascii=False, sort_keys=True)).encode("utf-8")
+    ).hexdigest()
+
+
 def _verify_records(records: list[dict[str, Any]]) -> list[str]:
     errors: list[str] = []
     prev = ""
@@ -232,12 +246,14 @@ def _verify_records(records: list[dict[str, Any]]) -> list[str]:
         seq = record.get("seq")
         if seq != expected_seq:
             errors.append(f"seq mismatch at {expected_seq}: {seq}")
-        if str(record.get("prev_hash") or "") != prev:
+        declared_prev = str(record.get("prev_hash") or "")
+        if expected_seq == 1:
+            # schema-v2 starts from "", governance schema-v1 from "GENESIS".
+            if declared_prev not in {"", "GENESIS"}:
+                errors.append(f"prev_hash mismatch at seq {seq}")
+        elif declared_prev != prev:
             errors.append(f"prev_hash mismatch at seq {seq}")
-        body = {key: value for key, value in record.items() if key != "event_hash"}
-        recomputed = hashlib.sha256(
-            (prev + json.dumps(body, ensure_ascii=False, sort_keys=True)).encode("utf-8")
-        ).hexdigest()
+        recomputed = _record_hash(record, declared_prev if expected_seq == 1 and declared_prev == "GENESIS" else prev)
         if str(record.get("event_hash") or "") != recomputed:
             errors.append(f"event_hash mismatch at seq {seq}")
         prev = str(record.get("event_hash") or "")
