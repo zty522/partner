@@ -224,6 +224,8 @@ def _self_evolution_view(workspace: Path) -> Dict[str, Any]:
     by_job = {str(job.get("job_id") or ""): job for job in jobs}
     linked = {str(row.get("job_id") or "") for row in queue_state.get("entries") or []
               if row.get("job_id")}
+    queue_texts = {str(row.get("text") or "").strip()
+                   for row in queue_state.get("entries") or []}
     history: List[Dict[str, Any]] = []
     for row in queue_state.get("entries") or []:
         job = by_job.get(str(row.get("job_id") or ""))
@@ -248,6 +250,8 @@ def _self_evolution_view(workspace: Path) -> Dict[str, Any]:
     for job in jobs:
         job_id = str(job.get("job_id") or "")
         if job_id in linked:
+            continue
+        if str(job.get("request") or "").strip() in queue_texts:
             continue
         flow = _read_flow(workspace, job)
         status = str(job.get("status") or "")

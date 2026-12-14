@@ -6,8 +6,10 @@ Job may run at a time.  A dedicated queue worker process calls ``tick``.
 """
 from __future__ import annotations
 
+import fcntl
 import json
 import uuid
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List
@@ -75,7 +77,9 @@ def active_job(workspace: str | Path) -> str:
             rows.append(row)
     if not rows:
         return ""
-    rows.sort(key=lambda row: str(row.get("created_at") or ""), reverse=True)
+    priority = {"running": 0, "checkpointed": 1, "dispatched": 2, "queued": 3}
+    rows.sort(key=lambda row: (priority.get(str(row.get("status") or ""), 9),
+                               str(row.get("created_at") or "")), reverse=False)
     return str(rows[0].get("job_id") or "")
 
 
@@ -146,10 +150,26 @@ def enqueue(workspace: str | Path, text: str, *, origin: str = "user") -> Dict[s
             "position": len(pending)}
 
 
-def tick(workspace: str | Path) -> Dict[str, Any]:
-    """Finalize the running entry and start the next queued one, if idle."""
+@contextmanager
+def _locked(workspace: Path):
+    path = workspace / "state" / "evolution" / "queue.lock"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a+") as handle:
+        fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
 
+
+def tick(workspace: str | Path) -> Dict[str, Any]:
     workspace = Path(workspace).expanduser().resolve()
+    with _locked(workspace):
+        return _tick_unlocked(workspace)
+
+
+def _tick_unlocked(workspace: Path) -> Dict[str, Any]:
+    """Finalize the running entry and start the next queued one, if idle."""
     data = _load(workspace)
     entries: List[dict] = list(data.get("entries") or [])
     changed = False

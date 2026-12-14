@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.3.91] - 2026-12-14 (Queue tick serialization/dedupe)
+
+- web and worker could both tick and submit the same queued request; tick now
+  takes an flock around finalize/start, active job prioritizes running over
+  queued, and history dedupes auto child jobs by request text.
+- queue worker start detection no longer matches the launcher shell.
+
 ## [1.3.90] - 2026-12-14 (Single-process evolution queue + merged history)
 
 - console input sits under current status and only has 发送; no start button.
