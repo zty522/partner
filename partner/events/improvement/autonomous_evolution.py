@@ -16,6 +16,7 @@ import builtins
 from partner.event_fabric.catalog import EventDefinition
 from partner.runtime.action_execution import write_json
 from partner.runtime import evolution_experiment as experiment
+from partner.evolution.feature_acceptance import evaluate_feature_acceptance, feature_acceptance_contract
 from partner.events._llm import call_model, json_object
 from partner.events.cycle import read, result
 ASPECTS = ('intent','planning','execution','iteration','project_progress',
@@ -818,7 +819,10 @@ def design(ctx, params):
         'no_change也必须提出可实际执行的non_regression行为测试，用当前函数的输出证伪原缺陷假设；禁止靠源码字符串、历史Event文字或手动监督记录证明当前行为。'
         '输出 {"no_change":false,"issue":{},"causal_hypothesis":"...","target_files":[],"verification_files":[],"change_design":"...",'
         '"expectations":[{"description":"具体修改后行为","kind":"repair或non_regression","test_name":"test_x"}],'
+        '"feature_acceptance":{"test_code":"完整 Vitest 测试源码","checks":[{"id":"copy_code_button","description":"点击复制代码后剪贴板只含代码正文"}]},'
         '"falsification_conditions":[],"risks":[],"rollback":"..."}。'
+        '当目标包含用户可见前端功能时，feature_acceptance 必填：test_code 必须能在 baseline 失败、候选通过，'
+        'checks 每项对应 test_code 里的真实 it(...) 测试；只写构建或既有测试不算行为验收。'
         '每项预期必须能被Python测试或冻结行为重放观测。不能只预测产出candidate、测试通过率或减少critic拒绝。'
         '保持用户需求、事实审查与正确交付。禁止改 freeze_boundary.yaml 的 frozen_layers 文件（见输入里的 frozen_layers 列表）。'
         '若 gated_issue 来自用户明确需求且 source 为空：可从 source_inventory 选择一个最小目标；'
@@ -1085,6 +1089,7 @@ def test_terminal_upsert_repairs_legacy_fabricated_finish_time(tmp_path):
                 if '/scenarios/' not in relative and '/workspace/' not in relative:
                     regressions = [relative]
                     break
+        feature_contract = feature_acceptance_contract(design_value)
         test_code = (
             'import os\n'
             'import subprocess\n'
@@ -1101,23 +1106,49 @@ def test_terminal_upsert_repairs_legacy_fabricated_finish_time(tmp_path):
             'def test_frontend_build():\n'
             '    _run(["npm", "run", "build"])\n\n'
             'def test_frontend_tests():\n'
-            '    _run(["npm", "test", "--", "--run"])\n'
+            '    _run(["npm", "test", "--", "--run"])\n\n'
         )
+        acceptance_tests = []
+        acceptance_checks = []
+        if feature_contract:
+            acceptance_tests = [row['test_name'] for row in feature_contract['checks']]
+            acceptance_checks = [
+                {'description': row['description'], 'kind': 'repair',
+                 'test_name': row['test_name']} for row in feature_contract['checks']]
+            test_code += (
+                'FEATURE_FILE = ' + repr(feature_contract['test_file']) + '\n'
+                'FEATURE_CODE = ' + repr(feature_contract['test_code']) + '\n\n'
+                'def _write_feature_test():\n'
+                '    target = FRONTEND / FEATURE_FILE\n'
+                '    target.parent.mkdir(parents=True, exist_ok=True)\n'
+                '    target.write_text(FEATURE_CODE, encoding="utf-8")\n\n'
+                'def _feature(name):\n'
+                '    _write_feature_test()\n'
+                '    _run(["npm", "test", "--", "--run", FEATURE_FILE, "-t", name])\n\n'
+            )
+            import ast as _ast
+            for row in feature_contract['checks']:
+                test_code += (
+                    'def ' + row['test_name'] + '():\n'
+                    '    _feature(' + repr(row['description']) + ')\n\n'
+                )
         value = {
             'test_code': test_code,
-            'reproducer_names': ['test_frontend_build', 'test_frontend_tests'],
+            'reproducer_names': ['test_frontend_build', 'test_frontend_tests'] + acceptance_tests,
             'regression_tests': regressions,
             'expectations': [
                 {'description': '前端构建通过', 'kind': 'non_regression',
                  'test_name': 'test_frontend_build'},
                 {'description': '前端测试通过', 'kind': 'non_regression',
                  'test_name': 'test_frontend_tests'},
-            ],
+            ] + acceptance_checks,
             'baseline_expected': [
                 {'test_name': 'test_frontend_build', 'expected_behavior': 'baseline passes', 'assertion': 'returncode == 0'},
                 {'test_name': 'test_frontend_tests', 'expected_behavior': 'baseline passes', 'assertion': 'returncode == 0'},
-            ],
+            ] + [{'test_name': name, 'expected_behavior': 'baseline fails requested behavior',
+                  'assertion': 'feature acceptance test fails on baseline'} for name in acceptance_tests],
             'generator': 'deterministic_frontend_build_test',
+            'feature_acceptance': feature_contract,
             'subprocess_isolation': True,
         }
         return persist(ctx, params, value, '已冻结前端构建/测试验收（npm build + npm test）')
@@ -1325,6 +1356,9 @@ def freeze(ctx, params):
         if isinstance(frozen_contract, dict) and frozen_contract:
             value['outcome_contract'] = frozen_contract
             write_json(directory(ctx) / 'outcome_contract.json', frozen_contract)
+        feature_acceptance = plan.get('feature_acceptance')
+        if isinstance(feature_acceptance, dict) and feature_acceptance:
+            value['feature_acceptance'] = feature_acceptance
         if plan.get('test_code'):
             value['test_code'] = str(plan.get('test_code'))
             value['test_file'] = str(plan.get('test_file') or 'benchmark/test_autonomous_cycle_reproducer.py')
@@ -2017,23 +2051,27 @@ def compare(ctx, params):
         str(issue.get('origin') or '') == 'user_instruction'
         and any(not str(path).endswith('.py')
                 for path in (candidate.get('target_files') or []))
-        and value.get('regression_passed')
-        and expectations and all(e['status'] == 'met' for e in expectations)
-        and before.get('executed') and after.get('executed')
-        and before.get('exit_code') == 0 and after.get('exit_code') == 0
     )
     if frontend_feature:
-        # A requested frontend feature has no pre-existing failing target test:
-        # build + frontend test suites are the real, frozen verification.  Mark
-        # it as feature-validated (not as a repaired behavioral defect).
-        qualified = True
+        acceptance = evaluate_feature_acceptance(
+            saved(ctx, 'tests'), saved(ctx, 'freeze'), before, after)
         value['feature_change'] = True
-        value['feature_verified'] = True
-        value['improved'] = True
+        value['feature_acceptance'] = acceptance
+        # Build/existing tests are necessary but not sufficient: only frozen
+        # behavior/interaction checks with baseline-fail -> candidate-pass can
+        # verify a user-visible feature.
+        if acceptance.get('verified') and value.get('regression_passed') \
+                and expectations and all(e['status'] == 'met' for e in expectations):
+            qualified = True
+            value['feature_verified'] = True
+            value['improved'] = True
+        else:
+            value['feature_verified'] = False
+            value['improved'] = False
     value.update(
         expectation_results=expectations,
         qualified=qualified,
-        decision=('feature_validated' if value.get('feature_change') else
+        decision=('feature_validated' if value.get('feature_verified') else
                   'promoted' if qualified else
                   'rejected' if value.get('criteria_results', {}).get('matched_tests') else
                   'inconclusive'),
