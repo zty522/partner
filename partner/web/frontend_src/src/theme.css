@@ -124,3 +124,9 @@
   background: var(--accent-soft) !important;
   color: var(--accent-strong) !important;
 }
+.empty-mark img {
+  display: block;
+  width: min(128px, 34vw);
+  height: auto;
+  object-fit: contain;
+}
