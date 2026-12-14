@@ -54,6 +54,9 @@ echo "== flow definitions (JSON is the single source) =="
 echo "== RSI field wiring =="
 "$PY" scripts/check_field_wiring.py
 
+echo "== protected files =="
+"$PY" scripts/check_protected_files.py --base "${PARTNER_PROTECTED_BASE:-HEAD~1}"
+
 echo "== architecture =="
 "$PY" scripts/check_architecture.py
 

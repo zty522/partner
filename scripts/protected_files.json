@@ -1,0 +1,50 @@
+{
+  "schema_version": 1,
+  "description": "Protected files cannot change without an explicit human review marker (commit trailer) or review record. Used by scripts/check_protected_files.py and CI.",
+  "approval": {
+    "commit_trailer": "Protected-Review",
+    "record_dir": "docs-local/protected_reviews"
+  },
+  "categories": {
+    "gate_code_and_schema": [
+      "partner/components/evidence_gate/**",
+      "partner/events/evidence_gate.py",
+      "partner/evolution/ledger.py",
+      "partner/evolution/outcome_gate.py",
+      "partner/evolution/review_policy.py",
+      "partner/evolution/feature_acceptance.py",
+      "partner/events/improvement/autonomous_evolution.py",
+      "partner/events/improvement/self_evolution.py",
+      "partner/boot/composer.py"
+    ],
+    "evaluation_scripts": [
+      "scripts/evolution/**",
+      "scripts/check_protected_files.py",
+      "scripts/protected_files.json",
+      "scripts/check_field_wiring.py",
+      "scripts/ci.sh",
+      "benchmark/runners/**"
+    ],
+    "cua_audit_approval": [
+      "partner/cua/**",
+      "partner/web/cua_api.py",
+      "scripts/cua_bridge.py",
+      "partner/tools/approval.py",
+      "partner/web/approvals.py",
+      "partner/evolution/approval.py",
+      "partner/presentation/claim_audit.py",
+      "partner/governance/episode_trace.py",
+      "partner/governance/evolution_events.py"
+    ],
+    "secrets": [
+      "config/api*.json",
+      "**/api.json",
+      "**/.env",
+      "**/.env.*",
+      "**/*.pem",
+      "**/*.key",
+      "**/credentials*",
+      "**/*secret*"
+    ]
+  }
+}

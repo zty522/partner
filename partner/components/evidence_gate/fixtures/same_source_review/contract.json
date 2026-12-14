@@ -1,0 +1,103 @@
+{
+  "schema_version": 1,
+  "contract_id": "fixture-same-source-001",
+  "subject": {
+    "subject_id": "subject_fixture",
+    "candidate_id": "cand_fixture",
+    "project_id": "agent_self_evolution"
+  },
+  "generator": {
+    "kind": "model",
+    "provider": "adream",
+    "model": "deepseek-flash",
+    "fingerprint": "gen-fp-0001"
+  },
+  "baseline": {
+    "executed": true,
+    "task_digest": "task-abc12345",
+    "budget_fingerprint": "budget-b001",
+    "model_fingerprint": "model-fp-0001",
+    "metrics": {
+      "cases_total": 5,
+      "cases_passed": 2,
+      "held_out_total": 2,
+      "held_out_passed": 1
+    }
+  },
+  "candidate": {
+    "executed": true,
+    "task_digest": "task-abc12345",
+    "budget_fingerprint": "budget-b001",
+    "model_fingerprint": "model-fp-0001",
+    "metrics": {
+      "cases_total": 5,
+      "cases_passed": 5,
+      "held_out_total": 2,
+      "held_out_passed": 2
+    }
+  },
+  "held_out": {
+    "tests": [
+      "tests/test_fixture_feature.py::test_heldout"
+    ],
+    "baseline": {
+      "total": 2,
+      "passed": 1
+    },
+    "candidate": {
+      "total": 2,
+      "passed": 2
+    }
+  },
+  "outcome_contract": {
+    "metric": "copy_acceptance_pass_rate",
+    "predicted": 1.0,
+    "criterion": {
+      "op": "gte",
+      "target": 0.9
+    },
+    "actual": 1.0,
+    "artifact": {
+      "path": "artifacts/outcome.json",
+      "sha256": "b1786d71eeb667f4e592fc1b4f088988c43adef795a0d8e47f00c24625a95d0b"
+    },
+    "value_path": "metrics.copy_acceptance_pass_rate"
+  },
+  "review": {
+    "reviewer_source": {
+      "kind": "model",
+      "provider": "adream",
+      "model": "deepseek-flash"
+    },
+    "accepted": true,
+    "problems": []
+  },
+  "evidence": [
+    {
+      "path": "artifacts/outcome.json",
+      "sha256": "b1786d71eeb667f4e592fc1b4f088988c43adef795a0d8e47f00c24625a95d0b",
+      "role": "outcome"
+    },
+    {
+      "path": "artifacts/run.log",
+      "sha256": "072adbb130cf5c938dbed468efaa94a8b5b20490084963668813474a0adb762f",
+      "role": "run_log"
+    }
+  ],
+  "ledger": {
+    "path": "ledger.jsonl",
+    "anchor_path": "anchor.jsonl"
+  },
+  "feature_acceptance": {
+    "checks": [
+      {
+        "test_name": "test_feature_copy_code",
+        "baseline_failed": true,
+        "candidate_passed": true
+      }
+    ]
+  },
+  "llm_notes": [
+    "auxiliary note only; not used for verdict"
+  ]
+}

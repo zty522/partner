@@ -1,0 +1,91 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "partner://components/evidence_gate/verdict.schema.json",
+  "title": "Evidence Gate Verdict v1",
+  "description": "确定性证据门的判定结果。record_only 只记录并可对比现有晋升；enforce 在非 promoted 时 blocked=true。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "verdict_id",
+    "subject_id",
+    "candidate_id",
+    "verdict",
+    "mode",
+    "enforced",
+    "promotion_allowed",
+    "blocked",
+    "effect",
+    "contract_sha256",
+    "generated_at",
+    "checks",
+    "reasons",
+    "reviewer_source",
+    "evidence_refs",
+    "auxiliary",
+    "gate_ledger"
+  ],
+  "properties": {
+    "schema_version": {"type": "integer", "const": 1},
+    "verdict_id": {"type": "string", "minLength": 1},
+    "contract_id": {"type": "string"},
+    "subject_id": {"type": "string", "minLength": 1},
+    "candidate_id": {"type": "string", "minLength": 1},
+    "verdict": {"type": "string", "enum": ["promoted", "rejected", "inconclusive"]},
+    "mode": {"type": "string", "enum": ["record_only", "enforce"]},
+    "enforced": {"type": "boolean"},
+    "promotion_allowed": {"type": "boolean"},
+    "blocked": {"type": "boolean"},
+    "effect": {"type": "string", "enum": ["recorded_only", "allowed", "blocked"]},
+    "contract_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "generated_at": {"type": "string", "minLength": 1},
+    "checks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "status", "ok", "reason"],
+        "properties": {
+          "name": {"type": "string"},
+          "status": {"type": "string", "enum": ["pass", "fail", "missing"]},
+          "ok": {"type": "boolean"},
+          "reason": {"type": "string"},
+          "details": {"type": "object"}
+        }
+      }
+    },
+    "reasons": {"type": "array", "items": {"type": "string"}},
+    "reviewer_source": {"type": "object"},
+    "evidence_refs": {"type": "array", "items": {"type": "string"}},
+    "auxiliary": {"type": "object"},
+    "gate_ledger": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "chain_ok", "anchor_ok"],
+      "properties": {
+        "path": {"type": "string"},
+        "entries": {"type": "array", "items": {"type": "string"}},
+        "chain_ok": {"type": "boolean"},
+        "anchor_ok": {"type": "boolean"},
+        "anchor_path": {"type": "string"},
+        "error": {"type": "string"}
+      }
+    },
+    "divergence": {
+      "type": "object",
+      "properties": {
+        "existing_promotion": {"type": "string"},
+        "gate_verdict": {"type": "string"},
+        "differs": {"type": "boolean"},
+        "note": {"type": "string"}
+      }
+    },
+    "component": {
+      "type": "object",
+      "properties": {
+        "name": {"type": "string"},
+        "version": {"type": "string"}
+      }
+    }
+  }
+}

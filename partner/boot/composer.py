@@ -194,6 +194,14 @@ def _resource_catalog_cls() -> Any:
     return ResourceCatalog
 
 
+def _evidence_gate_adapter_factory() -> Any:
+    """Lazy factory for the independent evidence gate adapter (bound at boot)."""
+
+    from partner.events.evidence_gate import build_adapter
+
+    return build_adapter
+
+
 def _maybe_trigger_runtime_auto_lab(*args: Any, **kwargs: Any) -> Any:
     from partner.evolution.auto_lab import maybe_trigger_runtime_auto_lab
 
@@ -282,6 +290,9 @@ def _providers() -> "dict[str, Any]":
         },
         "flow_catalog": {"definitions": _load_flow_definitions},
         "auto_lab": {"maybe_trigger_runtime_auto_lab": _maybe_trigger_runtime_auto_lab},
+        # Evidence gate: component is host-independent; only this adapter is
+        # bound here.  Subscription is env-gated (see install()).
+        "evidence_gate": {"adapter_factory": _evidence_gate_adapter_factory},
         "resource_catalog": {"ResourceCatalog": _resource_catalog_cls},
         "self_improvement_submit": {"submit": _submit_self_improvement},
         "event_llm": {"call_model": call_model},
@@ -339,6 +350,13 @@ def install(force: bool = False) -> None:
     _apply_composition(providers)
     for name, value in providers.items():
         ports.bind(name, value)
+    # Optional startup subscription for real events/replays; default off so
+    # boot remains side-effect free unless explicitly configured.
+    try:
+        from partner.events.evidence_gate import maybe_start_from_env
+        maybe_start_from_env()
+    except Exception:  # noqa: BLE001 - optional adapter must not break boot
+        logger.warning("evidence gate subscription skipped", exc_info=True)
     _INSTALLED = True
 
 
