@@ -48,6 +48,7 @@ export interface ConversationSummary {
   title: string;
   created_at?: string | number | null;
   updated_at?: string | number | null;
+  last_activity_at?: string | number | null;
   last_message?: string | null;
   status?: "idle" | "running" | "error" | "done" | string;
   artifact_count?: number;
@@ -125,6 +126,7 @@ export interface RawConversation {
   created_at?: string | number | null;
   updated_at?: string | number | null;
   messages?: RawTurnMessage[] | null;
+  pending_evolution?: boolean;
 }
 
 export interface TurnResult {

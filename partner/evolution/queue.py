@@ -104,7 +104,8 @@ def _notify_conversation(workspace: Path, entry: dict, outcome: str,
     if not conversation_id:
         return
     try:
-        text = f"自进化任务{outcome}。" + (f"{summary}\n" if summary else "")
+        outcome_label = "已完成" if outcome == "done" else "未完成"
+        text = f"自进化任务{outcome_label}。" + (f"{summary}\n" if summary else "")
         if production:
             text += "改动已通过隔离验证并落地生产。"
         elif outcome != "已完成":
@@ -243,6 +244,45 @@ def _tick_unlocked(workspace: Path) -> Dict[str, Any]:
     pending = [row for row in entries if row.get("status") == "queued"]
     running = next((row for row in entries if row.get("status") == "running"), None)
     return {"active_job": active, "running": running, "pending": pending}
+
+
+def conversation_entries(workspace: str | Path, conversation_id: str) -> list[dict]:
+    """Read only the queue ledger when projecting one chat."""
+    return [row for row in _load(workspace).get("entries", [])
+            if row.get("conversation_id") == conversation_id]
+
+
+def conversation_statuses(workspace: str | Path) -> Dict[str, Dict[str, Any]]:
+    """Cheap per-conversation queue projection; reads queue.json only.
+
+    No Job/Flow scan: queue entries already carry lifecycle status, so sidebar
+    polling can call this once per conversation page without reading 100 jobs.
+    """
+
+    data = _load(workspace)
+    result: Dict[str, Dict[str, Any]] = {}
+    active_priority = {"running": 3, "queued": 2, "done": 1, "failed": 1}
+    for entry in data.get("entries") or []:
+        conversation_id = str(entry.get("conversation_id") or "")
+        if not conversation_id:
+            continue
+        candidate = {
+            "status": str(entry.get("status") or "queued"),
+            "origin": str(entry.get("origin") or "auto"),
+            "queue_id": str(entry.get("id") or ""),
+            "summary": str(entry.get("summary") or ""),
+            "production_effective": bool(entry.get("production_effective")),
+            "at": str(entry.get("finished_at") or entry.get("started_at") or entry.get("at") or ""),
+        }
+        old = result.get(conversation_id)
+        if old is None:
+            result[conversation_id] = candidate
+            continue
+        old_priority = active_priority.get(str(old.get("status")), 0)
+        new_priority = active_priority.get(candidate["status"], 0)
+        if new_priority >= old_priority:
+            result[conversation_id] = candidate
+    return result
 
 
 def snapshot(workspace: str | Path, *, limit: int = 50) -> Dict[str, Any]:

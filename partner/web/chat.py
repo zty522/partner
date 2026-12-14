@@ -483,6 +483,117 @@ def public_messages(conversation: dict) -> list[dict]:
     return out
 
 
+_EVOLUTION_PHASE_LABELS = (
+    ("candidate", "正在生成候选改动"),
+    ("critic", "正在审查候选"),
+    ("isolate", "正在隔离验证"),
+    ("baseline", "正在记录基线"),
+    ("candidate_run", "正在运行候选"),
+    ("compare", "正在比较结果"),
+    ("tests", "正在生成/运行测试"),
+    ("freeze", "正在冻结验收"),
+    ("design", "正在设计改动"),
+    ("collect", "正在收集证据"),
+    ("audit", "正在审查"),
+    ("decision", "正在判断结果"),
+    ("apply", "正在写入生产"),
+    ("runtime", "正在运行验证"),
+    ("promote", "正在收尾"),
+    ("recover", "正在恢复"),
+)
+
+
+def _evolution_phase(workspace: Path, entry: dict) -> str:
+    job_id = str(entry.get("job_id") or "")
+    current = ""
+    updated = str(entry.get("started_at") or entry.get("at") or "")
+    if job_id:
+        try:
+            job = json.loads((Path(workspace) / "state/application/jobs" /
+                              f"{job_id}.json").read_text(encoding="utf-8"))
+            current = str(job.get("current_event_id") or "")
+            updated = str(job.get("updated_at") or updated)
+        except (OSError, ValueError):
+            pass
+    phase = "等待调度"
+    for needle, label in _EVOLUTION_PHASE_LABELS:
+        if needle in current.lower():
+            phase = label
+            break
+    when = ""
+    try:
+        from datetime import datetime
+
+        when = datetime.fromisoformat(updated.replace("Z", "+00:00")).astimezone().strftime("%m月%d日 %H:%M")
+    except (ValueError, TypeError):
+        when = updated[:16]
+    return f"{phase} · 最后进展 {when}" if when else phase
+
+
+def project_evolution_queue(workspace: Path | str, conversation: dict) -> None:
+    """Project self-evolution queue state into the originating conversation.
+
+    The chat bubble for a conversation-triggered self-evolution must stay
+    pending while the queue is queued/running, and must have a visible terminal
+    message even if the original work bubble already finished.  This projection
+    is read-only and is recomputed on every conversation GET.
+    """
+
+    conversation_id = str(conversation.get("conversation_id") or "")
+    if not conversation_id:
+        conversation["_evolution_pending"] = False
+        return
+    try:
+        from partner.evolution.queue import conversation_entries
+
+        entries = conversation_entries(workspace, conversation_id)
+    except Exception:  # noqa: BLE001 - projection is best-effort
+        conversation["_evolution_pending"] = False
+        return
+    if not entries:
+        conversation["_evolution_pending"] = False
+        return
+    messages = conversation.get("messages") or []
+    known = {str((m.get("extra") or {}).get("queue_id") or "") for m in messages
+             if isinstance(m.get("extra"), dict)}
+    active = [row for row in entries if str(row.get("status") or "") in {"queued", "running"}]
+    if active:
+        row = active[-1]
+        queue_id = str(row.get("id") or "")
+        if queue_id not in known:
+            phase = ("自进化排队中" if row.get("status") == "queued"
+                     else "自进化正在执行")
+            progress = _evolution_phase(workspace, row)
+            messages.append({
+                "message_id": "evo_" + queue_id,
+                "role": "assistant",
+                "text": f"{phase}：{progress}\n{str(row.get('text') or '')[:200]}",
+                "ts": row.get("started_at") or row.get("at") or _now(),
+                "status": "running",
+                "extra": {"kind": "evolution", "queue_id": queue_id,
+                          "pending": True},
+            })
+        conversation["_evolution_pending"] = True
+        return
+    latest = entries[-1]
+    queue_id = str(latest.get("id") or "")
+    if queue_id in known:
+        conversation["_evolution_pending"] = False
+        return
+    summary = str(latest.get("summary") or "自进化任务已结束。")
+    outcome = "未完成" if str(latest.get("status")) == "failed" else "已完成"
+    messages.append({
+        "message_id": "evo_" + (queue_id or _message_id()),
+        "role": "assistant",
+        "text": f"自进化{outcome}。{summary}" if outcome == "未完成" else f"自进化已完成。{summary}",
+        "ts": _now(),
+        "status": "done",
+        "extra": {"kind": "evolution", "queue_id": queue_id,
+                  "production_effective": bool(latest.get("production_effective"))},
+    })
+    conversation["_evolution_pending"] = False
+
+
 def public_conversation(conversation: dict) -> dict:
     return {
         "conversation_id": str(conversation.get("conversation_id") or ""),
@@ -490,6 +601,7 @@ def public_conversation(conversation: dict) -> dict:
         "created_at": str(conversation.get("created_at") or ""),
         "updated_at": str(conversation.get("updated_at") or ""),
         "messages": public_messages(conversation),
+        "pending_evolution": bool(conversation.get("_evolution_pending")),
     }
 
 
@@ -498,6 +610,9 @@ def _conversation_summaries(workspace: Path | str) -> list[dict]:
     rows: list[dict] = []
     if not root.is_dir():
         return rows
+    from partner.evolution.queue import conversation_statuses
+
+    evolution = conversation_statuses(workspace)
     for path in root.glob("conv_*.json"):
         if not valid_conversation_id(path.stem):
             continue
@@ -535,8 +650,12 @@ def _conversation_summaries(workspace: Path | str) -> list[dict]:
                 break
             status = "done"
             break
+        if evolution.get(path.stem, {}).get("status") in {"queued", "running"}:
+            status = "running"
+        last_activity = next((m.get("ts") for m in reversed(messages) if m.get("ts")), None)
         rows.append({
             "conversation_id": str(conversation.get("conversation_id") or path.stem),
+            "last_activity_at": last_activity or conversation.get("updated_at"),
             "title": str(conversation.get("title") or "新对话"),
             "created_at": str(conversation.get("created_at") or ""),
             "updated_at": str(conversation.get("updated_at") or ""),

@@ -3011,9 +3011,22 @@ a.artifact-row:hover {
   background: none;
   padding: 9px 4px 9px 10px;
 }
-.conv-item-row .conv-item strong {
+.conv-scroll { gap: 7px; }
+.conv-item-row .conv-item {
+  flex-direction: row;
+  align-items: center;
+  gap: 7px;
+}
+.conv-item-row .conv-row-time {
+  margin-inline-start: auto;
+  white-space: nowrap;
+  font-size: calc(11px * var(--font-scale));
+  color: var(--muted);
+}
+.conv-item-row .conv-row-title {
+  min-width: 0;
   font-size: calc(13px * var(--font-scale));
-  font-weight: 600;
+  font-weight: 400;
   color: var(--text);
   white-space: nowrap;
   overflow: hidden;

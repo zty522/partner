@@ -3,14 +3,36 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#4f46e5" />
+    <meta name="theme-color" content="#a61b33" />
+    <link id="brand-favicon" rel="icon" type="image/png" href="/static/brand/favicon-crimson.png" />
+    <link id="brand-touch-icon" rel="apple-touch-icon" href="/static/brand/favicon-crimson-180.png" />
+    <script>
+      (function () {
+        var themes = ["crimson", "rose", "indigo", "teal", "amber"];
+        try {
+          var stored = localStorage.getItem("partner.accent-theme");
+          var theme = themes.indexOf(stored) >= 0 ? stored : "crimson";
+          document.documentElement.dataset.accent = theme;
+          var icon = document.getElementById("brand-favicon");
+          if (icon) icon.href = "/static/brand/favicon-" + theme + ".png";
+          var touch = document.getElementById("brand-touch-icon");
+          if (touch) touch.href = "/static/brand/favicon-" + theme + "-180.png";
+          var size = Number(localStorage.getItem("partner.font-size"));
+          if (isFinite(size) && size >= 10 && size <= 22) {
+            document.documentElement.style.setProperty("--font-scale", String(size / 14));
+          }
+        } catch (e) {
+          document.documentElement.dataset.accent = "crimson";
+        }
+      })();
+    </script>
     <meta
       name="description"
       content="Partner：可自进化的智能体工作台。单入口对话与工作自动路由，事件轨迹、结果、证据与产物全部留痕。"
     />
     <title>Partner · 可自进化的智能体工作台</title>
-    <script type="module" crossorigin src="/static/assets/index-BdTM4t0-.js"></script>
-    <link rel="stylesheet" crossorigin href="/static/assets/index-h8W4r_H-.css">
+    <script type="module" crossorigin src="/static/assets/index-CdfGizyL.js"></script>
+    <link rel="stylesheet" crossorigin href="/static/assets/index-CYEPFM7K.css">
   </head>
   <body>
     <div id="root"></div>

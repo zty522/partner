@@ -161,6 +161,47 @@ def recover_orphaned_jobs(workspace: Path | str) -> int:
     """Backwards-compatible alias: recover every running job (no lease grace)."""
     return recover_stale_jobs(workspace, lease_grace_seconds=0.0)
 
+DEFAULT_RECOVERY_INTERVAL_SECONDS = 30.0
+
+
+def run_stale_recovery_once(workspace: Path | str) -> dict[str, Any]:
+    """Recover expired orphan Jobs and align their conversation bubbles."""
+
+    workspace = Path(workspace).expanduser().resolve()
+    recovered = recover_stale_jobs(workspace)
+    turns: dict[str, Any] = {}
+    if recovered:
+        try:
+            from partner.web.turn import recover_interrupted_turns
+
+            turns = recover_interrupted_turns(workspace)
+        except Exception:  # noqa: BLE001 - recovery must not crash the executor
+            logger.exception("stale recovery: conversation alignment failed")
+    return {"jobs": recovered, "turns": turns}
+
+
+def start_stale_recovery_thread(workspace: Path | str, *,
+                                interval_seconds: float = DEFAULT_RECOVERY_INTERVAL_SECONDS,
+                                stop_event: threading.Event | None = None) -> threading.Thread:
+    """Periodic orphan recovery for a long-running external executor."""
+
+    workspace = Path(workspace).expanduser().resolve()
+    stop = stop_event or threading.Event()
+
+    def _loop() -> None:
+        while not stop.wait(max(1.0, float(interval_seconds))):
+            try:
+                result = run_stale_recovery_once(workspace)
+                if result.get("jobs"):
+                    logger.warning("periodic stale recovery: %s", result)
+            except Exception:  # noqa: BLE001 - recovery is best-effort
+                logger.exception("periodic stale recovery failed")
+
+    thread = threading.Thread(target=_loop, name="partner-stale-recovery", daemon=True)
+    thread.start()
+    return thread
+
+
 class WebExecutor:
     """Runs the shared Job queue inside the web process."""
 
@@ -261,6 +302,7 @@ class WebExecutor:
 
 
 __all__ = ["WebExecutor", "recover_orphaned_jobs", "recover_stale_jobs",
+           "run_stale_recovery_once", "start_stale_recovery_thread",
            "STALE_RUNNING_ERROR", "LEASE_STALE_GRACE_SECONDS",
            "resolve_worker_count", "DEFAULT_WORKER_COUNT",
            "POLL_SECONDS", "RESTART_DELAY_SECONDS"]

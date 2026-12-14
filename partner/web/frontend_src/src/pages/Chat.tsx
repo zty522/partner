@@ -13,7 +13,7 @@ import { EvolutionPanel } from "../components/EvolutionPanel";
 import { WorkBubble } from "../components/WorkBubble";
 import { api } from "../lib/api";
 import type { ApprovalRecord, BackendInfo, ConversationSummary, RawConversation } from "../lib/api";
-import { fmtClock } from "../lib/labels";
+import { fmtClock, fmtStamp } from "../lib/labels";
 import { useModelCatalog } from "../lib/model";
 import { RichText } from "../lib/rich";
 import { bubbleCopyText, isPending, normalizeConversation, TERMINAL_WORK } from "../lib/turn";
@@ -202,7 +202,9 @@ function MessageRow({ item, onRetry }: { item: ChatItem; onRetry: () => void }) 
 function EmptyState({ onPick }: { onPick: (text: string) => void }) {
   return (
     <div className="chat-empty">
-      <div className="empty-mark">P</div>
+      <div className="empty-mark">
+        <div className="empty-mark-art" role="img" aria-label="Partner" />
+      </div>
       <h2>可追溯、可自进化的智能体工作台</h2>
       <p>
         单入口对话与工作自动路由，事件轨迹、结果、证据与产物全部留痕；
@@ -252,6 +254,7 @@ export function Chat({ csrf, backend }: { csrf: string; backend?: BackendInfo })
   const [failedText, setFailedText] = useState("");
   const [pendingText, setPendingText] = useState("");
   const [expectReply, setExpectReply] = useState(false);
+  const [evolutionPending, setEvolutionPending] = useState(false);
   const [healthOk, setHealthOk] = useState<boolean | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [systemOpen, setSystemOpen] = useState(false);
@@ -373,6 +376,7 @@ export function Chat({ csrf, backend }: { csrf: string; backend?: BackendInfo })
     const raw = await api.getConversation(conversationId);
     setMessages(normalizeConversation(raw));
     setTitle(raw.title || "");
+    setEvolutionPending(Boolean(raw.pending_evolution));
     setConversations((prev) =>
       prev.map((row) =>
         row.conversation_id === conversationId ? { ...row, title: raw.title || row.title } : row,
@@ -414,6 +418,7 @@ export function Chat({ csrf, backend }: { csrf: string; backend?: BackendInfo })
     setFailedText("");
     setPendingText("");
     setExpectReply(false);
+    setEvolutionPending(false);
     setDraft("");
     setAttachments([]);
     textareaRef.current?.focus();
@@ -501,6 +506,9 @@ export function Chat({ csrf, backend }: { csrf: string; backend?: BackendInfo })
 
   useEffect(() => {
     void loadConversations();
+    const refreshSidebar = window.setInterval(() => {
+      if (document.visibilityState === "visible") void loadConversations();
+    }, 15000);
     let cancelled = false;
     api
       .healthz()
@@ -512,19 +520,20 @@ export function Chat({ csrf, backend }: { csrf: string; backend?: BackendInfo })
       });
     return () => {
       cancelled = true;
+      window.clearInterval(refreshSidebar);
     };
   }, [loadConversations]);
 
   const needsPoll = useMemo(
-    () => expectReply || messages.some((item) => isPending(item)),
-    [expectReply, messages],
+    () => expectReply || evolutionPending || messages.some((item) => isPending(item)),
+    [evolutionPending, expectReply, messages],
   );
 
   // One authoritative polling loop: GET /api/chat/<conv> every second while a
   // reply or a work job is pending.  New messages are appended by the server;
   // the UI only re-renders the list, it never rewrites old bubbles.
   useEffect(() => {
-    if (!needsPoll || !activeId) return;
+    if (!activeId) return;
     let cancelled = false;
     const tick = async () => {
       if (cancelled || pollBusy.current) return;
@@ -535,6 +544,7 @@ export function Chat({ csrf, backend }: { csrf: string; backend?: BackendInfo })
         const next = normalizeConversation(raw);
         setMessages(next);
         setTitle(raw.title || "");
+        setEvolutionPending(Boolean(raw.pending_evolution));
         setConversationError("");
         if (next.some((item) => item.role === "assistant")) setExpectReply(false);
         if (!next.some((item) => isPending(item))) {
@@ -574,7 +584,7 @@ export function Chat({ csrf, backend }: { csrf: string; backend?: BackendInfo })
     };
     const timer = window.setInterval(() => {
       void tick();
-    }, 1000);
+    }, needsPoll ? 1000 : 3000);
     return () => {
       cancelled = true;
       window.clearInterval(timer);
@@ -665,7 +675,9 @@ export function Chat({ csrf, backend }: { csrf: string; backend?: BackendInfo })
                     className="conv-item"
                     onClick={() => void openConversation(item.conversation_id)}
                   >
-                    <strong>{item.title || "新对话"}</strong>
+                    {item.status === "running" && <span className="work-spinner" role="img" aria-label="运行中" />}
+                    <span className="conv-row-title">{item.title || "新对话"}</span>
+                    <time className="conv-row-time" dateTime={String(item.last_activity_at || item.updated_at || "")}>{fmtStamp(item.last_activity_at || item.updated_at)}</time>
                   </button>
                   <button
                     type="button"
