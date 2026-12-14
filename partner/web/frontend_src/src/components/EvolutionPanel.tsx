@@ -1,5 +1,4 @@
-// Evolution console: a readable record of what the system noticed, tried and
-// changed.  Technical daemon/cycle/candidate JSON is intentionally not shown.
+// Evolution console: current status + one request input + one merged history.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../lib/api";
 import type { EvolutionSnapshot } from "../lib/api";
@@ -75,31 +74,33 @@ export function EvolutionPanel({
     return () => document.removeEventListener("keydown", onKey);
   }, [open, onClose]);
 
-  const act = useCallback(
-    async (action: string, payload: Record<string, unknown> = {}) => {
-      setBusy(action);
-      setNotice("");
-      try {
-        const result = await api.evolutionAction(action, payload, csrf);
-        const submitted = result.submitted === true;
-        setNotice(submitted ? "已开始一次自进化，过程会记录在这里。" :
-          action === "instruct" ? "要求已记录，正在开始自进化。" : "已执行。");
-        await load();
-      } catch (err) {
-        setNotice(`没有成功：${errText(err)}`);
-      } finally {
-        setBusy("");
-      }
-    },
-    [csrf, load],
-  );
+  const send = useCallback(async () => {
+    const text = instruction.trim();
+    if (!text) return;
+    setBusy("instruct");
+    setNotice("");
+    setInstruction("");
+    try {
+      const result = await api.evolutionAction("instruct", { text }, csrf);
+      if (result.started) setNotice("已开始自进化。");
+      else if (result.queued) {
+        const position = Number(result.position || 0);
+        setNotice(position > 0 ? `已排队，前面还有 ${position} 个任务。` : "已排队。");
+      } else if (result.error) setNotice(`没有成功：${result.error}`);
+      await load();
+    } catch (err) {
+      setNotice(`没有成功：${errText(err)}`);
+    } finally {
+      setBusy("");
+    }
+  }, [csrf, instruction, load]);
 
   if (!open) return null;
   const view = snapshot?.self_evolution;
   const current = view?.current || null;
-  const last = view?.last || null;
-  const records = view?.records || [];
-  const instructionFeed = view?.instructions || [];
+  const queue = view?.queue;
+  const pending = queue?.pending || [];
+  const history = view?.history || [];
   const running = view?.status === "running" || !!current;
 
   return (
@@ -114,7 +115,7 @@ export function EvolutionPanel({
         <header className="system-panel-head">
           <div className="system-panel-title">
             <h2>自进化</h2>
-            <p>系统会自己发现问题、尝试修改，并留下可读的记录。</p>
+            <p>用户请求与系统自动发现的任务都进入同一个单进程队列。</p>
           </div>
           <div className="system-head-actions">
             <button type="button" className="ghost" disabled={loading} onClick={() => void load()}>
@@ -145,94 +146,77 @@ export function EvolutionPanel({
                   <span className={"evo-dot" + (running ? " busy" : "")} />
                   <div>
                     <h3>{running ? "正在自进化" : "当前空闲"}</h3>
-                    <p>
-                      {running
-                        ? current?.summary || "系统正在尝试改进自己。"
-                        : last
-                          ? `上一次：${last.outcome}。${last.summary}`
-                          : "还没有自进化记录。"}
-                    </p>
+                    <p>{running
+                      ? current?.summary || "系统正在执行一个自进化任务。"
+                      : pending.length
+                        ? `队列里有 ${pending.length} 个任务，等待启动。`
+                        : "没有正在运行的任务。输入要求后会立即开始。"}</p>
                   </div>
                 </div>
-                <div className="evo-actions">
-                  <button
-                    type="button"
-                    className="btn-primary"
-                    disabled={busy !== "" || running}
-                    onClick={() => void act("run_now")}
-                  >
-                    {running ? "正在运行" : "开始自进化"}
-                  </button>
-                </div>
-              </section>
-
-              <section className="system-section" aria-label="自进化记录">
-                <div className="system-section-head">
-                  <h3>记录</h3>
-                  <span className="system-section-note">系统做过什么、结果如何</span>
-                </div>
-                {records.length === 0 ? (
-                  <p className="system-muted">还没有记录。</p>
-                ) : (
-                  <ul className="evo-record-list">
-                    {records.slice(0, 6).map((row, index) => (
-                      <li className="evo-record" key={`${row.when}-${index}`}>
-                        <div className="evo-record-head">
-                          <span className="evo-record-time">{fmtWhen(row.when)}</span>
-                          <span className={"evo-outcome " + (row.outcome === "已完成" ? "done" : row.outcome === "正在自进化" ? "running" : "failed")}>
-                            {row.outcome}
-                          </span>
-                        </div>
-                        <p>{row.summary}</p>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </section>
-
-              <section className="system-section" aria-label="我给自进化的要求">
-                <div className="system-section-head">
-                  <h3>我说过的话</h3>
-                  <span className="system-section-note">最近发给自进化的要求</span>
-                </div>
-                <div className="evolution-instruct evo-instruct">
+                <div className="evo-instruct">
                   <input
                     aria-label="给自进化的要求"
                     value={instruction}
                     onChange={(event) => setInstruction(event.target.value)}
-                    placeholder="用自然语言告诉它你想改什么"
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter" && !event.shiftKey) void send();
+                    }}
+                    placeholder="用自然语言告诉它要改什么"
                   />
                   <button
                     type="button"
-                    className="ghost"
+                    className="btn-primary"
                     disabled={busy !== "" || !instruction.trim()}
-                    onClick={() => {
-                      const text = instruction.trim();
-                      setInstruction("");
-                      void act("instruct", { text });
-                    }}
+                    onClick={() => void send()}
                   >
-                    提交
+                    发送
                   </button>
                 </div>
-                {instructionFeed.length === 0 ? (
-                  <p className="system-muted">还没有提过要求。</p>
+                {notice ? <p className="system-muted evo-notice">{notice}</p> : null}
+                {pending.length ? (
+                  <div className="evo-queue">
+                    <div className="system-section-head">
+                      <h3>排队中</h3>
+                      <span className="system-section-note">{pending.length} 个</span>
+                    </div>
+                    <ol>
+                      {pending.map((row, index) => (
+                        <li key={row.id || `${row.at}-${index}`}>
+                          <span className="evo-queue-position">{index + 1}</span>
+                          <span>{row.text}</span>
+                        </li>
+                      ))}
+                    </ol>
+                  </div>
+                ) : null}
+              </section>
+
+              <section className="system-section" aria-label="自进化历史记录">
+                <div className="system-section-head">
+                  <h3>历史记录</h3>
+                  <span className="system-section-note">请求与运行结果</span>
+                </div>
+                {history.length === 0 ? (
+                  <p className="system-muted">还没有记录。</p>
                 ) : (
-                  <ul className="evo-instruction-list">
-                    {instructionFeed.map((row, index) => (
-                      <li key={`${row.when}-${index}`}>
-                        <div>
+                  <ul className="evo-history">
+                    {history.slice(0, 20).map((row, index) => (
+                      <li className="evo-history-row" key={`${row.when}-${index}`}>
+                        <div className="evo-history-head">
+                          <span className={"evo-source " + row.source}>{row.source_label}</span>
                           <span className="evo-record-time">{fmtWhen(row.when)}</span>
-                          <span className="evo-instruction-status">{row.status}</span>
+                          <span className={"evo-outcome " + (row.outcome === "已完成" ? "done" : row.outcome === "正在自进化" ? "running" : "failed")}>
+                            {row.outcome}
+                          </span>
+                          {row.production_effective ? <span className="evo-prod">已落地</span> : null}
                         </div>
-                        <p>{row.text}</p>
+                        <p className="evo-history-request">{row.request}</p>
+                        <p className="evo-history-result">{row.summary}</p>
                       </li>
                     ))}
                   </ul>
                 )}
               </section>
-
-              {notice ? <p className="system-muted">{notice}</p> : null}
             </>
           ) : null}
         </div>

@@ -1,0 +1,206 @@
+"""Single-process self-evolution request queue.
+
+All self-evolution work is serialized through this queue: user requests from the
+console and auto-detected requests are records here; exactly one self-improvement
+Job may run at a time.  A dedicated queue worker process calls ``tick``.
+"""
+from __future__ import annotations
+
+import json
+import uuid
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Dict, List
+
+QUEUE_REL = Path("state") / "evolution" / "queue.json"
+_ACTIVE_JOB_STATUSES = {"queued", "dispatched", "running", "checkpointed"}
+_EVOLUTION_FLOWS = {"self_improvement_cycle", "self_evolution", "autonomous_evolution"}
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def _path(workspace: str | Path) -> Path:
+    return Path(workspace).expanduser().resolve() / QUEUE_REL
+
+
+def _load(workspace: str | Path) -> Dict[str, Any]:
+    try:
+        data = json.loads(_path(workspace).read_text(encoding="utf-8"))
+        if isinstance(data, dict) and isinstance(data.get("entries"), list):
+            return data
+    except (OSError, ValueError):
+        pass
+    return {"schema_version": 1, "entries": []}
+
+
+def _save(workspace: str | Path, data: Dict[str, Any]) -> None:
+    path = _path(workspace)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+
+def _job(workspace: Path, job_id: str) -> dict:
+    try:
+        return json.loads((workspace / "state" / "application" / "jobs" /
+                           f"{job_id}.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def _flow(workspace: Path, job: dict) -> dict:
+    flow_id = str(job.get("flow_id") or "")
+    if not flow_id:
+        return {}
+    try:
+        return json.loads((workspace / "state" / "event_flows" /
+                           f"{flow_id}.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def active_job(workspace: str | Path) -> str:
+    workspace = Path(workspace).expanduser().resolve()
+    directory = workspace / "state" / "application" / "jobs"
+    rows = []
+    for path in directory.glob("job_*.json"):
+        try:
+            row = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if str(row.get("flow_type") or "") not in _EVOLUTION_FLOWS:
+            continue
+        if str(row.get("status") or "") in _ACTIVE_JOB_STATUSES:
+            rows.append(row)
+    if not rows:
+        return ""
+    rows.sort(key=lambda row: str(row.get("created_at") or ""), reverse=True)
+    return str(rows[0].get("job_id") or "")
+
+
+def _summary_and_effective(workspace: Path, job: dict) -> tuple[str, bool]:
+    flow = _flow(workspace, job)
+    outputs = flow.get("node_outputs") if isinstance(flow.get("node_outputs"), dict) else {}
+    settle = outputs.get("outcome_settle") if isinstance(outputs.get("outcome_settle"), dict) else {}
+    sem = settle.get("semantic_output") if isinstance(settle.get("semantic_output"), dict) else {}
+    production = bool(sem.get("production_effective"))
+    for node in ("narrative", "send_message", "outcome_settle"):
+        row = outputs.get(node) if isinstance(outputs.get(node), dict) else {}
+        message = str(row.get("message") or "").strip()
+        if message:
+            return message[:1200], production
+    return "", production
+
+
+def _submit(workspace: Path, entry: dict) -> Dict[str, Any]:
+    try:
+        from partner.kernel.ports import submit_self_improvement
+
+        user_request = str(entry.get("origin") or "") == "user"
+        result = submit_self_improvement()(
+            workspace_root=str(workspace), text=str(entry.get("text") or ""),
+            channel="web", sender_id="web:local-operator:01",
+            sender_name="本机管理员", persona_hint="01",
+            project_id="agent_self_evolution", mode="self_improvement", scope="",
+            execution_constraints={"evolution_cycle": True,
+                                   "evolution_apply": bool(user_request)},
+            report_policy="none",
+            intent_contract={
+                "workstream_type": "self_improvement",
+                "original_request": str(entry.get("text") or ""),
+                "profile": "deep",
+                "queue_id": str(entry.get("id") or ""),
+                "origin": "user_panel" if user_request else "auto_detected",
+                "execution_constraints": {"evolution_cycle": True,
+                                          "evolution_apply": bool(user_request)},
+            },
+        )
+        return {"submitted": bool(result.job_id), "job_id": result.job_id,
+                "status": result.status, "route": result.route}
+    except Exception as exc:  # noqa: BLE001 - queue reports, never crashes
+        return {"submitted": False, "error": f"{type(exc).__name__}: {exc}"}
+
+
+def enqueue(workspace: str | Path, text: str, *, origin: str = "user") -> Dict[str, Any]:
+    workspace = Path(workspace).expanduser().resolve()
+    clean = str(text or "").strip()
+    if not clean:
+        return {"ok": False, "error": "empty request"}
+    data = _load(workspace)
+    entries: List[dict] = list(data.get("entries") or [])
+    entry = {"id": uuid.uuid4().hex, "at": _now(), "text": clean[:4000],
+             "origin": "auto" if origin == "auto" else "user",
+             "status": "queued", "job_id": "", "summary": "",
+             "production_effective": False}
+    entries.append(entry)
+    data["entries"] = entries[-200:]
+    _save(workspace, data)
+    tick(workspace)
+    data = _load(workspace)
+    current = next((row for row in data.get("entries") or []
+                    if row.get("id") == entry["id"]), entry)
+    pending = [row for row in data.get("entries") or [] if row.get("status") == "queued"]
+    return {"ok": True, "queued": True, "entry": current,
+            "started": current.get("status") == "running",
+            "position": len(pending)}
+
+
+def tick(workspace: str | Path) -> Dict[str, Any]:
+    """Finalize the running entry and start the next queued one, if idle."""
+
+    workspace = Path(workspace).expanduser().resolve()
+    data = _load(workspace)
+    entries: List[dict] = list(data.get("entries") or [])
+    changed = False
+    for entry in entries:
+        if entry.get("status") != "running" or not entry.get("job_id"):
+            continue
+        job = _job(workspace, str(entry["job_id"]))
+        status = str(job.get("status") or "")
+        if status in _ACTIVE_JOB_STATUSES or not status:
+            continue
+        summary, production = _summary_and_effective(workspace, job)
+        entry["status"] = "done" if status == "completed" else "failed"
+        entry["summary"] = summary
+        entry["production_effective"] = production
+        entry["finished_at"] = str(job.get("finished_at") or job.get("updated_at") or _now())
+        changed = True
+    active = active_job(workspace)
+    if not active:
+        queued = next((row for row in entries if row.get("status") == "queued"), None)
+        if queued is not None:
+            submitted = _submit(workspace, queued)
+            if submitted.get("submitted"):
+                queued["status"] = "running"
+                queued["job_id"] = submitted["job_id"]
+                queued["started_at"] = _now()
+            else:
+                queued["status"] = "failed"
+                queued["summary"] = str(submitted.get("error") or submitted.get("reason") or "提交失败")
+                queued["finished_at"] = _now()
+            changed = True
+    if changed:
+        data["entries"] = entries[-200:]
+        _save(workspace, data)
+    pending = [row for row in entries if row.get("status") == "queued"]
+    running = next((row for row in entries if row.get("status") == "running"), None)
+    return {"active_job": active, "running": running, "pending": pending}
+
+
+def snapshot(workspace: str | Path, *, limit: int = 50) -> Dict[str, Any]:
+    workspace = Path(workspace).expanduser().resolve()
+    data = _load(workspace)
+    entries = list(data.get("entries") or [])
+    pending = [row for row in entries if row.get("status") == "queued"]
+    running = next((row for row in entries if row.get("status") == "running"), None)
+    return {
+        "running": running,
+        "pending": [{"id": row.get("id"), "at": row.get("at"), "text": row.get("text"),
+                     "origin": row.get("origin")} for row in pending],
+        "entries": entries[-max(1, int(limit)):],
+        "active_job": active_job(workspace),
+    }
+
+
+__all__ = ["QUEUE_REL", "active_job", "enqueue", "snapshot", "tick"]

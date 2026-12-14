@@ -44,6 +44,22 @@ start_observer() {
   fi
 }
 
+start_evolution_queue() {
+  if pgrep -f "run_evolution_queue.py" >/dev/null 2>&1; then
+    echo "evolution queue already running"
+    return 0
+  fi
+  "${CLEAN_ENV[@]}" nohup "$PY" scripts/runtime/run_evolution_queue.py \
+      --workspace "$WS" --interval 2 >> "$LOGS/evolution_queue.log" 2>&1 &
+  sleep 1
+  if pgrep -f "run_evolution_queue.py" >/dev/null 2>&1; then
+    echo "evolution queue started (log: $LOGS/evolution_queue.log)"
+  else
+    echo "evolution queue did not start; last log lines:" >&2
+    tail -20 "$LOGS/evolution_queue.log" >&2 || true
+  fi
+}
+
 start_executor() {
   if pgrep -f "scripts/runtime/run_executor.py" >/dev/null 2>&1; then
     echo "executor already running"
@@ -85,7 +101,9 @@ fi
 
 start_executor
 start_observer
+start_evolution_queue
 echo "== processes"
 pgrep -af "scripts/runtime/run_partner_web.py" || true
 pgrep -af "scripts/runtime/run_executor.py" || true
 pgrep -af "run_feedback_observer.py|partner.evolution.feedback_observer" || true
+pgrep -af "run_evolution_queue.py" || true

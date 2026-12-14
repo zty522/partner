@@ -212,12 +212,37 @@ export interface EvolutionInstructionRow {
   status: string;
 }
 
+export interface EvolutionQueueRow {
+  id?: string;
+  at?: string;
+  text?: string;
+  origin?: string;
+}
+
+export interface EvolutionQueueView {
+  running?: EvolutionQueueRow | null;
+  pending?: EvolutionQueueRow[];
+  active_job?: string;
+}
+
+export interface EvolutionHistoryRow {
+  when: string;
+  source: string;
+  source_label: string;
+  request: string;
+  outcome: string;
+  summary: string;
+  production_effective?: boolean;
+}
+
 export interface EvolutionSelfView {
   status: string;
   current: EvolutionRecord | null;
   last: EvolutionRecord | null;
   records: EvolutionRecord[];
   instructions: EvolutionInstructionRow[];
+  queue?: EvolutionQueueView;
+  history?: EvolutionHistoryRow[];
 }
 
 export interface EvolutionSnapshot {
