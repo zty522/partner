@@ -1,0 +1,126 @@
+/* Accent theme presets (persisted with the font-size control in localStorage).
+   Brand artwork is pre-tinted per theme so the logo/favicon change with it
+   while preserving the original alpha detail and aspect ratio. */
+:root,
+:root:not([data-accent]) {
+  --accent: #a61b33;
+  --accent-strong: #7f1526;
+  --accent-soft: #fbebee;
+  --accent-border: #f0c0ca;
+  --brand-mark: url("/static/brand/mark-crimson-512.png");
+  --brand-wordmark: url("/static/brand/wordmark-crimson.png");
+}
+:root[data-accent="crimson"] {
+  --accent: #a61b33;
+  --accent-strong: #7f1526;
+  --accent-soft: #fbebee;
+  --accent-border: #f0c0ca;
+  --brand-mark: url("/static/brand/mark-crimson-512.png");
+  --brand-wordmark: url("/static/brand/wordmark-crimson.png");
+}
+:root[data-accent="rose"] {
+  --accent: #c24163;
+  --accent-strong: #9f2f4d;
+  --accent-soft: #fdeef2;
+  --accent-border: #f4c5d2;
+  --brand-mark: url("/static/brand/mark-rose-512.png");
+  --brand-wordmark: url("/static/brand/wordmark-rose.png");
+}
+:root[data-accent="indigo"] {
+  --accent: #4f46e5;
+  --accent-strong: #4338ca;
+  --accent-soft: #eef2ff;
+  --accent-border: #c7d2fe;
+  --brand-mark: url("/static/brand/mark-indigo-512.png");
+  --brand-wordmark: url("/static/brand/wordmark-indigo.png");
+}
+:root[data-accent="teal"] {
+  --accent: #0f766e;
+  --accent-strong: #0b5d57;
+  --accent-soft: #e6f7f4;
+  --accent-border: #b7e3dc;
+  --brand-mark: url("/static/brand/mark-teal-512.png");
+  --brand-wordmark: url("/static/brand/wordmark-teal.png");
+}
+:root[data-accent="amber"] {
+  --accent: #b45309;
+  --accent-strong: #8f4107;
+  --accent-soft: #fdf3e4;
+  --accent-border: #f0d3a8;
+  --brand-mark: url("/static/brand/mark-amber-512.png");
+  --brand-wordmark: url("/static/brand/wordmark-amber.png");
+}
+
+.accent-control {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 32px;
+  padding: 0 7px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+}
+.accent-swatch {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  padding: 0;
+  border: 1px solid rgba(15, 23, 42, 0.16);
+  border-radius: 50%;
+  background: var(--swatch);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.55);
+  cursor: pointer;
+  transition: transform 0.12s ease, box-shadow 0.12s ease;
+}
+.accent-swatch:hover { transform: scale(1.12); }
+.accent-swatch.active {
+  box-shadow: 0 0 0 2px var(--surface), 0 0 0 3.5px var(--swatch);
+}
+.accent-swatch:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* User-provided brand artwork, pre-tinted per theme. The wordmark is the wide
+   image; the mark is the square image used by favicon/empty state. */
+.brand-mark {
+  width: 96px !important;
+  height: 32px !important;
+  border-radius: 8px !important;
+  background: var(--brand-wordmark) left center / contain no-repeat !important;
+  box-shadow: none !important;
+  padding: 0 !important;
+  overflow: hidden;
+}
+.brand-logo {
+  display: block;
+  width: 96px;
+  height: 32px;
+  background: var(--brand-wordmark) left center / contain no-repeat;
+}
+.empty-mark {
+  width: auto !important;
+  height: auto !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  border-radius: 0 !important;
+  padding: 0 !important;
+}
+.empty-mark-art {
+  display: block;
+  width: min(260px, 52vw);
+  aspect-ratio: 1 / 1;
+  background: var(--brand-mark) center / contain no-repeat;
+}
+
+/* Keep primary actions on the selected accent, including their glow; the old
+   indigo shadow would otherwise remain as a purple residue. */
+.btn-primary {
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.16) !important;
+  box-shadow: 0 4px 12px color-mix(in srgb, var(--accent) 28%, transparent) !important;
+}
+.msg-avatar.work-avatar {
+  background: var(--accent-soft) !important;
+  color: var(--accent-strong) !important;
+}

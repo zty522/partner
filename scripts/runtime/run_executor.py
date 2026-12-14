@@ -55,6 +55,9 @@ def main(argv: list[str] | None = None) -> int:
     status = executor.start()
     print("executor started: " + str({k: status[k] for k in ("concurrency", "poll_seconds")}),
           flush=True)
+    from partner.web.executor import start_stale_recovery_thread
+
+    start_stale_recovery_thread(args.workspace, stop_event=stop_event)
     try:
         while not stop_event.is_set():
             time.sleep(0.5)

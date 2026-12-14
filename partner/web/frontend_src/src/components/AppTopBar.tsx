@@ -1,4 +1,5 @@
 import { FontSizeControl } from "./FontSizeControl";
+import { ThemeControl } from "./ThemeControl";
 
 // The one and only top bar: product identity, backend status entry, new chat.
 // Model selection lives in the composer only — never in two places at once.
@@ -24,13 +25,16 @@ export function AppTopBar({
         ☰
       </button>
       <div className="topbar-brand">
-        <span className="brand-mark">P</span>
+        <span className="brand-mark" aria-hidden="true">
+          <span className="brand-logo" role="img" aria-label="Partner" />
+        </span>
         <span className="topbar-brand-copy">
           <strong>Partner</strong>
           <small>可自进化的智能体工作台</small>
         </span>
       </div>
       <div className="topbar-right">
+        <ThemeControl />
         <FontSizeControl />
         <button
           type="button"

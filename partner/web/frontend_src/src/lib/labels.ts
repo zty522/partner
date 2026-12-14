@@ -99,10 +99,11 @@ export function fmtStamp(ts: string | number | null | undefined): string {
   const date = toDate(ts);
   if (!date) return "";
   const now = new Date();
-  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const day = (d: Date) => Date.UTC(d.getFullYear(), d.getMonth(), d.getDate());
+  const daysAgo = (day(now) - day(date)) / 86_400_000;
   const clock = `${pad2(date.getHours())}:${pad2(date.getMinutes())}`;
-  if (date.getTime() >= startOfToday) return `今天 ${clock}`;
-  if (date.getTime() >= startOfToday - 86_400_000) return `昨天 ${clock}`;
+  if (daysAgo === 0) return `今天 ${clock}`;
+  if (daysAgo === 1) return `昨天 ${clock}`;
   if (date.getFullYear() === now.getFullYear()) {
     return `${pad2(date.getMonth() + 1)}-${pad2(date.getDate())}`;
   }

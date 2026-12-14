@@ -87,3 +87,20 @@ def test_queue_waits_for_active_evolution_child(tmp_path, monkeypatch):
     snap = queue.snapshot(tmp_path)
     assert snap["running"]["text"] == "first"
     assert [row["text"] for row in snap["pending"]] == ["second"]
+
+
+def test_conversation_statuses_reads_only_queue(tmp_path):
+    from partner.evolution import queue
+
+    (tmp_path / "state/evolution").mkdir(parents=True)
+    (tmp_path / "state/evolution/queue.json").write_text(json.dumps({
+        "schema_version": 1, "entries": [
+            {"id": "q1", "status": "done", "conversation_id": "conv_aaaaaaaaaaaa",
+             "summary": "old"},
+            {"id": "q2", "status": "running", "conversation_id": "conv_aaaaaaaaaaaa",
+             "summary": "new"},
+        ],
+    }), encoding="utf-8")
+    status = queue.conversation_statuses(tmp_path)["conv_aaaaaaaaaaaa"]
+    assert status["status"] == "running"
+    assert status["queue_id"] == "q2"

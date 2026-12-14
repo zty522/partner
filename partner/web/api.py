@@ -289,6 +289,10 @@ def register_api_routes(app: Any) -> None:
                                 or conversation)
         except Exception:  # noqa: BLE001 - lazy finalize is best-effort
             logger.exception("chat_get: lazy work finalize failed")
+        try:
+            chat_store.project_evolution_queue(workspace, conversation)
+        except Exception:  # noqa: BLE001 - projection is best-effort
+            logger.exception("chat_get: evolution projection failed")
         return jsonify(chat_store.public_conversation(conversation))
 
     @app.patch("/api/conversations/<conversation_id>")
