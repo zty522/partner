@@ -27,6 +27,9 @@ max_chars: 7000
 4. **历史记录**：合并用户要求与系统自动检测，每条包含来源、请求、运行结果、
    是否生产生效。
 
+正常对话中用户明确要求 Partner 自进化（含“自进化/改进 Partner/优化工作台气泡”等）时，
+feedback observer 会将该消息作为 `auto` 来源入队。
+
 自进化请求进入独立单进程队列（`state/evolution/queue.json`），由
 `run_evolution_queue.py` 串行调度；对话中自动检测到的任务同样入队。
 

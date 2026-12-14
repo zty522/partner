@@ -151,3 +151,22 @@ def test_runtime_auto_lab_includes_observer_evidence(tmp_path, monkeypatch):
     assert result["ok"] is True
     evidence = calls[0]["evidence"]
     assert any(str(value).startswith("observer_signal:") for value in evidence)
+
+
+def test_normal_chat_self_evolution_request_enqueues_auto(tmp_path, monkeypatch):
+    from partner.evolution import feedback_observer, queue
+
+    calls = []
+    monkeypatch.setattr(queue, "enqueue", lambda workspace, text, origin="user": calls.append((text, origin)) or {"ok": True})
+    _conversation(tmp_path, "请对 Partner 自身做一次自进化：把工作台气泡里的轨迹放到正文前。")
+    result = feedback_observer.tick(tmp_path)
+    assert result["signals"] >= 1
+    assert calls and calls[0][1] == "auto"
+    assert "自进化" in calls[0][0]
+
+
+def test_self_evolution_detector_rejects_plain_chat():
+    from partner.evolution.feedback_observer import detect_self_evolution_request
+
+    assert detect_self_evolution_request("请对 Partner 自身做一次自进化，优化气泡呈现") is True
+    assert detect_self_evolution_request("你好，介绍一下你自己") is False
