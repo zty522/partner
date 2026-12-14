@@ -2933,9 +2933,14 @@ a.artifact-row:hover {
 
 /* Evolution: single input + merged history. */
 .evo-instruct { display: flex; gap: 8px; margin: 12px 0 4px; }
-.evo-instruct input {
+.evo-instruct textarea {
   flex: 1;
   min-width: 0;
+  min-height: 72px;
+  max-height: 220px;
+  resize: vertical;
+  font-family: var(--font);
+  line-height: 1.55;
   border: 1px solid var(--border-2);
   border-radius: var(--radius-sm);
   background: var(--surface);

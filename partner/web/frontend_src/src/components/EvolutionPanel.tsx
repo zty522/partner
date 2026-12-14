@@ -154,14 +154,12 @@ export function EvolutionPanel({
                   </div>
                 </div>
                 <div className="evo-instruct">
-                  <input
+                  <textarea
                     aria-label="给自进化的要求"
                     value={instruction}
+                    rows={3}
                     onChange={(event) => setInstruction(event.target.value)}
-                    onKeyDown={(event) => {
-                      if (event.key === "Enter" && !event.shiftKey) void send();
-                    }}
-                    placeholder="用自然语言告诉它要改什么"
+                    placeholder="用自然语言告诉它要改什么，可换行"
                   />
                   <button
                     type="button"

@@ -19,27 +19,6 @@ import { RichText } from "../lib/rich";
 import { bubbleCopyText, isPending, normalizeConversation, TERMINAL_WORK } from "../lib/turn";
 import type { ChatItem } from "../lib/turn";
 
-const EXAMPLES = [
-  { title: "解释现状", text: "帮我解释一下这个项目现在做到哪一步了。" },
-  { title: "总结结果", text: "看一下最近的运行结果，用三句话总结给我。" },
-  { title: "跑一次工作", text: "帮我跑一次完整的回归实验，完成后给我一份报告。" },
-];
-
-const FEATURES = [
-  {
-    title: "单入口 · 自动路由",
-    text: "一条消息自动判断：能直接回答的直接答，需要多步执行的转成可展开的工作。",
-  },
-  {
-    title: "事件流 · 全链路留痕",
-    text: "每次工具调用、失败与产物都进入事件轨迹，结果与证据可在系统面板回溯。",
-  },
-  {
-    title: "证据门禁 · 受控自进化",
-    text: "候选修改在隔离副本里跑真实测试，证据不足不会晋升，也不影响生产。",
-  },
-];
-
 function errText(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
@@ -52,8 +31,6 @@ function fmtRemaining(seconds: number): string {
   return `${minutes} 分 ${rest} 秒后自动拒绝`;
 }
 
-// One confirmation card per pending write/execute tool call.  The turn request
-// is blocked on the server until 允许 / 拒绝 is clicked here (or it times out).
 function ApprovalCard({
   record,
   remaining,
@@ -199,38 +176,14 @@ function MessageRow({ item, onRetry }: { item: ChatItem; onRetry: () => void }) 
   );
 }
 
-function EmptyState({ onPick }: { onPick: (text: string) => void }) {
+function EmptyState() {
   return (
     <div className="chat-empty">
       <div className="empty-mark">
-        <div className="empty-mark-art" role="img" aria-label="Partner" />
+        <img src="/static/brand/favicon.png" alt="" />
       </div>
-      <h2>可追溯、可自进化的智能体工作台</h2>
-      <p>
-        单入口对话与工作自动路由，事件轨迹、结果、证据与产物全部留痕；
-        它还能在隔离环境里验证自己的改进，由门禁决定是否晋升。
-      </p>
-      <div className="feature-grid">
-        {FEATURES.map((feature) => (
-          <div className="feature-card" key={feature.title}>
-            <strong>{feature.title}</strong>
-            <span>{feature.text}</span>
-          </div>
-        ))}
-      </div>
-      <div className="example-grid">
-        {EXAMPLES.map((example) => (
-          <button
-            type="button"
-            key={example.title}
-            className="example-card"
-            onClick={() => onPick(example.text)}
-          >
-            <strong>{example.title}</strong>
-            <span>{example.text}</span>
-          </button>
-        ))}
-      </div>
+      <h2>可自进化的智能体工作台</h2>
+      <p>接收、检测用户使用过程中的个性化需求，自进化升级</p>
     </div>
   );
 }
@@ -789,12 +742,7 @@ export function Chat({ csrf, backend }: { csrf: string; backend?: BackendInfo })
               ) : null}
 
               {showEmpty ? (
-                <EmptyState
-                  onPick={(text) => {
-                    setDraft(text);
-                    textareaRef.current?.focus();
-                  }}
-                />
+                <EmptyState />
               ) : null}
 
               {loadingConversation && messages.length === 0 ? (

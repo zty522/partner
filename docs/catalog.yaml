@@ -757,7 +757,7 @@ documents:
   owner: partner
   schema_ref: ''
   max_chars: 9000
-  chars: 1623
+  chars: 1723
 - id: rsi_interface_web_evolution_console
   path: docs/rsi/interfaces/web-evolution-console.md
   title: 自进化控制台（用户可读记录）

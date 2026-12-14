@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.3.98] - 2026-12-14 (Minimal home, top-aligned first turn, multiline evolution input)
+
+- empty home shows only the brand icon and the two product lines; feature cards and
+  example questions were removed.
+- new conversations start with the first user message at the top of the thread.
+- self-evolution request input is a wrapping textarea (Enter inserts a newline).
+- progress/recovery fixes from the previous iteration are included.
+
 ## [1.3.97] - 2026-12-14 (Conversation titles, title-only sidebar, quieter bubbles)
 
 - new conversations get an LLM-written short title after the first user turn;
