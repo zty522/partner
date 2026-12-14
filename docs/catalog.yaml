@@ -206,6 +206,23 @@ documents:
   schema_ref: ''
   max_chars: 9000
   chars: 1697
+- id: rsi_evolution_evidence_gate
+  path: docs/rsi/evolution/evidence-gate.md
+  title: Evidence Gate 独立组件与审计
+  tier: L2
+  authority: canonical
+  tags:
+  - rsi
+  - evolution
+  - evidence
+  - gate
+  - promotion
+  - audit
+  updated_at: '2026-12-14'
+  owner: partner
+  schema_ref: ''
+  max_chars: 20000
+  chars: 3770
 - id: rsi_evolution_feature_candidates
   path: docs/rsi/evolution/feature-candidates.md
   title: Feature 复合候选
@@ -758,6 +775,23 @@ documents:
   schema_ref: ''
   max_chars: 9000
   chars: 1724
+- id: rsi_interface_web_cua
+  path: docs/rsi/interfaces/web-cua.md
+  title: Computer Use (CUA) 本地桥与审批接口
+  tier: L2
+  authority: canonical
+  tags:
+  - rsi
+  - interface
+  - computer-use
+  - cua
+  - approval
+  - bridge
+  updated_at: '2026-12-14'
+  owner: partner
+  schema_ref: ''
+  max_chars: 40000
+  chars: 4499
 - id: rsi_interface_web_evolution_console
   path: docs/rsi/interfaces/web-evolution-console.md
   title: 自进化控制台（用户可读记录）
