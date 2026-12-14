@@ -16,7 +16,8 @@ from typing import Any, Dict, List
 
 QUEUE_REL = Path("state") / "evolution" / "queue.json"
 _ACTIVE_JOB_STATUSES = {"queued", "dispatched", "running", "checkpointed"}
-_EVOLUTION_FLOWS = {"self_improvement_cycle", "self_evolution", "autonomous_evolution"}
+_EVOLUTION_FLOWS = {"self_improvement_cycle", "self_evolution", "autonomous_evolution",
+                     "autonomous_evolution_attempt"}
 
 
 def _now() -> str:
