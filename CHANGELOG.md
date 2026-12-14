@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.3.93] - 2026-12-14 (Queue waits for child lineage; hide child history)
+
+- a root self-improvement Job can complete while its autonomous/self_evolution
+  child still runs; queue finalize now waits until the whole lineage is idle and
+  never starts a second entry concurrently.
+- candidate-round child Jobs are filtered from user-facing history.
+
 ## [1.3.92] - 2026-12-14 (Conversation self-evolution auto-detection)
 
 - normal chat messages that explicitly ask Partner to evolve itself (self-evolution
