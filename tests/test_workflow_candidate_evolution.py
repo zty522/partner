@@ -7,6 +7,7 @@ validation receipts are execution evidence, and the existing promotion gates
 """
 from __future__ import annotations
 
+import hashlib
 import json
 from pathlib import Path
 from types import SimpleNamespace
@@ -149,6 +150,15 @@ def test_promotion_of_workflow_candidate_with_outcome(tmp_path):
     outcome = tmp_path / "state" / "outcomes" / "执行结果_workflow.md"
     outcome.parent.mkdir(parents=True, exist_ok=True)
     outcome.write_text("# workflow outcome\n", encoding="utf-8")
+    outcome_json = tmp_path / "state" / "outcomes" / "workflow_metrics.json"
+    outcome_json.write_text(json.dumps({"metrics": {"workflow_valid": 1.0}}), encoding="utf-8")
+    outcome_contract = {
+        "metric": "workflow_valid", "predicted": 1.0,
+        "criterion": {"op": "gte", "target": 1.0}, "actual": 1.0,
+        "artifact": {"path": str(outcome_json),
+                     "sha256": hashlib.sha256(outcome_json.read_bytes()).hexdigest()},
+        "value_path": "metrics.workflow_valid",
+    }
     comparison = {
         "decision": "promoted", "improved": True, "regression_passed": True,
         "criteria_results": {"matched_tests": True, "target_defect_fixed": True,
@@ -159,6 +169,14 @@ def test_promotion_of_workflow_candidate_with_outcome(tmp_path):
         "evidence_refs": [str(tmp_path / "state" / "event_runtime" / "isolated"
                               / isolation["experiment_id"] / "manifest.json")],
         "outcome_evidence": [str(outcome)],
+        "outcome_contract": outcome_contract,
+        "held_out_tests": ["tests/test_frozen_contracts.py"],
+        "metrics": {
+            "baseline": {"cases_total": 2, "cases_passed": 1, "pass_rate": 0.5,
+                         "held_out_total": 1, "held_out_passed": 1, "held_out_pass_rate": 1.0},
+            "candidate": {"cases_total": 2, "cases_passed": 2, "pass_rate": 1.0,
+                          "held_out_total": 1, "held_out_passed": 1, "held_out_pass_rate": 1.0},
+        },
     }
     # make the evidence ref real
     (Path(comparison["evidence_refs"][0])).parent.mkdir(parents=True, exist_ok=True)
@@ -167,9 +185,18 @@ def test_promotion_of_workflow_candidate_with_outcome(tmp_path):
         "project_id": "agent_self_evolution",
         "intent_contract": {"business_delta": True,
                             "outcome_evidence": [str(outcome)],
+                            "outcome_contract": outcome_contract,
                             "allowed_instances": ["01"]},
         "flow_outputs": {
-            "candidate": {"semantic_output": {"candidate_id": "cand_wf_promote"}},
+            "candidate": {"semantic_output": {
+                "candidate_id": "cand_wf_promote",
+                "generator_source": {"kind": "model", "provider": "adream",
+                                     "model": "deepseek-flash"}}},
+            "critic": {"semantic_output": {
+                "accepted": True,
+                "reviewer_source": {"kind": "rules", "provider": "rules",
+                                    "model": "deterministic-review-v1",
+                                    "rule_set": "critic-rules-v1"}}},
             "isolate": {"experiment": {"experiment_id": experiment}},
             "compare": {"semantic_output": comparison},
         },
