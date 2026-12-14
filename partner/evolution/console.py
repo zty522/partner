@@ -279,6 +279,26 @@ def _self_evolution_view(workspace: Path) -> Dict[str, Any]:
             "summary": _clean_evolution_text(summary),
             "production_effective": bool(settle_sem.get("production_effective")),
         })
+    replay_dir = Path(workspace) / "state" / "evolution" / "replays"
+    if replay_dir.is_dir():
+        for replay_path in sorted(replay_dir.glob("*.json")):
+            try:
+                payload = json.loads(replay_path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            if not isinstance(payload, dict):
+                continue
+            decision = str(payload.get("decision") or "inconclusive")
+            history.append({
+                "when": str(payload.get("created_at") or ""),
+                "source": "replay",
+                "source_label": "可复现回放",
+                "request": str(payload.get("request") or "自进化回放"),
+                "outcome": "回放通过" if decision == "promoted" else "回放未通过",
+                "summary": _clean_evolution_text(str(payload.get("summary") or "")),
+                "production_effective": False,
+                "report_path": str(payload.get("report_path") or replay_path),
+            })
     history.sort(key=lambda row: str(row.get("when") or ""), reverse=True)
     return {"status": "running" if current else "idle",
             "current": current, "last": last, "records": records,

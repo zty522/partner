@@ -3,7 +3,7 @@ id: rsi_lab_runbook
 title: Lab 与后台 daemon 共用运行手册
 tier: L2
 authority: canonical
-updated_at: 2026-12-10
+updated_at: 2026-12-14
 owner: partner
 tags: [rsi, lab, daemon, runbook, rollback]
 schema_ref: ""
@@ -29,6 +29,17 @@ max_chars: 40000
 - 每次周期结束写 `evolution/run_finished` 与用户可见摘要。
 - 生产应用：`apply_promoted_candidate` 先跑 benchmark 预检，apply 后再跑候选 benchmark；
   全过才保留 commit，否则自动 revert；detached collector 再跑 benchmark 并把 scorecard 写回回执。
+
+## 可复现回放
+
+```bash
+python scripts/evolution/replay_code_copy_feature.py --workspace <workspace>
+```
+
+回放不重新应用生产代码：它用同一冻结行为测试对 baseline/candidate 两个历史版本实际执行，
+产出 acceptance、outcome 合同、异源审查、配对 held-out metrics 与外部锚账本证据，写入
+`state/evolution/replays/replay_code_copy/`，并在进化控制台历史中显示。回放结论为
+promoted 只表示“该证据链在当前门禁下可通过”；实际生产应用与回滚仍以 apply 回执为准。
 
 ## 安全
 
