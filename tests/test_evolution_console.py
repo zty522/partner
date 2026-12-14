@@ -115,3 +115,20 @@ def test_invalid_action_is_rejected(console):
     assert value.status_code == 400
     missing = client.post("/api/evolution/actions", json={"action": "instruct"}, headers=_h())
     assert missing.status_code == 400
+
+
+def test_replay_evidence_is_visible_in_console_history(console):
+    client, tmp_path = console
+    _seed(tmp_path)
+    replay_dir = tmp_path / "state" / "evolution" / "replays"
+    replay_dir.mkdir(parents=True)
+    (replay_dir / "replay_code_copy.json").write_text(json.dumps({
+        "replay_id": "replay_code_copy", "created_at": "2026-12-14T14:00:00+00:00",
+        "request": "回放：代码块复制功能的行为验收", "decision": "promoted",
+        "summary": "baseline 0/3 → candidate 3/3", "production_effective": False,
+        "report_path": "/tmp/replay.json"}), encoding="utf-8")
+    data = client.get("/api/evolution").get_json()
+    rows = [row for row in data["self_evolution"]["history"] if row.get("source") == "replay"]
+    assert len(rows) == 1
+    assert rows[0]["outcome"] == "回放通过"
+    assert "baseline" in rows[0]["summary"]

@@ -1,5 +1,5 @@
 version: 1
-updated_at: '2026-12-13'
+updated_at: '2026-12-14'
 authority_order:
 - canonical
 - current
@@ -299,11 +299,11 @@ documents:
   - gates
   - benchmark
   - safety
-  updated_at: '2026-12-10'
+  updated_at: '2026-12-14'
   owner: partner
   schema_ref: ''
   max_chars: 40000
-  chars: 835
+  chars: 2180
 - id: rsi_knowledge_protocol
   path: docs/rsi/evolution/knowledge.md
   title: 知识发布协议
@@ -330,11 +330,11 @@ documents:
   - daemon
   - runbook
   - rollback
-  updated_at: '2026-12-10'
+  updated_at: '2026-12-14'
   owner: partner
   schema_ref: ''
   max_chars: 40000
-  chars: 1010
+  chars: 1343
 - id: rsi_evolution_multi_candidate_rounds
   path: docs/rsi/evolution/multi-candidate-rounds.md
   title: 多候选轮执行与选择（round_plan flows -> candidates -> selector）
