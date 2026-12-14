@@ -75,6 +75,11 @@ def _llm(ctx: Any, params: dict[str, Any], purpose: str, instruction: str) -> di
           "模型判断只是 Candidate 输入，绝不是晋升证据。\n证据="
         + json.dumps(params, ensure_ascii=False)[:64000]))
     value = json_object(raw)
+    try:
+        from partner.evolution.review_policy import model_source
+        value.setdefault("generator_source", model_source(ctx, _workspace(ctx)))
+    except Exception:  # noqa: BLE001 - provenance is best effort
+        pass
     return {"ok": True, "status": "completed", "semantic_output": value,
             "summary": str(value.get("causal_mechanism") or value.get("reason") or purpose),
             "token_usage": usage, "model_output": raw}
@@ -137,18 +142,24 @@ def candidate_propose(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
     if isinstance(explicit.get("flow_document"), dict) and explicit.get("flow_document"):
         # Explicit lab flow candidate: do not ask the model to invent another
         # flow; use the supplied document for validate -> canary -> promotion.
+        semantic = dict(explicit)
+        from partner.evolution.review_policy import model_source
+        semantic.setdefault("generator_source", model_source(ctx, _workspace(ctx)))
         return {
             "ok": True,
             "status": "completed",
-            "semantic_output": dict(explicit),
+            "semantic_output": semantic,
             "summary": "explicit lab flow candidate",
             "token_usage": {"model_calls": 0},
         }
     if isinstance(explicit.get("workflow_document"), dict) and explicit.get("workflow_document"):
+        semantic = dict(explicit)
+        from partner.evolution.review_policy import model_source
+        semantic.setdefault("generator_source", model_source(ctx, _workspace(ctx)))
         return {
             "ok": True,
             "status": "completed",
-            "semantic_output": dict(explicit),
+            "semantic_output": semantic,
             "summary": "explicit workflow candidate (data-driven orchestration)",
             "token_usage": {"model_calls": 0},
         }
@@ -157,10 +168,13 @@ def candidate_propose(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
         # its reproducer/regression tests.  Do not ask the model to invent a
         # patch again — pass the supplied candidate straight to the critic and
         # the isolated runner so the evidence chain is real.
+        semantic = dict(explicit)
+        from partner.evolution.review_policy import model_source
+        semantic.setdefault("generator_source", model_source(ctx, _workspace(ctx)))
         return {
             "ok": True,
             "status": "completed",
-            "semantic_output": dict(explicit),
+            "semantic_output": semantic,
             "summary": "explicit lab candidate with operator patch and tests",
             "token_usage": {"model_calls": 0},
         }
@@ -211,12 +225,29 @@ def candidate_critic(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
     if not isinstance(sem, dict):
         sem = {}
     candidate = params.get("candidate")
-    cid = str(sem.get("candidate_id") or "") if sem else ""
-    if isinstance(candidate, dict) and not cid:
-        cid = str(candidate.get("candidate_id") or "")
+    candidate = candidate if isinstance(candidate, dict) else {}
+    generator = candidate.get("generator_source") or params.get("candidate_generator_source") or {}
+    auxiliary = sem.get("generator_source") or {}
+    from partner.evolution.review_policy import (RULES_SOURCE, independent_reviewer,
+                                                  rule_review)
+    rules = rule_review(candidate)
+    accepted = bool(sem.get("accepted")) and bool(rules.get("accepted"))
+    problems = str(sem.get("problems") or "")
+    if not rules.get("accepted"):
+        problems = (problems + "; " if problems else "") + "; ".join(rules.get("problems") or [])
+    sem.update({
+        "accepted": accepted,
+        "problems": problems,
+        "reviewer_source": dict(RULES_SOURCE),
+        "independent": independent_reviewer(generator, RULES_SOURCE),
+        "auxiliary_source": dict(auxiliary),
+        "auxiliary_independent": independent_reviewer(generator, auxiliary),
+        "rule_review": rules,
+    })
+    out["semantic_output"] = sem
+    cid = str(sem.get("candidate_id") or "") or str(candidate.get("candidate_id") or "")
     if cid:
-        record(_workspace(ctx), cid, bool(sem.get("accepted")),
-               str(sem.get("problems") or ""), "candidate_critic")
+        record(_workspace(ctx), cid, accepted, problems, "candidate_critic")
     return out
 
 
@@ -1063,6 +1094,21 @@ def promotion_decide(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
         if not c3_ok:
             requested = "inconclusive"
             pc_reason += ("C3 outcome 主判据：" + c3_reason + "；保留候选未应用生产代码。")
+    # C5: review must be independent from the candidate generator.
+    if requested == "promoted":
+        review = params.get("critic") if isinstance(params.get("critic"), dict) else _semantic(params, "critic")
+        generator = candidate.get("generator_source") or {}
+        from partner.evolution.review_policy import review_allows_promotion
+        review_ok, review_reason = review_allows_promotion(review, generator)
+        criteria["independent_review"] = {
+            "ok": review_ok,
+            "reason": review_reason,
+            "reviewer_source": (review or {}).get("reviewer_source"),
+            "auxiliary_source": (review or {}).get("auxiliary_source"),
+        }
+        if not review_ok:
+            requested = "inconclusive"
+            pc_reason += ("C5 独立审查：" + review_reason + "；保留候选未应用生产代码。")
     if pc_reason:
         params = {**params, 'reason': ((params.get('reason') or '') + pc_reason).strip()}
     pc_record(_workspace(ctx), str(params.get("candidate_id") or candidate.get("candidate_id") or ""),
