@@ -9,8 +9,8 @@ L5 负责 partner **如何改进自己、如何保证质量**。
 | 自进化 | `partner/events/self_evolution.py`、`evolution*.py`、`partner/event_flows/cycle.py` | autonomous_evolution / supervision_cycle / learning_improvement_cycle / self_improvement_cycle |
 | 改进循环 | `partner/events/improvement.py` | observe → evidence → experiment → settle → consolidate |
 | Benchmark/评估 | `partner/events/benchmark.py`、`evaluation.py`、`v4_benchmark.py`、`v5_research.py`、`loop_bench.py`、`meta_cycle.py`、`partner/event_flows/benchmark.py` | 374 次引用，回归保障 |
-| 验收/承诺 | `partner/events/acceptance.py`、`commitment.py`、`goal/acceptance_criteria.py` | acceptance_criteria 现 0 引用，待接线 |
-| 治理/规则 | `partner/events/governance/`、`context/layered_rules.py`、`rules/` | layered_rules 现 0 引用，待接线 |
+| 验收/承诺 | `partner/events/acceptance.py`、`commitment.py` | `acceptance_criteria` 已由 round_plan 前瞻检查消费 |
+| 治理/规则 | `partner/events/governance/`、`rules/` | 已移除无消费者的 layered_rules 引用 |
 | 监督 | `partner/events/supervision.py`、`system_evolution.py`、`long_run_controller.py`、`fair_scheduler.py`、`token_aggregator.py` | 运行期监督 |
 
 ## 与 L4 的协作（已落地）

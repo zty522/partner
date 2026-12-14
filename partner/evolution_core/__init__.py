@@ -14,7 +14,7 @@ L5 owns how the partner *improves itself and governs quality*:
   - Acceptance & commitment: ``partner/events/acceptance.py``, ``commitment.py``,
     ``partner/events/goal/acceptance_criteria.py``, ``commitment/``.
   - Governance & rules: ``partner/events/governance/`` (experience policy,
-    user experience), ``partner/events/context/layered_rules.py``, ``rules/``.
+    user experience), ``rules/``.
   - Supervision: ``partner/events/supervision.py``, ``partner/events/system_evolution.py``,
     ``partner/events/long_run_controller.py``, ``fair_scheduler.py``,
     ``token_aggregator.py``, ``model_service_adapter.py``.
