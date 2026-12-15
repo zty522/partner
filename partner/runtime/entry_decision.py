@@ -235,7 +235,7 @@ def normalize_entry_flow(flow: str, decision: dict, rule: TurnDecision, text: st
     if candidate not in FLOW_CHOICES or candidate == DIRECT_ANSWER:
         return ""
     if candidate == "computer_use":
-        from partner.cua.intent import detect_cua_request
+        from partner.routing.cua_intent import detect_cua_request
 
         if detect_cua_request(text):
             return "computer_use"
@@ -256,7 +256,7 @@ def decide_turn(*, workspace: Any, text: str, messages: Iterable[Any] = (),
     """One model call: answer directly, or return the plan for a work flow."""
     # Deterministic CUA routing: an explicit desktop/app action always takes the
     # computer_use flow; no second entry-decision model call is needed.
-    from partner.cua.intent import detect_cua_request
+    from partner.routing.cua_intent import detect_cua_request
 
     if detect_cua_request(text) and not has_attachments:
         rule = classify_request(text, recent_messages=messages)

@@ -180,10 +180,10 @@ def _run_cua(web, provider):
 
 
 def test_cua_flow_approval_bridge_and_screenshot(web, monkeypatch):
-    from partner.web import chat_loop
+    from partner.cua import chat_runner
 
     provider = ScriptedProvider()
-    monkeypatch.setattr(chat_loop, "build_provider", lambda *a, **k: provider)
+    monkeypatch.setattr(chat_runner, "build_provider", lambda *a, **k: provider)
     with _live(web["app"]) as url:
         bridge, bridge_thread, backend = _start_bridge(url, web["ws"], web["client"])
         body, job, contract, ctx, prepared, thread, out = _run_cua(web, provider)
@@ -216,7 +216,10 @@ def test_cua_flow_approval_bridge_and_screenshot(web, monkeypatch):
         action_rows = [row for row in audit if row.get("action_id") == action["action_id"]]
         assert action_rows and all(row["model_fingerprint"] == "chat-cua-fp" for row in action_rows)
         assert (web["ws"] / "state/cua/artifacts" / f"{action['action_id']}.png").is_file()
-        # Each CUA action is a step with kind=cua and the per-bubble session binding.
+        # Each CUA action is projected as a step with kind=cua by the web layer
+        # (finalize_work_message calls this helper from the cua metadata).
+        turn_module._append_cua_action_steps(web["ws"], body["conversation_id"],
+                                             body["message_id"], run["cua"])
         conv = _conversation(web["ws"])
         msg = next(m for m in conv["messages"] if m.get("message_id") == body["message_id"])
         cua_steps = [step for step in (msg["extra"].get("steps") or []) if step.get("kind") == "cua"]
@@ -226,10 +229,10 @@ def test_cua_flow_approval_bridge_and_screenshot(web, monkeypatch):
 
 
 def test_cua_flow_denial_fails_closed(web, monkeypatch):
-    from partner.web import chat_loop
+    from partner.cua import chat_runner
 
     provider = ScriptedProvider()
-    monkeypatch.setattr(chat_loop, "build_provider", lambda *a, **k: provider)
+    monkeypatch.setattr(chat_runner, "build_provider", lambda *a, **k: provider)
     with _live(web["app"]) as url:
         bridge, bridge_thread, backend = _start_bridge(url, web["ws"], web["client"])
         body, job, contract, ctx, prepared, thread, out = _run_cua(web, provider)

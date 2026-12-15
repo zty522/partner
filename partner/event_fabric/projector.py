@@ -18,6 +18,7 @@ SERIES_LABELS = {
     "runtime": ("运行状态", "#78716C"),
     "selector": ("调度判断", "#A78BFA"),
     "frontend": ("交互", "#64748B"),
+    "computer_use": ("电脑操作", "#0EA5E9"),
 }
 
 

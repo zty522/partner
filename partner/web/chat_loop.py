@@ -171,71 +171,14 @@ def ensure_session(workspace: Path | str, conversation_id: str,
 # ---------------------------------------------------------------------------
 # the AgentLoop turn
 # ---------------------------------------------------------------------------
-CUA_SYSTEM_PROMPT = (
-    "你是 Partner 的研究助手。需要操作用户桌面应用时，调用 computer_use 工具；"
-    "每次动作都会请求用户在网页上审批，批准后由已配对的本地桥执行并返回结果/截图。"
-    "只对显式允许的应用和动作发起请求；用户拒绝、超时、桥掉线或能力关闭时如实说明，不要绕过审批重试。"
-    "拿到截图后可结合画面继续下一步；回答使用中文。"
+# Compatibility re-exports: the AgentLoop CUA runner now lives in the product
+# layer (partner.cua.chat_runner) so the computer_use Event Flow can call it
+# without importing web.
+from partner.cua.chat_runner import (  # noqa: E402
+    CUA_SYSTEM_PROMPT,
+    projected_answer as _projected_answer,
+    run_agent_turn as _run_agent_turn,
 )
-
-
-def _run_agent_turn(session: SessionLog, workspace: Path, provider: str,
-                    user_text: str, *, model: str = "", cua: bool = False,
-                    cua_session_id: str = ""):
-    """Build all three seams (LLM, tools, session) and run one synchronous turn."""
-    from partner.cua.config import cua_enabled
-
-    llm = build_provider(workspace, str(provider or ""), model=str(model or ""))
-    registry = ToolRegistry()
-    registry.register_many(builtin_tools(workspace, allow_workflow_run=True))
-    from partner.cua.registration import register_cua_tool
-    register_cua_tool(registry, workspace)
-    from partner.cua.approval import wrap_approval_provider
-    fingerprint = resolve_model_fingerprint(
-        workspace, requested_model=str(model or ""),
-        actual_model=str(getattr(llm, "model", "") or ""))
-    approval = wrap_approval_provider(workspace, None, model_fingerprint=fingerprint,
-                                      default_session_id=str(cua_session_id or ""))
-    pipeline = ToolPipeline(
-        registry,
-        session_log=session,
-        hooks=[PathGuard(workspace), ReadOnlyGuard()],
-        approval=approval,
-    )
-    use_cua = bool(cua and cua_enabled(workspace))
-    loop = AgentLoop(
-        llm,
-        pipeline,
-        session,
-        workspace=str(workspace),
-        system_prompt=(CUA_SYSTEM_PROMPT if use_cua else DEFAULT_SYSTEM_PROMPT),
-        max_tokens=4096 if use_cua else 2048,
-        timeout=180.0 if use_cua else 180.0,
-    )
-    return run_turn_sync(loop, user_text, model=str(model or ""))
-
-
-def _projected_answer(session: SessionLog, result) -> Tuple[str, str]:
-    """Read the final answer bubble from the session projection.
-
-    Falls back to the ``TurnResult`` when the log cannot be projected (for
-    example an append failure swallowed by the loop), so a bubble is never lost.
-    """
-    fallback_status = "done" if result.status == "done" else "error"
-    try:
-        bubbles = chat_bubbles(session.events())
-    except Exception:  # noqa: BLE001 - projection failure must not lose the answer
-        logger.exception("chat_loop: cannot project session %s", session.session_id)
-        return str(result.text or ""), fallback_status
-    last = None
-    for bubble in reversed(bubbles):
-        if bubble.get("role") == "assistant" and bubble.get("kind") == "message":
-            last = bubble
-            break
-    if last is None or str(last.get("text") or "") != str(result.text or ""):
-        return str(result.text or ""), fallback_status
-    status = "done" if last.get("status") == "done" else "error"
-    return str(last.get("text") or ""), status
 
 
 def answer_direct_turn(workspace: Path | str, conversation_id: str, message_id: str,

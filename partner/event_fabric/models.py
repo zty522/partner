@@ -25,6 +25,8 @@ EVENT_SERIES = {
     "notes",
     # Research-explain single-pass flow and soft-orchestration runtime series.
     "research_explain", "orchestration",
+    # Unified computer_use flow events (prepare/plan/run/verify/compose).
+    "computer_use",
 }
 TERMINAL_STATUSES = {"completed", "failed", "blocked", "cancelled"}
 

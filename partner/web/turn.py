@@ -931,6 +931,33 @@ def _monitor_job(workspace_str: str, conversation_id: str, message_id: str,
             _MONITORS.pop(job_id, None)
 
 
+def _append_cua_action_steps(workspace: Path, conversation_id: str, message_id: str,
+                             cua: dict) -> None:
+    """Project completed CUA actions into the bubble trace with kind=cua."""
+
+    actions = cua.get("actions") if isinstance(cua, dict) else None
+    if not isinstance(actions, list) or not actions:
+        return
+    from partner.web import chat as chat_store
+
+    for action in actions:
+        if not isinstance(action, dict):
+            continue
+        action_id = str(action.get("action_id") or "")
+        status = str(action.get("status") or "")
+        label = f"电脑操作 {action.get('app') or ''}/{action.get('action') or ''}".strip()
+        detail = f"{action_id} {status}".strip()
+        kwargs = dict(workspace=workspace, conversation_id=conversation_id,
+                      message_id=message_id, label=label, detail=detail,
+                      status=("ok" if status == "done" else
+                              "failed" if status in {"failed", "denied", "expired", "timed_out", "disconnected"} else "ok"),
+                      event_id=f"cua:{action_id}")
+        try:
+            chat_store.append_step(kind="cua", **kwargs)
+        except TypeError:
+            chat_store.append_step(**kwargs)
+
+
 def finalize_work_message(workspace: Path, conversation_id: str,
                           message_id: str) -> dict | None:
     """Write the final bubble text + artifact links exactly once.
@@ -977,6 +1004,9 @@ def finalize_work_message(workspace: Path, conversation_id: str,
             "finalized": True,
         },
     )
+    if result.get("cua"):
+        _append_cua_action_steps(workspace, conversation_id, message_id,
+                                 result.get("cua") or {})
     if is_chat:
         return updated
     error = str(result.get("error") or "")
@@ -1227,6 +1257,13 @@ def start_work(workspace: Path, conversation_id: str, message_id: str,
                 logger.exception("self-evolution handoff failed for %s", conversation_id)
         else:
             contract["entry_route"] = "computer_use"
+            try:
+                from partner.web import chat_loop as _chat_loop
+
+                _session, _conv = _chat_loop.ensure_session(workspace, str(conversation_id))
+                contract["web_session_id"] = _session.session_id
+            except Exception:  # noqa: BLE001 - session pre-creation is best-effort
+                logger.exception("computer_use session pre-creation failed")
         contract["route"] = "project_iteration"
         contract["dispatch_target"] = "computer_use" if cua_request else "project_iteration"
     # Deterministic pre-classification only: the executor's entry decision is

@@ -1,0 +1,102 @@
+"""AgentLoop turn runner for computer_use (product layer, no web imports).
+
+Used by the computer_use Event Flow and by the web chat_loop (compatibility
+re-export).  The web layer pre-creates/opens the SessionLog and passes its id
+through the contract; this module only builds LLM/tools/approval/session seams,
+runs one AgentLoop turn, and returns the projected answer plus CUA actions.
+"""
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any, Dict, Tuple
+
+from partner.agent.loop import AgentLoop, DEFAULT_SYSTEM_PROMPT, run_turn_sync
+from partner.llm.seam import build_provider
+from partner.session.log import SessionLog
+from partner.session.projection import chat_bubbles
+from partner.tools.builtin import builtin_tools
+from partner.tools.hooks import PathGuard, ReadOnlyGuard
+from partner.tools.pipeline import ToolPipeline
+from partner.tools.registry import ToolRegistry
+from partner.cua.fingerprint import model_fingerprint as resolve_model_fingerprint
+
+CUA_SYSTEM_PROMPT = (
+    "你是 Partner 的研究助手。需要操作用户桌面应用时，调用 computer_use 工具；"
+    "每次动作都会请求用户在网页上审批，批准后由已配对的本地桥执行并返回结果/截图。"
+    "只对显式允许的应用和动作发起请求；用户拒绝、超时、桥掉线或能力关闭时如实说明，不要绕过审批重试。"
+    "拿到截图后可结合画面继续下一步；回答使用中文。"
+)
+
+
+def run_agent_turn(session: SessionLog, workspace: Path, provider: str,
+                   user_text: str, *, model: str = "", cua: bool = False,
+                   cua_session_id: str = ""):
+    """Build the three seams (LLM, tools, session) and run one synchronous turn."""
+
+    from partner.cua.config import cua_enabled
+
+    llm = build_provider(workspace, str(provider or ""), model=str(model or ""))
+    registry = ToolRegistry()
+    registry.register_many(builtin_tools(workspace, allow_workflow_run=True))
+    from partner.cua.registration import register_cua_tool
+
+    register_cua_tool(registry, workspace)
+    from partner.cua.approval import wrap_approval_provider
+
+    fingerprint = resolve_model_fingerprint(
+        workspace, requested_model=str(model or ""),
+        actual_model=str(getattr(llm, "model", "") or ""))
+    approval = wrap_approval_provider(workspace, None, model_fingerprint=fingerprint,
+                                      default_session_id=str(cua_session_id or ""))
+    pipeline = ToolPipeline(
+        registry,
+        session_log=session,
+        hooks=[PathGuard(workspace), ReadOnlyGuard()],
+        approval=approval,
+    )
+    use_cua = bool(cua and cua_enabled(workspace))
+    loop = AgentLoop(
+        llm,
+        pipeline,
+        session,
+        workspace=str(workspace),
+        system_prompt=(CUA_SYSTEM_PROMPT if use_cua else DEFAULT_SYSTEM_PROMPT),
+        max_tokens=4096 if use_cua else 2048,
+        timeout=180.0 if use_cua else 180.0,
+    )
+    return run_turn_sync(loop, user_text, model=str(model or ""))
+
+
+def projected_answer(session: SessionLog, result) -> Tuple[str, str]:
+    """Read the final answer bubble from the session projection (fallback to TurnResult)."""
+
+    fallback_status = "done" if result.status == "done" else "error"
+    try:
+        bubbles = chat_bubbles(session.events())
+    except Exception:  # noqa: BLE001 - projection failure must not lose the answer
+        return str(result.text or ""), fallback_status
+    last = None
+    for bubble in reversed(bubbles):
+        if bubble.get("role") == "assistant" and bubble.get("kind") == "message":
+            last = bubble
+            break
+    if last is None or str(last.get("text") or "") != str(result.text or ""):
+        return str(result.text or ""), fallback_status
+    status = "done" if last.get("status") == "done" else "error"
+    return str(last.get("text") or ""), status
+
+
+def run_cua_turn(*, workspace: str | Path, session_id: str, provider: str,
+                 user_text: str, model: str = "", cua_session_id: str = "") -> Dict[str, Any]:
+    """Open the pre-created session and run one computer_use AgentLoop turn."""
+
+    ws = Path(workspace)
+    session = SessionLog.open(ws, str(session_id))
+    result = run_agent_turn(session, ws, str(provider or ""), str(user_text or "").strip(),
+                            model=str(model or ""), cua=True,
+                            cua_session_id=str(cua_session_id or ""))
+    text, status = projected_answer(session, result)
+    return {"text": str(text or ""), "status": status, "session_id": session.session_id}
+
+
+__all__ = ["CUA_SYSTEM_PROMPT", "run_agent_turn", "projected_answer", "run_cua_turn"]
