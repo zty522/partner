@@ -1982,18 +1982,21 @@ def outcome_verify(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
         if not isinstance(row, dict) or not row.get('path'):
             continue
         path = str(row.get('path'))
-        if _file_task_early and Path(path).is_file() and Path(path).suffix.lower() in _readable_suffixes:
+        if _file_task_early and _safe_path_is_file(path) and Path(path).suffix.lower() in _readable_suffixes:
             check = check_file(Path(path))
             check['valid'] = True
             evidence.append(check)
-        elif row.get('valid'):
+        elif row.get('valid') and _safe_path_is_file(path):
             evidence.append(check_file(Path(path)))
     expected = {str(row.get('path')): row.get('sha256')
                 for row in _raw_checks if isinstance(row, dict) and row.get('path')}
     previous_hashes = set((params.get('intent_contract') or {}).get('previous_artifact_hashes') or [])
     import hashlib
     for attachment in params.get('attachments') or []:
-        path = Path(str(attachment.get('path') if isinstance(attachment, dict) else attachment))
+        raw_attachment = str(attachment.get('path') if isinstance(attachment, dict) else attachment)
+        if not _safe_path_is_file(raw_attachment):
+            continue
+        path = Path(raw_attachment)
         if path.is_file():
             with path.open('rb') as handle:
                 previous_hashes.add(_file_sha256(handle))
