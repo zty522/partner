@@ -30,7 +30,7 @@ import uuid
 from pathlib import Path
 from typing import Any
 
-from flask import abort, jsonify, request
+from flask import abort, jsonify, request, send_file
 
 logger = logging.getLogger("partner.web.turn")
 
@@ -1058,6 +1058,41 @@ def save_uploaded_files(workspace: Path, conversation_id: str, files: list[Any])
     return attachments
 
 
+_IMAGE_EXTS = (".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".svg")
+
+
+def _record_user_attachments(workspace: Path, conversation_id: str,
+                             message_id: str, attachments: list[dict[str, Any]]) -> None:
+    """Expose uploaded files on the user bubble so images render inline."""
+    if not message_id or not attachments:
+        return
+    from partner.web import chat as chat_store
+
+    rows: list[dict[str, Any]] = []
+    for row in attachments:
+        if not isinstance(row, dict):
+            continue
+        name = Path(str(row.get("path") or "")).name
+        if not name:
+            continue
+        content_type = str(row.get("content_type") or "")
+        lower = name.lower()
+        rows.append({
+            "name": str(row.get("name") or name),
+            "size": int(row.get("size") or 0),
+            "content_type": content_type,
+            "is_image": content_type.startswith("image/") or lower.endswith(_IMAGE_EXTS),
+            "url": f"/api/chat/{conversation_id}/uploads/{name}",
+        })
+    if not rows:
+        return
+    try:
+        chat_store.update_message(workspace=workspace, conversation_id=conversation_id,
+                                  message_id=message_id, extra={"attachments": rows})
+    except Exception:  # noqa: BLE001 - bubble attachment metadata is best-effort
+        logger.exception("turn: cannot record user attachments")
+
+
 def requested_round_budget(text: str) -> int | None:
     """Parse an explicit multi-round request ("至少迭代3轮", "连续跑2轮")."""
 
@@ -1359,6 +1394,9 @@ def register_turn_routes(app: Any) -> None:
             if files:
                 attachments = save_uploaded_files(
                     workspace, str(value["conversation_id"]), files)
+                _record_user_attachments(
+                    workspace, str(value["conversation_id"]),
+                    str(value.get("user_message_id") or ""), attachments)
             job_id = start_work(
                 workspace, str(value["conversation_id"]), str(value["message_id"]),
                 message, model=model, provider=provider, attachments=attachments,
@@ -1385,6 +1423,18 @@ def register_turn_routes(app: Any) -> None:
         except LookupError:
             return jsonify({"error": "conversation not found"}), 404
         return jsonify(payload)
+
+    @app.get("/api/chat/<conversation_id>/uploads/<path:name>")
+    def chat_upload_file(conversation_id: str, name: str) -> Any:
+        """Serve one uploaded file so bubbles can show images inline/download."""
+        _subject()
+        safe_conv = Path(str(conversation_id or "")).name
+        safe_name = Path(str(name or "")).name
+        base = (_workspace() / UPLOAD_REL / safe_conv).resolve()
+        target = (base / safe_name).resolve()
+        if not safe_conv or not safe_name or base not in target.parents or not target.is_file():
+            abort(404)
+        return send_file(str(target))
 
     @app.get("/api/work/<job_id>/result")
     def work_result_view(job_id: str) -> Any:

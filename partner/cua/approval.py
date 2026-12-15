@@ -20,10 +20,13 @@ from .service import get_cua_service
 
 class CuaApprovalProvider:
     def __init__(self, workspace: str | Any, *, fallback: Any = None,
-                 model_fingerprint: str = "") -> None:
+                 model_fingerprint: str = "", default_session_id: str = "") -> None:
         self.workspace = workspace
         self.fallback = fallback
         self.model_fingerprint = str(model_fingerprint or "")
+        # Per-bubble label ("cua:<message_id>") set by the chat path so the web
+        # page can attach actions/approvals to the bubble that requested them.
+        self.default_session_id = str(default_session_id or "")
 
     async def request(self, call: Any, descriptor: Any = None) -> bool:
         name = str(getattr(call, "name", "") or (call.get("name") if isinstance(call, dict) else ""))
@@ -51,7 +54,9 @@ class CuaApprovalProvider:
         service = get_cua_service(self.workspace)
         call_id = str(getattr(call, "call_id", "") or (call.get("call_id") if isinstance(call, dict) else ""))
         turn_id = str(getattr(call, "turn_id", "") or "")
-        session_id = str(args.get("session_id") or turn_id or "default")
+        # The chat page must attach actions to the bubble that requested them,
+        # so the per-bubble label wins over an optional model-supplied label.
+        session_id = str(self.default_session_id or args.get("session_id") or turn_id or "default")
         timeout = args.get("timeout_seconds")
         try:
             timeout = float(timeout) if timeout is not None else None
@@ -72,13 +77,15 @@ class CuaApprovalProvider:
 
 
 def wrap_approval_provider(workspace: str | Any, fallback: Any = None,
-                           model_fingerprint: str = "") -> Any:
+                           model_fingerprint: str = "",
+                           default_session_id: str = "") -> Any:
     from .config import cua_enabled
 
     if not cua_enabled(workspace):
         return fallback
     return CuaApprovalProvider(workspace, fallback=fallback,
-                               model_fingerprint=model_fingerprint)
+                               model_fingerprint=model_fingerprint,
+                               default_session_id=default_session_id)
 
 
 __all__ = ["CuaApprovalProvider", "wrap_approval_provider"]

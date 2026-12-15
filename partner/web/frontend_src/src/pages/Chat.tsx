@@ -10,7 +10,9 @@ import { ModelSelect } from "../components/ModelSelect";
 import type { ModelPickerState } from "../components/ModelSelect";
 import { SystemPanel } from "../components/SystemPanel";
 import { EvolutionPanel } from "../components/EvolutionPanel";
-import { CuaActivity } from "../components/CuaActivity";
+import { CuaTrace } from "../components/CuaActivity";
+import { ImageViewer } from "../components/ImageViewer";
+import type { ImageViewerState } from "../components/ImageViewer";
 import { WorkBubble } from "../components/WorkBubble";
 import { api } from "../lib/api";
 import type { ApprovalRecord, BackendInfo, ConversationSummary, CuaAction, CuaEvent, RawConversation } from "../lib/api";
@@ -123,12 +125,66 @@ function UserAvatar() {
   return <span className="msg-avatar user-avatar" aria-label="我">I</span>;
 }
 
-function MessageRow({ item, onRetry }: { item: ChatItem; onRetry: () => void }) {
+function fmtSize(bytes: number): string {
+  if (!bytes || bytes < 0) return "";
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+}
+
+interface CuaContext {
+  actions: CuaAction[];
+  approvals: CuaAction[];
+  events: CuaEvent[];
+  serverOffset: number;
+  deciding: Record<string, boolean>;
+  error: string;
+  onDecide: (actionId: string, allow: boolean, reason: string) => void;
+  onOpenImage: (src: string, alt: string, name?: string) => void;
+}
+
+function MessageRow({ item, onRetry, cua }: { item: ChatItem; onRetry: () => void; cua: CuaContext }) {
   if (item.role === "user") {
+    const files = item.attachments || [];
+    const attachmentNodes = files.length ? (
+      <div className="bubble-attachments">
+        {files.map((file, index) =>
+          file.isImage ? (
+            <button
+              key={`${file.url}-${index}`}
+              type="button"
+              className="attach-thumb"
+              title={`点开查看 ${file.name}`}
+              aria-label={`点开查看图片 ${file.name}`}
+              onClick={() => cua.onOpenImage(file.url, file.name, file.name)}
+            >
+              <img src={file.url} alt={file.name} loading="lazy" />
+            </button>
+          ) : (
+            <a
+              key={`${file.url}-${index}`}
+              className="attach-file"
+              href={file.url}
+              download={file.name}
+              target="_blank"
+              rel="noreferrer"
+              title={`下载 ${file.name}`}
+            >
+              <span aria-hidden="true">📎</span>
+              <span className="attach-file-name">{file.name}</span>
+              <span className="attach-file-size">{fmtSize(file.size)}</span>
+            </a>
+          ),
+        )}
+      </div>
+    ) : null;
     return (
       <div className="msg-row user">
         <div className="msg-stack">
-          <div className="bubble bubble-user">{item.text}</div>
+          <div className="bubble bubble-user">
+            {item.text ? <div className="bubble-user-text">{item.text}</div> : null}
+            {attachmentNodes}
+          </div>
           <div className="msg-meta">
             <span className="msg-time">{fmtClock(item.ts)}</span>
             <CopyBubbleButton text={bubbleCopyText(item)} />
@@ -139,22 +195,48 @@ function MessageRow({ item, onRetry }: { item: ChatItem; onRetry: () => void }) 
     );
   }
   const isWork = item.kind === "work" && !!item.work;
+  const pending = isPending(item);
+  const label = "cua:" + item.id;
+  const liveActions = cua.actions.filter((row) => row.session_id === label);
+  const liveApprovals = cua.approvals.filter(
+    (row) => row.session_id === label || !String(row.session_id || "").startsWith("cua:"),
+  );
+  const traceActions = item.cua?.actions?.length ? item.cua.actions : liveActions;
+  const hasTrace =
+    traceActions.length > 0 || (pending && (liveActions.length > 0 || liveApprovals.length > 0));
+  const trace = (
+    <CuaTrace
+      actions={traceActions}
+      approvals={pending ? liveApprovals : []}
+      events={pending ? cua.events : []}
+      serverOffset={cua.serverOffset}
+      busy={cua.deciding}
+      error={pending ? cua.error : ""}
+      pending={pending}
+      onDecide={cua.onDecide}
+      onOpenImage={(src, alt) => cua.onOpenImage(src, alt, alt)}
+    />
+  );
   return (
     <div className="msg-row assistant">
       <span className={"msg-avatar" + (isWork ? " work-avatar" : "")}>{isWork ? "工" : "P"}</span>
       <div className="msg-stack">
         {isWork ? (
           <WorkBubble item={item} onRetry={onRetry} />
-        ) : item.status === "thinking" ? (
-          <div className="bubble bubble-assistant">
-            <span className="bubble-thinking">
-              <span className="thinking-dots">
-                <i />
-                <i />
-                <i />
+        ) : pending ? (
+          <div className="bubble bubble-assistant cua-pending">
+            {hasTrace ? (
+              trace
+            ) : (
+              <span className="bubble-thinking">
+                <span className="thinking-dots">
+                  <i />
+                  <i />
+                  <i />
+                </span>
+                正在思考…
               </span>
-              正在思考…
-            </span>
+            )}
           </div>
         ) : (
           <div
@@ -162,7 +244,8 @@ function MessageRow({ item, onRetry }: { item: ChatItem; onRetry: () => void }) 
               "bubble bubble-assistant" + (item.status === "error" ? " is-error" : "")
             }
           >
-            <RichText text={item.text || "（没有内容）"} />
+            {hasTrace ? trace : null}
+            {item.text ? <RichText text={item.text} /> : null}
           </div>
         )}
         <div className="msg-meta">
@@ -221,13 +304,13 @@ export function Chat({ csrf, backend }: { csrf: string; backend?: BackendInfo })
   const [approvals, setApprovals] = useState<ApprovalRecord[]>([]);
   const [approvalsError, setApprovalsError] = useState("");
   const [deciding, setDeciding] = useState<Record<string, boolean>>({});
-  const [cuaEnabled, setCuaEnabled] = useState(false);
   const [cuaApprovals, setCuaApprovals] = useState<CuaAction[]>([]);
   const [cuaActions, setCuaActions] = useState<CuaAction[]>([]);
   const [cuaEvents, setCuaEvents] = useState<CuaEvent[]>([]);
   const [cuaError, setCuaError] = useState("");
   const [cuaDeciding, setCuaDeciding] = useState<Record<string, boolean>>({});
   const [cuaServerOffset, setCuaServerOffset] = useState(0);
+  const [viewer, setViewer] = useState<ImageViewerState | null>(null);
   const serverOffset = useRef(0); // server clock - local clock, in ms
 
   const { models, selected, defaultModel, loading: modelsLoading, error: modelsError, setSelected } =
@@ -344,7 +427,6 @@ export function Chat({ csrf, backend }: { csrf: string; backend?: BackendInfo })
     try {
       const status = await api.cuaStatus();
       const enabled = Boolean(status.enabled);
-      setCuaEnabled(enabled);
       if (!enabled) {
         setCuaApprovals([]);
         setCuaActions([]);
@@ -354,7 +436,7 @@ export function Chat({ csrf, backend }: { csrf: string; backend?: BackendInfo })
       }
       const [approvalResult, actionResult, eventResult] = await Promise.all([
         api.cuaApprovals(),
-        api.cuaActions(8),
+        api.cuaActions(40),
         api.cuaEvents(20),
       ]);
       if (typeof approvalResult.server_time === "number") {
@@ -388,6 +470,34 @@ export function Chat({ csrf, backend }: { csrf: string; backend?: BackendInfo })
       }
     },
     [csrf, refreshCua],
+  );
+
+  const openImage = useCallback((src: string, alt: string, name?: string) => {
+    setViewer({ src, alt, name: name || alt });
+  }, []);
+
+  const cuaContext = useMemo<CuaContext>(
+    () => ({
+      actions: cuaActions,
+      approvals: cuaApprovals,
+      events: cuaEvents,
+      serverOffset: cuaServerOffset,
+      deciding: cuaDeciding,
+      error: cuaError,
+      onDecide: (actionId: string, allow: boolean, reason: string) =>
+        void decideCua(actionId, allow, reason),
+      onOpenImage: openImage,
+    }),
+    [
+      cuaActions,
+      cuaApprovals,
+      cuaEvents,
+      cuaServerOffset,
+      cuaDeciding,
+      cuaError,
+      decideCua,
+      openImage,
+    ],
   );
 
   const refreshConversation = useCallback(async (conversationId: string) => {
@@ -805,18 +915,6 @@ export function Chat({ csrf, backend }: { csrf: string; backend?: BackendInfo })
             </div>
           ) : null}
 
-          {cuaEnabled || cuaApprovals.length || cuaActions.length || cuaEvents.length || cuaError ? (
-            <CuaActivity
-              approvals={cuaApprovals}
-              actions={cuaActions}
-              events={cuaEvents}
-              serverOffset={cuaServerOffset}
-              busy={cuaDeciding}
-              error={cuaError}
-              onDecide={(actionId, allow, reason) => void decideCua(actionId, allow, reason)}
-            />
-          ) : null}
-
           <div className={"chat-thread" + (showEmpty ? " is-empty" : "")}
             ref={threadRef}
             onScroll={() => {
@@ -855,7 +953,12 @@ export function Chat({ csrf, backend }: { csrf: string; backend?: BackendInfo })
               ) : null}
 
               {messages.map((item) => (
-                <MessageRow key={item.key} item={item} onRetry={() => retry(item)} />
+                <MessageRow
+                  key={item.key}
+                  item={item}
+                  onRetry={() => retry(item)}
+                  cua={cuaContext}
+                />
               ))}
 
               {pendingVisible ? (
@@ -978,6 +1081,7 @@ export function Chat({ csrf, backend }: { csrf: string; backend?: BackendInfo })
       </div>
       <SystemPanel open={systemOpen} onClose={() => setSystemOpen(false)} />
       <EvolutionPanel open={evolutionOpen} onClose={() => setEvolutionOpen(false)} csrf={csrf} />
+      {viewer ? <ImageViewer image={viewer} onClose={() => setViewer(null)} /> : null}
     </div>
   );
 }

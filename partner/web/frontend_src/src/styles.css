@@ -3183,3 +3183,40 @@ a.artifact-row:hover {
 .cua-events ul { margin: 4px 0 0; padding-left: 16px; color: var(--muted); }
 .cua-events li { margin: 2px 0; display: flex; gap: 6px; flex-wrap: wrap; }
 .cua-event-name { font-family: var(--mono); color: var(--text); }
+
+/* --- Computer-use trace inside bubbles + bubble media + image viewer (2026-12-15) --- */
+.cua-trace { display: flex; flex-direction: column; gap: 6px; margin-bottom: 8px; }
+.cua-trace-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.cua-trace-title { font-weight: 600; font-size: calc(13px * var(--font-scale)); }
+.cua-trace-actions { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.cua-trace .cua-action-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: calc(12.5px * var(--font-scale)); }
+.cua-result-text { color: var(--muted); font-size: calc(12px * var(--font-scale)); overflow-wrap: anywhere; }
+.cua-thumb-btn { padding: 0; border: 1px solid var(--border); border-radius: 8px; background: #0f172a; cursor: zoom-in; overflow: hidden; flex: 0 0 auto; width: 132px; height: 86px; }
+.cua-thumb-btn img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.cua-thumb-btn:hover { border-color: var(--accent); }
+.cua-trace .cua-approval-stack { border: 0; background: transparent; box-shadow: none; padding: 0; }
+.cua-trace .cua-approval-card { background: var(--surface); }
+.bubble-assistant .cua-trace:last-child { margin-bottom: 0; }
+
+/* user-uploaded files rendered inside the user bubble */
+.bubble-user .bubble-attachments { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; white-space: normal; }
+.bubble-user .bubble-attachments:first-child { margin-top: 0; }
+.attach-thumb { padding: 0; border: 1px solid rgba(255,255,255,0.35); border-radius: 10px; background: rgba(255,255,255,0.12); cursor: zoom-in; overflow: hidden; width: 148px; height: 110px; display: block; }
+.attach-thumb img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.attach-thumb:hover { border-color: #fff; }
+.attach-file { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; padding: 5px 9px; border-radius: 9px; background: rgba(255,255,255,0.16); color: #fff; text-decoration: none; font-size: calc(12px * var(--font-scale)); }
+.attach-file:hover { background: rgba(255,255,255,0.26); }
+.attach-file-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 220px; }
+.attach-file-size { opacity: 0.8; font-size: calc(11px * var(--font-scale)); }
+
+/* image lightbox: view full size, copy to clipboard, download */
+.image-viewer { position: fixed; inset: 0; z-index: 2000; background: rgba(9, 13, 22, 0.82); display: flex; align-items: center; justify-content: center; padding: 20px; }
+.image-viewer-panel { display: flex; flex-direction: column; gap: 8px; max-width: 96vw; max-height: 94vh; background: var(--surface); border-radius: 14px; padding: 10px 12px 12px; box-shadow: 0 24px 64px rgba(0,0,0,0.45); }
+.image-viewer-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.image-viewer-name { font-size: calc(12.5px * var(--font-scale)); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 50vw; }
+.image-viewer-actions { margin-left: auto; display: flex; align-items: center; gap: 6px; }
+.image-viewer-actions a.ghost, .image-viewer-actions button.ghost { padding: 4px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); font-size: calc(12px * var(--font-scale)); cursor: pointer; text-decoration: none; }
+.image-viewer-actions a.ghost:hover, .image-viewer-actions button.ghost:hover { border-color: var(--accent); color: var(--accent-strong); }
+.image-viewer-stage { overflow: auto; display: flex; align-items: center; justify-content: center; max-height: 82vh; }
+.image-viewer-stage img { max-width: 90vw; max-height: 80vh; border-radius: 8px; display: block; background: #0f172a; }
+.image-viewer-hint { color: var(--muted); font-size: calc(11.5px * var(--font-scale)); }

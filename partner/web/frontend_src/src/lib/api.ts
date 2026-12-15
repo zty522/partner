@@ -98,6 +98,8 @@ export interface RawExtra {
   steps?: Array<RawStep | string> | null;
   artifacts?: RawArtifact[] | null;
   progress?: RawProgress | null;
+  attachments?: MessageAttachment[] | null;
+  cua?: CuaTraceInfo | null;
 }
 
 // One bubble from GET /api/chat/<conv>.  The server may expose the work payload
@@ -448,6 +450,21 @@ export interface CuaStatus {
   allowed_actions?: string[];
   pending_approvals?: number;
   bridge?: { bridge_id?: string; connected?: boolean; apps?: string[]; platform?: string } | null;
+}
+
+// A user-uploaded file attached to a bubble (images render inline).
+export interface MessageAttachment {
+  name: string;
+  size?: number;
+  content_type?: string;
+  is_image?: boolean;
+  url: string;
+}
+
+// Per-bubble computer-use trace stored on the assistant message.
+export interface CuaTraceInfo {
+  session_id?: string;
+  actions?: CuaAction[];
 }
 
 export interface WorkResult {

@@ -456,6 +456,8 @@ def _normalise_extra(message: dict) -> dict:
         except (TypeError, ValueError):
             elapsed_value = None
     artifacts = raw.get("artifacts")
+    attachments = raw.get("attachments")
+    cua = raw.get("cua")
     return {
         "kind": str(raw.get("kind") or ""),
         "job_id": str(raw.get("job_id") or ""),
@@ -467,6 +469,11 @@ def _normalise_extra(message: dict) -> dict:
         "presentation": dict(raw.get("presentation"))
         if isinstance(raw.get("presentation"), dict) else {},
         "progress": _normalise_progress(raw.get("progress")),
+        # User-uploaded files attached to a bubble (images render inline).
+        "attachments": [dict(item) for item in attachments if isinstance(item, dict)]
+        if isinstance(attachments, list) else [],
+        # Computer-use trace attached to the bubble that requested the actions.
+        "cua": dict(cua) if isinstance(cua, dict) else {},
     }
 
 
@@ -809,6 +816,7 @@ def post_pending_message(*, workspace: Path | str, conversation_id: str,
     return {
         "conversation_id": conversation_id,
         "message_id": reply_turn["message_id"],
+        "user_message_id": user_turn["message_id"],
         "status": "thinking",
     }
 

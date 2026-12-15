@@ -7,7 +7,7 @@
 //   {message_id, role, ts, text, status, kind, job_id, artifacts, progress}
 // Both are accepted here so the UI never depends on which deploy is live.
 
-import type { RawArtifact, RawProgress, RawStep, RawTurnMessage } from "./api";
+import type { CuaAction, MessageAttachment, RawArtifact, RawProgress, RawStep, RawTurnMessage } from "./api";
 
 export type WorkState = "running" | "completed" | "failed" | "cancelled";
 
@@ -74,6 +74,19 @@ export interface WorkInfo {
   presentation: WorkPresentation | null;
 }
 
+export interface BubbleAttachment {
+  name: string;
+  size: number;
+  contentType: string;
+  isImage: boolean;
+  url: string;
+}
+
+export interface CuaTrace {
+  session_id: string;
+  actions: CuaAction[];
+}
+
 export interface ChatItem {
   key: string;
   id: string;
@@ -84,6 +97,37 @@ export interface ChatItem {
   kind: "chat" | "work";
   model: string;
   work: WorkInfo | null;
+  attachments?: BubbleAttachment[];
+  cua?: CuaTrace | null;
+}
+
+function attachmentsFrom(raw: unknown): BubbleAttachment[] {
+  if (!Array.isArray(raw)) return [];
+  const rows: BubbleAttachment[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== "object") continue;
+    const value = item as MessageAttachment & Record<string, unknown>;
+    const url = text(value.url);
+    if (!url) continue;
+    rows.push({
+      name: text(value.name) || "附件",
+      size: Number(value.size) || 0,
+      contentType: text(value.content_type),
+      isImage: value.is_image === true,
+      url,
+    });
+  }
+  return rows;
+}
+
+function cuaTraceFrom(raw: unknown): CuaTrace | null {
+  if (!raw || typeof raw !== "object") return null;
+  const value = raw as Record<string, unknown>;
+  const actions = Array.isArray(value.actions)
+    ? value.actions.filter((item): item is CuaAction => !!item && typeof item === "object")
+    : [];
+  if (!actions.length) return null;
+  return { session_id: text(value.session_id), actions };
 }
 
 export const TERMINAL_WORK = new Set([
@@ -238,6 +282,8 @@ export function normalizeMessage(raw: RawTurnMessage, index: number): ChatItem {
     firstOf(raw.artifacts, extra.artifacts as RawArtifact[] | undefined),
   );
   const isWork = kindText === "work" || (!kindText && (!!jobId || artifacts.length > 0));
+  const attachments = attachmentsFrom(extra.attachments);
+  const cua = cuaTraceFrom(extra.cua);
   if (!isWork) {
     return {
       key: id,
@@ -249,6 +295,8 @@ export function normalizeMessage(raw: RawTurnMessage, index: number): ChatItem {
       kind: "chat",
       model: text(firstOf(raw.model, extra.model)),
       work: null,
+      attachments,
+      cua,
     };
   }
   const state = resolveState(status, text(progress?.status));
@@ -276,6 +324,8 @@ export function normalizeMessage(raw: RawTurnMessage, index: number): ChatItem {
       completed_events: completedEventCount(progress?.completed_events),
       presentation: presentationFrom(extra.presentation),
     },
+    attachments,
+    cua,
   };
 }
 
