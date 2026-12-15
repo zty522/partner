@@ -110,19 +110,27 @@ def isolate(workspace, candidate, repo=None):
         raise ValueError('existing reproducer and separate regression tests required')
     if set(tests) & set(regression):
         raise ValueError('reproducer and regression selections must be distinct')
-    hashes = {}
-    for name in tests + regression:
-        file = str(name).split('::', 1)[0]
-        if not test_path_allowed(file):
-            raise ValueError('only existing pytest tests under tests/ or benchmark/ can be executed')
-        hashes[file] = file_hash(inside(repo, file))
     held_out = [str(name) for name in (candidate.get('held_out_tests') or [])
                 if str(name) and str(name) not in set(tests) | set(regression)]
-    for name in held_out:
-        file = str(name).split('::', 1)[0]
-        if not test_path_allowed(file):
-            raise ValueError('held-out tests must be existing tests under tests/ or benchmark/')
-        hashes[file] = file_hash(inside(repo, file))
+    hashes = {}
+    missing_inputs = []
+    for scope, names in (('reproducer', tests), ('regression', regression), ('held_out', held_out)):
+        for name in names:
+            file = str(name).split('::', 1)[0]
+            if not test_path_allowed(file):
+                raise ValueError('only existing pytest tests under tests/ or benchmark/ can be executed')
+            path = (repo / file).resolve()
+            if repo not in path.parents or not path.is_file() or path.is_symlink():
+                missing_inputs.append({'scope': scope, 'path': file})
+                continue
+            hashes[file] = file_hash(path)
+    if missing_inputs:
+        return {
+            'ok': False, 'ready': False,
+            'error': {'code': 'missing_test_file', 'files': missing_inputs},
+            'reason': 'missing frozen test file(s): ' + ', '.join(
+                f"{row['scope']}:{row['path']}" for row in missing_inputs),
+        }
     extra_tests = dict(candidate.get('extra_tests') or {})
     extra_names = []
     extra_hashes = {}

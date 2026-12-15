@@ -383,8 +383,13 @@ def candidate_isolate(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
         if held_out:
             candidate = {**candidate, "held_out_tests": list(held_out)}
         try:
-            value["isolation"] = isolate(_workspace(ctx), candidate)
-            value["files"] = [value["isolation"]["directory"] + "/manifest.json"]
+            isolation = isolate(_workspace(ctx), candidate)
+            if isolation.get("error") or isolation.get("ok") is False:
+                value["isolation_error"] = str(isolation.get("reason") or isolation.get("error"))
+                value["isolation_structured_error"] = isolation.get("error")
+            else:
+                value["isolation"] = isolation
+                value["files"] = [value["isolation"]["directory"] + "/manifest.json"]
         except (OSError, ValueError) as exc:
             value["isolation_error"] = str(exc)
             # Fallback: light isolated runner still gives promotion_decide a real exit_code
