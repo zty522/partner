@@ -1065,7 +1065,7 @@ def _mutate_message(workspace: Path | str, conversation_id: str, message_id: str
 
 def append_step(*, workspace: Path | str, conversation_id: str, message_id: str,
                 label: str, detail: str, status: str = "ok",
-                event_id: str = "", raw_detail: str = "",
+                event_id: str = "", raw_detail: str = "", kind: str = "",
                 limit: int = WORK_STEP_LIMIT) -> dict | None:
     """Append one step to a work bubble.  Never touches ``text``.
 
@@ -1091,6 +1091,8 @@ def append_step(*, workspace: Path | str, conversation_id: str, message_id: str,
         }
         if raw_detail:
             step["raw_detail"] = str(raw_detail)[:240]
+        if kind:
+            step["kind"] = str(kind)[:24]
         if seen_event:
             step["event_id"] = seen_event
         steps.append(step)

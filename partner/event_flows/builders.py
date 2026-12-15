@@ -46,6 +46,13 @@ def builder_registry() -> EventFlowRegistry:
     from .quick_action import DEFINITIONS as quick_action_definitions
     for definition in quick_action_definitions:
         registry.register(definition)
+    from .entry import DEFINITIONS as entry_definitions
+    for definition in entry_definitions:
+        if definition.name in registry._flows:
+            registry._flows[definition.name] = definition
+            registry._versions[(definition.name, definition.version)] = definition
+        else:
+            registry.register(definition)
     from .research_brief import DEFINITIONS as research_brief_definitions
     for definition in research_brief_definitions:
         registry.register(definition)

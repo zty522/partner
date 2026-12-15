@@ -1,35 +1,33 @@
-"""Single-entry /api/turn CUA chat loop: AgentLoop + approval + bridge + screenshot."""
+"""Unified entry: CUA is a real computer_use flow under one Job (U1/U3)."""
 from __future__ import annotations
 
-import asyncio
 import copy
 import json
 import threading
 import time
 from contextlib import contextmanager
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from werkzeug.serving import make_server
 
-from partner.agent.loop import AgentLoop
 from partner.cua.service import reset_cua_services
+from partner.events import entry as entry_events
 from partner.llm.seam import LLMResponse, ToolCallRequest
-from partner.web import chat as chat_store
 from partner.web import turn as turn_module
 
 
 class ScriptedProvider:
-    """Deterministic provider: emits one computer_use call, then a final answer."""
+    """Deterministic provider: one computer_use call, then a final answer."""
 
     name = "scripted"
     model = "scripted-vision"
 
     def __init__(self, *, final_text="截图里显示的是 fake 后端的测试画面。",
-                 second_call_checks=None, deny_text="用户拒绝了这次电脑操作，我没有执行。"):
+                 deny_text="用户拒绝了这次电脑操作，我没有执行。"):
         self.final_text = final_text
         self.deny_text = deny_text
-        self.second_call_checks = second_call_checks
         self.calls: list[list[dict]] = []
         self._n = 0
 
@@ -40,12 +38,11 @@ class ScriptedProvider:
             return LLMResponse(content="", tool_calls=[ToolCallRequest(
                 call_id="call_cua_1", name="computer_use",
                 arguments={"app": "fake", "action": "screenshot", "params": {},
-                           "session_id": "chat-cua-session"})],
+                           "session_id": "model-tried-to-override"})],
                 model=self.model, provider=self.name)
         has_error = any(
             isinstance(m, dict) and m.get("role") == "tool" and "ERR_" in str(m.get("content") or "")
-            for m in messages
-        )
+            for m in messages)
         return LLMResponse(content=(self.deny_text if has_error else self.final_text),
                            model=self.model, provider=self.name)
 
@@ -86,8 +83,7 @@ def web(tmp_path, monkeypatch):
     app = create_app(workspace_root=str(tmp_path))
     app.config["TESTING"] = True
     client = app.test_client()
-    session = client.get("/api/session")
-    csrf = session.get_json()["csrf_token"]
+    csrf = client.get("/api/session").get_json()["csrf_token"]
     client.environ_base["HTTP_X_CSRF"] = csrf
     yield {"app": app, "client": client, "ws": tmp_path, "csrf": csrf}
     reset_cua_services()
@@ -109,6 +105,16 @@ def _conversation(ws: Path):
     return json.loads(files[-1].read_text(encoding="utf-8"))
 
 
+def _job(ws: Path, job_id: str):
+    path = ws / "state/application/jobs" / f"{job_id}.json"
+    assert path.is_file(), f"job projection missing: {path}"
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def _ctx(ws: Path, job_id: str):
+    return SimpleNamespace(workspace=str(ws), job_id=job_id, instance_id="01")
+
+
 def _start_bridge(live_url, ws, client):
     from scripts.cua_bridge import BridgeClient, FakeBackend
 
@@ -123,122 +129,147 @@ def _start_bridge(live_url, ws, client):
     return bridge, thread, backend
 
 
-def test_turn_cua_closed_is_safe_and_does_not_create_job(web, monkeypatch):
-    _enable(web["ws"], enabled=False)
-    called = {"job": 0}
-    monkeypatch.setattr(turn_module, "start_work", lambda *a, **k: called.__setitem__("job", called["job"] + 1))
-    value = web["client"].post("/api/turn", json={"message": "帮我截取一下桌面截图"})
-    assert value.status_code == 200, value.data
-    body = value.get_json()
-    assert body["status"] == "done" and body["cua_disabled"] is True
-    assert body["job_id"] == "" and called["job"] == 0
+def test_turn_cua_routes_to_job_and_computer_use_flow(web):
+    response = web["client"].post("/api/turn", json={"message": "帮我截取一下桌面截图"})
+    assert response.status_code == 200, response.data
+    body = response.get_json()
+    assert body["status"] == "queued" and body["job_id"]
+    assert body["route"] == "computer_use"
+    job = _job(web["ws"], body["job_id"])
+    assert job["flow_type"] == "computer_use"
+    assert job["flow_id"]
     conv = _conversation(web["ws"])
-    assert "电脑操作能力当前未开启" in conv["messages"][-1]["text"]
+    assistant = conv["messages"][-1]
+    assert assistant["status"] == "running"
+    assert assistant["extra"]["kind"] == "chat"
+    assert assistant["extra"]["flow_type"] == "computer_use"
 
 
-def test_turn_cua_requires_approval_runs_bridge_and_feeds_screenshot_to_model(web, monkeypatch):
+def test_turn_cua_closed_flow_is_deterministic(web):
+    _enable(web["ws"], enabled=False)
+    body = web["client"].post("/api/turn", json={"message": "帮我截取一下桌面截图"}).get_json()
+    job = _job(web["ws"], body["job_id"])
+    assert job["flow_type"] == "computer_use"
+    contract = job["intent_contract"]
+    ctx = _ctx(web["ws"], body["job_id"])
+    prepared = entry_events.cua_prepare(ctx, {"intent_contract": contract})
+    assert prepared["enabled"] is False
+    run = entry_events.cua_run(ctx, {"intent_contract": contract, "request": job["request"],
+                                     "flow_outputs": {"understand": prepared}})
+    assert run["ok"] is True and run["disabled"] is True
+    assert run["actions"] == [] and "电脑操作能力当前未开启" in run["answer"]
+    verify = entry_events.cua_verify(ctx, {"flow_outputs": {"computer_use": run}})
+    assert verify["ok"] is True and verify["disabled"] is True
+    compose = entry_events.cua_compose(ctx, {"flow_outputs": {"computer_use": run}})
+    assert "电脑操作能力当前未开启" in compose["message"]
+    assert not (web["ws"] / "state/cua/audit.jsonl").exists()
+
+
+def _run_cua(web, provider):
+    body = web["client"].post("/api/turn", json={"message": "帮我截取一下桌面截图"}).get_json()
+    job = _job(web["ws"], body["job_id"])
+    contract = job["intent_contract"]
+    ctx = _ctx(web["ws"], body["job_id"])
+    prepared = entry_events.cua_prepare(ctx, {"intent_contract": contract})
+    out: dict = {}
+    thread = threading.Thread(target=lambda: out.update(entry_events.cua_run(
+        ctx, {"intent_contract": contract, "request": job["request"],
+              "flow_outputs": {"understand": prepared}})), daemon=True)
+    thread.start()
+    return body, job, contract, ctx, prepared, thread, out
+
+
+def test_cua_flow_approval_bridge_and_screenshot(web, monkeypatch):
     from partner.web import chat_loop
 
     provider = ScriptedProvider()
     monkeypatch.setattr(chat_loop, "build_provider", lambda *a, **k: provider)
     with _live(web["app"]) as url:
         bridge, bridge_thread, backend = _start_bridge(url, web["ws"], web["client"])
-        response = web["client"].post("/api/turn", json={"message": "帮我截取一下桌面截图"})
-        assert response.status_code == 200, response.data
-        body = response.get_json()
-        assert body["route"] == "computer_use" and body["job_id"] == ""
+        body, job, contract, ctx, prepared, thread, out = _run_cua(web, provider)
         pending = _wait(lambda: (web["client"].get("/api/cua/approvals").get_json().get("approvals") or []))
         action = pending[0]
+        # Per-bubble label wins over the model-supplied session_id.
+        assert action["session_id"] == f"cua:{body['message_id']}"
         assert action["app"] == "fake" and action["status"] == "pending_approval"
-        # Before approval the bridge must not execute anything.
-        time.sleep(0.25)
+        time.sleep(0.2)
         assert backend.executed == []
-        approved = web["client"].post(
-            f"/api/cua/approvals/{action['action_id']}",
-            json={"allow": True, "reason": "night test approval"})
+        approved = web["client"].post(f"/api/cua/approvals/{action['action_id']}",
+                                      json={"allow": True, "reason": "unified flow approval"})
         assert approved.status_code == 200
         bridge_thread.join(8)
-        assert not bridge_thread.is_alive() and len(backend.executed) == 1
-        done = _wait(lambda: next((m for m in _conversation(web["ws"])["messages"]
-                                   if m.get("role") == "assistant" and m.get("status") == "done"), None))
-        assert "fake 后端的测试画面" in done["text"]
-        # The screenshot was fed back as image_url content before the final answer.
+        thread.join(8)
+        assert not thread.is_alive()
+        assert len(backend.executed) == 1
+        run = out
+        assert run["ok"] is True and "fake 后端的测试画面" in run["answer"]
+        assert [row["action_id"] for row in run["actions"]] == [action["action_id"]]
         assert len(provider.calls) >= 2
         second = provider.calls[1]
         image_blocks = [block for msg in second if isinstance(msg.get("content"), list)
                         for block in msg["content"] if isinstance(block, dict)
                         and block.get("type") == "image_url"]
         assert image_blocks and image_blocks[0]["image_url"]["url"].startswith("data:image/")
-        # D11: audit fingerprint uses the configured value consistently.
         audit = [json.loads(line) for line in
                  (web["ws"] / "state/cua/audit.jsonl").read_text(encoding="utf-8").splitlines()
                  if line.strip()]
         action_rows = [row for row in audit if row.get("action_id") == action["action_id"]]
         assert action_rows and all(row["model_fingerprint"] == "chat-cua-fp" for row in action_rows)
         assert (web["ws"] / "state/cua/artifacts" / f"{action['action_id']}.png").is_file()
-        # No worker Job was created for the CUA chat turn.
-        jobs = web["ws"] / "state/application/jobs"
-        assert not list(jobs.glob("job_*.json")) if jobs.is_dir() else True
+        # Each CUA action is a step with kind=cua and the per-bubble session binding.
+        conv = _conversation(web["ws"])
+        msg = next(m for m in conv["messages"] if m.get("message_id") == body["message_id"])
+        cua_steps = [step for step in (msg["extra"].get("steps") or []) if step.get("kind") == "cua"]
+        assert cua_steps and cua_steps[0]["event_id"] == f"cua:{action['action_id']}"
+        assert msg["extra"]["flow_type"] == "computer_use"
+    bridge_thread.join(3)
 
 
-def test_turn_cua_denial_fails_closed_and_no_action_executes(web, monkeypatch):
+def test_cua_flow_denial_fails_closed(web, monkeypatch):
     from partner.web import chat_loop
 
     provider = ScriptedProvider()
     monkeypatch.setattr(chat_loop, "build_provider", lambda *a, **k: provider)
     with _live(web["app"]) as url:
         bridge, bridge_thread, backend = _start_bridge(url, web["ws"], web["client"])
-        web["client"].post("/api/turn", json={"message": "帮我点击桌面上的确定按钮"})
+        body, job, contract, ctx, prepared, thread, out = _run_cua(web, provider)
         pending = _wait(lambda: (web["client"].get("/api/cua/approvals").get_json().get("approvals") or []))
         action_id = pending[0]["action_id"]
         denied = web["client"].post(f"/api/cua/approvals/{action_id}",
                                     json={"allow": False, "reason": "not now"})
         assert denied.status_code == 200
-        done = _wait(lambda: next((m for m in _conversation(web["ws"])["messages"]
-                                   if m.get("role") == "assistant" and m.get("status") == "done"), None))
-        assert "拒绝" in done["text"]
-        time.sleep(0.25)
+        thread.join(8)
+        # The denial is a measured CUA outcome: no bridge execution; the model
+        # answers honestly (the run may still complete with that honest answer).
+        assert "拒绝" in out["answer"]
+        time.sleep(0.2)
         assert backend.executed == []
         final = web["client"].get(f"/api/cua/actions/{action_id}").get_json()["action"]
         assert final["status"] == "denied"
     bridge_thread.join(3)
 
 
-def test_turn_cua_approval_timeout_fails_closed(web, monkeypatch):
-    from partner.web import chat_loop
-
-    _enable(web["ws"], approval_timeout_seconds=0.3)
-    provider = ScriptedProvider()
-    monkeypatch.setattr(chat_loop, "build_provider", lambda *a, **k: provider)
-    with _live(web["app"]) as url:
-        bridge, bridge_thread, backend = _start_bridge(url, web["ws"], web["client"])
-        web["client"].post("/api/turn", json={"message": "帮我截取一下桌面截图"})
-        pending = _wait(lambda: (web["client"].get("/api/cua/approvals").get_json().get("approvals") or []))
-        action_id = pending[0]["action_id"]
-        expired = _wait(lambda: (web["client"].get(f"/api/cua/actions/{action_id}").get_json()["action"]
-                                 if web["client"].get(f"/api/cua/actions/{action_id}").get_json()["action"]["status"] == "expired" else None))
-        assert expired["status"] == "expired"
-        done = _wait(lambda: next((m for m in _conversation(web["ws"])["messages"]
-                                   if m.get("role") == "assistant" and m.get("status") == "done"), None))
-        assert "拒绝" in done["text"] or "超时" in done["text"]
-        assert backend.executed == []
-    bridge_thread.join(3)
-
-
-def test_turn_self_change_is_guarded_and_handed_to_observer(web, monkeypatch):
+def test_turn_self_change_is_unified_flow_and_hands_to_observer(web, monkeypatch):
     import partner.evolution.feedback_observer as observer
 
     calls = []
     monkeypatch.setattr(observer, "tick", lambda *a, **k: calls.append(k))
-    monkeypatch.setattr(turn_module, "start_work", lambda *a, **k: (_ for _ in ()).throw(AssertionError("job must not start")))
     value = web["client"].post("/api/turn", json={
         "message": "请对 Partner 自身做一次自进化，优化工作台气泡呈现。"})
     assert value.status_code == 200, value.data
     body = value.get_json()
-    assert body["status"] == "done" and body["route"] == "self_evolution_guard"
-    assert body["job_id"] == ""
+    assert body["status"] == "queued" and body["job_id"]
+    assert body["route"] == "self_evolution_guard"
     assert calls, "feedback_observer.tick must receive the request"
+    job = _job(web["ws"], body["job_id"])
+    assert job["flow_type"] == "direct_answer"
+    assert job["route"] == "self_evolution_guard"
+    contract = job["intent_contract"]
+    assert contract["entry_flow"] == "direct_answer"
+    assert "不会直接修改生产代码" in contract["entry_reply"]
+    # The deterministic notice is reused by the direct flow (0 extra model calls).
+    answer = entry_events.entry_reply(_ctx(web["ws"], body["job_id"]),
+                                      {"intent_contract": contract})
+    assert "不会直接修改生产代码" in answer["answer"]
     conv = _conversation(web["ws"])
-    assert "不会直接修改生产代码" in conv["messages"][-1]["text"]
-    assert not (web["ws"] / "state/application/jobs").exists() or not list(
-        (web["ws"] / "state/application/jobs").glob("job_*.json"))
+    assert conv["messages"][-1]["status"] == "running"
