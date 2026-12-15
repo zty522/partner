@@ -10,6 +10,9 @@ User actions:
   review_cli.py export [--class CLASS] [--out FILE]
   review_cli.py run-once
   review_cli.py select-classes CLASS [CLASS ...]
+  review_cli.py rules                              # list proposed/approved rule drafts
+  review_cli.py rules-approve RULE_ID [RULE_ID ...]  # USER approval: bumps version + ledger
+  review_cli.py rubric-approve                     # USER approval of too-brief rubric
 """
 from __future__ import annotations
 
@@ -23,7 +26,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from partner.evolution import review_loop, review_replay, review_store  # noqa: E402
+from partner.evolution import protocol_approval, review_loop, review_replay, review_store  # noqa: E402
 
 
 def _workspace(args) -> Path:
@@ -51,6 +54,12 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("run-once")
     p = sub.add_parser("select-classes")
     p.add_argument("classes", nargs="+")
+    sub.add_parser("rules")
+    p = sub.add_parser("rules-approve")
+    p.add_argument("rule_ids", nargs="+")
+    p.add_argument("--note", default="")
+    p = sub.add_parser("rubric-approve")
+    p.add_argument("--note", default="")
     args = parser.parse_args(argv)
     ws = _workspace(args)
     try:
@@ -85,6 +94,15 @@ def main(argv: list[str] | None = None) -> int:
         elif args.cmd == "select-classes":
             state = review_loop.set_selected_classes(ws, args.classes)
             print(json.dumps(state, ensure_ascii=False, indent=2))
+        elif args.cmd == "rules":
+            protocol_approval.ensure_rubric(ws)
+            print(json.dumps(protocol_approval.list_rule_drafts(), ensure_ascii=False, indent=2))
+        elif args.cmd == "rules-approve":
+            print(json.dumps(protocol_approval.approve_rules(
+                ws, args.rule_ids, approver="user", note=args.note), ensure_ascii=False, indent=2))
+        elif args.cmd == "rubric-approve":
+            print(json.dumps(protocol_approval.approve_rubric(
+                ws, approver="user", note=args.note), ensure_ascii=False, indent=2))
     except Exception as exc:  # noqa: BLE001
         print(f"error: {type(exc).__name__}: {exc}", file=sys.stderr)
         return 1
