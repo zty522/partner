@@ -701,14 +701,19 @@ def scan_history(workspace: str | Path, *, limit_per_class: int = 60,
     protocol = protocol_info(workspace)
     existing = {row.get("case_id"): row for row in load_cases(workspace)}
     existing_holdout = {row.get("case_id"): row for row in load_holdout(workspace)}
+    locked_holdout = {cid for cid, row in existing_holdout.items()
+                      if row.get("user_label") not in (None, "")}
     signal_counts = scan_signals(workspace)
     candidates: dict[str, list[dict[str, Any]]] = {cid: [] for cid in CLASS_BY_ID}
     signal_rows = user_signals.list_interaction_signals(workspace, limit=5000)
     by_conv_msg: dict[tuple[str, str], list[str]] = {}
+    by_conv: dict[str, list[str]] = {}
     for row in signal_rows:
         meta = row.get("metadata") if isinstance(row.get("metadata"), Mapping) else {}
         key = (str(meta.get("conversation_id") or ""), str(meta.get("message_id") or ""))
         by_conv_msg.setdefault(key, []).append(str(row.get("id") or ""))
+        if meta.get("conversation_id"):
+            by_conv.setdefault(str(meta["conversation_id"]), []).append(str(row.get("id") or ""))
 
     for conv in _iter_conversations(workspace):
         cid = str(conv.get("conversation_id") or Path(conv.get("_path", "")).stem)
@@ -726,7 +731,10 @@ def scan_history(workspace: str | Path, *, limit_per_class: int = 60,
             mid = str(msg.get("message_id") or f"m{index}")
             turn_id = str(msg.get("message_id") or f"turn_{index}")
             context_ref = f"conversation:{cid}#message:{mid}"
-            sig_ids = by_conv_msg.get((cid, str(user.get("message_id") or "")), []) + by_conv_msg.get((cid, mid), [])
+            sig_ids = sorted(set(
+                by_conv_msg.get((cid, str(user.get("message_id") or "")), [])
+                + by_conv_msg.get((cid, mid), [])
+                + by_conv.get(cid, [])))
             if not user_text.strip() or not reply_text.strip():
                 continue
             # misattached_artifact: any direct-ish Q&A (prelabel attach/no_attach)
@@ -753,10 +761,11 @@ def scan_history(workspace: str | Path, *, limit_per_class: int = 60,
         for row in rows:
             dedup.setdefault(row["case_id"], row)
         ordered = list(dedup.values())
-        # stratified selection: boundary first, then clear, capped
-        boundaries = [r for r in ordered if r["agent_prelabel"]["stratum"] == "boundary"]
-        clears = [r for r in ordered if r["agent_prelabel"]["stratum"] != "boundary"]
-        selected = (boundaries[: max(1, limit_per_class // 4)] + clears)[:limit_per_class]
+        # stratified selection: signal-linked first (traceability), then boundary, then clear, capped
+        linked = [r for r in ordered if r.get("signal_ids")]
+        boundaries = [r for r in ordered if r not in linked and r["agent_prelabel"]["stratum"] == "boundary"]
+        clears = [r for r in ordered if r not in linked and r["agent_prelabel"]["stratum"] != "boundary"]
+        selected = (linked + boundaries[: max(1, limit_per_class // 4)] + clears)[:limit_per_class]
         # keep existing labels/observed if case already existed
         merged: list[dict[str, Any]] = []
         for row in selected:
@@ -776,7 +785,7 @@ def scan_history(workspace: str | Path, *, limit_per_class: int = 60,
         holdout_rows: list[dict[str, Any]] = []
         main_rows: list[dict[str, Any]] = []
         for index, row in enumerate(merged):
-            in_holdout = row["case_id"] in existing_holdout or (index % 5 == 4 and not reseed_holdout)
+            in_holdout = row["case_id"] in locked_holdout or (index % 5 == 4 and not reseed_holdout)
             (holdout_rows if in_holdout else main_rows).append(row)
         if not holdout_rows and len(main_rows) >= 5:
             holdout_rows = [main_rows.pop(len(main_rows) // 2)]
