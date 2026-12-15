@@ -278,6 +278,9 @@ export function cleanBubbleText(raw: string, artifacts: Array<{ name?: string }>
 }
 
 export function bubbleCopyText(item: BubbleView): string {
+  // User text is never cleaned: a message that happens to start with
+  // "工作已完成…" is still the user's own words.
+  if (item.role === "user") return String(item.final_text || "").trim();
   return cleanBubbleText(item.final_text || "", item.artifacts || []);
 }
 

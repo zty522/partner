@@ -25,6 +25,11 @@ describe("bubbleCopyText / cleanBubbleText", () => {
     expect(cleanBubbleText("【产出】已生成数据文件\n本次运行没有登记产物。", [])).not.toContain("本次运行没有登记产物。");
   });
 
+  it("never cleans user text when copying", () => {
+    const userBubble: BubbleView = { ...bubbles[0], role: "user", final_text: "工作已完成（引用）这是用户原文" };
+    expect(bubbleCopyText(userBubble)).toBe("工作已完成（引用）这是用户原文");
+  });
+
   it("normalizes only messages[].bubble, not legacy compatible fields", () => {
     const items = normalizeConversation({
       messages: [
