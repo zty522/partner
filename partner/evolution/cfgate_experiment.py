@@ -13,6 +13,7 @@ from typing import Any, Mapping
 
 from partner.evolution.cfgate_adapter import (
     arm_result_from_receipt, cf_available, evaluate_verdict, record_counterfactual,
+    validate_contract as cf_validate_contract,
 )
 from partner.runtime import matched_execution as _mx
 
@@ -40,6 +41,7 @@ def run_contract(workspace: str | Path, contract: Mapping[str, Any], *,
         raise ValueError("trace_tests and regression_tests are required")
     if not cf_available():
         raise RuntimeError("cf-gate package unavailable (set CFGATE_ROOT or clone ~/cf-gate)")
+    cf_validate_contract(contract)  # F1: never run a contract cf-gate itself rejects
     candidate = {
         "unified_diff": claim_patch,
         "rival_unified_diff": rival_patch,
@@ -69,6 +71,7 @@ def run_contract(workspace: str | Path, contract: Mapping[str, Any], *,
     arms_spec = contract_copy.setdefault("arms", {})
     arms_spec.setdefault("A", {})["diff"] = claim_patch
     arms_spec.setdefault("B", {})["diff"] = rival_patch
+    cf_validate_contract(contract_copy)
     arm_results = {
         "C": arm_result_from_receipt(c_receipt, "C", "failure_rate", []),
         "A": arm_result_from_receipt(a_receipt, "A", "failure_rate", a_scope),
