@@ -421,6 +421,32 @@ def _execute_action(obj: dict, work: Path) -> str:
     return f'{{"action":"{a}","error":"unsupported"}}'
 
 
+def _parse_allowed_cross_job_refs(prompt: str) -> list[str]:
+    """Parse bounded cross-job evidence paths without letting malformed refs raise."""
+
+    match = re.search(r'运行器允许的跨 Job 证据路径=(\[[^\n]*\])', prompt)
+    if not match:
+        return []
+    try:
+        raw = json.loads(match.group(1))
+    except (OSError, ValueError, TypeError):
+        return []
+    if not isinstance(raw, list):
+        return []
+    out: list[str] = []
+    for value in raw:
+        if not isinstance(value, str):
+            continue
+        text = value.strip()
+        if not text or len(text) > 1024 or any(ch in text for ch in "\n\r`"):
+            continue
+        try:
+            out.append(str(Path(text).resolve()))
+        except (OSError, ValueError):
+            continue
+    return out
+
+
 def execute(adapter, prompt: str, *, seconds: float = 480, max_turns: int | None = None,
             command_seconds: float = 300) -> str:
     # Four model turns were routinely consumed by input inspection and one
@@ -550,12 +576,7 @@ def execute(adapter, prompt: str, *, seconds: float = 480, max_turns: int | None
     # ``job_xxx。需要记录``), so paths owned by the *current* job were rejected
     # as foreign.  Match the actual identifier grammar instead.
     current_job_id = _job_id_from_prompt(prompt)
-    allowed_refs_match = re.search(r'运行器允许的跨 Job 证据路径=(\[[^\n]*\])', prompt)
-    try:
-        allowed_cross_job_refs = [str(Path(value).resolve()) for value in
-                                  json.loads(allowed_refs_match.group(1))] if allowed_refs_match else []
-    except (ValueError, TypeError):
-        allowed_cross_job_refs = []
+    allowed_cross_job_refs = _parse_allowed_cross_job_refs(prompt)
     for turn in range(max_turns):
         feedback_path = getattr(adapter, 'execution_feedback_path', '')
         if feedback_path and Path(feedback_path).is_file():

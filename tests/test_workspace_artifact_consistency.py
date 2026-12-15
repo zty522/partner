@@ -44,3 +44,11 @@ def test_action_execution_uses_metadata_work_dir_not_history_text(tmp_path, monk
     audit = re.search(r'(?m)^运行时审计目录\s*[=:：]\s*([^\n]+)', prompt)
     assert match and Path(match.group(1)).resolve() == (tmp_path / 'work').resolve()
     assert audit and Path(audit.group(1)).resolve() == (tmp_path / 'audit').resolve()
+
+
+def test_allowed_cross_job_refs_ignores_malformed_history_text():
+    from partner.runtime.action_execution import _parse_allowed_cross_job_refs
+
+    prompt = ('运行器允许的跨 Job 证据路径=["/tmp/ok.json", "' + 'x' * 2000 +
+              '", "`topic_gate_round2.json`（4 篇）\\n【业务产物】", 7]\n')
+    assert _parse_allowed_cross_job_refs(prompt) == ["/tmp/ok.json"]
