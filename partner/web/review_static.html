@@ -63,7 +63,7 @@
   <section id="approval-panel" style="background:#fff;border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin:10px 0">
     <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
       <b>① 批准协议规则草案</b>
-      <span class="meta">规则文件在 <span class="mono">rules/</span>；只有你点「批准」才会生效并让协议版本 +1（agent 不能自批）。</span>
+      <span class="meta" style="margin-left:10px">规则文件在 <span class="mono">rules/</span>；只有你点「批准」才会生效并让协议版本 +1（agent 不能自批）。</span>
       <span class="spacer"></span>
       <button id="btn-rules-approve" class="primary">批准所选规则</button>
     </div>
@@ -100,7 +100,7 @@ const TABS = [
 ];
 let state = { tab: "pending_label", classId: "", data: null, dirty: false, classes: [] };
 const $ = (id) => document.getElementById(id);
-const esc = (s) => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 
 async function csrf() {
   try { const r = await fetch("/api/session", {credentials:"same-origin"}); const j = await r.json(); return j.csrf_token || ""; }
@@ -125,7 +125,7 @@ async function load() {
     state.data = data;
     state.classes = data.classes || [];
     render();
-    setStatus("已加载：" + (data.cases || []).length + " 条（" + (data.tabs[state.tab] ?? 0) + "）", "ok");
+    setStatus("已加载：" + (data.cases || []).length + " 条（" + (data.tabs[state.tab] == null ? 0 : data.tabs[state.tab]) + "）", "ok");
   } catch (e) { setStatus("加载失败：" + e.message, "err"); }
 }
 
@@ -141,7 +141,7 @@ function render() {
   sel.innerHTML = '<option value="">全部</option>' + (d.classes || []).map(c => `<option value="${esc(c.class_id)}">${esc(c.name)}（${esc(c.class_id)} · p=${c.priority} · ${c.candidate_cases}条）</option>`).join("");
   if (cur) sel.value = cur;
   // tabs
-  $("tabs").innerHTML = TABS.map(([id, label]) => `<button class="tab ${state.tab === id ? "active" : ""}" data-tab="${id}">${label} <span class="badge">${d.tabs[id] ?? 0}</span></button>`).join("");
+  $("tabs").innerHTML = TABS.map(([id, label]) => `<button class="tab ${state.tab === id ? "active" : ""}" data-tab="${id}">${label} <span class="badge">${d.tabs[id] == null ? 0 : d.tabs[id]}</span></button>`).join("");
   document.querySelectorAll(".tab").forEach(b => b.onclick = () => { if (state.dirty && !confirm("有未提交的确认，切换会丢失？")) return; state.tab = b.dataset.tab; state.dirty = false; load(); });
   // gate
   const c = d.config || {};
@@ -185,7 +185,7 @@ function renderCase(c) {
       <div class="snippet"><b>附件：</b>${esc(art)}<br><b>上下文：</b>${esc(c.context_ref || "")}<br><b>预判：</b>${esc(JSON.stringify(pre))}</div>
     </details>
     <div class="labels">${radios}</div>
-    <div class="meta">当前 label：<b>${esc(c.user_label ?? "未确认")}</b> · observed：${observed} · 证据追溯：${esc((c.signal_ids || []).join(", ") || "—")}</div>
+    <div class="meta">当前 label：<b>${esc(c.user_label == null ? "未确认" : c.user_label)}</b> · observed：${observed} · 证据追溯：${esc((c.signal_ids || []).join(", ") || "—")}</div>
   </div>`;
 }
 
