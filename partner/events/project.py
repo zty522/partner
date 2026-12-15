@@ -673,6 +673,16 @@ def _declared_changed_paths(declared: list[str]) -> list[str]:
     return sorted(dict.fromkeys(found))
 
 
+def _safe_path_is_file(raw: str) -> bool:
+    text = str(raw or "").strip()
+    if not text or len(text) > 1024 or "\n" in text:
+        return False
+    try:
+        return Path(text).is_file()
+    except (OSError, ValueError):
+        return False
+
+
 def _artifact_snapshot(root: Path) -> dict[str, tuple[int, int]]:
     if not root.exists():
         return {}
@@ -1404,8 +1414,7 @@ def action_execute_inline(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
     # recorded successful commands can establish an execution delta.
     from partner.runtime.artifact_checks import check_file, inspect_artifacts
     if workspace_root is not None:
-        checks = [check_file(Path(path)) for path in declared
-                  if len(path) <= 1024 and Path(path).is_file()]
+        checks = [check_file(Path(path)) for path in declared if _safe_path_is_file(path)]
     else:
         checks = inspect_artifacts(work)
     from partner.runtime.domain_handoff import read_request
@@ -1434,7 +1443,7 @@ def action_execute_inline(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
     # （R17 flow_8d5c4cb 实证：只收到受理回执+PDF）。
     executed = executed or bool(artifact_files)
     for declared_path in declared:
-        if len(declared_path) <= 1024 and Path(declared_path).is_file() and declared_path not in files:
+        if _safe_path_is_file(declared_path) and declared_path not in files:
             files.append(declared_path)
     if workspace_root is not None and declared:
         # D12: a workspace task writes into the live project tree; changed_paths
@@ -1520,7 +1529,7 @@ def action_execute_inline(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
                                 "command_receipts":[str(p) for p in receipts],
                                 "declared_artifacts": declared,
                                 "verified_artifacts": artifact_files,
-                                "fabrication_detected": any(not Path(p).is_file() for p in declared),
+                                "fabrication_detected": any(not _safe_path_is_file(p) for p in declared),
                                 "goal_coverage": goal_coverage,
                                 "artifact_claims": artifact_claims}}
 
