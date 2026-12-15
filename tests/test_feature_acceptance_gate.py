@@ -101,3 +101,12 @@ def test_design_allows_frontend_verification_source():
     }
     value = parse_design(json.dumps(raw))
     assert value["verification_files"] == raw["verification_files"]
+
+
+def test_check_id_with_hyphens_produces_valid_python_test_name():
+    contract = feature_acceptance_contract({"feature_acceptance": {
+        "test_code": "it('shows model', () => {})",
+        "checks": [{"id": "work-model-shows-current", "description": "显示模型"}],
+    }})
+    assert contract["checks"][0]["test_name"] == "test_feature_work_model_shows_current"
+    compile("def " + contract["checks"][0]["test_name"] + "():\n    pass\n", "<test>", "exec")

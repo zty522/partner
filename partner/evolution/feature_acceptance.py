@@ -105,9 +105,10 @@ def feature_acceptance_contract(design: Mapping[str, Any] | None) -> dict[str, A
             title = parsed_titles[index].strip()
         if not title:
             return None
+        safe_id = re.sub(r"\W+", "_", check_id).strip("_") or "check"
         checks.append({"id": check_id, "description": description,
                        "test_title": title,
-                       "test_name": "test_feature_" + check_id})
+                       "test_name": "test_feature_" + safe_id})
     if not checks:
         return None
     return {"test_code": code,
