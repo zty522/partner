@@ -3145,3 +3145,41 @@ a.artifact-row:hover {
 .msg-row.user .msg-stack { min-width: 0; }
 .conv-row-meta { display: flex; align-items: baseline; gap: 6px; }
 .conv-running-label { font-size: calc(11px * var(--font-scale)); color: var(--accent-strong); }
+
+/* Computer Use approvals, activity stream and screenshot preview. */
+.cua-panel { margin: 8px auto 0; width: min(100%, 880px); display: flex; flex-direction: column; gap: 8px; }
+.cua-approval-stack, .cua-activity { border: 1px solid var(--accent-border); border-radius: 12px; background: var(--surface); padding: 10px 12px; box-shadow: var(--shadow-sm); }
+.cua-approval-stack { border-color: var(--accent); }
+.cua-panel-head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+.cua-count { color: var(--muted); font-size: calc(11px * var(--font-scale)); }
+.cua-approval-card { border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px; margin-top: 6px; background: var(--surface-2, var(--surface)); }
+.cua-approval-card.urgent { border-color: #dc2626; }
+.cua-approval-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.cua-badge { background: var(--accent-soft); color: var(--accent-strong); border-radius: 999px; padding: 2px 8px; font-size: calc(11px * var(--font-scale)); font-weight: 600; }
+.cua-app { font-weight: 700; }
+.cua-action { font-family: var(--mono); font-size: calc(12px * var(--font-scale)); }
+.cua-time { margin-left: auto; color: var(--muted); font-size: calc(11px * var(--font-scale)); }
+.cua-approval-card.urgent .cua-time { color: #dc2626; font-weight: 700; }
+.cua-approval-preview { margin: 6px 0; padding: 6px 8px; border-radius: 7px; background: var(--bg-soft, var(--surface)); overflow-x: auto; }
+.cua-approval-preview code { font-family: var(--mono); font-size: calc(11px * var(--font-scale)); white-space: pre-wrap; word-break: break-all; }
+.cua-reason { width: 100%; box-sizing: border-box; border: 1px solid var(--border); border-radius: 7px; padding: 5px 8px; font-size: calc(12px * var(--font-scale)); background: var(--surface); color: var(--text); }
+.cua-approval-foot { display: flex; align-items: center; gap: 8px; margin-top: 6px; flex-wrap: wrap; }
+.cua-note { color: var(--muted); font-size: calc(11px * var(--font-scale)); }
+.cua-actions { margin-left: auto; display: flex; gap: 6px; }
+.cua-allow { padding: 5px 12px; font-size: calc(12px * var(--font-scale)); }
+.cua-deny { border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); padding: 5px 12px; font-size: calc(12px * var(--font-scale)); cursor: pointer; }
+.cua-error { color: #b91c1c; font-size: calc(12px * var(--font-scale)); }
+.cua-activity-body { display: flex; gap: 12px; align-items: flex-start; flex-wrap: wrap; }
+.cua-action-list { list-style: none; padding: 0; margin: 0; flex: 1 1 300px; display: flex; flex-direction: column; gap: 4px; }
+.cua-action-row { display: flex; align-items: center; gap: 6px; font-size: calc(12px * var(--font-scale)); }
+.cua-status { border-radius: 6px; padding: 1px 6px; background: var(--accent-soft); color: var(--accent-strong); font-size: calc(11px * var(--font-scale)); }
+.cua-action-row.is-failed .cua-status, .cua-action-row.is-denied .cua-status, .cua-action-row.is-timed_out .cua-status, .cua-action-row.is-disconnected .cua-status { background: #fee2e2; color: #b91c1c; }
+.cua-error-text { color: #b91c1c; font-size: calc(11px * var(--font-scale)); }
+.cua-shot { margin: 0; flex: 0 1 220px; }
+.cua-shot img { display: block; max-width: 220px; max-height: 140px; width: auto; height: auto; border: 1px solid var(--border); border-radius: 8px; background: #0f172a; object-fit: contain; }
+.cua-shot figcaption { margin-top: 3px; color: var(--muted); font-size: calc(10px * var(--font-scale)); word-break: break-all; }
+.cua-events { margin-top: 6px; font-size: calc(11px * var(--font-scale)); }
+.cua-events summary { cursor: pointer; color: var(--muted); }
+.cua-events ul { margin: 4px 0 0; padding-left: 16px; color: var(--muted); }
+.cua-events li { margin: 2px 0; display: flex; gap: 6px; flex-wrap: wrap; }
+.cua-event-name { font-family: var(--mono); color: var(--text); }

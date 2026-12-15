@@ -1193,6 +1193,81 @@ def start_work(workspace: Path, conversation_id: str, message_id: str,
 # ---------------------------------------------------------------------------
 # routes
 # ---------------------------------------------------------------------------
+_PARTNER_CHANGE_TARGET = re.compile(
+    r"(?:partner|工作台|前端|界面|气泡|框架|工具链|你自己|自进化|自我改进|自我进化|"
+    r"WorkBubble|Chat\.tsx|rich\.tsx|styles\.css|生产代码|前端代码)", re.I)
+_PARTNER_CHANGE_VERB = re.compile(
+    r"(?:自进化|自我改进|自我进化|修改|改造|优化|重构|修复|调整|升级|更新|补齐|实现|改成|改一下|改掉)", re.I)
+
+
+def is_partner_self_change_request(text: str) -> bool:
+    """P0-3: a chat message asking Partner to change its own production code."""
+
+    value = str(text or "").strip()
+    if not value:
+        return False
+    try:
+        from partner.evolution.feedback_observer import detect_self_evolution_request
+
+        if detect_self_evolution_request(value):
+            return True
+    except Exception:  # noqa: BLE001 - detection must never break chat
+        pass
+    return bool(_PARTNER_CHANGE_TARGET.search(value) and _PARTNER_CHANGE_VERB.search(value))
+
+
+def _handoff_self_evolution(workspace: Path, conversation_id: str, message_id: str,
+                            text: str) -> None:
+    """Hand a self-change request to the feedback observer/evolution queue."""
+
+    try:
+        from partner.evolution.feedback_observer import tick
+
+        tick(workspace, docs_candidate=False, docs_validate=False)
+    except Exception:  # noqa: BLE001 - chat must stay safe even if the queue fails
+        logger.exception("self-evolution handoff failed for %s", conversation_id)
+
+
+def _cua_turn(workspace: Path, value: dict[str, Any], message: str,
+              provider: str, model: str) -> Any:
+    """Route an explicit desktop-action request through the AgentLoop CUA path."""
+
+    from partner.cua.config import cua_enabled, load_config
+    from partner.web import chat as chat_store
+    from partner.web import chat_loop
+
+    conversation_id = str(value["conversation_id"])
+    message_id = str(value["message_id"])
+    if not cua_enabled(workspace):
+        config_path = workspace / "config" / "cua.json"
+        notice = (
+            "电脑操作能力当前未开启（默认关闭），这条请求没有执行任何桌面动作。"
+            "请在服务器工作区的 config/cua.json 中显式设置 enabled=true 并配置 allowed_apps，"
+            "重启后可再试；每个动作仍需你在网页上审批。"
+        )
+        try:
+            chat_store.finish_message(workspace, conversation_id, message_id, notice, "done")
+        except Exception:  # noqa: BLE001
+            logger.exception("cua disabled notice write failed")
+        return jsonify({
+            **value, "status": "done", "job_id": "", "route": "computer_use",
+            "cua_disabled": True, "attachments": [],
+            "model": model or model_catalog(workspace)["default"],
+        })
+    thread = threading.Thread(
+        target=chat_loop.answer_direct_turn,
+        args=(str(workspace), conversation_id, message_id, message, str(provider or "")),
+        kwargs={"model": str(model or ""), "cua": True},
+        name=f"cua-chat-{conversation_id}", daemon=True,
+    )
+    thread.start()
+    return jsonify({
+        **value, "status": "queued", "job_id": "", "route": "computer_use",
+        "attachments": [],
+        "model": model or model_catalog(workspace)["default"],
+    })
+
+
 def register_turn_routes(app: Any) -> None:
     from partner.web import chat as chat_store
     from partner.web import chat_loop
@@ -1240,6 +1315,35 @@ def register_turn_routes(app: Any) -> None:
             logger.exception("turn: conversation storage failed")
             return jsonify({"error": f"conversation storage unavailable: {exc}"}), 503
         attachments: list[dict[str, Any]] = []
+        # Single entry, no new flow: explicit desktop actions go through the
+        # existing AgentLoop + ToolPipeline + CUA tool (no worker Job).  The
+        # request still lives in the same conversation page and approvals flow
+        # through the CUA approval API/UI.
+        if not files:
+            from partner.cua.intent import detect_cua_request
+
+            if detect_cua_request(message):
+                return _cua_turn(workspace, value, message, provider, model)
+            if is_partner_self_change_request(message):
+                # P0-3: chat jobs must never directly edit Partner production
+                # code.  Hand the request to the observer/evolution queue and
+                # answer immediately with the safety boundary.
+                _handoff_self_evolution(
+                    workspace, str(value["conversation_id"]), str(value["message_id"]), message)
+                notice = (
+                    "这是对 Partner 自身的自进化请求。聊天任务不会直接修改生产代码；"
+                    "已交给自进化观察器/队列处理，请在“进化”面板查看排队、验证与上线结果。"
+                )
+                try:
+                    chat_store.finish_message(
+                        workspace, str(value["conversation_id"]), str(value["message_id"]),
+                        notice, "done")
+                except Exception:  # noqa: BLE001
+                    logger.exception("self-change safe notice write failed")
+                return jsonify({
+                    **value, "status": "done", "job_id": "", "route": "self_evolution_guard",
+                    "attachments": [], "model": model or model_catalog(workspace)["default"],
+                })
         try:
             if files:
                 attachments = save_uploaded_files(

@@ -14,6 +14,7 @@ from typing import Any
 
 from partner.cua.config import cua_enabled, load_config
 from partner.cua.errors import CuaError
+from partner.cua.fingerprint import model_fingerprint as resolve_model_fingerprint
 from partner.cua.service import get_cua_service
 
 
@@ -120,7 +121,8 @@ def register_cua_routes(app: Any) -> None:
         record = _service().request_action(
             call_id=str(payload.get("call_id") or f"web-{int(time.time() * 1000)}"),
             app=app_id, action=action, params=params, session_id=session_id,
-            model_fingerprint=str(load_config(_workspace()).get("model_fingerprint") or "web"),
+            model_fingerprint=resolve_model_fingerprint(
+                _workspace(), requested_model=str(payload.get("model") or "")),
         )
         return record, 201
 
