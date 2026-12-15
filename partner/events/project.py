@@ -650,6 +650,13 @@ def _declared_output_root(request: str, workspace: str,
     return candidate, ""
 
 
+def _declared_changed_paths(declared: list[str]) -> list[str]:
+    """Resolve existing declared business artifacts for workspace tasks."""
+
+    return sorted(dict.fromkeys(
+        str(Path(path).resolve()) for path in declared if path and Path(path).is_file()))
+
+
 def _artifact_snapshot(root: Path) -> dict[str, tuple[int, int]]:
     if not root.exists():
         return {}
@@ -1412,6 +1419,16 @@ def action_execute_inline(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
     for declared_path in declared:
         if Path(declared_path).is_file() and declared_path not in files:
             files.append(declared_path)
+    if workspace_root is not None and declared:
+        # D12: a workspace task writes into the live project tree; changed_paths
+        # must cover the artifacts it actually declared instead of staying [].
+        changed = _declared_changed_paths(declared)
+        for path in changed:
+            if declared_root and not Path(path).is_relative_to(declared_root):
+                violations.append("artifact written outside declared output root")
+        contract["changed_paths"] = changed
+        contract["conformant"] = not violations
+        write_json(contract_path, contract)
     from partner.index.resource_catalog import ResourceCatalog
     catalog=ResourceCatalog(_workspace(ctx))
     for artifact in files:
