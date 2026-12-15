@@ -60,3 +60,24 @@ def test_contract_requires_test_code_and_checks():
         "test_code": "it('x', () => {})",
         "checks": [{"id": "copy_code", "description": "copy code"}]}})
     assert contract["checks"][0]["test_name"] == "test_feature_copy_code"
+
+
+def test_contract_parses_vitest_titles_in_order():
+    contract = feature_acceptance_contract({"feature_acceptance": {
+        "test_code": "it('shows current round model in .work-model', () => {});\n"
+                     "it('does not render empty model chip', () => {});",
+        "checks": [
+            {"id": "shows_model", "description": "真实渲染 WorkBubble 后显示模型"},
+            {"id": "no_empty", "description": "无模型时不渲染空标签"},
+        ],
+    }})
+    assert contract["checks"][0]["test_title"] == "shows current round model in .work-model"
+    assert contract["checks"][1]["test_title"] == "does not render empty model chip"
+    assert contract["checks"][0]["test_name"] == "test_feature_shows_model"
+
+
+def test_contract_without_matching_it_titles_is_rejected():
+    assert feature_acceptance_contract({"feature_acceptance": {
+        "test_code": "describe('x', () => { expect(1).toBe(1) })",
+        "checks": [{"id": "shows_model", "description": "显示模型"}],
+    }}) is None

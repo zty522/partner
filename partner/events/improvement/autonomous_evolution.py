@@ -819,10 +819,10 @@ def design(ctx, params):
         'no_change也必须提出可实际执行的non_regression行为测试，用当前函数的输出证伪原缺陷假设；禁止靠源码字符串、历史Event文字或手动监督记录证明当前行为。'
         '输出 {"no_change":false,"issue":{},"causal_hypothesis":"...","target_files":[],"verification_files":[],"change_design":"...",'
         '"expectations":[{"description":"具体修改后行为","kind":"repair或non_regression","test_name":"test_x"}],'
-        '"feature_acceptance":{"test_code":"完整 Vitest 测试源码","checks":[{"id":"copy_code_button","description":"点击复制代码后剪贴板只含代码正文"}]},'
+        '"feature_acceptance":{"test_code":"完整 Vitest 测试源码","checks":[{"id":"copy_code_button","description":"点击复制代码后剪贴板只含代码正文","test_title":"copies code body only"}]},'
         '"falsification_conditions":[],"risks":[],"rollback":"..."}。'
         '当目标包含用户可见前端功能时，feature_acceptance 必填：test_code 必须能在 baseline 失败、候选通过，'
-        'checks 每项对应 test_code 里的真实 it(...) 测试；只写构建或既有测试不算行为验收。'
+        'checks 每项必须提供 test_title（与 test_code 里真实 it(...) 标题完全一致）；只写构建或既有测试不算行为验收。'
         '每项预期必须能被Python测试或冻结行为重放观测。不能只预测产出candidate、测试通过率或减少critic拒绝。'
         '保持用户需求、事实审查与正确交付。禁止改 freeze_boundary.yaml 的 frozen_layers 文件（见输入里的 frozen_layers 列表）。'
         '若 gated_issue 来自用户明确需求且 source 为空：可从 source_inventory 选择一个最小目标；'
@@ -1092,6 +1092,7 @@ def test_terminal_upsert_repairs_legacy_fabricated_finish_time(tmp_path):
         feature_contract = feature_acceptance_contract(design_value)
         test_code = (
             'import os\n'
+            'import json\n'
             'import subprocess\n'
             'from pathlib import Path\n\n'
             'ROOT = Path(os.environ.get("PARTNER_REPO") or os.getcwd())\n'
@@ -1124,13 +1125,23 @@ def test_terminal_upsert_repairs_legacy_fabricated_finish_time(tmp_path):
                 '    target.write_text(FEATURE_CODE, encoding="utf-8")\n\n'
                 'def _feature(name):\n'
                 '    _write_feature_test()\n'
-                '    _run(["npm", "test", "--", "--run", FEATURE_FILE, "-t", name])\n\n'
+                '    report = FRONTEND / "feature_acceptance_report.json"\n'
+                '    try:\n'
+                '        report.unlink()\n'
+                '    except FileNotFoundError:\n'
+                '        pass\n'
+                '    _run(["npm", "test", "--", "--run", FEATURE_FILE, "-t", name,\n'
+                '          "--reporter=json", "--outputFile", str(report)])\n'
+                '    data = json.loads(report.read_text(encoding="utf-8"))\n'
+                '    passed = int(data.get("numPassedTests") or 0)\n'
+                '    assert passed >= 1, f"vitest selected 0 passing tests for -t {name!r}"\n'
+                '    assert int(data.get("numFailedTests") or 0) == 0, f"vitest reported failures for {name!r}"\n\n'
             )
             import ast as _ast
             for row in feature_contract['checks']:
                 test_code += (
                     'def ' + row['test_name'] + '():\n'
-                    '    _feature(' + repr(row['description']) + ')\n\n'
+                    '    _feature(' + repr(row['test_title']) + ')\n\n'
                 )
         value = {
             'test_code': test_code,
