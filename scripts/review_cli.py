@@ -15,6 +15,7 @@ User actions:
   review_cli.py rubric-approve                     # USER approval of too-brief rubric
   review_cli.py experiment [--smoke]               # T8 three-arm deterministic replay
   review_cli.py anchor-check [--anchor FILE]       # T11 anchor regression
+  review_cli.py rubric-check                       # deterministic too-brief judge on case set
 """
 from __future__ import annotations
 
@@ -30,6 +31,7 @@ if str(ROOT) not in sys.path:
 
 from partner.evolution import (protocol_approval, protocol_experiment, review_loop,  # noqa: E402
                                 review_replay, review_store)
+from partner.protocol.reply_rubric import evaluate_cases  # noqa: E402
 
 
 def _workspace(args) -> Path:
@@ -67,6 +69,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--smoke", action="store_true")
     p = sub.add_parser("anchor-check")
     p.add_argument("--anchor", default="")
+    sub.add_parser("rubric-check")
     args = parser.parse_args(argv)
     ws = _workspace(args)
     try:
@@ -120,6 +123,13 @@ def main(argv: list[str] | None = None) -> int:
         elif args.cmd == "anchor-check":
             anchor = args.anchor or "share/review/case_sets/misattached_artifact-v1.jsonl"
             print(json.dumps(protocol_experiment.anchor_regression(ws, anchor), ensure_ascii=False, indent=2))
+        elif args.cmd == "rubric-check":
+            cases = protocol_experiment.load_cases(ws, "too_brief_reply")
+            result = evaluate_cases(cases)
+            print(json.dumps({"n": result["n"], "adequate": result["adequate"], "brief": result["brief"],
+                              "rows": [{"case_id": r["case_id"], "rubric": r["rubric"]["label"],
+                                        "sentences": r["rubric"]["sentences"], "user_label": r["user_label"]}
+                                       for r in result["rows"]]}, ensure_ascii=False, indent=2))
     except Exception as exc:  # noqa: BLE001
         print(f"error: {type(exc).__name__}: {exc}", file=sys.stderr)
         return 1
