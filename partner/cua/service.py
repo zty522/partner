@@ -71,6 +71,27 @@ class CuaService:
         raw.setdefault("actions", {})
         return raw
 
+    def _reload_locked(self) -> None:
+        """Reload the on-disk state (web/executor/bridge are separate processes).
+
+        Caller must hold ``self._lock``/``self._cond``.  Mutations always persist
+        before returning; re-reading here lets the executor's approval wait see a
+        web approval and lets the web/bridge see executor-created actions.
+        """
+        if not self.state_path.is_file():
+            return
+        try:
+            raw = json.loads(self.state_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return
+        if not isinstance(raw, dict):
+            return
+        raw.setdefault("schema_version", 1)
+        raw.setdefault("pairing_tokens", {})
+        raw.setdefault("bridge", None)
+        raw.setdefault("actions", {})
+        self._state = raw
+
     def _persist(self) -> None:
         self.state_dir.mkdir(parents=True, exist_ok=True)
         tmp = self.state_path.with_name(f".{self.state_path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
@@ -162,6 +183,7 @@ class CuaService:
     def status(self) -> dict[str, Any]:
         config = self.config()
         with self._lock:
+            self._reload_locked()
             pending = sum(1 for a in self._state["actions"].values()
                           if a.get("status") == "pending_approval")
             bridge = self._state.get("bridge")
@@ -282,6 +304,7 @@ class CuaService:
         payload = payload if isinstance(payload, Mapping) else {}
         config = self.config()
         with self._cond:
+            self._reload_locked()
             self._bridge_for(token)
             bridge = self._state["bridge"]
             bridge["last_seen"] = _now()
@@ -302,6 +325,7 @@ class CuaService:
         wait = max(0.0, min(float(wait or 0.0), float(config["poll_timeout_seconds"])))
         deadline = _now() + wait
         with self._cond:
+            self._reload_locked()
             self._bridge_for(token)
             bridge = self._state["bridge"]
             bridge["last_seen"] = _now()
@@ -309,6 +333,7 @@ class CuaService:
             self._persist()
             try:
                 while True:
+                    self._reload_locked()
                     self._bridge_for(token)
                     bridge = self._state["bridge"]
                     bridge["last_seen"] = _now()
@@ -428,6 +453,7 @@ class CuaService:
         validate_action(config, app, action, params)
         now = _now()
         with self._cond:
+            self._reload_locked()
             for existing in self._state["actions"].values():
                 if existing.get("call_id") == call_id and existing.get("status") in {
                         "pending_approval", "approved", "queued", "running"}:
@@ -471,11 +497,12 @@ class CuaService:
 
     def wait_for_approval(self, action_id: str) -> bool:
         with self._cond:
+            self._reload_locked()
             action = self._state["actions"].get(str(action_id))
             if not action:
                 raise CuaError("action_not_found", "action not found", 404)
-            expires = float(action.get("expires_at") or 0.0)
             while action.get("status") == "pending_approval":
+                expires = float(action.get("expires_at") or 0.0)
                 remaining = expires - _now()
                 if remaining <= 0:
                     action["status"] = "expired"
@@ -488,6 +515,8 @@ class CuaService:
                     self._cond.notify_all()
                     break
                 self._cond.wait(min(remaining, 0.1))
+                self._reload_locked()
+                action = self._state["actions"].get(str(action_id)) or action
             # The bridge may poll and move an approved action to queued/running
             # before this waiter wakes; approval itself still succeeded.
             return (str(action.get("decision") or "") == "approved"
@@ -495,6 +524,7 @@ class CuaService:
 
     def approve(self, action_id: str, allow: bool, *, decided_by: str = "web", reason: str = "") -> dict[str, Any]:
         with self._cond:
+            self._reload_locked()
             action = self._state["actions"].get(str(action_id))
             if not action:
                 raise CuaError("action_not_found", "action not found", 404)
@@ -523,6 +553,7 @@ class CuaService:
 
     def cancel(self, action_id: str, *, actor: str = "web", reason: str = "") -> dict[str, Any]:
         with self._cond:
+            self._reload_locked()
             action = self._state["actions"].get(str(action_id))
             if not action:
                 raise CuaError("action_not_found", "action not found", 404)
@@ -544,6 +575,7 @@ class CuaService:
 
     def wait_for_result(self, action_id: str) -> dict[str, Any]:
         with self._cond:
+            self._reload_locked()
             action = self._state["actions"].get(str(action_id))
             if not action:
                 raise CuaError("action_not_found", "action not found", 404)
@@ -559,6 +591,10 @@ class CuaService:
                 self._cond.notify_all()
             deadline = _now() + float(action.get("timeout_seconds") or self.config()["action_timeout_seconds"])
             while action.get("status") in {"queued", "running"}:
+                self._reload_locked()
+                action = self._state["actions"].get(str(action_id)) or action
+                if action.get("status") not in {"queued", "running"}:
+                    break
                 if action.get("cancel_requested"):
                     self._finish_locked(action, "cancelled", "cancelled")
                     break
@@ -586,6 +622,7 @@ class CuaService:
 
     def action_for_call(self, call_id: str) -> dict[str, Any] | None:
         with self._lock:
+            self._reload_locked()
             rows = [a for a in self._state["actions"].values() if a.get("call_id") == str(call_id)]
         if not rows:
             return None
@@ -594,12 +631,14 @@ class CuaService:
 
     def get_action(self, action_id: str) -> dict[str, Any] | None:
         with self._lock:
+            self._reload_locked()
             action = self._state["actions"].get(str(action_id))
             return self.public_action(action) if action else None
 
     def list_actions(self, *, status: str = "", app: str = "", session_id: str = "",
                      limit: int = 100) -> list[dict[str, Any]]:
         with self._lock:
+            self._reload_locked()
             rows = list(self._state["actions"].values())
         if status:
             rows = [row for row in rows if row.get("status") == status]
