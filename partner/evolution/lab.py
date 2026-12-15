@@ -176,6 +176,9 @@ def start_lab(workspace: str | Path, *, reason: str = "manual lab run",
               hypothesis: str = "", target_files: Iterable[str] = (),
               improvement_focus: str = "", rollback: str = "", risk: str = "",
               patch: str = "", patch_file: str = "",
+              contract: Mapping[str, Any] | None = None,
+              rival_patch: str = "", rival_patch_file: str = "",
+              control: bool = False, arms: Iterable[str] = (),
               workflow_document: dict[str, Any] | None = None,
               flow_definition: dict[str, Any] | None = None,
               reproducer_tests: Iterable[str] = (),
@@ -207,6 +210,33 @@ def start_lab(workspace: str | Path, *, reason: str = "manual lab run",
 
     if not str(patch or "").strip() and str(patch_file or "").strip():
         patch = Path(str(patch_file)).expanduser().read_text(encoding="utf-8")
+    if contract is not None:
+        from partner.evolution.cfgate_experiment import run_contract
+        contract_doc = dict(contract)
+        arms_spec = contract_doc.get("arms") if isinstance(contract_doc.get("arms"), dict) else {}
+        claim_patch = str(patch or (arms_spec.get("A") or {}).get("diff") or "")
+        rival = str(rival_patch or (arms_spec.get("B") or {}).get("diff") or "")
+        if not rival and str(rival_patch_file or "").strip():
+            rival = Path(str(rival_patch_file)).expanduser().read_text(encoding="utf-8")
+        traces = [str(item) for item in (reproducer_tests or []) if str(item).strip()]
+        regressions = [str(item) for item in (regression_tests or []) if str(item).strip()]
+        if not claim_patch or not rival:
+            return {"started": False, "reason": "contract_requires_claim_and_rival_patches",
+                    "detail": "pass --patch-file/--rival-patch-file or fill arms A/B diff"}
+        if not traces or not regressions:
+            return {"started": False, "reason": "contract_requires_tests",
+                    "detail": "pass --reproducer-test and --regression-test"}
+        if arms and not {"A", "B", "C"}.issubset({str(a).upper() for a in arms}):
+            return {"started": False, "reason": "contract_requires_all_three_arms",
+                    "detail": "A/B/C are mandatory for cf-gate; partial arms cannot yield a verdict"}
+        import os as _os
+        result = run_contract(ws, contract_doc, claim_patch=claim_patch, rival_patch=rival,
+                              trace_tests=traces, regression_tests=regressions,
+                              repo=_os.environ.get("CFGATE_REPO") or None)
+        return {"started": True, "mode": "cf_contract", "claim_id": result.get("claim_id"),
+                "verdict": result.get("verdict"), "effect": result.get("effect"),
+                "evidence_dir": result.get("evidence_dir"), "experiment_id": result.get("experiment_id"),
+                "control": bool(control), "arms": ["A", "B", "C"]}
     candidate = _candidate_from_args(
         reason=reason, hypothesis=hypothesis, target_files=target_files,
         improvement_focus=improvement_focus, rollback=rollback, risk=risk,
