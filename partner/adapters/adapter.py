@@ -3492,6 +3492,11 @@ class DirectAdapter(AgentAdapter):
         self.provider = provider or ""
         self.instance_id = ""  # set by EventWorker per running job; enables per-instance model override
         self.last_usage = {}
+        # DirectAdapter.execute_task runs action_execution (a stateful local
+        # action loop with a shared checkpoint), not a live web search.  Do not
+        # let source_retrieve use it as a "live search" fallback: a stale
+        # completed checkpoint can replay an old project's queries/answers.
+        self.can_live_search = False
     
     def name(self) -> str:
         return "direct"

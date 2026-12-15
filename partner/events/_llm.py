@@ -70,7 +70,7 @@ def _minimal_json_repair(value: str) -> Any:
     return json.loads(candidate)
 
 
-def call_model(ctx: Any, *, purpose: str, prompt: str) -> tuple[str, dict[str, Any]]:
+def call_model(ctx: Any, *, purpose: str, prompt: str, inject_notes: bool = True) -> tuple[str, dict[str, Any]]:
     adapter = getattr(ctx, "adapter", None) or getattr(ctx, "model", None)
     if adapter is None:
         raise RuntimeError("cognitive Event requires a configured model adapter")
@@ -93,7 +93,7 @@ def call_model(ctx: Any, *, purpose: str, prompt: str) -> tuple[str, dict[str, A
     # the budget and degraded the verdict to an empty/template result.  The
     # monitor works off incremental traces + snapshot, not long-term notes, so
     # notes injection is skipped for supervise_* purposes.
-    if not purpose.startswith("supervise_"):
+    if inject_notes and not purpose.startswith("supervise_"):
         try:
             from partner.mind_lab.notes import notes_injection
             injected = notes_injection(ctx)
