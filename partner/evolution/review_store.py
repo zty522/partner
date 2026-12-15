@@ -761,11 +761,20 @@ def scan_history(workspace: str | Path, *, limit_per_class: int = 60,
         for row in rows:
             dedup.setdefault(row["case_id"], row)
         ordered = list(dedup.values())
-        # stratified selection: signal-linked first (traceability), then boundary, then clear, capped
-        linked = [r for r in ordered if r.get("signal_ids")]
-        boundaries = [r for r in ordered if r not in linked and r["agent_prelabel"]["stratum"] == "boundary"]
-        clears = [r for r in ordered if r not in linked and r["agent_prelabel"]["stratum"] != "boundary"]
-        selected = (linked + boundaries[: max(1, limit_per_class // 4)] + clears)[:limit_per_class]
+        # stratified selection: existing user-labelled cases first (history never dropped),
+        # then signal-linked (traceability), then boundary, then clear, capped.
+        known = {**existing, **existing_holdout}
+        labelled = [r for r in ordered if (known.get(r["case_id"]) or {}).get("user_label") not in (None, "")]
+        rest = [r for r in ordered if r not in labelled]
+        linked = [r for r in rest if r.get("signal_ids")]
+        boundaries = [r for r in rest if r not in linked and r["agent_prelabel"]["stratum"] == "boundary"]
+        clears = [r for r in rest if r not in linked and r["agent_prelabel"]["stratum"] != "boundary"]
+        selected = []
+        for row in labelled + linked + boundaries[: max(1, limit_per_class // 4)] + clears:
+            if row["case_id"] not in {x["case_id"] for x in selected}:
+                selected.append(row)
+            if len(selected) >= limit_per_class:
+                break
         # keep existing labels/observed if case already existed
         merged: list[dict[str, Any]] = []
         for row in selected:
