@@ -1,35 +1,42 @@
 import { describe, expect, it } from "vitest";
-import { bubbleCopyText } from "../lib/turn";
-import type { ChatItem } from "../lib/turn";
+import { bubbleCopyText, cleanBubbleText, normalizeConversation } from "../lib/turn";
+import type { BubbleView } from "../lib/turn";
+import fixture from "./fixtures/frontend_fixture.json";
 
-function workItem(): ChatItem {
-  return {
-    key: "k", id: "m", role: "assistant", text: "完整原始文本（含内部事件）",
-    ts: "", status: "done", kind: "work", model: "m",
-    work: {
-      job_id: "job_1", model: "m", elapsed_seconds: 1,
-      steps: [{ ts: "", label: "执行", detail: "delivery.send_text", status: "ok" }],
-      artifacts: [{ artifact_id: "a", name: "报告.md", kind: "report_markdown",
-                    size_bytes: 1, download_url: "/x" }],
-      progress: null, state: "completed", current_event: "", completed_events: 1,
-      presentation: {
-        answer: "主要结论", findings: "要点一", sources: [{ url: "https://x", title: "论文",
-          snippet: "", published: "" }], artifacts: [],
-        execution: { sources: 1, artifacts: 0, events: 1, failed_steps: 0, verified: true },
-        contextBlocks: [],
-      },
-    },
-  };
-}
+const bubbles = fixture.bubbles as unknown as BubbleView[];
 
-describe("bubbleCopyText", () => {
-  it("copies answer/findings/sources but not trace or artifact appendix", () => {
-    const text = bubbleCopyText(workItem());
-    expect(text).toContain("主要结论");
-    expect(text).toContain("要点一");
-    expect(text).toContain("https://x");
-    expect(text).not.toContain("delivery.send_text");
+describe("bubbleCopyText / cleanBubbleText", () => {
+  it("copies cleaned final text without status header or artifact appendix", () => {
+    const bubble: BubbleView = {
+      ...bubbles[1],
+      final_text:
+        "工作已完成（用时 1 分）\n\n三条要点：一是 X；二是 Y。\n\n产物：\n- [报告.md](/api/artifacts/a/download)\n",
+    };
+    const text = bubbleCopyText(bubble);
+    expect(text).toContain("三条要点");
+    expect(text).not.toContain("工作已完成");
     expect(text).not.toContain("报告.md");
-    expect(text).not.toContain("完整原始文本");
+    expect(text).not.toContain("产物：");
+  });
+
+  it("strips the direct status header but keeps an honest no-artifact notice", () => {
+    expect(cleanBubbleText("工作已完成（用时 2 秒）\n\n你好")).toBe("你好");
+    expect(cleanBubbleText("这次没有产出。\n本次运行没有登记产物。", [])).toContain("本次运行没有登记产物。");
+    expect(cleanBubbleText("【产出】已生成数据文件\n本次运行没有登记产物。", [])).not.toContain("本次运行没有登记产物。");
+  });
+
+  it("normalizes only messages[].bubble, not legacy compatible fields", () => {
+    const items = normalizeConversation({
+      messages: [
+        { message_id: "m1", role: "user", text: "LEGACY", bubble: bubbles[4] },
+        { message_id: "m2", role: "assistant", text: "LEGACY WORK", bubble: bubbles[2] },
+      ],
+    });
+    expect(items[0].attachments).toHaveLength(1);
+    expect(items[0].attachments[0].is_image).toBe(true);
+    expect(items[1].flow_type).toBe("computer_use");
+    expect(items[1].cua?.actions).toHaveLength(2);
+    expect(items[1].images).toHaveLength(1);
+    expect(items[1].final_text).not.toBe("LEGACY WORK");
   });
 });

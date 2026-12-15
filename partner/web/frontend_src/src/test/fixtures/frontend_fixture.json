@@ -1,0 +1,2005 @@
+{
+  "schema_version": 1,
+  "note": "U4/U5 frontend fixture: real-shape bubbles with text redacted + synthetic running/CUA-pending/missing-job; no original conversation text.",
+  "generated_at": "2026-12-15T07:20:49.529745+00:00",
+  "categories": [
+    "legacy_direct",
+    "work_with_artifacts",
+    "cua_trace",
+    "guard_evolution",
+    "attachments_images",
+    "running_work",
+    "missing_job_degrade",
+    "cua_pending_overlay"
+  ],
+  "bubbles": [
+    {
+      "schema_version": 1,
+      "message_id": "<redacted>",
+      "role": "user",
+      "flow_type": "direct",
+      "title": "x",
+      "final_text": "<redacted>",
+      "text": "<redacted>",
+      "ts": "<redacted>",
+      "status": "done",
+      "error": "",
+      "elapsed": null,
+      "model": "",
+      "steps": [],
+      "progress": {
+        "status": "done",
+        "current_event_id": "",
+        "completed_events": 0,
+        "phase_label": ""
+      },
+      "artifacts": [],
+      "attachments": [],
+      "images": [],
+      "cua": null,
+      "job_id": "",
+      "kind": "",
+      "extra": {}
+    },
+    {
+      "schema_version": 1,
+      "message_id": "<redacted>",
+      "role": "assistant",
+      "flow_type": "iteration",
+      "title": "<redacted>",
+      "final_text": "<redacted>",
+      "text": "<redacted>",
+      "ts": "<redacted>",
+      "status": "done",
+      "error": "",
+      "elapsed": 357.6,
+      "model": "<redacted>",
+      "steps": [
+        {
+          "ts": "<redacted>",
+          "label": "x",
+          "detail": "<redacted>",
+          "status": "ok",
+          "event_id": "",
+          "kind": "step"
+        },
+        {
+          "ts": "<redacted>",
+          "label": "x",
+          "detail": "<redacted>",
+          "status": "ok",
+          "event_id": "",
+          "kind": "step"
+        },
+        {
+          "ts": "<redacted>",
+          "label": "x",
+          "detail": "<redacted>",
+          "status": "ok",
+          "event_id": "evt_607ee2c78d364010",
+          "kind": "step"
+        },
+        {
+          "ts": "<redacted>",
+          "label": "x",
+          "detail": "<redacted>",
+          "status": "ok",
+          "event_id": "evt_ac97d273ec7d4041",
+          "kind": "step"
+        },
+        {
+          "ts": "<redacted>",
+          "label": "x",
+          "detail": "<redacted>",
+          "status": "ok",
+          "event_id": "evt_d8adb29204eb40f1",
+          "kind": "step"
+        },
+        {
+          "ts": "<redacted>",
+          "label": "x",
+          "detail": "<redacted>",
+          "status": "ok",
+          "event_id": "evt_71f5ebfe068143b1",
+          "kind": "step"
+        },
+        {
+          "ts": "<redacted>",
+          "label": "x",
+          "detail": "<redacted>",
+          "status": "ok",
+          "event_id": "evt_75de4b14a32b482a",
+          "kind": "step"
+        },
+        {
+          "ts": "<redacted>",
+          "label": "x",
+          "detail": "<redacted>",
+          "status": "ok",
+          "event_id": "evt_3764a636441c4c3b",
+          "kind": "step"
+        },
+        {
+          "ts": "<redacted>",
+          "label": "x",
+          "detail": "<redacted>",
+          "status": "ok",
+          "event_id": "evt_f402323483194075",
+          "kind": "step"
+        },
+        {
+          "ts": "<redacted>",
+          "label": "x",
+          "detail": "<redacted>",
+          "status": "ok",
+          "event_id": "evt_f302c2f082714b98",
+          "kind": "step"
+        },
+        {
+          "ts": "<redacted>",
+          "label": "x",
+          "detail": "<redacted>",
+          "status": "ok",
+          "event_id": "evt_529e503ca40b4393",
+          "kind": "step"
+        },
+        {
+          "ts": "<redacted>",
+          "label": "x",
+          "detail": "<redacted>",
+          "status": "ok",
+          "event_id": "evt_e20ae1ed9d154a08",
+          "kind": "step"
+        },
+        {
+          "ts": "<redacted>",
+          "label": "x",
+          "detail": "<redacted>",
+          "status": "ok",
+          "event_id": "evt_0f9c6a821fd3447e",
+          "kind": "step"
+        },
+        {
+          "ts": "<redacted>",
+          "label": "x",
+          "detail": "<redacted>",
+          "status": "ok",
+          "event_id": "evt_be9c8a46910340bd",
+          "kind": "step"
+        },
+        {
+          "ts": "<redacted>",
+          "label": "x",
+          "detail": "<redacted>",
+          "status": "ok",
+          "event_id": "evt_b8d9fd309836482c",
+          "kind": "step"
+        },
+        {
+          "ts": "<redacted>",
+          "label": "x",
+          "detail": "<redacted>",
+          "status": "ok",
+          "event_id": "evt_afc9c8d48c3341ac",
+          "kind": "step"
+        },
+        {
+          "ts": "<redacted>",
+          "label": "x",
+          "detail": "<redacted>",
+          "status": "ok",
+          "event_id": "evt_1bc97c83ff494cbb",
+          "kind": "step"
+        },
+        {
+          "ts": "<redacted>",
+          "label": "x",
+          "detail": "<redacted>",
+          "status": "ok",
+          "event_id": "evt_f437dc44bbef4cd9",
+          "kind": "step"
+        },
+        {
+          "ts": "<redacted>",
+          "label": "x",
+          "detail": "<redacted>",
+          "status": "ok",
+          "event_id": "evt_a2ec4a24229c4cf3",
+          "kind": "step"
+        },
+        {
+          "ts": "<redacted>",
+          "label": "x",
+          "detail": "<redacted>",
+          "status": "ok",
+          "event_id": "evt_8923f496be9e4bea",
+          "kind": "step"
+        },
+        {
+          "ts": "<redacted>",
+          "label": "x",
+          "detail": "<redacted>",
+          "status": "ok",
+          "event_id": "evt_e651d36c9e79466c",
+          "kind": "step"
+        },
+        {
+          "ts": "<redacted>",
+          "label": "x",
+          "detail": "<redacted>",
+          "status": "ok",
+          "event_id": "evt_074eeed2843e4991",
+          "kind": "step"
+        },
+        {
+          "ts": "<redacted>",
+          "label": "x",
+          "detail": "<redacted>",
+          "status": "ok",
+          "event_id": "evt_00b30c68ae3046a3",
+          "kind": "step"
+        },
+        {
+          "ts": "<redacted>",
+          "label": "x",
+          "detail": "<redacted>",
+          "status": "ok",
+          "event_id": "evt_a1924b3b44714b13",
+          "kind": "step"
+        },
+        {
+          "ts": "<redacted>",
+          "label": "x",
+          "detail": "<redacted>",
+          "status": "ok",
+          "event_id": "evt_2a07337ddc664033",
+          "kind": "step"
+        },
+        {
+          "ts": "<redacted>",
+          "label": "x",
+          "detail": "<redacted>",
+          "status": "ok",
+          "event_id": "evt_7d07ad96a6dc42a1",
+          "kind": "step"
+        },
+        {
+          "ts": "<redacted>",
+          "label": "x",
+          "detail": "<redacted>",
+          "status": "ok",
+          "event_id": "evt_4985d02bd50d476d",
+          "kind": "step"
+        },
+        {
+          "ts": "<redacted>",
+          "label": "x",
+          "detail": "<redacted>",
+          "status": "ok",
+          "event_id": "evt_81628f06b3774abd",
+          "kind": "step"
+        },
+        {
+          "ts": "<redacted>",
+          "label": "x",
+          "detail": "<redacted>",
+          "status": "ok",
+          "event_id": "evt_980ef36f806b41df",
+          "kind": "step"
+        },
+        {
+          "ts": "<redacted>",
+          "label": "x",
+          "detail": "<redacted>",
+          "status": "ok",
+          "event_id": "evt_a6ad29ef3c6e4eea",
+          "kind": "step"
+        },
+        {
+          "ts": "<redacted>",
+          "label": "x",
+          "detail": "<redacted>",
+          "status": "ok",
+          "event_id": "",
+          "kind": "step"
+        },
+        {
+          "ts": "<redacted>",
+          "label": "x",
+          "detail": "<redacted>",
+          "status": "ok",
+          "event_id": "evt_52cb0911407f4db7",
+          "kind": "step"
+        }
+      ],
+      "progress": {
+        "status": "completed",
+        "current_event_id": "",
+        "completed_events": 29,
+        "phase_label": ""
+      },
+      "artifacts": [
+        {
+          "artifact_id": "artifact_1797139707015392118_47452701",
+          "name": "x",
+          "kind": "report_markdown",
+          "path": "<redacted>",
+          "size_bytes": 563,
+          "download_url": "/api/artifacts/artifact_1797139707015392118_47452701/download",
+          "url": "/api/artifacts/artifact_1797139707015392118_47452701/download",
+          "sha256": ""
+        },
+        {
+          "artifact_id": "artifact_1797139707003527116_30116509",
+          "name": "x",
+          "kind": "report_markdown",
+          "path": "<redacted>",
+          "size_bytes": 562,
+          "download_url": "/api/artifacts/artifact_1797139707003527116_30116509/download",
+          "url": "/api/artifacts/artifact_1797139707003527116_30116509/download",
+          "sha256": ""
+        }
+      ],
+      "attachments": [],
+      "images": [],
+      "cua": null,
+      "job_id": "<redacted>",
+      "kind": "work",
+      "extra": {
+        "kind": "work",
+        "job_id": "<redacted>",
+        "model": "<redacted>",
+        "elapsed_seconds": 357.6,
+        "steps": [
+          {
+            "ts": "<redacted>",
+            "label": "x",
+            "detail": "<redacted>",
+            "status": "ok"
+          },
+          {
+            "ts": "<redacted>",
+            "label": "x",
+            "detail": "<redacted>",
+            "status": "ok"
+          },
+          {
+            "ts": "<redacted>",
+            "label": "x",
+            "detail": "<redacted>",
+            "status": "ok",
+            "event_id": "evt_607ee2c78d364010"
+          },
+          {
+            "ts": "<redacted>",
+            "label": "x",
+            "detail": "<redacted>",
+            "status": "ok",
+            "event_id": "evt_ac97d273ec7d4041"
+          },
+          {
+            "ts": "<redacted>",
+            "label": "x",
+            "detail": "<redacted>",
+            "status": "ok",
+            "event_id": "evt_d8adb29204eb40f1"
+          },
+          {
+            "ts": "<redacted>",
+            "label": "x",
+            "detail": "<redacted>",
+            "status": "ok",
+            "event_id": "evt_71f5ebfe068143b1"
+          },
+          {
+            "ts": "<redacted>",
+            "label": "x",
+            "detail": "<redacted>",
+            "status": "ok",
+            "event_id": "evt_75de4b14a32b482a"
+          },
+          {
+            "ts": "<redacted>",
+            "label": "x",
+            "detail": "<redacted>",
+            "status": "ok",
+            "event_id": "evt_3764a636441c4c3b"
+          },
+          {
+            "ts": "<redacted>",
+            "label": "x",
+            "detail": "<redacted>",
+            "status": "ok",
+            "event_id": "evt_f402323483194075"
+          },
+          {
+            "ts": "<redacted>",
+            "label": "x",
+            "detail": "<redacted>",
+            "status": "ok",
+            "event_id": "evt_f302c2f082714b98"
+          },
+          {
+            "ts": "<redacted>",
+            "label": "x",
+            "detail": "<redacted>",
+            "status": "ok",
+            "event_id": "evt_529e503ca40b4393"
+          },
+          {
+            "ts": "<redacted>",
+            "label": "x",
+            "detail": "<redacted>",
+            "status": "ok",
+            "event_id": "evt_e20ae1ed9d154a08"
+          },
+          {
+            "ts": "<redacted>",
+            "label": "x",
+            "detail": "<redacted>",
+            "status": "ok",
+            "event_id": "evt_0f9c6a821fd3447e"
+          },
+          {
+            "ts": "<redacted>",
+            "label": "x",
+            "detail": "<redacted>",
+            "status": "ok",
+            "event_id": "evt_be9c8a46910340bd"
+          },
+          {
+            "ts": "<redacted>",
+            "label": "x",
+            "detail": "<redacted>",
+            "status": "ok",
+            "event_id": "evt_b8d9fd309836482c"
+          },
+          {
+            "ts": "<redacted>",
+            "label": "x",
+            "detail": "<redacted>",
+            "status": "ok",
+            "event_id": "evt_afc9c8d48c3341ac"
+          },
+          {
+            "ts": "<redacted>",
+            "label": "x",
+            "detail": "<redacted>",
+            "status": "ok",
+            "event_id": "evt_1bc97c83ff494cbb"
+          },
+          {
+            "ts": "<redacted>",
+            "label": "x",
+            "detail": "<redacted>",
+            "status": "ok",
+            "event_id": "evt_f437dc44bbef4cd9"
+          },
+          {
+            "ts": "<redacted>",
+            "label": "x",
+            "detail": "<redacted>",
+            "status": "ok",
+            "event_id": "evt_a2ec4a24229c4cf3"
+          },
+          {
+            "ts": "<redacted>",
+            "label": "x",
+            "detail": "<redacted>",
+            "status": "ok",
+            "event_id": "evt_8923f496be9e4bea"
+          },
+          {
+            "ts": "<redacted>",
+            "label": "x",
+            "detail": "<redacted>",
+            "status": "ok",
+            "event_id": "evt_e651d36c9e79466c"
+          },
+          {
+            "ts": "<redacted>",
+            "label": "x",
+            "detail": "<redacted>",
+            "status": "ok",
+            "event_id": "evt_074eeed2843e4991"
+          },
+          {
+            "ts": "<redacted>",
+            "label": "x",
+            "detail": "<redacted>",
+            "status": "ok",
+            "event_id": "evt_00b30c68ae3046a3"
+          },
+          {
+            "ts": "<redacted>",
+            "label": "x",
+            "detail": "<redacted>",
+            "status": "ok",
+            "event_id": "evt_a1924b3b44714b13"
+          },
+          {
+            "ts": "<redacted>",
+            "label": "x",
+            "detail": "<redacted>",
+            "status": "ok",
+            "event_id": "evt_2a07337ddc664033"
+          },
+          {
+            "ts": "<redacted>",
+            "label": "x",
+            "detail": "<redacted>",
+            "status": "ok",
+            "event_id": "evt_7d07ad96a6dc42a1"
+          },
+          {
+            "ts": "<redacted>",
+            "label": "x",
+            "detail": "<redacted>",
+            "status": "ok",
+            "event_id": "evt_4985d02bd50d476d"
+          },
+          {
+            "ts": "<redacted>",
+            "label": "x",
+            "detail": "<redacted>",
+            "status": "ok",
+            "event_id": "evt_81628f06b3774abd"
+          },
+          {
+            "ts": "<redacted>",
+            "label": "x",
+            "detail": "<redacted>",
+            "status": "ok",
+            "event_id": "evt_980ef36f806b41df"
+          },
+          {
+            "ts": "<redacted>",
+            "label": "x",
+            "detail": "<redacted>",
+            "status": "ok",
+            "event_id": "evt_a6ad29ef3c6e4eea"
+          },
+          {
+            "ts": "<redacted>",
+            "label": "x",
+            "detail": "<redacted>",
+            "status": "ok"
+          },
+          {
+            "ts": "<redacted>",
+            "label": "x",
+            "detail": "<redacted>",
+            "status": "ok",
+            "event_id": "evt_52cb0911407f4db7"
+          }
+        ],
+        "artifacts": [
+          {
+            "artifact_id": "artifact_1797139707015392118_47452701",
+            "name": "x",
+            "kind": "report_markdown",
+            "path": "<redacted>",
+            "size_bytes": 563,
+            "download_url": "/api/artifacts/artifact_1797139707015392118_47452701/download"
+          },
+          {
+            "artifact_id": "artifact_1797139707003527116_30116509",
+            "name": "x",
+            "kind": "report_markdown",
+            "path": "<redacted>",
+            "size_bytes": 562,
+            "download_url": "/api/artifacts/artifact_1797139707003527116_30116509/download"
+          }
+        ],
+        "progress": {
+          "status": "completed",
+          "current_event_id": "",
+          "completed_events": 29
+        },
+        "finalized": true,
+        "presentation": {
+          "answer": "<redacted>",
+          "findings": "",
+          "sources": [
+            {
+              "url": "<redacted>",
+              "title": "x",
+              "snippet": "",
+              "published": ""
+            },
+            {
+              "url": "<redacted>",
+              "title": "<redacted>",
+              "snippet": "",
+              "published": ""
+            }
+          ],
+          "artifacts": [
+            {
+              "artifact_id": "artifact_1797139707015392118_47452701",
+              "name": "x",
+              "kind": "report_markdown",
+              "path": "<redacted>",
+              "size_bytes": 563,
+              "download_url": "/api/artifacts/artifact_1797139707015392118_47452701/download"
+            },
+            {
+              "artifact_id": "artifact_1797139707003527116_30116509",
+              "name": "x",
+              "kind": "report_markdown",
+              "path": "<redacted>",
+              "size_bytes": 562,
+              "download_url": "/api/artifacts/artifact_1797139707003527116_30116509/download"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "schema_version": 1,
+      "message_id": "<redacted>",
+      "role": "assistant",
+      "flow_type": "computer_use",
+      "title": "x",
+      "final_text": "<redacted>",
+      "text": "<redacted>",
+      "ts": "<redacted>",
+      "status": "done",
+      "error": "",
+      "elapsed": null,
+      "model": "",
+      "steps": [],
+      "progress": {
+        "status": "done",
+        "current_event_id": "",
+        "completed_events": 0,
+        "phase_label": ""
+      },
+      "artifacts": [],
+      "attachments": [],
+      "images": [
+        {
+          "url": "/api/cua/actions/act_08f391354074/screenshot?ts=1797315328.306812",
+          "name": "<redacted>",
+          "source": "cua",
+          "sha256": "<redacted>",
+          "action_id": "act_08f391354074"
+        }
+      ],
+      "cua": {
+        "session_id": "<redacted>",
+        "actions": [
+          {
+            "action_id": "act_c5d173ea48aa",
+            "call_id": "<redacted>",
+            "app": "notepad",
+            "session_id": "<redacted>",
+            "action": "type",
+            "params_summary": {
+              "text": "<redacted>"
+            },
+            "params_digest": "<redacted>",
+            "model_fingerprint": "<redacted>",
+            "status": "done",
+            "decision": "approved",
+            "reason": "<redacted>",
+            "created_at": 1797315318.1696017,
+            "expires_at": 1797315498.1696017,
+            "decided_at": 1797315321.8958352,
+            "decided_by": "x",
+            "delivered_at": 1797315322.2606254,
+            "finished_at": 1797315323.0581095,
+            "elapsed_ms": 797.0,
+            "result": "<redacted>",
+            "error": "",
+            "screenshot_sha256": "",
+            "bridge_id": "<redacted>"
+          },
+          {
+            "action_id": "act_08f391354074",
+            "call_id": "<redacted>",
+            "app": "desktop",
+            "session_id": "<redacted>",
+            "action": "screenshot",
+            "params_summary": {},
+            "params_digest": "<redacted>",
+            "model_fingerprint": "<redacted>",
+            "status": "done",
+            "decision": "approved",
+            "reason": "<redacted>",
+            "created_at": 1797315323.977656,
+            "expires_at": 1797315503.977656,
+            "decided_at": 1797315324.32563,
+            "decided_by": "x",
+            "delivered_at": 1797315324.510624,
+            "finished_at": 1797315328.306812,
+            "elapsed_ms": 3796.0,
+            "result": "<redacted>",
+            "error": "",
+            "screenshot": {
+              "sha256": "<redacted>",
+              "path": "<redacted>",
+              "bytes": 1491501,
+              "width": 2560,
+              "height": 1440,
+              "redacted_regions": []
+            },
+            "screenshot_sha256": "<redacted>",
+            "bridge_id": "<redacted>",
+            "screenshot_url": "/api/cua/actions/act_08f391354074/screenshot?ts=1797315328.306812"
+          }
+        ],
+        "approvals": []
+      },
+      "job_id": "",
+      "kind": "",
+      "extra": {
+        "cua": {
+          "session_id": "<redacted>",
+          "actions": [
+            {
+              "action_id": "act_c5d173ea48aa",
+              "call_id": "<redacted>",
+              "app": "notepad",
+              "session_id": "<redacted>",
+              "action": "type",
+              "params_summary": {
+                "text": "<redacted>"
+              },
+              "params_digest": "<redacted>",
+              "model_fingerprint": "<redacted>",
+              "status": "done",
+              "decision": "approved",
+              "reason": "<redacted>",
+              "created_at": 1797315318.1696017,
+              "expires_at": 1797315498.1696017,
+              "decided_at": 1797315321.8958352,
+              "decided_by": "x",
+              "delivered_at": 1797315322.2606254,
+              "finished_at": 1797315323.0581095,
+              "elapsed_ms": 797,
+              "result": "<redacted>",
+              "error": "",
+              "screenshot": null,
+              "screenshot_sha256": "",
+              "bridge_id": "<redacted>"
+            },
+            {
+              "action_id": "act_08f391354074",
+              "call_id": "<redacted>",
+              "app": "desktop",
+              "session_id": "<redacted>",
+              "action": "screenshot",
+              "params_summary": {},
+              "params_digest": "<redacted>",
+              "model_fingerprint": "<redacted>",
+              "status": "done",
+              "decision": "approved",
+              "reason": "<redacted>",
+              "created_at": 1797315323.977656,
+              "expires_at": 1797315503.977656,
+              "decided_at": 1797315324.32563,
+              "decided_by": "x",
+              "delivered_at": 1797315324.510624,
+              "finished_at": 1797315328.306812,
+              "elapsed_ms": 3796,
+              "result": "<redacted>",
+              "error": "",
+              "screenshot": {
+                "sha256": "<redacted>",
+                "path": "<redacted>",
+                "bytes": 1491501,
+                "width": 2560,
+                "height": 1440,
+                "redacted_regions": []
+              },
+              "screenshot_sha256": "<redacted>",
+              "bridge_id": "<redacted>"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "schema_version": 1,
+      "message_id": "<redacted>",
+      "role": "assistant",
+      "flow_type": "guard",
+      "title": "<redacted>",
+      "final_text": "<redacted>",
+      "text": "<redacted>",
+      "ts": "<redacted>",
+      "status": "done",
+      "error": "",
+      "elapsed": 1007.2,
+      "model": "",
+      "steps": [
+        {
+          "ts": "<redacted>",
+          "label": "<redacted>",
+          "detail": "<redacted>",
+          "status": "completed",
+          "event_id": "evt_7aeabd58877545f4",
+          "kind": "event",
+          "node_id": "x",
+          "event_type": "<redacted>"
+        },
+        {
+          "ts": "<redacted>",
+          "label": "<redacted>",
+          "detail": "<redacted>",
+          "status": "completed",
+          "event_id": "evt_8ea2c1fc74d64593",
+          "kind": "event",
+          "node_id": "x",
+          "event_type": "<redacted>"
+        },
+        {
+          "ts": "<redacted>",
+          "label": "<redacted>",
+          "detail": "<redacted>",
+          "status": "completed",
+          "event_id": "evt_39cddb1da6224fb7",
+          "kind": "event",
+          "node_id": "x",
+          "event_type": "<redacted>"
+        },
+        {
+          "ts": "<redacted>",
+          "label": "<redacted>",
+          "detail": "<redacted>",
+          "status": "completed",
+          "event_id": "evt_dd1debdb260b4cfb",
+          "kind": "event",
+          "node_id": "<redacted>",
+          "event_type": "<redacted>"
+        },
+        {
+          "ts": "<redacted>",
+          "label": "<redacted>",
+          "detail": "<redacted>",
+          "status": "completed",
+          "event_id": "evt_1451f593da474b5a",
+          "kind": "event",
+          "node_id": "<redacted>",
+          "event_type": "<redacted>"
+        },
+        {
+          "ts": "<redacted>",
+          "label": "<redacted>",
+          "detail": "<redacted>",
+          "status": "completed",
+          "event_id": "evt_909d579db64f41d7",
+          "kind": "event",
+          "node_id": "<redacted>",
+          "event_type": "<redacted>"
+        },
+        {
+          "ts": "<redacted>",
+          "label": "<redacted>",
+          "detail": "<redacted>",
+          "status": "completed",
+          "event_id": "evt_ca1383edb6344387",
+          "kind": "event",
+          "node_id": "<redacted>",
+          "event_type": "<redacted>"
+        },
+        {
+          "ts": "<redacted>",
+          "label": "<redacted>",
+          "detail": "<redacted>",
+          "status": "completed",
+          "event_id": "evt_5d41b3b7fcec4e1a",
+          "kind": "event",
+          "node_id": "<redacted>",
+          "event_type": "<redacted>"
+        },
+        {
+          "ts": "<redacted>",
+          "label": "<redacted>",
+          "detail": "<redacted>",
+          "status": "completed",
+          "event_id": "evt_dd295cd8b9444fff",
+          "kind": "event",
+          "node_id": "<redacted>",
+          "event_type": "<redacted>"
+        },
+        {
+          "ts": "<redacted>",
+          "label": "<redacted>",
+          "detail": "<redacted>",
+          "status": "completed",
+          "event_id": "evt_dde0e8f7655d4f5e",
+          "kind": "event",
+          "node_id": "<redacted>",
+          "event_type": "<redacted>"
+        },
+        {
+          "ts": "<redacted>",
+          "label": "<redacted>",
+          "detail": "<redacted>",
+          "status": "completed",
+          "event_id": "evt_ab3e4130c05d45cc",
+          "kind": "event",
+          "node_id": "<redacted>",
+          "event_type": "<redacted>"
+        },
+        {
+          "ts": "<redacted>",
+          "label": "<redacted>",
+          "detail": "<redacted>",
+          "status": "completed",
+          "event_id": "evt_683d090077784517",
+          "kind": "event",
+          "node_id": "<redacted>",
+          "event_type": "<redacted>"
+        },
+        {
+          "ts": "<redacted>",
+          "label": "<redacted>",
+          "detail": "<redacted>",
+          "status": "completed",
+          "event_id": "evt_7794d4a94fb24a0c",
+          "kind": "event",
+          "node_id": "x",
+          "event_type": "<redacted>"
+        },
+        {
+          "ts": "<redacted>",
+          "label": "<redacted>",
+          "detail": "<redacted>",
+          "status": "completed",
+          "event_id": "evt_34b3d46ebf744473",
+          "kind": "event",
+          "node_id": "<redacted>",
+          "event_type": "<redacted>"
+        },
+        {
+          "ts": "<redacted>",
+          "label": "<redacted>",
+          "detail": "<redacted>",
+          "status": "completed",
+          "event_id": "evt_2fd8763f08b440ef",
+          "kind": "event",
+          "node_id": "<redacted>",
+          "event_type": "<redacted>"
+        },
+        {
+          "ts": "<redacted>",
+          "label": "<redacted>",
+          "detail": "<redacted>",
+          "status": "completed",
+          "event_id": "evt_1262015f8c0e4f28",
+          "kind": "event",
+          "node_id": "<redacted>",
+          "event_type": "<redacted>"
+        },
+        {
+          "ts": "<redacted>",
+          "label": "<redacted>",
+          "detail": "<redacted>",
+          "status": "completed",
+          "event_id": "evt_674bf3fd8fbe4070",
+          "kind": "event",
+          "node_id": "x",
+          "event_type": "<redacted>"
+        },
+        {
+          "ts": "<redacted>",
+          "label": "<redacted>",
+          "detail": "<redacted>",
+          "status": "completed",
+          "event_id": "evt_0619c99201ad4303",
+          "kind": "event",
+          "node_id": "<redacted>",
+          "event_type": "<redacted>"
+        },
+        {
+          "ts": "<redacted>",
+          "label": "<redacted>",
+          "detail": "<redacted>",
+          "status": "completed",
+          "event_id": "evt_7f8ba94a1ccb4a2d",
+          "kind": "event",
+          "node_id": "x",
+          "event_type": "<redacted>"
+        },
+        {
+          "ts": "<redacted>",
+          "label": "<redacted>",
+          "detail": "<redacted>",
+          "status": "completed",
+          "event_id": "evt_cff0be866d924cf4",
+          "kind": "event",
+          "node_id": "<redacted>",
+          "event_type": "<redacted>"
+        },
+        {
+          "ts": "<redacted>",
+          "label": "<redacted>",
+          "detail": "<redacted>",
+          "status": "completed",
+          "event_id": "evt_b1a69384a7ea4b10",
+          "kind": "event",
+          "node_id": "x",
+          "event_type": "<redacted>"
+        },
+        {
+          "ts": "<redacted>",
+          "label": "<redacted>",
+          "detail": "<redacted>",
+          "status": "completed",
+          "event_id": "evt_aebf9c33064041b8",
+          "kind": "event",
+          "node_id": "<redacted>",
+          "event_type": "<redacted>"
+        },
+        {
+          "ts": "<redacted>",
+          "label": "<redacted>",
+          "detail": "<redacted>",
+          "status": "completed",
+          "event_id": "evt_42325997ca1f466d",
+          "kind": "event",
+          "node_id": "<redacted>",
+          "event_type": "<redacted>"
+        },
+        {
+          "ts": "<redacted>",
+          "label": "<redacted>",
+          "detail": "<redacted>",
+          "status": "completed",
+          "event_id": "evt_970b7c6cef4d49ad",
+          "kind": "event",
+          "node_id": "x",
+          "event_type": "<redacted>"
+        },
+        {
+          "ts": "<redacted>",
+          "label": "<redacted>",
+          "detail": "<redacted>",
+          "status": "completed",
+          "event_id": "evt_277da09b6327441a",
+          "kind": "event",
+          "node_id": "<redacted>",
+          "event_type": "<redacted>"
+        },
+        {
+          "ts": "<redacted>",
+          "label": "<redacted>",
+          "detail": "<redacted>",
+          "status": "completed",
+          "event_id": "evt_709c8ff839dc4245",
+          "kind": "event",
+          "node_id": "<redacted>",
+          "event_type": "<redacted>"
+        },
+        {
+          "ts": "<redacted>",
+          "label": "<redacted>",
+          "detail": "<redacted>",
+          "status": "completed",
+          "event_id": "evt_d7c571b220de4edc",
+          "kind": "event",
+          "node_id": "<redacted>",
+          "event_type": "<redacted>"
+        },
+        {
+          "ts": "<redacted>",
+          "label": "<redacted>",
+          "detail": "<redacted>",
+          "status": "completed",
+          "event_id": "evt_00db463e43494227",
+          "kind": "event",
+          "node_id": "<redacted>",
+          "event_type": "<redacted>"
+        },
+        {
+          "ts": "<redacted>",
+          "label": "<redacted>",
+          "detail": "<redacted>",
+          "status": "completed",
+          "event_id": "evt_c4991118675e478b",
+          "kind": "event",
+          "node_id": "x",
+          "event_type": "<redacted>"
+        },
+        {
+          "ts": "<redacted>",
+          "label": "<redacted>",
+          "detail": "<redacted>",
+          "status": "completed",
+          "event_id": "evt_746194564089419a",
+          "kind": "event",
+          "node_id": "<redacted>",
+          "event_type": "<redacted>"
+        },
+        {
+          "ts": "<redacted>",
+          "label": "<redacted>",
+          "detail": "<redacted>",
+          "status": "completed",
+          "event_id": "evt_2fed2232fcdd4d91",
+          "kind": "event",
+          "node_id": "<redacted>",
+          "event_type": "<redacted>"
+        },
+        {
+          "ts": "<redacted>",
+          "label": "<redacted>",
+          "detail": "<redacted>",
+          "status": "completed",
+          "event_id": "evt_e579c1c05f9a4dc0",
+          "kind": "event",
+          "node_id": "<redacted>",
+          "event_type": "<redacted>"
+        },
+        {
+          "ts": "<redacted>",
+          "label": "<redacted>",
+          "detail": "<redacted>",
+          "status": "completed",
+          "event_id": "evt_bf0530f4970a4a80",
+          "kind": "event",
+          "node_id": "<redacted>",
+          "event_type": "<redacted>"
+        },
+        {
+          "ts": "<redacted>",
+          "label": "<redacted>",
+          "detail": "<redacted>",
+          "status": "completed",
+          "event_id": "evt_cad549ce57df44a0",
+          "kind": "event",
+          "node_id": "x",
+          "event_type": "<redacted>"
+        },
+        {
+          "ts": "<redacted>",
+          "label": "<redacted>",
+          "detail": "<redacted>",
+          "status": "completed",
+          "event_id": "evt_744dc9c581de4c55",
+          "kind": "event",
+          "node_id": "<redacted>",
+          "event_type": "<redacted>"
+        },
+        {
+          "ts": "<redacted>",
+          "label": "<redacted>",
+          "detail": "<redacted>",
+          "status": "completed",
+          "event_id": "evt_8a0d821218614dc4",
+          "kind": "event",
+          "node_id": "<redacted>",
+          "event_type": "<redacted>"
+        },
+        {
+          "ts": "<redacted>",
+          "label": "<redacted>",
+          "detail": "<redacted>",
+          "status": "completed",
+          "event_id": "evt_fcf5569c128c40cb",
+          "kind": "event",
+          "node_id": "x",
+          "event_type": "<redacted>"
+        },
+        {
+          "ts": "<redacted>",
+          "label": "<redacted>",
+          "detail": "<redacted>",
+          "status": "completed",
+          "event_id": "evt_7388d12731824405",
+          "kind": "event",
+          "node_id": "x",
+          "event_type": "<redacted>"
+        },
+        {
+          "ts": "<redacted>",
+          "label": "<redacted>",
+          "detail": "<redacted>",
+          "status": "completed",
+          "event_id": "evt_b0b81ac97f194087",
+          "kind": "event",
+          "node_id": "x",
+          "event_type": "<redacted>"
+        },
+        {
+          "ts": "<redacted>",
+          "label": "<redacted>",
+          "detail": "<redacted>",
+          "status": "completed",
+          "event_id": "evt_4595f4be0e404dc4",
+          "kind": "event",
+          "node_id": "<redacted>",
+          "event_type": "<redacted>"
+        },
+        {
+          "ts": "<redacted>",
+          "label": "<redacted>",
+          "detail": "<redacted>",
+          "status": "completed",
+          "event_id": "evt_d91d8710cc1844ff",
+          "kind": "event",
+          "node_id": "x",
+          "event_type": "<redacted>"
+        },
+        {
+          "ts": "<redacted>",
+          "label": "<redacted>",
+          "detail": "<redacted>",
+          "status": "completed",
+          "event_id": "evt_5159dff8185d4dd1",
+          "kind": "event",
+          "node_id": "x",
+          "event_type": "<redacted>"
+        },
+        {
+          "ts": "<redacted>",
+          "label": "<redacted>",
+          "detail": "<redacted>",
+          "status": "completed",
+          "event_id": "evt_47f65bb37ada4ccf",
+          "kind": "event",
+          "node_id": "<redacted>",
+          "event_type": "<redacted>"
+        },
+        {
+          "ts": "<redacted>",
+          "label": "<redacted>",
+          "detail": "<redacted>",
+          "status": "completed",
+          "event_id": "evt_dbbb83aef27441ba",
+          "kind": "event",
+          "node_id": "<redacted>",
+          "event_type": "<redacted>"
+        },
+        {
+          "ts": "<redacted>",
+          "label": "<redacted>",
+          "detail": "<redacted>",
+          "status": "completed",
+          "event_id": "evt_472abacd11a34c8a",
+          "kind": "event",
+          "node_id": "<redacted>",
+          "event_type": "<redacted>"
+        },
+        {
+          "ts": "<redacted>",
+          "label": "<redacted>",
+          "detail": "<redacted>",
+          "status": "completed",
+          "event_id": "evt_2bc80a16b7e542ee",
+          "kind": "event",
+          "node_id": "<redacted>",
+          "event_type": "<redacted>"
+        },
+        {
+          "ts": "<redacted>",
+          "label": "<redacted>",
+          "detail": "<redacted>",
+          "status": "completed",
+          "event_id": "evt_13557a1f70b94152",
+          "kind": "event",
+          "node_id": "x",
+          "event_type": "<redacted>"
+        },
+        {
+          "ts": "<redacted>",
+          "label": "<redacted>",
+          "detail": "<redacted>",
+          "status": "completed",
+          "event_id": "evt_540454dd89ed4e09",
+          "kind": "event",
+          "node_id": "x",
+          "event_type": "<redacted>"
+        },
+        {
+          "ts": "<redacted>",
+          "label": "<redacted>",
+          "detail": "<redacted>",
+          "status": "completed",
+          "event_id": "evt_7ca354acede84e37",
+          "kind": "event",
+          "node_id": "x",
+          "event_type": "<redacted>"
+        },
+        {
+          "ts": "<redacted>",
+          "label": "<redacted>",
+          "detail": "<redacted>",
+          "status": "completed",
+          "event_id": "evt_8db7e209a6504381",
+          "kind": "event",
+          "node_id": "<redacted>",
+          "event_type": "<redacted>"
+        },
+        {
+          "ts": "<redacted>",
+          "label": "<redacted>",
+          "detail": "<redacted>",
+          "status": "completed",
+          "event_id": "evt_9abb6e2d04e54b43",
+          "kind": "event",
+          "node_id": "x",
+          "event_type": "<redacted>"
+        },
+        {
+          "ts": "<redacted>",
+          "label": "<redacted>",
+          "detail": "<redacted>",
+          "status": "completed",
+          "event_id": "evt_aa1a6feb5e274220",
+          "kind": "event",
+          "node_id": "x",
+          "event_type": "<redacted>"
+        },
+        {
+          "ts": "<redacted>",
+          "label": "<redacted>",
+          "detail": "<redacted>",
+          "status": "completed",
+          "event_id": "evt_b21f74d31bfb48bb",
+          "kind": "event",
+          "node_id": "<redacted>",
+          "event_type": "<redacted>"
+        },
+        {
+          "ts": "<redacted>",
+          "label": "<redacted>",
+          "detail": "<redacted>",
+          "status": "completed",
+          "event_id": "evt_c4f1dddef4ce46ec",
+          "kind": "event",
+          "node_id": "<redacted>",
+          "event_type": "<redacted>"
+        },
+        {
+          "ts": "<redacted>",
+          "label": "<redacted>",
+          "detail": "<redacted>",
+          "status": "completed",
+          "event_id": "evt_a71eee393db7496f",
+          "kind": "event",
+          "node_id": "<redacted>",
+          "event_type": "<redacted>"
+        },
+        {
+          "ts": "<redacted>",
+          "label": "<redacted>",
+          "detail": "<redacted>",
+          "status": "completed",
+          "event_id": "evt_643e39c19d90497f",
+          "kind": "event",
+          "node_id": "<redacted>",
+          "event_type": "<redacted>"
+        },
+        {
+          "ts": "<redacted>",
+          "label": "<redacted>",
+          "detail": "<redacted>",
+          "status": "completed",
+          "event_id": "evt_7e1d3468916044ee",
+          "kind": "event",
+          "node_id": "x",
+          "event_type": "<redacted>"
+        },
+        {
+          "ts": "<redacted>",
+          "label": "<redacted>",
+          "detail": "<redacted>",
+          "status": "completed",
+          "event_id": "evt_901c6f7f0a804bb0",
+          "kind": "event",
+          "node_id": "x",
+          "event_type": "<redacted>"
+        },
+        {
+          "ts": "<redacted>",
+          "label": "<redacted>",
+          "detail": "<redacted>",
+          "status": "completed",
+          "event_id": "evt_583cb575fea6494e",
+          "kind": "event",
+          "node_id": "x",
+          "event_type": "<redacted>"
+        },
+        {
+          "ts": "<redacted>",
+          "label": "<redacted>",
+          "detail": "<redacted>",
+          "status": "completed",
+          "event_id": "evt_f10ba72befbf4fef",
+          "kind": "event",
+          "node_id": "<redacted>",
+          "event_type": "<redacted>"
+        },
+        {
+          "ts": "<redacted>",
+          "label": "<redacted>",
+          "detail": "<redacted>",
+          "status": "completed",
+          "event_id": "evt_4ab4e60c618e46ea",
+          "kind": "event",
+          "node_id": "x",
+          "event_type": "<redacted>"
+        },
+        {
+          "ts": "<redacted>",
+          "label": "<redacted>",
+          "detail": "<redacted>",
+          "status": "completed",
+          "event_id": "evt_29c8735ca7f84357",
+          "kind": "event",
+          "node_id": "x",
+          "event_type": "<redacted>"
+        },
+        {
+          "ts": "<redacted>",
+          "label": "<redacted>",
+          "detail": "<redacted>",
+          "status": "completed",
+          "event_id": "evt_c260fb87c256470d",
+          "kind": "event",
+          "node_id": "<redacted>",
+          "event_type": "<redacted>"
+        },
+        {
+          "ts": "<redacted>",
+          "label": "<redacted>",
+          "detail": "<redacted>",
+          "status": "completed",
+          "event_id": "evt_054bf2902cd5405c",
+          "kind": "event",
+          "node_id": "<redacted>",
+          "event_type": "<redacted>"
+        },
+        {
+          "ts": "<redacted>",
+          "label": "<redacted>",
+          "detail": "<redacted>",
+          "status": "completed",
+          "event_id": "evt_bccd21c4c8e34eff",
+          "kind": "event",
+          "node_id": "<redacted>",
+          "event_type": "<redacted>"
+        },
+        {
+          "ts": "<redacted>",
+          "label": "<redacted>",
+          "detail": "<redacted>",
+          "status": "completed",
+          "event_id": "evt_5c86698901bb4cce",
+          "kind": "event",
+          "node_id": "<redacted>",
+          "event_type": "<redacted>"
+        },
+        {
+          "ts": "<redacted>",
+          "label": "<redacted>",
+          "detail": "<redacted>",
+          "status": "completed",
+          "event_id": "evt_7819185dbb984914",
+          "kind": "event",
+          "node_id": "x",
+          "event_type": "<redacted>"
+        },
+        {
+          "ts": "<redacted>",
+          "label": "<redacted>",
+          "detail": "<redacted>",
+          "status": "completed",
+          "event_id": "evt_c4e0a50b7cdc4565",
+          "kind": "event",
+          "node_id": "x",
+          "event_type": "<redacted>"
+        },
+        {
+          "ts": "<redacted>",
+          "label": "<redacted>",
+          "detail": "<redacted>",
+          "status": "completed",
+          "event_id": "evt_f9a9d1fe81784e70",
+          "kind": "event",
+          "node_id": "x",
+          "event_type": "<redacted>"
+        },
+        {
+          "ts": "<redacted>",
+          "label": "<redacted>",
+          "detail": "<redacted>",
+          "status": "completed",
+          "event_id": "evt_802af9270b294157",
+          "kind": "event",
+          "node_id": "<redacted>",
+          "event_type": "<redacted>"
+        },
+        {
+          "ts": "<redacted>",
+          "label": "<redacted>",
+          "detail": "<redacted>",
+          "status": "completed",
+          "event_id": "evt_f8691df54c374169",
+          "kind": "event",
+          "node_id": "x",
+          "event_type": "<redacted>"
+        },
+        {
+          "ts": "<redacted>",
+          "label": "<redacted>",
+          "detail": "<redacted>",
+          "status": "completed",
+          "event_id": "evt_08414c9352204c14",
+          "kind": "event",
+          "node_id": "x",
+          "event_type": "<redacted>"
+        },
+        {
+          "ts": "<redacted>",
+          "label": "<redacted>",
+          "detail": "<redacted>",
+          "status": "completed",
+          "event_id": "evt_b90f32fcbe52493a",
+          "kind": "event",
+          "node_id": "<redacted>",
+          "event_type": "<redacted>"
+        },
+        {
+          "ts": "<redacted>",
+          "label": "<redacted>",
+          "detail": "<redacted>",
+          "status": "completed",
+          "event_id": "evt_3f5ee2e4c4644efd",
+          "kind": "event",
+          "node_id": "<redacted>",
+          "event_type": "<redacted>"
+        },
+        {
+          "ts": "<redacted>",
+          "label": "<redacted>",
+          "detail": "<redacted>",
+          "status": "completed",
+          "event_id": "evt_5f07ca0c7e8948de",
+          "kind": "event",
+          "node_id": "<redacted>",
+          "event_type": "<redacted>"
+        },
+        {
+          "ts": "<redacted>",
+          "label": "<redacted>",
+          "detail": "<redacted>",
+          "status": "completed",
+          "event_id": "evt_a0e06b71ec0044dc",
+          "kind": "event",
+          "node_id": "x",
+          "event_type": "<redacted>"
+        },
+        {
+          "ts": "<redacted>",
+          "label": "<redacted>",
+          "detail": "<redacted>",
+          "status": "completed",
+          "event_id": "evt_d2a2c569929a4279",
+          "kind": "event",
+          "node_id": "<redacted>",
+          "event_type": "<redacted>"
+        },
+        {
+          "ts": "<redacted>",
+          "label": "<redacted>",
+          "detail": "<redacted>",
+          "status": "completed",
+          "event_id": "evt_108ffc5048784ab6",
+          "kind": "event",
+          "node_id": "<redacted>",
+          "event_type": "<redacted>"
+        },
+        {
+          "ts": "<redacted>",
+          "label": "<redacted>",
+          "detail": "<redacted>",
+          "status": "completed",
+          "event_id": "evt_8c46e6c5037042c5",
+          "kind": "event",
+          "node_id": "<redacted>",
+          "event_type": "<redacted>"
+        },
+        {
+          "ts": "<redacted>",
+          "label": "<redacted>",
+          "detail": "<redacted>",
+          "status": "completed",
+          "event_id": "evt_d61a4e5176ad4095",
+          "kind": "event",
+          "node_id": "<redacted>",
+          "event_type": "<redacted>"
+        },
+        {
+          "ts": "<redacted>",
+          "label": "<redacted>",
+          "detail": "<redacted>",
+          "status": "completed",
+          "event_id": "evt_7d6c586d008f4624",
+          "kind": "event",
+          "node_id": "<redacted>",
+          "event_type": "<redacted>"
+        },
+        {
+          "ts": "<redacted>",
+          "label": "<redacted>",
+          "detail": "<redacted>",
+          "status": "completed",
+          "event_id": "evt_11a9e92d67374133",
+          "kind": "event",
+          "node_id": "<redacted>",
+          "event_type": "<redacted>"
+        },
+        {
+          "ts": "<redacted>",
+          "label": "<redacted>",
+          "detail": "<redacted>",
+          "status": "completed",
+          "event_id": "evt_99b23c9df8784d93",
+          "kind": "event",
+          "node_id": "<redacted>",
+          "event_type": "<redacted>"
+        },
+        {
+          "ts": "<redacted>",
+          "label": "<redacted>",
+          "detail": "<redacted>",
+          "status": "completed",
+          "event_id": "evt_d94422790d4f42ef",
+          "kind": "event",
+          "node_id": "<redacted>",
+          "event_type": "<redacted>"
+        },
+        {
+          "ts": "<redacted>",
+          "label": "<redacted>",
+          "detail": "<redacted>",
+          "status": "completed",
+          "event_id": "evt_60f750f0c71249fd",
+          "kind": "event",
+          "node_id": "<redacted>",
+          "event_type": "<redacted>"
+        },
+        {
+          "ts": "<redacted>",
+          "label": "<redacted>",
+          "detail": "<redacted>",
+          "status": "completed",
+          "event_id": "evt_61a117ac415648fa",
+          "kind": "event",
+          "node_id": "x",
+          "event_type": "<redacted>"
+        },
+        {
+          "ts": "<redacted>",
+          "label": "<redacted>",
+          "detail": "<redacted>",
+          "status": "completed",
+          "event_id": "evt_f5cae64ec9894e9f",
+          "kind": "event",
+          "node_id": "<redacted>",
+          "event_type": "<redacted>"
+        },
+        {
+          "ts": "<redacted>",
+          "label": "<redacted>",
+          "detail": "<redacted>",
+          "status": "completed",
+          "event_id": "evt_e0281284af114cf4",
+          "kind": "event",
+          "node_id": "x",
+          "event_type": "<redacted>"
+        },
+        {
+          "ts": "<redacted>",
+          "label": "<redacted>",
+          "detail": "<redacted>",
+          "status": "completed",
+          "event_id": "evt_84e402ccb825403d",
+          "kind": "event",
+          "node_id": "x",
+          "event_type": "<redacted>"
+        },
+        {
+          "ts": "<redacted>",
+          "label": "<redacted>",
+          "detail": "<redacted>",
+          "status": "completed",
+          "event_id": "evt_3bcf76dbb65f4178",
+          "kind": "event",
+          "node_id": "<redacted>",
+          "event_type": "<redacted>"
+        },
+        {
+          "ts": "<redacted>",
+          "label": "<redacted>",
+          "detail": "<redacted>",
+          "status": "completed",
+          "event_id": "evt_634c3d5bf2d749e0",
+          "kind": "event",
+          "node_id": "<redacted>",
+          "event_type": "<redacted>"
+        },
+        {
+          "ts": "<redacted>",
+          "label": "<redacted>",
+          "detail": "<redacted>",
+          "status": "completed",
+          "event_id": "evt_b7505779a543425f",
+          "kind": "event",
+          "node_id": "<redacted>",
+          "event_type": "<redacted>"
+        },
+        {
+          "ts": "<redacted>",
+          "label": "<redacted>",
+          "detail": "<redacted>",
+          "status": "completed",
+          "event_id": "evt_46dc562746f04144",
+          "kind": "event",
+          "node_id": "<redacted>",
+          "event_type": "<redacted>"
+        },
+        {
+          "ts": "<redacted>",
+          "label": "<redacted>",
+          "detail": "<redacted>",
+          "status": "completed",
+          "event_id": "evt_b81cc81b6f8e4868",
+          "kind": "event",
+          "node_id": "<redacted>",
+          "event_type": "<redacted>"
+        },
+        {
+          "ts": "<redacted>",
+          "label": "<redacted>",
+          "detail": "<redacted>",
+          "status": "completed",
+          "event_id": "evt_de22f65711a74196",
+          "kind": "event",
+          "node_id": "<redacted>",
+          "event_type": "<redacted>"
+        },
+        {
+          "ts": "<redacted>",
+          "label": "<redacted>",
+          "detail": "<redacted>",
+          "status": "completed",
+          "event_id": "evt_4f1a65e6d7784a25",
+          "kind": "event",
+          "node_id": "<redacted>",
+          "event_type": "<redacted>"
+        },
+        {
+          "ts": "<redacted>",
+          "label": "<redacted>",
+          "detail": "<redacted>",
+          "status": "completed",
+          "event_id": "evt_9761c818f78140ae",
+          "kind": "event",
+          "node_id": "x",
+          "event_type": "<redacted>"
+        },
+        {
+          "ts": "<redacted>",
+          "label": "<redacted>",
+          "detail": "<redacted>",
+          "status": "completed",
+          "event_id": "evt_238009c68a364da6",
+          "kind": "event",
+          "node_id": "x",
+          "event_type": "<redacted>"
+        }
+      ],
+      "progress": {
+        "status": "completed",
+        "current_event_id": "",
+        "completed_events": 16,
+        "phase_label": ""
+      },
+      "artifacts": [],
+      "attachments": [],
+      "images": [],
+      "cua": null,
+      "job_id": "<redacted>",
+      "kind": "evolution",
+      "extra": {
+        "kind": "evolution",
+        "queue_id": "<redacted>",
+        "job_id": "<redacted>",
+        "production_effective": false
+      }
+    },
+    {
+      "schema_version": 1,
+      "message_id": "<redacted>",
+      "role": "user",
+      "flow_type": "direct",
+      "title": "x",
+      "final_text": "<redacted>",
+      "text": "<redacted>",
+      "ts": "<redacted>",
+      "status": "done",
+      "error": "",
+      "elapsed": null,
+      "model": "",
+      "steps": [],
+      "progress": {
+        "status": "done",
+        "current_event_id": "",
+        "completed_events": 0,
+        "phase_label": ""
+      },
+      "artifacts": [],
+      "attachments": [
+        {
+          "name": "<redacted>",
+          "size": 2607,
+          "content_type": "image/png",
+          "is_image": true,
+          "url": "/api/chat/conv_27901a87e3c4/uploads/c065011dd6_upload_test.png"
+        }
+      ],
+      "images": [
+        {
+          "url": "/api/chat/conv_27901a87e3c4/uploads/c065011dd6_upload_test.png",
+          "name": "<redacted>",
+          "source": "attachment"
+        }
+      ],
+      "cua": null,
+      "job_id": "",
+      "kind": "",
+      "extra": {
+        "attachments": [
+          {
+            "name": "<redacted>",
+            "size": 2607,
+            "content_type": "image/png",
+            "is_image": true,
+            "url": "/api/chat/conv_27901a87e3c4/uploads/c065011dd6_upload_test.png"
+          }
+        ]
+      }
+    },
+    {
+      "schema_version": 1,
+      "message_id": "msg_demo_running",
+      "role": "assistant",
+      "flow_type": "iteration",
+      "title": "任务执行",
+      "final_text": "处理中…",
+      "text": "处理中…",
+      "ts": "2026-12-15T00:00:00+00:00",
+      "status": "running",
+      "error": "",
+      "elapsed": null,
+      "model": "deepseek-flash",
+      "steps": [
+        {
+          "ts": "2026-12-15T00:00:01+00:00",
+          "label": "计划",
+          "detail": "执行中",
+          "status": "running",
+          "event_id": "evt_demo",
+          "kind": "step"
+        }
+      ],
+      "progress": {
+        "status": "running",
+        "current_event_id": "evt_demo",
+        "completed_events": 1,
+        "phase_label": "执行中"
+      },
+      "artifacts": [],
+      "attachments": [],
+      "images": [],
+      "cua": null,
+      "job_id": "job_demo_running",
+      "kind": "work",
+      "extra": {
+        "kind": "work",
+        "job_id": "job_demo_running"
+      }
+    },
+    {
+      "schema_version": 1,
+      "message_id": "msg_demo_missing_job",
+      "role": "assistant",
+      "flow_type": "iteration",
+      "title": "任务执行",
+      "final_text": "历史消息（job 已不存在）",
+      "text": "历史消息（job 已不存在）",
+      "ts": "2026-12-15T00:00:00+00:00",
+      "status": "done",
+      "error": "",
+      "elapsed": null,
+      "model": "deepseek-flash",
+      "steps": [],
+      "progress": {
+        "status": "done",
+        "current_event_id": "",
+        "completed_events": 0,
+        "phase_label": ""
+      },
+      "artifacts": [],
+      "attachments": [],
+      "images": [],
+      "cua": null,
+      "job_id": "job_demo_missing",
+      "kind": "work",
+      "extra": {
+        "kind": "work",
+        "job_id": "job_demo_missing",
+        "job_missing": true
+      }
+    },
+    {
+      "schema_version": 1,
+      "message_id": "msg_demo_cua_pending",
+      "role": "assistant",
+      "flow_type": "computer_use",
+      "title": "电脑操作",
+      "final_text": "等待审批…",
+      "text": "等待审批…",
+      "ts": "2026-12-15T00:00:00+00:00",
+      "status": "running",
+      "error": "",
+      "elapsed": null,
+      "model": "deepseek-flash",
+      "steps": [
+        {
+          "ts": "2026-12-15T00:00:01+00:00",
+          "label": "电脑操作 notepad/type",
+          "detail": "等待审批",
+          "status": "pending",
+          "event_id": "cua:act_demo",
+          "kind": "cua"
+        }
+      ],
+      "progress": {
+        "status": "running",
+        "current_event_id": "evt_demo",
+        "completed_events": 1,
+        "phase_label": "执行中"
+      },
+      "artifacts": [],
+      "attachments": [],
+      "images": [],
+      "cua": {
+        "session_id": "cua:msg_demo_cua_pending",
+        "actions": [
+          {
+            "action_id": "act_demo",
+            "app": "notepad",
+            "action": "type",
+            "status": "pending",
+            "decision": "",
+            "session_id": "cua:msg_demo_cua_pending",
+            "screenshot_url": ""
+          }
+        ],
+        "approvals": [
+          {
+            "action_id": "act_demo",
+            "app": "notepad",
+            "action": "type",
+            "status": "pending",
+            "decision": "",
+            "session_id": "cua:msg_demo_cua_pending"
+          }
+        ]
+      },
+      "job_id": "job_demo_running",
+      "kind": "work",
+      "extra": {
+        "kind": "work",
+        "job_id": "job_demo_running"
+      }
+    }
+  ]
+}

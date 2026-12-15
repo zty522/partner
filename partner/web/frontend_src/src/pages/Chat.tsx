@@ -10,16 +10,22 @@ import { ModelSelect } from "../components/ModelSelect";
 import type { ModelPickerState } from "../components/ModelSelect";
 import { SystemPanel } from "../components/SystemPanel";
 import { EvolutionPanel } from "../components/EvolutionPanel";
-import { CuaTrace } from "../components/CuaActivity";
 import { ImageViewer } from "../components/ImageViewer";
 import type { ImageViewerState } from "../components/ImageViewer";
 import { WorkBubble } from "../components/WorkBubble";
+import type { CuaRuntime } from "../components/WorkBubble";
 import { api } from "../lib/api";
 import type { ApprovalRecord, BackendInfo, ConversationSummary, CuaAction, CuaEvent, RawConversation } from "../lib/api";
 import { fmtClock, fmtStamp } from "../lib/labels";
 import { useModelCatalog } from "../lib/model";
-import { RichText } from "../lib/rich";
-import { bubbleCopyText, isPending, normalizeConversation, TERMINAL_WORK } from "../lib/turn";
+import {
+  applyLiveCua,
+  bubbleCopyText,
+  isPending,
+  makePendingBubble,
+  normalizeConversation,
+  TERMINAL_WORK,
+} from "../lib/turn";
 import type { ChatItem } from "../lib/turn";
 
 function errText(err: unknown): string {
@@ -132,7 +138,7 @@ function fmtSize(bytes: number): string {
   return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 }
 
-interface CuaContext {
+export interface CuaContext {
   actions: CuaAction[];
   approvals: CuaAction[];
   events: CuaEvent[];
@@ -143,13 +149,13 @@ interface CuaContext {
   onOpenImage: (src: string, alt: string, name?: string) => void;
 }
 
-function MessageRow({ item, onRetry, cua }: { item: ChatItem; onRetry: () => void; cua: CuaContext }) {
+export function MessageRow({ item, onRetry, cua }: { item: ChatItem; onRetry: () => void; cua: CuaContext }) {
   if (item.role === "user") {
     const files = item.attachments || [];
     const attachmentNodes = files.length ? (
       <div className="bubble-attachments">
         {files.map((file, index) =>
-          file.isImage ? (
+          file.is_image ? (
             <button
               key={`${file.url}-${index}`}
               type="button"
@@ -179,10 +185,10 @@ function MessageRow({ item, onRetry, cua }: { item: ChatItem; onRetry: () => voi
       </div>
     ) : null;
     return (
-      <div className="msg-row user">
+      <div className="msg-row user" data-bubble-id={item.message_id}>
         <div className="msg-stack">
           <div className="bubble bubble-user">
-            {item.text ? <div className="bubble-user-text">{item.text}</div> : null}
+            {item.final_text ? <div className="bubble-user-text">{item.final_text}</div> : null}
             {attachmentNodes}
           </div>
           <div className="msg-meta">
@@ -194,71 +200,32 @@ function MessageRow({ item, onRetry, cua }: { item: ChatItem; onRetry: () => voi
       </div>
     );
   }
-  const isWork = item.kind === "work" && !!item.work;
-  const pending = isPending(item);
-  const label = "cua:" + item.id;
-  const liveActions = cua.actions.filter((row) => row.session_id === label);
-  const liveApprovals = cua.approvals.filter(
-    (row) => row.session_id === label || !String(row.session_id || "").startsWith("cua:"),
+
+  // ONE assistant path: the unified BubbleView (live CUA approvals/actions are
+  // overlaid onto bubble.cua by session label cua:<message_id>, never via old
+  // extra branches or a separate CUA panel).
+  const bubble = applyLiveCua(item, { actions: cua.actions, approvals: cua.approvals }, item.message_id);
+  // Scope audit events to the actions that belong to THIS bubble; a global
+  // /api/cua/events tail must not leak another conversation's CUA history.
+  const cuaIds = new Set(
+    [...(bubble.cua?.actions || []), ...(bubble.cua?.approvals || [])].map((row) => String(row.action_id || "")),
   );
-  const traceActions = item.cua?.actions?.length ? item.cua.actions : liveActions;
-  const hasTrace =
-    traceActions.length > 0 || (pending && (liveActions.length > 0 || liveApprovals.length > 0));
-  const trace = (
-    <CuaTrace
-      actions={traceActions}
-      approvals={pending ? liveApprovals : []}
-      events={pending ? cua.events : []}
-      serverOffset={cua.serverOffset}
-      busy={cua.deciding}
-      error={pending ? cua.error : ""}
-      pending={pending}
-      onDecide={cua.onDecide}
-      onOpenImage={(src, alt) => cua.onOpenImage(src, alt, alt)}
-    />
-  );
+  const runtime: CuaRuntime = {
+    events: cua.events.filter((event) => !event.action_id || cuaIds.has(String(event.action_id))),
+    serverOffset: cua.serverOffset,
+    deciding: cua.deciding,
+    error: cua.error,
+    onDecide: cua.onDecide,
+    onOpenImage: cua.onOpenImage,
+  };
   return (
-    <div className="msg-row assistant">
-      <span className={"msg-avatar" + (isWork ? " work-avatar" : "")}>{isWork ? "工" : "P"}</span>
+    <div className="msg-row assistant" data-bubble-id={item.message_id}>
+      <span className="msg-avatar" aria-hidden="true">P</span>
       <div className="msg-stack">
-        {isWork ? (
-          <WorkBubble item={item} onRetry={onRetry} />
-        ) : pending ? (
-          <div className="bubble bubble-assistant cua-pending">
-            {hasTrace ? (
-              trace
-            ) : (
-              <span className="bubble-thinking">
-                <span className="thinking-dots">
-                  <i />
-                  <i />
-                  <i />
-                </span>
-                正在思考…
-              </span>
-            )}
-          </div>
-        ) : (
-          <div
-            className={
-              "bubble bubble-assistant" + (item.status === "error" ? " is-error" : "")
-            }
-          >
-            {hasTrace ? trace : null}
-            {item.text ? <RichText text={item.text} /> : null}
-          </div>
-        )}
+        <WorkBubble bubble={bubble} onRetry={onRetry} onOpenImage={cua.onOpenImage} cua={runtime} />
         <div className="msg-meta">
           <span className="msg-time">{fmtClock(item.ts)}</span>
-          <CopyBubbleButton text={bubbleCopyText(item)} />
-          {item.status === "error" && !isWork ? (
-            <>
-              <span className="err">回答失败</span>
-              <button type="button" className="retry-link" onClick={onRetry}>
-                重试
-              </button>
-            </>
-          ) : null}
+          <CopyBubbleButton text={bubbleCopyText(bubble)} />
         </div>
       </div>
     </div>
@@ -624,7 +591,7 @@ export function Chat({ csrf, backend }: { csrf: string; backend?: BackendInfo })
       const index = messages.findIndex((row) => row.key === item.key);
       for (let cursor = index - 1; cursor >= 0; cursor -= 1) {
         if (messages[cursor].role === "user") {
-          void submit(messages[cursor].text, false);
+          void submit(messages[cursor].final_text, false);
           return;
         }
       }
@@ -686,15 +653,15 @@ export function Chat({ csrf, backend }: { csrf: string; backend?: BackendInfo })
             idleTicks.current = 0;
             const stuck = next.find(
               (item) =>
-                item.kind === "work" &&
-                item.work?.state === "running" &&
-                !!item.work.job_id,
+                item.role === "assistant" &&
+                item.status === "running" &&
+                !!item.job_id,
             );
-            if (stuck?.work) {
+            if (stuck) {
               try {
-                const result = await api.workResult(stuck.work.job_id);
+                const result = await api.workResult(stuck.job_id);
                 if (TERMINAL_WORK.has(String(result.status || ""))) {
-                  await api.finalizeTurn(activeId, stuck.id, csrf);
+                  await api.finalizeTurn(activeId, stuck.message_id, csrf);
                   const again = await api.getConversation(activeId);
                   if (!cancelled) setMessages(normalizeConversation(again));
                 }
@@ -779,10 +746,11 @@ export function Chat({ csrf, backend }: { csrf: string; backend?: BackendInfo })
   const showEmpty = !activeId && messages.length === 0 && !loadingConversation && !sending && !pendingText;
   const pendingVisible =
     pendingText.length > 0 &&
-    !messages.some((item) => item.role === "user" && item.text === pendingText);
+    !messages.some((item) => item.role === "user" && item.final_text === pendingText);
   const thinkingVisible =
     (sending || expectReply) &&
     !messages.some((item) => item.role === "assistant" && isPending(item));
+  const pendingBubble = useMemo(() => makePendingBubble(pendingText), [pendingText]);
 
   return (
     <div className="app-shell">
@@ -977,16 +945,7 @@ export function Chat({ csrf, backend }: { csrf: string; backend?: BackendInfo })
                 <div className="msg-row assistant">
                   <span className="msg-avatar">P</span>
                   <div className="msg-stack">
-                    <div className="bubble bubble-assistant">
-                      <span className="bubble-thinking">
-                        <span className="thinking-dots">
-                          <i />
-                          <i />
-                          <i />
-                        </span>
-                        正在判断该直接回答还是转成工作…
-                      </span>
-                    </div>
+                    <WorkBubble bubble={pendingBubble} cua={cuaContext} />
                   </div>
                 </div>
               ) : null}
