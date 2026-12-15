@@ -1251,10 +1251,16 @@ def action_execute_inline(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
                      .get('semantic_output') or {}).get('eligible_inputs') or [])
     eligible_refs = [str(row.get('path') or '') for row in eligible_rows
                      if isinstance(row, dict) and row.get('path')]
-    explicit_refs = [str(path) for path in (
+    _raw_explicit_refs = (
         list(params.get('evidence_refs') or [])
         + list((params.get('intent_contract') or {}).get('evidence_refs') or [])
-        + attachment_refs + attached_context_refs + eligible_refs) if str(path)]
+        + attachment_refs + attached_context_refs + eligible_refs)
+    explicit_refs = []
+    for _raw_ref in _raw_explicit_refs:
+        _ref = str(_raw_ref or "").strip()
+        if not _ref or len(_ref) > 1024 or any(ch in _ref for ch in "\n\r`"):
+            continue
+        explicit_refs.append(_ref)
     if eligible_refs:
         prompt += ('\n语料准入Event已冻结以下研究输入，当前实验必须直接消费这些路径，不得回退到项目目录中'
                    '未经准入的同名文件、日志或临时产物：' +
