@@ -104,9 +104,14 @@ def isolate(workspace, candidate, repo=None):
     targets = sorted(_patch_paths(patch))
     if not targets or len(targets) > 3 or any(not p.startswith('partner/') or p.startswith(('partner/governance/', 'partner/runtime/matched_execution')) for p in targets):
         raise ValueError('one to three Partner source targets required; evaluation/governance targets forbidden')
+    rival_patch = str(candidate.get('rival_unified_diff') or candidate.get('rival_patch') or '')
+    rival_targets = sorted(_patch_paths(rival_patch)) if rival_patch else []
+    if rival_patch and (not rival_targets or len(rival_targets) > 3
+                        or any(not p.startswith('partner/') or p.startswith(('partner/governance/', 'partner/runtime/matched_execution')) for p in rival_targets)):
+        raise ValueError('one to three Partner source targets required for rival arm; evaluation/governance targets forbidden')
     tests = list(candidate.get('reproducer_tests') or [])
     regression = list(candidate.get('regression_tests') or [])
-    if not tests or not regression or len(tests) + len(regression) > 20:
+    if not tests or not regression or len(tests) + len(regression) > 32:
         raise ValueError('existing reproducer and separate regression tests required')
     if set(tests) & set(regression):
         raise ValueError('reproducer and regression selections must be distinct')
@@ -142,6 +147,7 @@ def isolate(workspace, candidate, repo=None):
         extra_names.append(fname)
         extra_hashes[fname] = hashlib.sha256(code.encode()).hexdigest()
     source_hashes = {p: file_hash(inside(repo, p)) for p in targets}
+    rival_source_hashes = {p: file_hash(inside(repo, p)) for p in rival_targets}
     directory = root(workspace) / 'state/event_runtime/isolated' / ('experiment_' + uuid4().hex)
     directory.mkdir(parents=True)
     # Snapshot working source, including uncommitted fixes; never reset/copy credentials.
@@ -172,15 +178,17 @@ def isolate(workspace, candidate, repo=None):
         except OSError:
             shutil.copy2(src, dst)
 
-    for kind in ('baseline', 'candidate'):
+    arm_kinds = ['baseline', 'candidate'] + (['rival'] if rival_patch else [])
+    for kind in arm_kinds:
         copy = directory / kind
         copy.mkdir()
         for name in ('partner', 'tests', 'benchmark', 'scripts', 'shells'):
             if (repo / name).is_dir():
                 shutil.copytree(repo / name, copy / name, ignore=ignore,
                                 copy_function=link_or_copy)
-        if kind == 'candidate':
-            for target in targets:
+        if kind in {'candidate', 'rival'}:
+            arm_targets = targets if kind == 'candidate' else rival_targets
+            for target in arm_targets:
                 source = repo / target
                 destination = copy / target
                 destination.parent.mkdir(parents=True, exist_ok=True)
@@ -199,19 +207,28 @@ def isolate(workspace, candidate, repo=None):
     applied, reason = _apply_exact_unified_diff(directory / 'candidate', patch, targets)
     if not applied:
         raise ValueError('candidate patch not applied: ' + reason)
+    if rival_patch:
+        applied_rival, reason_rival = _apply_exact_unified_diff(directory / 'rival', rival_patch, rival_targets)
+        if not applied_rival:
+            raise ValueError('rival patch not applied: ' + reason_rival)
     for fname, code in extra_tests.items():
-        target = directory / 'candidate' / fname
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(code, encoding='utf-8')
+        for arm_name in (['candidate', 'rival'] if rival_patch else ['candidate']):
+            target = directory / arm_name / fname
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(code, encoding='utf-8')
     expectations = list(candidate.get('expectations') or [])
     manifest = {'experiment_id': directory.name, 'created_at': time.time(), 'tests': tests,
                 'regression_tests': regression, 'held_out_tests': held_out,
                 'test_hashes': hashes, 'source_hashes': source_hashes,
                 'expectations': expectations, 'extra_tests': extra_names, 'extra_test_hashes': extra_hashes,
-                'patch_sha256': hashlib.sha256(patch.encode()).hexdigest(), 'timeout': 120,
-                'production_effective': False}
+                'patch_sha256': hashlib.sha256(patch.encode()).hexdigest(),
+                'rival_patch_sha256': hashlib.sha256(rival_patch.encode()).hexdigest() if rival_patch else '',
+                'rival_targets': rival_targets, 'rival_source_hashes': rival_source_hashes,
+                'arms': arm_kinds, 'timeout': 120, 'production_effective': False}
     write_json(directory / 'manifest.json', manifest)
     (directory / 'candidate.patch').write_text(patch)
+    if rival_patch:
+        (directory / 'rival.patch').write_text(rival_patch)
     return {'directory': str(directory), 'manifest_sha256': file_hash(directory / 'manifest.json'), **manifest}
 
 
@@ -224,7 +241,7 @@ def load_manifest(workspace, experiment_id):
 
 
 def execute(workspace, experiment_id, kind):
-    if kind not in {'baseline', 'candidate'}: raise ValueError('invalid run kind')
+    if kind not in {'baseline', 'candidate', 'rival'}: raise ValueError('invalid run kind')
     directory, manifest = load_manifest(workspace, experiment_id)
     receipt = directory / (kind + '_receipt.json')
     if receipt.exists(): return verify_receipt(workspace, {'experiment_id':experiment_id, 'kind':kind})
@@ -232,7 +249,7 @@ def execute(workspace, experiment_id, kind):
     for p, expected in manifest['test_hashes'].items():
         if file_hash(inside(repo, p)) != expected: raise ValueError('frozen test changed')
     tests = manifest['tests'] + manifest['regression_tests'] + list(manifest.get('held_out_tests') or [])
-    if kind == 'candidate' and manifest.get('extra_tests'):
+    if kind in {'candidate', 'rival'} and manifest.get('extra_tests'):
         tests = tests + list(manifest['extra_tests'])
     command = [sys.executable, '-m', 'pytest', '-q', *tests, '--tb=short', '--junitxml=' + str(directory / (kind + '.xml'))]
     start = time.time()
@@ -264,14 +281,14 @@ def execute(workspace, experiment_id, kind):
 def verify_receipt(workspace, reference):
     directory, manifest = load_manifest(workspace, str(reference.get('experiment_id') or ''))
     kind = reference.get('kind')
-    if kind not in {'baseline', 'candidate'}: raise ValueError('invalid receipt kind')
+    if kind not in {'baseline', 'candidate', 'rival'}: raise ValueError('invalid receipt kind')
     row = json.loads((directory / (kind + '_receipt.json')).read_text())
     if row['manifest_sha256'] != file_hash(directory / 'manifest.json') or row['log_sha256'] != file_hash(directory / (kind + '.log')):
         raise ValueError('receipt artifact changed')
     return row
 
 
-def compare(workspace, before, after):
+def compare(workspace, before, after, rival=None):
     """Compare a baseline and candidate isolated run with per-dimension attribution.
 
     The result separates six signals (round 2026-09-17):
@@ -362,9 +379,19 @@ def compare(workspace, before, after):
             }
 
         metrics = {'baseline': metrics_for(b, bm), 'candidate': metrics_for(a, am)}
+        rival_row = None
+        if rival is not None:
+            try:
+                rr = verify_receipt(workspace, rival)
+                if rr['kind'] == 'rival' and rr['experiment_id'] == b['experiment_id']:
+                    rival_row = metrics_for(rr, cmap(rr))
+                    metrics['rival'] = rival_row
+            except (OSError, ValueError, KeyError):
+                rival_row = None
         return {
             'decision': decision,
             'metrics': metrics,
+            'rival_receipt': rival_row,
             'held_out_tests': list(manifest.get('held_out_tests') or []),
             'improved': improved,
             'regression_passed': regression_passed,

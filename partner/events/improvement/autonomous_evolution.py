@@ -364,6 +364,16 @@ def parse_design(raw):
         if (not (relative.startswith('partner/') and relative.endswith('.py'))
                 and not frontend_verification) or experiment.REPO not in path.parents or not path.is_file():
             raise ValueError('verification source outside readable Partner boundary: ' + relative)
+    rival = value.get('rival')
+    if rival is not None:
+        if not isinstance(rival, dict):
+            raise ValueError('rival must be an object')
+        if str(rival.get('arm') or 'B') != 'B':
+            raise ValueError('rival.arm must be B')
+        if not str(rival.get('hypothesis') or '').strip():
+            raise ValueError('rival.hypothesis is required')
+        if str(rival.get('expected_direction') or 'lower').lower() not in ('lower', 'higher'):
+            raise ValueError('rival.expected_direction must be lower or higher')
     if not value['expectations']:
         raise ValueError('design requires executable expectations')
     if value['no_change'] and (value['target_files'] or not value['verification_files']):
@@ -822,11 +832,14 @@ def design(ctx, params):
         '确无可证实问题时可输出no_change=true及理由，不虚构补丁。target_files只能是精确文件路径字符串，不能加注释、行号、只读文件或tests路径。'
         'no_change也必须提出可实际执行的non_regression行为测试，用当前函数的输出证伪原缺陷假设；禁止靠源码字符串、历史Event文字或手动监督记录证明当前行为。'
         '输出 {"no_change":false,"issue":{},"causal_hypothesis":"...","target_files":[],"verification_files":[],"change_design":"...",'
+        '"rival":{"name":"rival-root-cause","arm":"B","hypothesis":"与claim对立的真实第二解释（非稻草人）","expected_direction":"lower","scope":["partner/..."]},'
         '"expectations":[{"description":"具体修改后行为","kind":"repair或non_regression","test_name":"test_x"}],'
         '"feature_acceptance":{"test_code":"完整 Vitest 测试源码","checks":[{"id":"copy_code_button","description":"点击复制代码后剪贴板只含代码正文","test_title":"copies code body only"}]},'
         '"falsification_conditions":[],"risks":[],"rollback":"..."}。'
         '当目标包含用户可见前端功能时，feature_acceptance 必填：test_code 必须能在 baseline 失败、候选通过，'
         'checks 每项必须提供 test_title（与 test_code 里真实 it(...) 标题完全一致）；只写构建或既有测试不算行为验收。'
+        'rival 必填：必须是与 claim 对立的真实第二解释（而非稻草人），给 name、arm=B、hypothesis、expected_direction（lower/higher）、scope（第二解释要改的文件范围）；'
+        '后续三臂实验会分别只按 claim（A）和只按 rival（B）改，并用同一批可回放用例比较 A/B/C。'
         '每项预期必须能被Python测试或冻结行为重放观测。不能只预测产出candidate、测试通过率或减少critic拒绝。'
         '保持用户需求、事实审查与正确交付。禁止改 freeze_boundary.yaml 的 frozen_layers 文件（见输入里的 frozen_layers 列表）。'
         '若 gated_issue 来自用户明确需求且 source 为空：可从 source_inventory 选择一个最小目标；'
@@ -1404,6 +1417,14 @@ def freeze(ctx, params):
         feature_acceptance = plan.get('feature_acceptance')
         if isinstance(feature_acceptance, dict) and feature_acceptance:
             value['feature_acceptance'] = feature_acceptance
+        try:
+            from partner.evolution.cfgate_adapter import build_intervention_contract
+            intervention_contract = build_intervention_contract(
+                design_value, plan.get('expectations') or [], tests=plan)
+            value['intervention_contract'] = intervention_contract
+            write_json(directory(ctx) / 'intervention_contract.json', intervention_contract)
+        except Exception as _exc:  # noqa: BLE001 - contract missing => cf verdict inconclusive
+            value['intervention_contract_error'] = f'{type(_exc).__name__}: {_exc}' 
         if plan.get('test_code'):
             value['test_code'] = str(plan.get('test_code'))
             value['test_file'] = str(plan.get('test_file') or 'benchmark/test_autonomous_cycle_reproducer.py')
@@ -1943,7 +1964,10 @@ def candidate(ctx, params):
         '实现已设计的修复。输出 {"candidate_id":"...","causal_hypothesis":"...",'
         '"target_files":["仅列实际编辑的文件路径"],'
         '"edits":[{"path":"partner/...","old":"当前源码中唯一存在的精确完整片段","new":"替换内容"}],'
+        '"rival_edits":[{"path":"partner/...","old":"...","new":"..."}],'
         '"expectation_mapping":[],"reason":"..."}。最多修改3个源码文件；不得修改测试、验收门或保护层。'
+        '若 design.rival 存在，必须同时输出 rival_edits：只实现 rival 假设（不是 claim 的重复/稻草人），改动落在 design.rival.scope/target_files 内；'
+        '后续 A=claim（edits）、B=rival（rival_edits）、C=原样三臂同批执行；没有 rival patch 时 B 臂缺失 → cf 判定 inconclusive。'
         'old必须从提供的 source 中逐字复制（保留全部注释与缩进，禁止改写、省略行、添加/删除注释、合并或拆分语句）；优先选择 issue 触发点所在完整函数或语句块。第二次候选始终相对同一frozen baseline编写，读取前次失败日志再修订。'
         + issue_hint
         + '[attempt=2 关键] 输入 previous_baseline / previous_candidate_run / previous_compare 包含上一 attempt 真跑的数据（cases 列表/failed 字段/expectation_results），必须根据这些真实失败 case 改 patch 而不是凭猜测。'
@@ -2002,8 +2026,22 @@ def isolate(ctx, params):
         return persist(ctx,params,{'ready':False,'reason':'candidate critic rejected'})
     from partner.runtime.matched_execution import isolate as make
     try:
-        patch,targets,corrections=experiment.patch_from_edits(frozen,saved(ctx,f'candidate_{n}')['edits'])
+        candidate_value = saved(ctx, f'candidate_{n}') or {}
+        patch,targets,corrections=experiment.patch_from_edits(frozen,candidate_value['edits'])
+        rival_patch = ''
+        rival_edits = candidate_value.get('rival_edits')
+        if isinstance(rival_edits, list) and rival_edits:
+            try:
+                rival_patch, _, _ = experiment.patch_from_edits(frozen, rival_edits)
+            except (ValueError, OSError, KeyError, SyntaxError):
+                rival_patch = ''
+        if not rival_patch:
+            rival_patch = str(candidate_value.get('rival_unified_diff') or '')
+        if not rival_patch:
+            rival_patch = str((saved(ctx, 'design') or {}).get('rival', {}).get('diff') or '') if isinstance((saved(ctx, 'design') or {}).get('rival'), dict) else ''
         kwargs={'unified_diff':patch,**{k:frozen[k] for k in ('reproducer_tests','regression_tests','expectations')}}
+        if rival_patch:
+            kwargs['rival_unified_diff'] = rival_patch
         if frozen.get('test_code'):
             kwargs['extra_tests']={str(frozen.get('test_file') or 'benchmark/test_autonomous_cycle_reproducer.py'):str(frozen['test_code'])}
         if frozen.get('held_out_tests'):
@@ -2015,6 +2053,9 @@ def isolate(ctx, params):
         else:
             value.update(ready=True,target_files=targets,patch_corrections=corrections)
             (directory(ctx)/f'candidate_{n}.patch').write_text(patch)
+            if rival_patch:
+                (directory(ctx)/f'rival_{n}.patch').write_text(rival_patch)
+                value['rival_targets'] = sorted({str(e.get('path')) for e in (rival_edits or []) if isinstance(e, dict) and e.get('path')})
     except (ValueError,OSError,KeyError,SyntaxError) as exc:
         value={'ready':False,'reason':str(exc)}
     return persist(ctx,params,value)
@@ -2039,6 +2080,15 @@ def execution(kind):
         from partner.runtime.matched_execution import execute
         try:value=execute(ctx.workspace,isolated['experiment_id'],kind)
         except (ValueError,OSError,KeyError) as exc:value={'executed':False,'reason':str(exc)}
+        if kind == 'baseline':
+            try:
+                import json as _json
+                manifest_path = Path(str(isolated.get('directory') or '')) / 'manifest.json'
+                manifest = _json.loads(manifest_path.read_text(encoding='utf-8')) if manifest_path.is_file() else {}
+                if manifest.get('rival_patch_sha256'):
+                    value['rival'] = execute(ctx.workspace, isolated['experiment_id'], 'rival')
+            except (OSError, ValueError, KeyError) as exc:
+                value['rival_error'] = str(exc)
         return persist(ctx,params,value)
     return handler
 
@@ -2090,7 +2140,7 @@ def compare(ctx, params):
             'qualified':False,'improved':False,'no_change_verified':valid,
             'expectation_results':[{**e,'status':'met' if valid else 'unmet'} for e in expectations],
             'baseline_verification':before,'reason':'no patch proposed; validate the claimed existing behavior directly'})
-    value=matched(ctx.workspace,before,after)
+    value=matched(ctx.workspace,before,after, rival=before.get('rival') if isinstance(before, dict) else None)
     expectations=experiment.expectation_compare(before,after,saved(ctx,'freeze'))
     # qualified (release gate) = target fixed AND no new regression AND all
     # frozen expectations met.  improved alone is NOT enough to publish.
@@ -2133,6 +2183,57 @@ def compare(ctx, params):
         release_qualified=qualified,
     )
     value['criteria_results'] = criteria
+    # cf-gate: when a rival was pre-registered, A/B/C receipts are evaluated by
+    # the pure cf.verdict function; only supported may keep a qualified claim.
+    try:
+        from partner.evolution.cfgate_adapter import (
+            arm_result_from_receipt, build_intervention_contract, evaluate_verdict,
+            record_counterfactual,
+        )
+        frozen = saved(ctx, 'freeze') or {}
+        contract = dict(frozen.get('intervention_contract') or {})
+        if not contract:
+            contract = build_intervention_contract(saved(ctx, 'design') or {},
+                                                    frozen.get('expectations') or [], tests=saved(ctx, 'tests') or {})
+        rival_spec = contract.get('rival') if isinstance(contract.get('rival'), dict) else {}
+        if rival_spec.get('hypothesis'):
+            arms_spec = contract.setdefault('arms', {})
+            a_patch_path = directory(ctx) / f'candidate_{n}.patch'
+            b_patch_path = directory(ctx) / f'rival_{n}.patch'
+            if a_patch_path.is_file():
+                arms_spec.setdefault('A', {})['diff'] = a_patch_path.read_text(encoding='utf-8')
+            if b_patch_path.is_file():
+                arms_spec.setdefault('B', {})['diff'] = b_patch_path.read_text(encoding='utf-8')
+            rival_receipt = before.get('rival') if isinstance(before, dict) else None
+            arm_results = {
+                'C': arm_result_from_receipt(before, 'C', 'failure_rate', []),
+                'A': arm_result_from_receipt(after, 'A', 'failure_rate',
+                                             list(frozen.get('intervention_contract', {}).get('arms', {}).get('A', {}).get('scope') or [])),
+                'B': arm_result_from_receipt(rival_receipt or {}, 'B', 'failure_rate',
+                                             list((saved(ctx, f'isolate_{n}') or {}).get('rival_targets') or [])),
+            }
+            cf = evaluate_verdict(contract, arm_results)
+            arm_refs = [str(p) for p in (
+                before.get('receipt_path'), after.get('receipt_path'),
+                (rival_receipt or {}).get('receipt_path')) if p]
+            label = record_counterfactual(ctx.workspace, contract, arm_results, verdict=cf,
+                                          evidence_refs=arm_refs)
+            value['counterfactual'] = label
+            criteria['counterfactual'] = {
+                'contract_id': label.get('claim_id'), 'verdict': label.get('verdict'),
+                'effect': label.get('effect'), 'arm_refs': arm_refs,
+                'dirty_arm': label.get('dirty_arm'),
+            }
+            if label.get('verdict') != 'supported':
+                qualified = False
+                value['qualified'] = False
+                value['improved'] = False
+                value['feature_verified'] = False
+                value['decision'] = 'rejected' if label.get('verdict') == 'refuted' else 'inconclusive'
+                criteria['release_qualified'] = False
+            value['criteria_results'] = criteria
+    except Exception as _cf_exc:  # noqa: BLE001 - cf-gate must fail closed, never crash the run
+        value['counterfactual_error'] = f'{type(_cf_exc).__name__}: {_cf_exc}'
     return persist(ctx,params,value)
 
 

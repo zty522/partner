@@ -323,6 +323,15 @@ def contract_from_experiment(workspace: str | Path, payload: Mapping[str, Any]) 
         "notes": ("Derived from real governance experiment/decision events; "
                   f"existing_promotion={decision}; missing fields remain missing for the gate."),
     }
+    counterfactual = payload.get("counterfactual")
+    if isinstance(counterfactual, Mapping) and counterfactual.get("contract_id") and counterfactual.get("verdict"):
+        contract["counterfactual"] = {
+            "contract_id": str(counterfactual.get("contract_id")),
+            "verdict": str(counterfactual.get("verdict")),
+            "arm_refs": [str(item) for item in (counterfactual.get("arm_refs") or []) if str(item)],
+            **({"effect": dict(counterfactual["effect"])} if isinstance(counterfactual.get("effect"), Mapping) else {}),
+            **({"dirty_arm": bool(counterfactual["dirty_arm"])} if "dirty_arm" in counterfactual else {}),
+        }
     return contract
 
 
