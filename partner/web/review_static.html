@@ -1,0 +1,227 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>交互协议评审 · Partner</title>
+<style>
+  :root { --bg:#f6f7f9; --card:#fff; --ink:#1f2937; --muted:#6b7280; --line:#e5e7eb; --accent:#2563eb; --ok:#047857; --warn:#b45309; --bad:#b91c1c; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:14px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif; background:var(--bg); color:var(--ink); }
+  header { position:sticky; top:0; z-index:5; background:#fff; border-bottom:1px solid var(--line); padding:12px 20px; display:flex; gap:12px; align-items:center; flex-wrap:wrap; }
+  header h1 { font-size:17px; margin:0 12px 0 0; }
+  .pill { display:inline-block; padding:2px 8px; border-radius:999px; background:#eef2ff; color:#3730a3; font-size:12px; }
+  .pill.warn { background:#fef3c7; color:#92400e; }
+  .pill.ok { background:#d1fae5; color:#065f46; }
+  .pill.bad { background:#fee2e2; color:#991b1b; }
+  .spacer { flex:1; }
+  button { border:1px solid var(--line); background:#fff; color:var(--ink); border-radius:8px; padding:6px 12px; cursor:pointer; font-size:13px; }
+  button.primary { background:var(--accent); color:#fff; border-color:var(--accent); }
+  button:disabled { opacity:.5; cursor:default; }
+  main { max-width:1180px; margin:0 auto; padding:16px 20px 80px; }
+  .notice { background:#fffbeb; border:1px solid #fde68a; color:#92400e; border-radius:8px; padding:8px 12px; margin:10px 0; font-size:12.5px; }
+  .meta { color:var(--muted); font-size:12.5px; margin:4px 0 10px; }
+  .tabs { display:flex; gap:6px; flex-wrap:wrap; margin:12px 0; }
+  .tab { border:1px solid var(--line); background:#fff; border-radius:999px; padding:5px 11px; cursor:pointer; font-size:13px; }
+  .tab.active { background:var(--ink); color:#fff; border-color:var(--ink); }
+  .toolbar { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin:8px 0 12px; }
+  select, input[type=text] { border:1px solid var(--line); border-radius:8px; padding:6px 8px; font-size:13px; background:#fff; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:12px 14px; margin:10px 0; }
+  .row-head { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+  .case-id { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:12px; color:var(--muted); }
+  .row-title { font-weight:600; }
+  .prelabel { font-size:12px; color:var(--muted); }
+  .labels { display:flex; gap:14px; flex-wrap:wrap; margin:8px 0 4px; }
+  .labels label { display:flex; gap:4px; align-items:center; font-size:13px; cursor:pointer; }
+  .snippet { background:#f9fafb; border:1px solid var(--line); border-radius:8px; padding:8px 10px; margin:6px 0; white-space:pre-wrap; word-break:break-word; }
+  .snippet b { color:var(--muted); font-weight:600; }
+  details summary { cursor:pointer; color:var(--accent); font-size:12.5px; }
+  .empty { color:var(--muted); padding:26px; text-align:center; border:1px dashed var(--line); border-radius:10px; background:#fff; }
+  footer { position:fixed; bottom:0; left:0; right:0; background:#fff; border-top:1px solid var(--line); padding:10px 20px; display:flex; gap:10px; align-items:center; z-index:5; }
+  #status { color:var(--muted); font-size:12.5px; }
+  .err { color:var(--bad); }
+  .ok { color:var(--ok); }
+  .mono { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:12px; }
+  .badge { font-size:11px; padding:1px 6px; border-radius:6px; background:#f3f4f6; color:#374151; }
+</style>
+</head>
+<body>
+<header>
+  <h1>交互协议评审</h1>
+  <span class="pill" id="protocol-pill">协议加载中…</span>
+  <span class="pill" id="last-rev-pill">上次重评：—</span>
+  <span class="spacer"></span>
+  <button id="btn-scan">扫描历史</button>
+  <button id="btn-replay">重评当前版本</button>
+  <button id="btn-run" class="primary">跑一次</button>
+  <a href="/" style="font-size:13px;color:var(--accent);text-decoration:none">返回聊天</a>
+</header>
+<main>
+  <div class="notice">
+    <b>定义权在用户：</b>预判（agent_prelabel）只是自动预填、用于排序与冒烟，<b>不是用户标签</b>；你只需改错的，然后一次提交确认。提交后 <span class="mono">user_label</span> 只读。holdout 不在此页显示、不进入任何 agent 上下文。
+  </div>
+  <div class="meta" id="meta-line"></div>
+  <div class="toolbar">
+    <label>失败类：<select id="class-filter"><option value="">全部</option></select></label>
+    <label>每轮最多 3 类：<span id="selected-classes" class="mono">未选择</span></label>
+    <button id="btn-select-classes">保存所选类</button>
+    <span id="gate-line" class="meta"></span>
+  </div>
+  <div class="tabs" id="tabs"></div>
+  <div id="list"></div>
+</main>
+<footer>
+  <span id="status">加载中…</span>
+  <span class="spacer"></span>
+  <span class="meta">轮询 8s · 仅本机/内网 · 数据 share/review</span>
+  <button id="btn-export">导出 JSONL</button>
+  <button id="btn-submit" class="primary">提交本次确认（只改错的）</button>
+</footer>
+<script>
+const TABS = [
+  ["pending_label", "待确认"], ["needs_review", "需重评"], ["open", "观察中"],
+  ["fixed", "已修复"], ["regressed", "回归"], ["all", "全部历史"]
+];
+let state = { tab: "pending_label", classId: "", data: null, dirty: false, classes: [] };
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+
+async function csrf() {
+  try { const r = await fetch("/api/session", {credentials:"same-origin"}); const j = await r.json(); return j.csrf_token || ""; }
+  catch (e) { return ""; }
+}
+async function api(path, opts = {}) {
+  const headers = Object.assign({"Content-Type":"application/json"}, opts.headers || {});
+  if ((opts.method || "GET") !== "GET") headers["X-CSRF"] = await csrf();
+  const r = await fetch(path, Object.assign({credentials:"same-origin", headers}, opts));
+  const text = await r.text();
+  let data = null; try { data = JSON.parse(text); } catch (e) { data = {error: text.slice(0, 300)}; }
+  if (!r.ok) throw new Error((data && data.error) || ("HTTP " + r.status));
+  return data;
+}
+function setStatus(msg, cls = "") { $("status").textContent = msg; $("status").className = cls; }
+
+async function load() {
+  try {
+    const q = new URLSearchParams({tab: state.tab});
+    if (state.classId) q.set("class_id", state.classId);
+    const data = await api("/api/review/overview?" + q.toString());
+    state.data = data;
+    state.classes = data.classes || [];
+    render();
+    setStatus("已加载：" + (data.cases || []).length + " 条（" + (data.tabs[state.tab] ?? 0) + "）", "ok");
+  } catch (e) { setStatus("加载失败：" + e.message, "err"); }
+}
+
+function render() {
+  const d = state.data; if (!d) return;
+  const p = d.protocol || {};
+  $("protocol-pill").textContent = "协议 v" + p.protocol_version + (p.approved_rules && p.approved_rules.length ? " · 已批准 " + p.approved_rules.length + " 条" : " · 无已批准规则（基线）");
+  $("last-rev-pill").textContent = "上次重评：" + (d.last_reviewed_at || "—");
+  $("meta-line").textContent = "预判口径：heuristic-v1；自动候选只作参考，误附率基线只取用户确认案例。状态机：" + (d.status_machine || []).join(" / ");
+  // class filter
+  const sel = $("class-filter");
+  const cur = state.classId;
+  sel.innerHTML = '<option value="">全部</option>' + (d.classes || []).map(c => `<option value="${esc(c.class_id)}">${esc(c.name)}（${esc(c.class_id)} · p=${c.priority} · ${c.candidate_cases}条）</option>`).join("");
+  if (cur) sel.value = cur;
+  // tabs
+  $("tabs").innerHTML = TABS.map(([id, label]) => `<button class="tab ${state.tab === id ? "active" : ""}" data-tab="${id}">${label} <span class="badge">${d.tabs[id] ?? 0}</span></button>`).join("");
+  document.querySelectorAll(".tab").forEach(b => b.onclick = () => { if (state.dirty && !confirm("有未提交的确认，切换会丢失？")) return; state.tab = b.dataset.tab; state.dirty = false; load(); });
+  // gate
+  const c = d.config || {};
+  $("selected-classes").textContent = (d.selected_classes && d.selected_classes.length) ? d.selected_classes.join(", ") : "未选择";
+  $("gate-line").textContent = `触发：≥${c.trigger_min_confirmed_cases} 条用户确认或点「跑一次」；停机：连续 ${c.stop_after_no_supported_rounds} 轮无 supported / 无高优先级类 / 预算（${c.max_rounds_per_day}轮/${c.max_minutes_per_day}分/${c.max_model_calls_per_day}调用 每天）`;
+  // list
+  const cases = d.cases || [];
+  if (!cases.length) { $("list").innerHTML = '<div class="empty">当前 tab/筛选下没有案例。可点「扫描历史」补候选，或切换 tab。</div>'; return; }
+  $("list").innerHTML = cases.map(renderCase).join("");
+  document.querySelectorAll("input[type=radio][data-case]").forEach(el => el.onchange = () => { state.dirty = true; setStatus("有未提交修改；点右下角「提交本次确认」", "warn"); });
+}
+
+function labelOptions(c) {
+  const def = (state.classes || []).find(x => x.class_id === c.class_id) || {};
+  return def.labels || ["attach", "no_attach"];
+}
+function labelText(classId, label) {
+  const map = {attach:"该附", no_attach:"不该附", brief:"太简略", adequate:"够了", ask:"该问", answer:"该答", confirm:"该确认", proceed:"直接做"};
+  return map[label] || label;
+}
+function renderCase(c) {
+  const pre = c.agent_prelabel || {};
+  const original = c.user_label || pre.label || labelOptions(c)[0];
+  const locked = c.user_label !== null && c.user_label !== undefined && c.user_label !== "";
+  const opts = labelOptions(c);
+  const radios = opts.map(l => `<label><input type="radio" name="label-${esc(c.case_id)}" data-case="${esc(c.case_id)}" value="${esc(l)}" ${l === original ? "checked" : ""} ${locked ? "disabled" : ""}>${esc(labelText(c.class_id, l))} <span class="mono">${esc(l)}</span></label>`).join("");
+  const observed = (c.observed || []).map(o => `<code>v${esc(o.protocol_version)}: ${esc(o.value)}</code>`).join(" ") || "<span class='prelabel'>尚未重评</span>";
+  const art = (c.artifacts || []).length ? (c.artifacts || []).join(", ") : "无";
+  return `<div class="card" data-case-card="${esc(c.case_id)}">
+    <div class="row-head">
+      <span class="row-title">${esc(labelText(c.class_id, pre.label))}（预判：${esc(pre.label || "—")}）</span>
+      <span class="badge">${esc(c.class_id)}</span>
+      <span class="pill ${c.status === "regressed" ? "bad" : c.status === "fixed" ? "ok" : c.status === "needs_review" ? "warn" : ""}">${esc(c.status)}</span>
+      <span class="case-id">${esc(c.case_id)}</span>
+      <span class="prelabel">预判层：${esc(pre.stratum || "—")} · ${esc(pre.model || "—")} · ${esc(pre.at || "—")}</span>
+    </div>
+    <div class="snippet"><b>你问的：</b>${esc(c.user_msg || "")}</div>
+    <details>
+      <summary>查看行内快照（原消息/原回复/附件/上下文引用；已脱敏截断）</summary>
+      <div class="snippet"><b>回复：</b>${esc(c.reply || "")}</div>
+      <div class="snippet"><b>附件：</b>${esc(art)}<br><b>上下文：</b>${esc(c.context_ref || "")}<br><b>预判：</b>${esc(JSON.stringify(pre))}</div>
+    </details>
+    <div class="labels">${radios}</div>
+    <div class="meta">当前 label：<b>${esc(c.user_label ?? "未确认")}</b> · observed：${observed} · 证据追溯：${esc((c.signal_ids || []).join(", ") || "—")}</div>
+  </div>`;
+}
+
+async function submit() {
+  const rows = (state.data.cases || []).filter(c => c.user_label === null || c.user_label === undefined || c.user_label === "");
+  if (!rows.length) { setStatus("当前列表没有待确认案例", "warn"); return; }
+  const items = [];
+  for (const c of rows) {
+    const el = document.querySelector(`input[data-case="${CSS.escape(c.case_id)}"]:checked`);
+    if (!el) continue;
+    items.push({case_id: c.case_id, label: el.value});
+  }
+  if (!items.length) { setStatus("没有选中的标签", "warn"); return; }
+  if (!confirm(`将一次提交 ${items.length} 条用户确认；提交后 user_label 只读。继续？`)) return;
+  try {
+    const res = await api("/api/review/labels", {method:"POST", body: JSON.stringify({items})});
+    state.dirty = false;
+    setStatus(`已确认 ${res.updated.length} 条；${res.errors.length ? "错误 " + JSON.stringify(res.errors) : "user_label 已只读"}`, res.errors.length ? "warn" : "ok");
+    await load();
+  } catch (e) { setStatus("提交失败：" + e.message, "err"); }
+}
+async function scan() {
+  if (!confirm("扫描历史：只补候选（脱敏截断），不覆盖已有用户标签；继续？")) return;
+  setStatus("扫描历史中…");
+  try { const r = await api("/api/review/scan", {method:"POST", body: "{}"}); setStatus("扫描完成：" + JSON.stringify(r.classes_ranked), "ok"); await load(); }
+  catch (e) { setStatus("扫描失败：" + e.message, "err"); }
+}
+async function replay() {
+  setStatus("按当前协议版本重评中…");
+  try {
+    const body = {}; if (state.classId) body.class_id = state.classId;
+    const r = await api("/api/review/replay", {method:"POST", body: JSON.stringify(body)});
+    setStatus("重评完成：v" + r.protocol_version + " · " + JSON.stringify(r.stats), "ok"); await load();
+  } catch (e) { setStatus("重评失败：" + e.message, "err"); }
+}
+async function runOnce() {
+  if (!confirm("跑一次：记录用户请求并检查触发/停机条件（不会自动修改协议）。继续？")) return;
+  try { const r = await api("/api/review/run", {method:"POST", body: "{}"}); setStatus("触发判定：" + JSON.stringify({trigger: r.trigger, stop: r.stop, reason: r.reasons, classes: r.classes}), r.trigger ? "ok" : "warn"); }
+  catch (e) { setStatus("跑一次失败：" + e.message, "err"); }
+}
+async function selectClasses() {
+  const picked = prompt("输入本轮最多 3 个失败类 class_id（逗号分隔）：" + state.classes.map(c => c.class_id).join(", "), (state.classes || []).slice(0,2).map(c => c.class_id).join(","));
+  if (picked === null) return;
+  try { const r = await api("/api/review/classes/select", {method:"POST", body: JSON.stringify({classes: picked.split(",").map(s => s.trim()).filter(Boolean)})}); setStatus("已选类：" + r.selected_classes.join(", "), "ok"); await load(); }
+  catch (e) { setStatus("选类失败：" + e.message, "err"); }
+}
+$("btn-submit").onclick = submit; $("btn-scan").onclick = scan; $("btn-replay").onclick = replay;
+$("btn-run").onclick = runOnce; $("btn-select-classes").onclick = selectClasses;
+$("class-filter").onchange = (e) => { state.classId = e.target.value; state.dirty = false; load(); };
+$("btn-export").onclick = () => { const q = state.classId ? "?class_id=" + encodeURIComponent(state.classId) : ""; window.location.href = "/api/review/export" + q; };
+setInterval(() => { if (!state.dirty) load(); }, 8000);
+load();
+</script>
+</body>
+</html>
