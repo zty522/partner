@@ -44,3 +44,32 @@ def test_repository_rules_are_proposed_and_version_zero():
     assert all(r.status == "proposed" for r in rules)
     assert R.protocol_version(root) == 0
     assert R.active_rules(root) == []
+
+
+def test_approved_rule_changes_entry_decision_prompt(tmp_path):
+    from partner.runtime.entry_decision import build_prompt
+
+    ws = tmp_path
+    rules = ws / "rules"
+    _write_rule(rules, "reply_shape", "approved", "先给结论，再给一句理由。")
+    (rules / "protocol.json").write_text(json.dumps({
+        "protocol_version": 4, "approved_rules": ["reply_shape"]}))
+    prompt = build_prompt("解释一下这个概念", [], workspace=ws)
+    assert "已批准交互协议 v4" in prompt
+    assert "先给结论，再给一句理由。" in prompt
+    _write_rule(rules, "reply_shape", "approved", "先给结论，再给两句理由。")
+    prompt2 = build_prompt("解释一下这个概念", [], workspace=ws)
+    assert "先给结论，再给两句理由。" in prompt2
+    assert "先给结论，再给一句理由。" not in prompt2
+
+
+def test_proposed_rule_does_not_change_entry_prompt(tmp_path):
+    from partner.runtime.entry_decision import build_prompt
+
+    ws = tmp_path
+    rules = ws / "rules"
+    _write_rule(rules, "reply_shape", "proposed", "不该注入的草案内容")
+    (rules / "protocol.json").write_text(json.dumps({
+        "protocol_version": 0, "approved_rules": []}))
+    prompt = build_prompt("你好", [], workspace=ws)
+    assert "不该注入的草案内容" not in prompt
