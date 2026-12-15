@@ -435,10 +435,13 @@ def execute(adapter, prompt: str, *, seconds: float = 480, max_turns: int | None
         # 截断恢复存档/正文直出都会立即结束循环，不需要 19 轮空转。
         max_turns = max(8, min(16, 4 + int(float(seconds) // 90)))
     from partner.kernel import ports as _ports
-    match = re.search(r'工作目录\s*[=:：]\s*([^\n]+)', prompt)
+    # Anchor to the explicit prompt metadata line: historical execution text in
+    # 已核实上下文 may contain phrases like “本工作目录：`file.json`” and must
+    # never be mistaken for the work-directory declaration.
+    match = re.search(r'(?m)^工作目录\s*[=:：]\s*([^\n]+)', prompt)
     work = Path(match.group(1) if match else adapter.workspace).resolve()
     work.mkdir(parents=True, exist_ok=True)
-    audit_match = re.search(r'运行时审计目录\s*[=:：]\s*([^\n]+)', prompt)
+    audit_match = re.search(r'(?m)^运行时审计目录\s*[=:：]\s*([^\n]+)', prompt)
     audit_root = Path(audit_match.group(1) if audit_match else work).resolve()
     audit = audit_root / '.execution'
     audit.mkdir(parents=True, exist_ok=True)
