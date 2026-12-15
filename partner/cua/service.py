@@ -215,6 +215,7 @@ class CuaService:
         now = _now()
         expires = now + float(config["pairing_ttl_seconds"])
         with self._cond:
+            self._reload_locked()
             self._state["pairing_tokens"][hashlib.sha256(token.encode()).hexdigest()] = {
                 "created_at": now, "expires_at": expires, "used_at": None,
                 "created_by": str(created_by or "web"),
@@ -231,6 +232,7 @@ class CuaService:
         digest = hashlib.sha256(str(pairing_token or "").encode()).hexdigest()
         now = _now()
         with self._cond:
+            self._reload_locked()
             record = self._state["pairing_tokens"].get(digest)
             if not record:
                 raise CuaError("invalid_pairing_token", "pairing token is invalid", 401)
@@ -370,6 +372,10 @@ class CuaService:
                     if remaining <= 0:
                         return None
                     self._cond.wait(min(remaining, 0.1))
+                    # Reload before touching/persisting state: another process may
+                    # have created/approved an action while this poll was waiting.
+                    self._reload_locked()
+                    self._bridge_for(token)
                     # Long-poll itself is a liveness signal.
                     if token:
                         current = self._state.get("bridge")
@@ -379,6 +385,7 @@ class CuaService:
                             current["last_seen"] = _now()
                             self._persist()
             finally:
+                self._reload_locked()
                 bridge = self._state.get("bridge")
                 if isinstance(bridge, dict):
                     bridge["active_polls"] = max(0, int(bridge.get("active_polls") or 0) - 1)
@@ -390,6 +397,7 @@ class CuaService:
         payload = payload if isinstance(payload, Mapping) else {}
         config = self.config()
         with self._cond:
+            self._reload_locked()
             bridge = self._bridge_for(token)
             action = self._state["actions"].get(str(action_id))
             if not action:
