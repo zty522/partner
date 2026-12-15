@@ -10,6 +10,7 @@ from __future__ import annotations
 import hashlib
 import json
 import fcntl
+import logging
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
@@ -18,6 +19,8 @@ from .models import now_iso
 from .storage import append_jsonl, governance_log
 from .storage import atomic_json, workspace_root
 
+
+logger = logging.getLogger(__name__)
 
 EVENT_TYPES = {
     "issue/recorded",
@@ -216,6 +219,15 @@ def append_evolution_event(
         }
         event["event_hash"] = hashlib.sha256(_canonical(event)).hexdigest()
         append_jsonl(path, event)
+        # D8: every evolution-ledger write path must also advance the external
+        # anchor, not just partner.evolution.ledger.append_event.
+        try:
+            from partner.evolution.ledger import anchor_record
+            anchored, anchor_error = anchor_record(workspace, event)
+            if not anchored:
+                logger.warning("governance evolution anchor failed: %s", anchor_error)
+        except Exception as exc:  # noqa: BLE001 - anchor failure is surfaced
+            logger.warning("governance evolution anchor skipped: %s", exc)
         return event
 
 

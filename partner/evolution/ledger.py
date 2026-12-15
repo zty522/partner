@@ -191,13 +191,23 @@ def anchor_path(workspace_root: Path | str) -> Path:
     return base / f"ledger-{digest}.jsonl"
 
 
+def anchor_record(workspace_root: Path | str, record: dict[str, Any]) -> tuple[bool, str]:
+    """Write the external anchor for one ledger record (writer-agnostic hook)."""
+
+    return _write_anchor(workspace_root, record)
+
+
 def _write_anchor(workspace_root: Path | str, record: dict[str, Any]) -> tuple[bool, str]:
     path = anchor_path(workspace_root)
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
+        seq = int(record.get("seq") or 0)
+        if seq <= 0:
+            # Legacy/custom writers may omit seq; anchor the ledger position.
+            seq = _read_seq(ledger_path(workspace_root))
         anchor = {
             "schema_version": 1,
-            "seq": int(record.get("seq") or 0),
+            "seq": seq,
             "event_hash": str(record.get("event_hash") or ""),
             "ledger": str(ledger_path(workspace_root)),
             "anchored_at": datetime.now(timezone.utc).astimezone().isoformat(),
@@ -261,6 +271,35 @@ def _verify_records(records: list[dict[str, Any]]) -> list[str]:
     return errors
 
 
+def anchor_last_event(workspace_root: Path | str) -> dict[str, Any]:
+    """Idempotently anchor the current ledger tail after a writer repair."""
+
+    path = ledger_path(workspace_root)
+    if not path.is_file():
+        return {"ok": False, "reason": "ledger missing", "anchored": False}
+    last = ""
+    for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+        if line.strip():
+            last = line
+    if not last:
+        return {"ok": False, "reason": "ledger empty", "anchored": False}
+    try:
+        record = json.loads(last)
+    except ValueError as exc:
+        return {"ok": False, "reason": f"unreadable tail: {exc}", "anchored": False}
+    chain = verify_chain(workspace_root, require_anchor=False)
+    chain_errors = [error for error in (chain.get("errors") or [])
+                    if error not in {"ledger head does not match external anchor",
+                                     "external anchor missing"}]
+    if chain_errors:
+        return {"ok": False, "reason": "ledger chain invalid",
+                "errors": chain_errors, "anchored": False}
+    ok, error = _write_anchor(workspace_root, record)
+    return {"ok": ok, "anchored": ok, "error": error,
+            "seq": int(record.get("seq") or chain.get("events") or 0),
+            "event_hash": str(record.get("event_hash") or "")}
+
+
 def verify_chain(workspace_root: Path | str, *, require_anchor: bool = True) -> dict[str, Any]:
     """Verify the hash chain and its external anchor.
 
@@ -311,4 +350,4 @@ def verify_chain(workspace_root: Path | str, *, require_anchor: bool = True) -> 
             "anchor_path": str(anchor)}
 
 
-__all__ += ["ANCHOR_DIR_ENV", "anchor_path", "verify_chain"]
+__all__ += ["ANCHOR_DIR_ENV", "anchor_path", "anchor_record", "anchor_last_event", "verify_chain"]

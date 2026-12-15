@@ -71,6 +71,32 @@ def _gather_signals(task_state: dict[str, Any] | None) -> list[str]:
     return [s for s in out if 12 <= len(s) <= 280]
 
 
+def _next_seq(events_path: Path) -> int:
+    seq = 0
+    try:
+        with events_path.open("r", encoding="utf-8") as f:
+            for line in f:
+                line = line.strip()
+                if line:
+                    try:
+                        seq = max(seq, int(json.loads(line).get("seq") or 0))
+                    except (ValueError, TypeError):
+                        continue
+    except OSError:
+        return 0
+    return seq + 1
+
+
+def _anchor(workspace_root: Path, record: dict[str, Any]) -> None:
+    try:
+        from partner.evolution.ledger import anchor_record
+        ok, error = anchor_record(workspace_root, record)
+        if not ok:
+            logger.warning("curiosity_bridge anchor failed: %s", error)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("curiosity_bridge anchor skipped: %s", exc)
+
+
 def propose(
     workspace_root: Path | str,
     instance_id: str,
@@ -119,6 +145,7 @@ def propose(
         }
         record = {
             "schema_version": 1,
+            "seq": _next_seq(events_path),
             "event_type": "curiosity/topic_proposed",
             "occurred_at": datetime.now(timezone.utc).astimezone().isoformat(),
             "actor": "curiosity_bridge",
@@ -135,6 +162,7 @@ def propose(
             events_path.parent.mkdir(parents=True, exist_ok=True)
             with events_path.open("a", encoding="utf-8") as f:
                 f.write(json.dumps(record, ensure_ascii=False) + "\n")
+            _anchor(Path(workspace_root), record)
         previous_hash = record["event_hash"]
 
     return {"proposed": proposed_ids, "skipped": False, "reason": ""}
@@ -235,6 +263,7 @@ def run_evolution_budget(
         events_path.parent.mkdir(parents=True, exist_ok=True)
         with events_path.open("a", encoding="utf-8") as f:
             f.write(json.dumps(record, ensure_ascii=False) + "\n")
+        _anchor(Path(workspace_root), record)
     except Exception as exc:
         logger.debug("curiosity_bridge: budget completion event failed: %s", exc)
 
