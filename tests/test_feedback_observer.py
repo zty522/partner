@@ -172,3 +172,22 @@ def test_self_evolution_detector_rejects_plain_chat():
 
     assert detect_self_evolution_request("请对 Partner 自身做一次自进化，优化气泡呈现") is True
     assert detect_self_evolution_request("你好，介绍一下你自己") is False
+
+
+def test_self_evolution_detector_t3_research_is_not_evolution():
+    from partner.evolution.feedback_observer import detect_self_evolution_request
+
+    t3 = "检索并综述 2026 RSI（递归自我改进）在 coding agent 的代表工作与风控，给出 3 条要点"
+    assert detect_self_evolution_request(t3) is False
+    assert detect_self_evolution_request("什么是以自我改进为目标的 RSI 研究？") is False
+    # A generic UI phrase without an explicit Partner target is not enough either.
+    assert detect_self_evolution_request("优化气泡呈现") is False
+
+
+def test_self_evolution_detector_t4_explicit_partner_request():
+    from partner.evolution.feedback_observer import detect_self_evolution_request
+
+    assert detect_self_evolution_request(
+        "请对 Partner 自身做一次自进化，优化工作台气泡里的代码块呈现。") is True
+    assert detect_self_evolution_request("把工作台的气泡改成固定宽度") is True
+    assert detect_self_evolution_request("修复你自己：工作区文件读取失败") is True
