@@ -180,7 +180,15 @@ def run_attachment_experiment(workspace: str | Path, *, smoke: bool = False,
         except Exception as exc:  # noqa: BLE001 - report the failure, never pretend
             ledger_event = {"error": f"{type(exc).__name__}: {exc}"}
     label["ledger"] = ledger_event
-    return {"final": final, "label_source": label_source, "verdict": verdict,
+    patch: dict[str, Any] = {"status": "not_attempted"}
+    if final and verdict.get("verdict") == "supported":
+        from partner.evolution.protocol_patch import propose_rule_patch
+
+        try:
+            patch = propose_rule_patch(ws, {"verdict": verdict, "label": label, "contract": contract})
+        except Exception as exc:  # noqa: BLE001 - proposal failure must not hide the verdict
+            patch = {"status": "error", "error": f"{type(exc).__name__}: {exc}"}
+    return {"final": final, "patch": patch, "label_source": label_source, "verdict": verdict,
             "label": label, "contract": contract, "arms": arm_results,
             "out_dir": str(target), "ledger": ledger_event}
 

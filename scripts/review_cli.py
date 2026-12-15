@@ -16,6 +16,8 @@ User actions:
   review_cli.py experiment [--smoke]               # T8 three-arm deterministic replay
   review_cli.py anchor-check [--anchor FILE]       # T11 anchor regression
   review_cli.py rubric-check                       # deterministic too-brief judge on case set
+  review_cli.py patches                            # list proposed rule patches
+  review_cli.py patch-approve PATCH_ID [--note N]  # USER approval: apply patch + version+1
 """
 from __future__ import annotations
 
@@ -29,8 +31,8 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from partner.evolution import (protocol_approval, protocol_experiment, review_loop,  # noqa: E402
-                                review_replay, review_store)
+from partner.evolution import (protocol_approval, protocol_experiment, protocol_patch,  # noqa: E402
+                                review_loop, review_replay, review_store)
 from partner.protocol.reply_rubric import evaluate_cases  # noqa: E402
 
 
@@ -70,6 +72,10 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("anchor-check")
     p.add_argument("--anchor", default="")
     sub.add_parser("rubric-check")
+    sub.add_parser("patches")
+    p = sub.add_parser("patch-approve")
+    p.add_argument("patch_id")
+    p.add_argument("--note", default="")
     args = parser.parse_args(argv)
     ws = _workspace(args)
     try:
@@ -123,6 +129,11 @@ def main(argv: list[str] | None = None) -> int:
         elif args.cmd == "anchor-check":
             anchor = args.anchor or "share/review/case_sets/misattached_artifact-v1.jsonl"
             print(json.dumps(protocol_experiment.anchor_regression(ws, anchor), ensure_ascii=False, indent=2))
+        elif args.cmd == "patches":
+            print(json.dumps({"patches": protocol_patch.list_patches(ws)}, ensure_ascii=False, indent=2))
+        elif args.cmd == "patch-approve":
+            print(json.dumps(protocol_patch.approve_patch(
+                ws, args.patch_id, approver="user", note=args.note), ensure_ascii=False, indent=2))
         elif args.cmd == "rubric-check":
             cases = protocol_experiment.load_cases(ws, "too_brief_reply")
             result = evaluate_cases(cases)

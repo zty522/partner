@@ -136,3 +136,10 @@ def test_review_rules_approval_panel_and_metrics(web):
     data = metrics.get_json()
     assert "misattached_artifact" in {c["class_id"] for c in data["classes"]}
     assert "smoke_note" in data and "labels_export" in data
+
+
+def test_review_patches_endpoint_and_panel(web):
+    html = web.client.get("/review").get_data(as_text=True)
+    assert "patches-list" in html and "批准补丁" in html
+    r = web.client.get("/api/review/patches")
+    assert r.status_code == 200 and "patches" in r.get_json()
