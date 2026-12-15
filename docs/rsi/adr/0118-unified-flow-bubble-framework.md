@@ -1,0 +1,48 @@
+---
+id: adr_0118_public
+title: 0118 — 统一 entry/flow/气泡框架（记录层与展示层分离）
+tier: L2
+authority: canonical
+updated_at: 2026-12-15
+owner: partner
+tags: [adr, architecture, web, cua, bubbles]
+schema_ref: ""
+max_chars: 40000
+---
+
+# 0118 — 统一 entry/flow/气泡框架
+
+> 状态：decision（2026-12-15，用户拍板方向）
+> 范围：`/api/turn` 唯一入口、direct_answer/computer_use 真实 flow、记录层/展示层分离、旧对话重投影、CUA 跨进程审批；不新增第二入口。
+
+## 背景
+
+此前一个用户消息有三条形态：
+
+1. 普通消息 → `start_work` → Job → 预建 `project_iteration` 或 `quick_action` flow；
+2. 显式电脑操作 → `_cua_turn` 在 web 线程直接跑 AgentLoop，**无 Job/flow**；
+3. 自进化守卫 → web 直接 `finish_message` 安全提示，**无 Job/flow**。
+
+气泡按 `extra.kind = chat|work` 分支、CUA 走独立面板；直接回复由 `entry_decision` 直接完成 Job 并关闭预建 flow，`direct_answer` flow 实际不执行。历史消息还有无 `extra` 的 legacy、evolution、CUA 等形状。
+
+## 决策
+
+1. **一个入口 → 一个 Job → 一个 flow 集合 → 一套气泡**：`/api/turn` 所有消息都 `start_work`；CUA 与 guard 由确定性规则预注册 `entry_flow`（`computer_use` / `direct_answer` + guard reply），仍走同一 Job/flow/run_log/气泡。
+2. **direct_answer 与 computer_use 是真实 flow**：
+   - `direct_answer__1.4.0`：`interaction.entry_reply → delivery.send_text → delivery.verify`，复用 entry decision 的唯一 reply；flow 内 **0 次额外模型调用**（普通 direct 总模型调用 ≤1；guard 0 次）。
+   - `computer_use__1.0.0`：`prepare → plan → computer_use.run → verify → compose → send → delivery_verify`；AgentLoop + ToolPipeline + `computer_use` 工具在 flow 内执行；`cua:<assistant message_id>` 绑定由 flow 传递，模型 session_id 不覆盖；CUA 关闭也走 flow 给确定性结果。
+3. **记录层是事实源，展示层是纯投影**：`partner/web/bubble_view.py::project_bubble(record, job, flow_state, workspace)` 输出统一 `BubbleView`（flow_type direct/iteration/computer_use/guard、steps、artifacts、attachments、images、cua、status、final_text…）；`/api/chat` 的 `messages[].bubble` 由投影生成，旧字段保留兼容；前端只消费 `BubbleView`，`WorkBubble` 是唯一 assistant 气泡，chat/work 分支与独立 CUA 面板移除。
+4. **历史不改写、读时重投影**：旧消息按 `job.flow_type`/`extra.kind`/`extra.cua`/`extra.steps` 兼容映射；缺 job 优雅降级；可选迁移脚本仅备份/dry-run/幂等/回滚，默认读时投影。实测全量历史会话 162 文件/347 消息均有 bubble、投影失败 0。
+5. **CUA 跨进程状态**：`computer_use` flow 在 executor 进程执行、审批/桥在 web/桥进程；`CuaService` 在读写/等待前从 `state.json` 重载，poll/result 持久化前重载，避免 stale overwrite；审批仍 fail-closed、逐动作审计/账本、默认关闭/allowed_apps 不降级。
+6. **用户定义权**：交互协议规则放 `rules/`（proposed → 用户批准后 approved + protocol_version）；rules/、review 管线进 protected；agent 只提议、不批准、不改标签/holdout。
+
+## 后果
+
+- 删除 `_cua_turn` 旁路线程与 turn.py 内 guard/direct `finish_message`；所有消息可在 run_log 看到 flow 节点。
+- 旧 `direct_answer__1.3.0` 保留供旧 job pin；新消息走 1.4.0。
+- CUA 动作/截图在 executor/web 多进程间通过磁盘状态同步；同 uid 多进程并发写仍是已知限制（读-改-写窗口）。
+- 公开审计/协议进化的“规则→行为”接线以此为基础：entry prompt 注入 approved rules；protocol_version 写入 contract/message/气泡。
+
+## 证据
+
+`docs-local/evidence/20261215-unified-flow-bubble/`（inventory、U1–U9、e2e、history_projection_report、REPORT/ACCEPTANCE）；`docs-local/evidence/20261215-protocol-evolve/`。

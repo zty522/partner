@@ -114,6 +114,22 @@ documents:
   schema_ref: ''
   max_chars: 80000
   chars: 10493
+- id: adr_0118_public
+  path: docs/rsi/adr/0118-unified-flow-bubble-framework.md
+  title: 0118 — 统一 entry/flow/气泡框架（记录层与展示层分离）
+  tier: L2
+  authority: canonical
+  tags:
+  - adr
+  - architecture
+  - web
+  - cua
+  - bubbles
+  updated_at: '2026-12-15'
+  owner: partner
+  schema_ref: ''
+  max_chars: 40000
+  chars: 2730
 - id: rsi_adr_index
   path: docs/rsi/adr/README.md
   title: 公开 ADR 索引
@@ -126,7 +142,7 @@ documents:
   owner: partner
   schema_ref: ''
   max_chars: 40000
-  chars: 432
+  chars: 499
 - id: rsi_evidence
   path: docs/rsi/evidence/receipts.md
   title: 证据与回执引用规范
