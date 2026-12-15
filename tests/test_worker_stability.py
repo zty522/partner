@@ -468,3 +468,21 @@ def test_claim_lock_conflict_sets_backoff_instead_of_release_spin(tmp_path):
     assert worker._claim_scheduled_job() is None
     graph = store.load_task_graph("job_spin")
     assert graph.tasks["job_spin"].attempts == 1
+
+
+def test_load_job_falls_back_to_authoritative_db_before_projection_exists(tmp_path, monkeypatch):
+    """A freshly submitted Job can be claimable before its JSON projection lands."""
+
+    from partner.kernel import storage
+    from partner.runtime.worker_taskgraph import TaskGraphMixin
+
+    job = _job(job_id="job_projection_lag", status="dispatched")
+
+    class FakeRepo:
+        def get_record(self, job_id):
+            return job.to_dict() if job_id == job.job_id else None
+
+    monkeypatch.setattr(storage, "job_repository", lambda root: FakeRepo())
+    worker = SimpleNamespace(root=tmp_path)
+    loaded = TaskGraphMixin._load_job(worker, tmp_path / "state/application/jobs/job_projection_lag.json")
+    assert loaded is not None and loaded.job_id == job.job_id and loaded.status == "dispatched"
