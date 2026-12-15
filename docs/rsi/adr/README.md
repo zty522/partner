@@ -17,3 +17,4 @@ max_chars: 40000
 - [0115 任务图节点派发与隔离](0115-task-graph-node-dispatch-and-isolation.md)
 - [0116 DSH 可借鉴点与回复差距](0116-dsh-borrowables-benchmarks-and-reply-gap.md)
 - [0117 RSI 目标制路线](0117-rsi-goals-and-rsi-docs-benchmark-redesign.md)
+- [0118 统一 entry/flow/气泡框架](0118-unified-flow-bubble-framework.md)
