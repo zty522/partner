@@ -193,6 +193,29 @@ def register_protocol_approval_routes(app: Any) -> None:
         result["rules"] = protocol_approval.list_rule_drafts()
         return jsonify(result)
 
+    @app.get("/api/review/patches")
+    def review_patches():  # noqa: ANN202
+        _require_session()
+        from partner.evolution import protocol_patch
+
+        return jsonify({"patches": protocol_patch.list_patches(_workspace())})
+
+    @app.post("/api/review/patches/<patch_id>/approve")
+    def review_patch_approve(patch_id: str):  # noqa: ANN202
+        _require_session()
+        from partner.evolution import protocol_patch
+
+        body = request.get_json(silent=True) or {}
+        try:
+            result = protocol_patch.approve_patch(_workspace(), patch_id, approver="user",
+                                                  note=str(body.get("note") or ""))
+        except ValueError as exc:
+            return jsonify({"error": str(exc)}), 400
+        except RuntimeError as exc:
+            return jsonify({"error": str(exc)}), 500
+        result["patches"] = protocol_patch.list_patches(_workspace())
+        return jsonify(result)
+
     @app.post("/api/review/rubric/approve")
     def review_rubric_approve():  # noqa: ANN202
         _require_session()
