@@ -30,6 +30,9 @@ Partner 是一个面向长期项目的单用户智能体工作台：**一个网�
   任务图和运行时数据，全部来自实时接口，后端变化重新打开即更新。
 - **受控自进化**：普通对话不会触发自进化；显式 lab 会在隔离副本里打候选补丁、跑真实测试、
   对比 baseline/candidate，再由证据门禁决定 promote/reject。
+- **气泡内媒体与电脑操作**：用户上传的图片直接显示在用户气泡里，点开可放大查看、复制图片或下载；
+  电脑操作（CUA）的审批卡、动作记录与截图挂在发起它的助手气泡内（按 `cua:<message_id>` 关联），
+  不再固定显示在页面顶部。
 
 ## 2. 工作方式
 
@@ -143,6 +146,7 @@ bash scripts/ci.sh                       # compileall + pytest + 架构检查
 |---|---|---|
 | POST | `/api/turn` | 唯一写入入口：一条消息自动路由为对话或工作 |
 | GET | `/api/chat/<conversation_id>` | 读取对话气泡（含工作轨迹、结果、产物） |
+| GET | `/api/chat/<conversation_id>/uploads/<name>` | 读取气泡附件（上传图片/文件的内联与下载） |
 | GET | `/api/work/<job_id>/result` | 工作摘要 + 交付产物 |
 | GET | `/api/tasks` / `/api/tasks/<root_job_id>` | 任务图列表 / 单图详情 |
 | GET | `/api/arch` / `/api/arch/check` | 实时架构快照 / 运行架构检查 |

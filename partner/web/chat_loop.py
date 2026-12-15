@@ -180,7 +180,8 @@ CUA_SYSTEM_PROMPT = (
 
 
 def _run_agent_turn(session: SessionLog, workspace: Path, provider: str,
-                    user_text: str, *, model: str = "", cua: bool = False):
+                    user_text: str, *, model: str = "", cua: bool = False,
+                    cua_session_id: str = ""):
     """Build all three seams (LLM, tools, session) and run one synchronous turn."""
     from partner.cua.config import cua_enabled
 
@@ -193,7 +194,8 @@ def _run_agent_turn(session: SessionLog, workspace: Path, provider: str,
     fingerprint = resolve_model_fingerprint(
         workspace, requested_model=str(model or ""),
         actual_model=str(getattr(llm, "model", "") or ""))
-    approval = wrap_approval_provider(workspace, None, model_fingerprint=fingerprint)
+    approval = wrap_approval_provider(workspace, None, model_fingerprint=fingerprint,
+                                      default_session_id=str(cua_session_id or ""))
     pipeline = ToolPipeline(
         registry,
         session_log=session,
@@ -247,6 +249,10 @@ def answer_direct_turn(workspace: Path | str, conversation_id: str, message_id: 
     chat = _chat_store()
     ws = Path(workspace)
     session_id = ""
+    # Per-bubble CUA label: actions/approvals of this turn are tagged
+    # "cua:<assistant message id>" so the web page can render them inside the
+    # bubble instead of a global panel.
+    cua_session_id = f"cua:{message_id}" if cua else ""
     text = FALLBACK_ERROR_TEXT
     status = "error"
     try:
@@ -254,7 +260,8 @@ def answer_direct_turn(workspace: Path | str, conversation_id: str, message_id: 
         session, _conversation = ensure_session(ws, conversation_id, conversation)
         session_id = session.session_id
         result = _run_agent_turn(session, ws, str(provider or ""),
-                                 str(user_text or "").strip(), model=model, cua=cua)
+                                 str(user_text or "").strip(), model=model, cua=cua,
+                                 cua_session_id=cua_session_id)
         text, status = _projected_answer(session, result)
         if not str(text or "").strip():
             text, status = FALLBACK_ERROR_TEXT, "error"
@@ -264,6 +271,20 @@ def answer_direct_turn(workspace: Path | str, conversation_id: str, message_id: 
         chat.finish_message(ws, conversation_id, message_id, text, status)
     except Exception:  # noqa: BLE001 - storage failure is logged, not raised
         logger.exception("chat_loop: cannot record answer for %s", conversation_id)
+    if cua_session_id:
+        try:
+            from partner.cua.service import get_cua_service
+
+            actions = get_cua_service(ws).list_actions(session_id=cua_session_id, limit=50)
+            rows = [row for row in actions if isinstance(row, dict)]
+            rows.reverse()  # chronological for the bubble trace
+            if rows:
+                chat.update_message(
+                    workspace=ws, conversation_id=conversation_id, message_id=message_id,
+                    extra={"cua": {"session_id": cua_session_id, "actions": rows}},
+                )
+        except Exception:  # noqa: BLE001 - trace persistence is best-effort
+            logger.exception("chat_loop: cannot record CUA trace for %s", conversation_id)
     return {
         "conversation_id": conversation_id,
         "message_id": message_id,
