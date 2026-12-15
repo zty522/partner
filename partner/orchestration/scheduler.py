@@ -95,7 +95,8 @@ class TaskScheduler:
 
     # -- claiming --------------------------------------------------------
     def claim_next(self, *, limit: int = 50, root_only: bool = False,
-                   dispatch: str = "any") -> Optional[TaskLease]:
+                   dispatch: str = "any",
+                   task_filter: Callable[[TaskRecord], bool] | None = None) -> Optional[TaskLease]:
         """Claim the highest-priority ready task.
 
         ``dispatch="any"`` (default) keeps the generic scheduler semantics used by
@@ -113,6 +114,12 @@ class TaskScheduler:
             if (dispatch == "job" and task.task_id != task.root_job_id
                     and not self._node_dispatch_allowed(task)):
                 continue
+            if task_filter is not None:
+                try:
+                    if not task_filter(task):
+                        continue
+                except Exception:  # noqa: BLE001 - a filter error must not claim blindly
+                    continue
             claimed = self.store.claim_task(
                 task.root_job_id,
                 task.task_id,

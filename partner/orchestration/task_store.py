@@ -23,6 +23,7 @@ import errno
 import json
 import os
 import tempfile
+import threading
 import time
 from contextlib import contextmanager
 from pathlib import Path
@@ -57,6 +58,36 @@ class JsonTaskStore:
         if not self.root.is_absolute():
             self.root = self.workspace / self.root
         self.lock_dir = self.root / ".locks"
+        # Parsed-graph cache keyed by path with a stat signature
+        # (inode, size, mtime_ns).  Scheduler polls every second; without this
+        # every poll re-read and re-parsed every task-graph JSON ever written.
+        self._graph_cache: dict[str, tuple[tuple[int, int, int], TaskGraph]] = {}
+        self._cache_lock = threading.RLock()
+
+    # -- cache -----------------------------------------------------------
+    @staticmethod
+    def _signature(path: Path) -> tuple[int, int, int] | None:
+        try:
+            stat = path.stat()
+        except OSError:
+            return None
+        return (int(stat.st_ino), int(stat.st_size), int(stat.st_mtime_ns))
+
+    def _cache_get(self, path: Path, signature: tuple[int, int, int] | None) -> TaskGraph | None:
+        if signature is None:
+            return None
+        with self._cache_lock:
+            cached = self._graph_cache.get(str(path))
+        if cached is not None and cached[0] == signature:
+            return cached[1]
+        return None
+
+    def _cache_put(self, path: Path, graph: TaskGraph, signature: tuple[int, int, int] | None = None) -> None:
+        signature = signature or self._signature(path)
+        if signature is None:
+            return
+        with self._cache_lock:
+            self._graph_cache[str(path)] = (signature, graph)
 
     # -- paths -----------------------------------------------------------
     def _path(self, root_job_id: str) -> Path:
@@ -101,33 +132,53 @@ class JsonTaskStore:
             except OSError:
                 pass
             raise TaskStoreError(f"cannot persist task graph {graph.root_job_id}: {exc}") from exc
+        self._cache_put(target, graph)
 
     def save_task_graph(self, graph: TaskGraph) -> None:
         with self._locked(graph.root_job_id):
             self._save_unlocked(graph)
 
-    def load_task_graph(self, root_job_id: str) -> Optional[TaskGraph]:
-        path = self._path(root_job_id)
-        if not path.is_file():
-            return None
+    def _load_path(self, path: Path, *, signature: tuple[int, int, int] | None = None) -> TaskGraph:
+        signature = signature or self._signature(path)
+        cached = self._cache_get(path, signature)
+        if cached is not None:
+            return cached
         try:
             payload = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError) as exc:
             raise TaskStoreError(f"cannot read task graph {path}: {exc}") from exc
         try:
-            return TaskGraph.from_dict(payload)
+            graph = TaskGraph.from_dict(payload)
         except TaskGraphError as exc:
             raise TaskStoreError(f"invalid task graph {path}: {exc}") from exc
+        self._cache_put(path, graph, signature)
+        return graph
+
+    def load_task_graph(self, root_job_id: str) -> Optional[TaskGraph]:
+        path = self._path(root_job_id)
+        signature = self._signature(path)
+        if signature is None:
+            with self._cache_lock:
+                self._graph_cache.pop(str(path), None)
+            return None
+        try:
+            return self._load_path(path, signature=signature)
+        except TaskStoreError:
+            raise
 
     def list_graphs(self, *, limit: int = MAX_SCAN_GRAPHS) -> List[TaskGraph]:
         if not self.root.is_dir():
             return []
         graphs: List[TaskGraph] = []
-        for path in sorted(self.root.glob("*.json"))[: max(1, int(limit))]:
+        try:
+            paths = sorted(self.root.glob("*.json"))[: max(1, int(limit))]
+        except OSError:
+            return []
+        for path in paths:
+            signature = self._signature(path)
             try:
-                payload = json.loads(path.read_text(encoding="utf-8"))
-                graphs.append(TaskGraph.from_dict(payload))
-            except (OSError, json.JSONDecodeError, TaskGraphError):
+                graphs.append(self._load_path(path, signature=signature))
+            except TaskStoreError:
                 continue
         return graphs
 
@@ -136,6 +187,8 @@ class JsonTaskStore:
         if not path.is_file():
             return False
         path.unlink()
+        with self._cache_lock:
+            self._graph_cache.pop(str(path), None)
         return True
 
     # -- scheduler-facing queries ----------------------------------------

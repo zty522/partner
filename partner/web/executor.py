@@ -70,11 +70,78 @@ STALE_RUNNING_ERROR = "interrupted: worker lost"
 LEASE_STALE_GRACE_SECONDS = 90.0
 
 
-def _stale_running_where(lease_grace_seconds: float) -> tuple[str, list[Any]]:
-    cutoff = time.time() - max(0.0, float(lease_grace_seconds))
-    where = ("status = 'running' AND (lease_owner IS NULL OR lease_expiry IS NULL "
-             "OR lease_expiry < ?)")
-    return where, [cutoff]
+def _stale_running_where(lease_grace_seconds: float, *,
+                         now: float | None = None) -> tuple[str, list[Any]]:
+    """SQL predicate for running Jobs that may have lost their owner.
+
+    A NULL lease is *not* proof of death: the shared worker releases the Job
+    lease while it waits for a durable background action (the lease is cleared
+    by ``_release_claim`` but the Job stays ``running``).  Such a Job gets the
+    same grace window as a missing heartbeat, measured from ``updated_at``.
+    Only an explicit orphan sweep (grace == 0) treats every missing lease as
+    immediately stale; even then a live background action is protected by
+    ``_background_action_alive`` in the caller.
+    """
+    stamp = time.time() if now is None else float(now)
+    grace = max(0.0, float(lease_grace_seconds))
+    cutoff = stamp - grace
+    if grace <= 0:
+        where = "status = 'running' AND (lease_expiry IS NULL OR lease_expiry < ?)"
+        return where, [cutoff]
+    where = ("status = 'running' AND ("
+             "(lease_expiry IS NOT NULL AND lease_expiry < ?) OR "
+             "(lease_expiry IS NULL AND COALESCE(updated_at, started_at, created_at, 0) < ?))")
+    return where, [cutoff, cutoff]
+
+
+def _background_action_alive(root: Path, job_id: str, *,
+                             now: float | None = None) -> bool:
+    """Whether ``job_id`` has a live durable background action.
+
+    While a shared worker waits on an action subprocess it releases the Job
+    lease; the action's own task receipt is the liveness signal.  A finished,
+    timed-out, or dead-process action is not alive and must not shield the Job
+    from recovery.
+    """
+    from partner.runtime.background_actions import TERMINAL, identity
+
+    stamp = time.time() if now is None else float(now)
+    directory = Path(root) / "state" / "event_runtime" / "background"
+    if not directory.is_dir():
+        return False
+    for task_path in directory.glob("*/task.json"):
+        try:
+            row = json.loads(task_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if not isinstance(row, dict) or str(row.get("job_id") or "") != str(job_id):
+            continue
+        if str(row.get("status") or "") in TERMINAL:
+            continue
+        try:
+            deadline = float(row.get("deadline") or 0.0)
+        except (TypeError, ValueError):
+            deadline = 0.0
+        if deadline and deadline <= stamp:
+            continue
+        try:
+            pid = int(row.get("pid") or 0)
+        except (TypeError, ValueError):
+            pid = 0
+        if pid:
+            if identity(pid) == row.get("process_start"):
+                return True
+            continue
+        # The action row exists but the subprocess pid has not been recorded
+        # yet (a narrow window in BackgroundActions.submit).  Only trust it
+        # while it is freshly created.
+        try:
+            created = float(row.get("created_at") or 0.0)
+        except (TypeError, ValueError):
+            created = 0.0
+        if created and stamp - created < 30.0:
+            return True
+    return False
 
 
 def recover_stale_jobs(workspace: Path | str,
@@ -97,16 +164,21 @@ def recover_stale_jobs(workspace: Path | str,
     root = Path(workspace).expanduser().resolve()
     repo = _init_jobs(root)
     conn = get_connection(repo.db_path)
-    where, params = _stale_running_where(grace)
+    now = time.time()
+    where, params = _stale_running_where(grace, now=now)
     rows = conn.execute(
-        f"SELECT job_id, lease_owner FROM jobs WHERE {where}", params).fetchall()
+        f"SELECT job_id, lease_owner, updated_at, lease_expiry FROM jobs WHERE {where}",
+        params).fetchall()
     if not rows:
         return 0
     import json as _json
-    now = time.time()
     recovered = 0
     for row in rows:
         job_id = row["job_id"]
+        if _background_action_alive(root, job_id, now=now):
+            logger.info("web executor: keeping running job %s; background action is alive",
+                        job_id)
+            continue
         owner = row["lease_owner"] or "unknown-worker"
         try:
             conn.execute("BEGIN")
