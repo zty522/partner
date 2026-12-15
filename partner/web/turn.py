@@ -986,6 +986,23 @@ def finalize_work_message(workspace: Path, conversation_id: str,
     text = compose_work_text(result)
     elapsed = result.get("elapsed_seconds")
     rows = _event_rows(workspace, job_id)
+    # Ensure run-log nodes are projected as steps even when lazy finalization
+    # (/api/chat) wins the race against the monitor thread.  event_id makes this
+    # idempotent with the monitor's own step appends.
+    for row in rows:
+        event_id = str(row.get("event_id") or "")
+        if not event_id:
+            continue
+        _step_status = ("failed"
+                        if str(row.get("status") or "").lower() in {"failed", "error"}
+                        else "ok")
+        _append_work_step(
+            workspace, conversation_id, message_id,
+            _event_label(str(row.get("event_type") or "")),
+            "该阶段执行失败，详情保留在运行记录" if _step_status == "failed" else "",
+            status=_step_status, event_id=event_id,
+            raw_detail=str(row.get("event_type") or ""),
+        )
     updated = chat_store.update_message(
         workspace=workspace, conversation_id=conversation_id,
         message_id=message_id, text=text, status=done_status,
