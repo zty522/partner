@@ -90,3 +90,44 @@ def test_verify_chain_handles_governance_schema_v1_then_v2(tmp_path, monkeypatch
                         actor="tester", payload={"n": 1})
     result = ledger.verify_chain(ws)
     assert result["ok"] is True and result["events"] == 2
+
+
+def test_governance_append_writes_external_anchor(tmp_path, monkeypatch):
+    from partner.governance.evolution_events import append_evolution_event
+
+    monkeypatch.setenv(ledger.ANCHOR_DIR_ENV, str(tmp_path / "anchors"))
+    ws = tmp_path / "ws"
+    event = append_evolution_event(
+        str(ws), "issue/recorded", subject_id="issue_test", payload={"summary": "x"},
+        idempotency_key="issue:test:1")
+    assert event["event_hash"]
+    result = ledger.verify_chain(ws)
+    assert result["ok"] is True, result
+    assert result["events"] == 1 and result["anchor_ok"] is True
+    anchors = ledger.anchor_path(ws).read_text(encoding="utf-8").splitlines()
+    assert len(anchors) == 1 and json.loads(anchors[0])["event_hash"] == event["event_hash"]
+
+
+def test_anchor_last_event_repairs_lagging_tail(tmp_path, monkeypatch):
+    monkeypatch.setenv(ledger.ANCHOR_DIR_ENV, str(tmp_path / "anchors"))
+    ws = tmp_path / "ws"
+    _append(ws)
+    _append(ws)
+    anchor = ledger.anchor_path(ws)
+    anchor.unlink()
+    assert ledger.verify_chain(ws)["ok"] is False
+    repaired = ledger.anchor_last_event(ws)
+    assert repaired["ok"] is True and repaired["seq"] == 2
+    assert ledger.verify_chain(ws)["ok"] is True
+
+
+def test_apply_pipeline_writer_also_anchors(tmp_path, monkeypatch):
+    from partner.evolution.apply_pipeline import _append_evolution_event
+
+    monkeypatch.setenv(ledger.ANCHOR_DIR_ENV, str(tmp_path / "anchors"))
+    ws = tmp_path / "ws"
+    (ws / "share/mind/governance").mkdir(parents=True)
+    _append_evolution_event(ws, "apply/outcome_recorded", {"status": "ok"}, subject_id="cand_1")
+    result = ledger.verify_chain(ws)
+    assert result["ok"] is True, result
+    assert result["events"] == 1 and result["anchored"] is True

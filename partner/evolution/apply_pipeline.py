@@ -193,6 +193,7 @@ def _append_evolution_event(workspace_root: Path, event_type: str, payload: dict
     if not p.parent.exists():
         return
     prev_hash = ""
+    previous_seq = 0
     if p.exists():
         try:
             with p.open("r", encoding="utf-8") as f:
@@ -204,9 +205,10 @@ def _append_evolution_event(workspace_root: Path, event_type: str, payload: dict
                 if last_line:
                     rec = json.loads(last_line)
                     prev_hash = rec.get("event_hash", "")
+                    previous_seq = int(rec.get("seq") or 0)
         except Exception:
             prev_hash = ""
-    seq = int(payload.get("seq", 0)) if isinstance(payload.get("seq"), int) else 0
+    seq = previous_seq + 1
     record = {
         "schema_version": 1,
         "seq": seq,
@@ -225,6 +227,15 @@ def _append_evolution_event(workspace_root: Path, event_type: str, payload: dict
     p.parent.mkdir(parents=True, exist_ok=True)
     with p.open("a", encoding="utf-8") as f:
         f.write(json.dumps(record, ensure_ascii=False) + "\n")
+    try:
+        from partner.evolution.ledger import anchor_record
+        ok, error = anchor_record(workspace_root, record)
+        if not ok:
+            import logging
+            logging.getLogger(__name__).warning("apply_pipeline evolution anchor failed: %s", error)
+    except Exception as exc:  # noqa: BLE001
+        import logging
+        logging.getLogger(__name__).warning("apply_pipeline evolution anchor skipped: %s", exc)
 
 
 # ────────────────────────────────────────────────────────────────────────────
