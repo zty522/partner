@@ -55,6 +55,16 @@ def create_app(*, workspace_root: str | None = None) -> Any:
     register_evolution_routes(app)
     register_cua_routes(app)
 
+    # Evidence gate main ledger: default record_only; config can switch to
+    # enforce or disable.  The poller reads real event/replay files shared with
+    # the executor, so the web process can audit self-evolution jobs without
+    # moving Job execution into the web process.
+    try:
+        from partner.events.evidence_gate import maybe_start_main
+        maybe_start_main(workspace)
+    except Exception:  # noqa: BLE001 - gate subscription is optional at boot
+        _log.warning("evidence gate main subscription skipped", exc_info=True)
+
     # Startup recovery runs before the app serves its first request: jobs whose
     # worker/lease vanished are finalized as failed, and bubbles left
     # ``running`` by the previous process get their result appended (or their

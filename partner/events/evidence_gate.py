@@ -35,6 +35,10 @@ SUPPORTED_EVENT_NAMES = (
     "promotion.requested",
     "self_evolution.promotion_decide",
     "evidence.requested",
+    "experiment/completed",
+    "policy/promoted",
+    "policy/inconclusive",
+    "policy/rejected",
 )
 
 
@@ -166,18 +170,182 @@ def contract_from_replay(replay_path: str | Path) -> dict[str, Any]:
     return contract
 
 
+DEFAULT_SETTINGS: dict[str, Any] = {
+    "enabled": True,
+    "mode": "record_only",
+    "interval_seconds": 5.0,
+    "anchor_dir": "",
+    "experiment_lookback_hours": 48.0,
+}
+
+
+def load_settings(workspace: str | Path) -> dict[str, Any]:
+    """Main-ledger settings: config file, then env overrides.
+
+    Defaults: enabled (record_only) so the production ledger exists; set
+    ``enabled=false`` in ``<workspace>/config/evidence_gate.json`` to disable,
+    and set ``mode=enforce`` to let the gate block non-promoted decisions.
+    """
+
+    path = Path(workspace).expanduser().resolve() / "config" / "evidence_gate.json"
+    value = dict(DEFAULT_SETTINGS)
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        raw = {}
+    if isinstance(raw, dict):
+        for key, default in DEFAULT_SETTINGS.items():
+            if key in raw:
+                value[key] = raw[key]
+    env_mode = str(os.environ.get("PARTNER_EVIDENCE_GATE_MODE") or "").strip()
+    if env_mode:
+        value["mode"] = env_mode
+    env_enabled = str(os.environ.get("PARTNER_EVIDENCE_GATE_ENABLED") or "").strip().lower()
+    if env_enabled in {"0", "false", "no", "off"}:
+        value["enabled"] = False
+    elif env_enabled in {"1", "true", "yes", "on"}:
+        value["enabled"] = True
+    value["enabled"] = bool(value.get("enabled"))
+    value["mode"] = str(value.get("mode") or "record_only").strip()
+    if value["mode"] not in {"record_only", "enforce"}:
+        value["mode"] = "record_only"
+    try:
+        value["interval_seconds"] = max(0.2, float(value.get("interval_seconds") or 5.0))
+    except (TypeError, ValueError):
+        value["interval_seconds"] = 5.0
+    try:
+        value["experiment_lookback_hours"] = max(0.0, float(value.get("experiment_lookback_hours") or 48.0))
+    except (TypeError, ValueError):
+        value["experiment_lookback_hours"] = 48.0
+    value["anchor_dir"] = str(value.get("anchor_dir") or "")
+    return value
+
+
+def _event_age_ok(row: Mapping[str, Any], lookback_hours: float) -> bool:
+    if lookback_hours <= 0:
+        return True
+    raw = str(row.get("occurred_at") or row.get("created_at") or "").strip()
+    if not raw:
+        return True
+    try:
+        from datetime import datetime, timezone
+        text = raw.replace("Z", "+00:00")
+        when = datetime.fromisoformat(text)
+        if when.tzinfo is None:
+            when = when.replace(tzinfo=timezone.utc)
+        age = (datetime.now(timezone.utc) - when.astimezone(timezone.utc)).total_seconds()
+        return age <= lookback_hours * 3600
+    except (TypeError, ValueError):
+        return True
+
+
+def contract_from_experiment(workspace: str | Path, payload: Mapping[str, Any]) -> dict[str, Any] | None:
+    """Build an evidence contract from a real governance experiment completion.
+
+    Only real experiment/decision files are read; missing arms/outcome/review/
+    ledger stay missing so the gate returns inconclusive instead of inventing
+    evidence.  No notes/memory/old projects are involved.
+    """
+
+    root = Path(workspace).expanduser().resolve()
+    experiment_id = str(payload.get("experiment_id") or "").strip()
+    if not experiment_id:
+        return None
+    exp_path = root / "share" / "mind" / "governance" / "experiments" / f"{experiment_id}.json"
+    try:
+        experiment = json.loads(exp_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        experiment = {}
+    if not isinstance(experiment, dict):
+        experiment = {}
+    decision_path = root / "share" / "mind" / "governance" / "promotion_decisions.jsonl"
+    decisions: list[dict[str, Any]] = []
+    try:
+        for line in decision_path.read_text(encoding="utf-8", errors="replace").splitlines():
+            if not line.strip():
+                continue
+            try:
+                row = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(row, dict) and str(row.get("experiment_id") or "") == experiment_id:
+                decisions.append(row)
+    except OSError:
+        pass
+    latest = decisions[-1] if decisions else {}
+    decision = str(payload.get("decision") or latest.get("decision") or "inconclusive")
+    candidate_id = str(payload.get("candidate_id") or latest.get("candidate_id") or f"experiment:{experiment_id}")
+    project_id = str(experiment.get("project_id") or "")
+    criteria = experiment.get("success_criteria") or []
+    baseline_metrics = dict(latest.get("metrics_before") or {})
+    candidate_metrics = dict(latest.get("metrics_after") or {})
+    task_material = {"experiment_id": experiment_id, "hypothesis": experiment.get("hypothesis") or "",
+                     "intervention": experiment.get("intervention") or "",
+                     "success_criteria": criteria, "tests": experiment.get("tests") or []}
+    task_digest = _sha(task_material)[:24]
+    budget_digest = _sha({"experiment_id": experiment_id, "budget": "governance-experiment"})[:24]
+    model_fp = "unknown-model"
+    generator = {"kind": "rules", "provider": "governance",
+                 "model": "experiment-ledger", "fingerprint": _sha({"experiment_id": experiment_id})[:24]}
+    evidence: list[dict[str, str]] = []
+    if exp_path.is_file():
+        evidence.append({"path": str(exp_path), "sha256": _sha_file(exp_path), "role": "governance-experiment"})
+    if decision_path.is_file() and latest:
+        evidence.append({"path": str(decision_path), "sha256": _sha_file(decision_path),
+                         "role": "promotion-decisions"})
+    evidence_refs = list(payload.get("evidence") or payload.get("evidence_refs") or [])
+    for raw in evidence_refs:
+        path = Path(str(raw)).expanduser()
+        if not path.is_absolute():
+            path = root / path
+        if path.is_file():
+            evidence.append({"path": str(path), "sha256": _sha_file(path), "role": "event-evidence"})
+    reviewed = bool(latest.get("review") or payload.get("review"))
+    review = latest.get("review") if isinstance(latest.get("review"), dict) else {}
+    contract: dict[str, Any] = {
+        "schema_version": 1,
+        "contract_id": "experiment-" + experiment_id,
+        "subject": {"subject_id": "experiment:" + experiment_id,
+                    "candidate_id": candidate_id, "project_id": project_id},
+        "generator": generator,
+        "baseline": {"executed": bool(baseline_metrics), "task_digest": task_digest,
+                     "budget_fingerprint": budget_digest, "model_fingerprint": model_fp,
+                     "metrics": baseline_metrics},
+        "candidate": {"executed": bool(candidate_metrics), "task_digest": task_digest,
+                      "budget_fingerprint": budget_digest, "model_fingerprint": model_fp,
+                      "metrics": candidate_metrics},
+        "held_out": {"tests": [], "baseline": {"total": 0, "passed": 0},
+                     "candidate": {"total": 0, "passed": 0}},
+        "outcome_contract": {},
+        "review": review if reviewed else {},
+        "evidence": evidence,
+        "ledger": {},
+        "notes": ("Derived from real governance experiment/decision events; "
+                  f"existing_promotion={decision}; missing fields remain missing for the gate."),
+    }
+    return contract
+
+
 class EvidenceGateAdapter:
     """Read real host events/replays and drive the independent component."""
 
     def __init__(self, workspace: str | Path, *, mode: str | None = None,
                  anchor_dir: str | Path | None = None,
-                 emit: Callable[[str, dict], None] | None = None) -> None:
+                 emit: Callable[[str, dict], None] | None = None,
+                 settings: Mapping[str, Any] | None = None) -> None:
         self.workspace = Path(workspace).expanduser().resolve()
-        self.mode = mode or os.environ.get("PARTNER_EVIDENCE_GATE_MODE") or "record_only"
-        settings: dict[str, Any] = {"mode": self.mode}
-        if anchor_dir:
-            settings["anchor_dir"] = str(anchor_dir)
-        self._ctx = SimpleNamespace(workspace=str(self.workspace), settings=settings, emit=None)
+        loaded = dict(load_settings(self.workspace))
+        if settings:
+            loaded.update(dict(settings))
+        self.mode = mode or str(loaded.get("mode") or "record_only")
+        self.enabled = bool(loaded.get("enabled", True))
+        self.interval_seconds = float(loaded.get("interval_seconds") or 5.0)
+        self.experiment_lookback_hours = float(loaded.get("experiment_lookback_hours") or 48.0)
+        chosen_anchor = str(anchor_dir or loaded.get("anchor_dir") or "").strip()
+        settings_for_component: dict[str, Any] = {"mode": self.mode}
+        if chosen_anchor:
+            settings_for_component["anchor_dir"] = chosen_anchor
+        self._ctx = SimpleNamespace(workspace=str(self.workspace), settings=settings_for_component, emit=None)
         self.component = EvidenceGateComponent(self._ctx)
         self.emit_callback = emit
         self.state_dir = self.workspace / "state" / "evidence_gate"
@@ -205,7 +373,17 @@ class EvidenceGateAdapter:
 
         if not isinstance(event, Mapping):
             return None
+        event_name = str(event.get("event_name") or event.get("event_type") or "")
         payload = event.get("payload") if isinstance(event.get("payload"), Mapping) else event
+        if event_name == "experiment/completed" and isinstance(payload, Mapping):
+            contract = contract_from_experiment(self.workspace, payload)
+            if isinstance(contract, Mapping) and contract:
+                existing = str(payload.get("decision") or "")
+                verdict = self.component.evaluate(contract, mode=self.mode,
+                                                  existing_promotion=existing)
+                self._persist_emitted()
+                return verdict
+            return None
         contract = payload.get("contract") if isinstance(payload, Mapping) else None
         if not isinstance(contract, Mapping):
             replay_path = payload.get("replay_path") if isinstance(payload, Mapping) else None
@@ -298,8 +476,15 @@ class EvidenceGateAdapter:
                 name = str(row.get("event_type") or row.get("event_name") or row.get("name") or "")
                 if name not in SUPPORTED_EVENT_NAMES:
                     continue
+                if name in {"experiment/completed", "policy/promoted",
+                            "policy/inconclusive", "policy/rejected"}:
+                    if not _event_age_ok(row, self.experiment_lookback_hours):
+                        continue
+                    if name != "experiment/completed":
+                        continue
                 payload = row.get("payload") if isinstance(row.get("payload"), dict) else row
-                verdict = self.handle_event({"event_name": name, "payload": payload})
+                verdict = self.handle_event({"event_name": name, "payload": payload,
+                                             "event": row})
                 if verdict is not None:
                     verdicts.append(verdict)
             lines[key] = len(raw_lines)
@@ -415,6 +600,25 @@ def stop_subscription() -> None:
     _SUBSCRIPTION.update({"thread": None, "stop": None, "workspace": ""})
 
 
+def maybe_start_main(workspace: str | Path | None = None) -> EvidenceGateAdapter | None:
+    """Start the production main-ledger poller according to workspace config.
+
+    Defaults to enabled + record_only; ``config/evidence_gate.json`` can set
+    ``enabled=false`` or ``mode=enforce``.  The legacy env-only helper below is
+    retained for explicit tests/opt-in callers.
+    """
+
+    ws = workspace or os.environ.get("PARTNER_WORKSPACE") or (Path.home() / "partner_workspace")
+    settings = load_settings(ws)
+    if not settings.get("enabled"):
+        return None
+    return start_subscription(
+        ws, interval=float(settings.get("interval_seconds") or 5.0),
+        mode=str(settings.get("mode") or "record_only"),
+        anchor_dir=str(settings.get("anchor_dir") or "") or None,
+    )
+
+
 def maybe_start_from_env(workspace: str | Path | None = None) -> EvidenceGateAdapter | None:
     if str(os.environ.get("PARTNER_EVIDENCE_GATE_SUBSCRIBE") or "").lower() not in {"1", "true", "yes"}:
         return None
@@ -428,7 +632,10 @@ __all__ = [
     "SUPPORTED_EVENT_NAMES",
     "apply_to_promotion",
     "build_adapter",
+    "contract_from_experiment",
     "contract_from_replay",
+    "load_settings",
+    "maybe_start_main",
     "maybe_start_from_env",
     "start_subscription",
     "stop_subscription",
