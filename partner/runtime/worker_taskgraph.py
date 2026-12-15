@@ -192,11 +192,27 @@ class TaskGraphMixin:
     """EventWorker methods for worker_taskgraph."""
 
     def _load_job(self, path: Path) -> JobRecord | None:
+        raw = None
         try:
             raw = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, TypeError, ValueError):
+            raw = None
+        if raw is None:
+            # The JSON projection is written asynchronously after the SQLite
+            # record; a freshly submitted Job can be claimable from the task
+            # graph before its projection file exists.  The DB is authoritative.
+            try:
+                from partner.kernel import storage
+
+                raw = storage.job_repository(self.root).get_record(path.stem)
+            except Exception:  # noqa: BLE001 - no DB in isolated unit tests
+                raw = None
+        if not isinstance(raw, dict):
+            return None
+        try:
             fields = JobRecord.__dataclass_fields__
             return JobRecord(**{key: value for key, value in raw.items() if key in fields})
-        except (OSError, TypeError, ValueError):
+        except (TypeError, ValueError):
             return None
 
     def _save_job(self, job: JobRecord) -> None:
