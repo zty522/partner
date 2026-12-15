@@ -253,7 +253,7 @@ class CuaService:
                 "apps": apps,
                 "registered_at": now,
                 "last_seen": now,
-                "active_polls": 0,
+                "active_polls": 0,  # reset stale counters from a previous bridge
             }
             # A replaced bridge must not keep a previously running action.
             replaced: list[dict[str, Any]] = []
@@ -300,7 +300,10 @@ class CuaService:
             last = float(bridge.get("last_seen") or 0.0)
         except (TypeError, ValueError):
             last = 0.0
-        return bool(int(bridge.get("active_polls") or 0) > 0 or (_now() - last) <= timeout)
+        # A stale active_polls counter must never keep a dead bridge "connected":
+        # the old bridge process can be killed mid-long-poll, leaving the
+        # persisted counter > 0 forever.  Liveness is heartbeat age only.
+        return bool((_now() - last) <= timeout)
 
     def heartbeat(self, token: str, payload: Mapping[str, Any] | None = None) -> dict[str, Any]:
         payload = payload if isinstance(payload, Mapping) else {}
