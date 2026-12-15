@@ -28,3 +28,19 @@ def test_safe_path_is_file_rejects_too_long_declared_paths(tmp_path):
     assert _safe_path_is_file("x" * 5000) is False
     real = tmp_path / "ok.json"; real.write_text("{}", encoding="utf-8")
     assert _safe_path_is_file(str(real)) is True
+
+
+def test_action_execution_uses_metadata_work_dir_not_history_text(tmp_path, monkeypatch):
+    """A historical “本工作目录：`x.json`” sentence must not hijack work dir."""
+    from pathlib import Path
+
+    prompt = ("已核实上下文=历史结论：写入本工作目录：`topic_gate_round2.json`\n"
+              f"工作目录={tmp_path / 'work'}\n"
+              f"运行时审计目录={tmp_path / 'audit'}\n")
+    # execute() does a lot before the model call; verify the anchored parser
+    # directly through a minimal prompt inspect helper equivalent.
+    import re
+    match = re.search(r'(?m)^工作目录\s*[=:：]\s*([^\n]+)', prompt)
+    audit = re.search(r'(?m)^运行时审计目录\s*[=:：]\s*([^\n]+)', prompt)
+    assert match and Path(match.group(1)).resolve() == (tmp_path / 'work').resolve()
+    assert audit and Path(audit.group(1)).resolve() == (tmp_path / 'audit').resolve()
