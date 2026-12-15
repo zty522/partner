@@ -966,6 +966,89 @@ def flow_canary_gate(requested: str, report: Any) -> tuple[str, str, Dict[str, A
     return requested, "", summary
 
 
+def apply_evidence_gate_to_promotion(
+    workspace: str | Path, *, params: dict[str, Any], comparison: dict[str, Any],
+    value: dict[str, Any], evidence_paths: list[str], metrics_before: dict[str, Any],
+    metrics_after: dict[str, Any], requested: str,
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Apply the evidence-gate verdict at the real promotion call site.
+
+    record_only (default) records the verdict/divergence without changing the
+    existing promotion decision.  enforce may only downgrade a promotion to
+    rejected/inconclusive; it never upgrades or weakens the existing gates.
+    """
+
+    try:
+        from partner.events.evidence_gate import (
+            apply_to_promotion, contract_from_experiment, load_settings,
+        )
+        settings = load_settings(workspace)
+        if not settings.get("enabled", True):
+            return value, {"skipped": "disabled"}
+        decision = value.get("decision") if isinstance(value.get("decision"), dict) else {}
+        candidate = _semantic(params, "candidate")
+        candidate_id = str(params.get("candidate_id") or candidate.get("candidate_id") or "")
+        experiment_id = str(decision.get("experiment_id") or value.get("experiment_id")
+                            or params.get("experiment_id") or candidate_id or "")
+        if not experiment_id:
+            return value, {"skipped": "no_experiment_id"}
+        review = params.get("critic") if isinstance(params.get("critic"), dict) else _semantic(params, "critic")
+        comparison_metrics = comparison.get("metrics") if isinstance(comparison.get("metrics"), dict) else {}
+        b_metrics = comparison_metrics.get("baseline") if isinstance(comparison_metrics.get("baseline"), dict) else {}
+        a_metrics = comparison_metrics.get("candidate") if isinstance(comparison_metrics.get("candidate"), dict) else {}
+        held_out = {
+            "tests": list(comparison.get("held_out_tests") or []),
+            "baseline": {"total": int(b_metrics.get("held_out_total") or 0),
+                         "passed": int(b_metrics.get("held_out_passed") or 0)},
+            "candidate": {"total": int(a_metrics.get("held_out_total") or 0),
+                          "passed": int(a_metrics.get("held_out_passed") or 0)},
+        }
+        payload = {
+            "experiment_id": experiment_id,
+            "candidate_id": candidate_id,
+            "project_id": str(params.get("project_id") or "agent_self_evolution"),
+            "decision": str(requested or value.get("status") or ""),
+            "evidence": [str(p) for p in evidence_paths],
+            "baseline_metrics": dict(metrics_before),
+            "candidate_metrics": dict(metrics_after),
+            "review": review if isinstance(review, dict) else {},
+            "counterfactual": comparison.get("counterfactual"),
+            "held_out": held_out,
+            "outcome_contract": (params.get("outcome_contract")
+                                 if isinstance(params.get("outcome_contract"), dict)
+                                 else candidate.get("outcome_contract") or {}),
+        }
+        contract = contract_from_experiment(workspace, payload)
+        if not isinstance(contract, dict) or not contract:
+            return value, {"skipped": "no_contract"}
+        gate = apply_to_promotion(
+            value, contract, workspace=workspace, mode=str(settings.get("mode") or "record_only"),
+            anchor_dir=settings.get("anchor_dir") or None,
+            existing_promotion=str(value.get("status") or requested or ""),
+        )
+        new_value = dict(gate.get("promotion") or value)
+        verdict = gate.get("verdict") if isinstance(gate.get("verdict"), dict) else {}
+        info = {
+            "mode": gate.get("mode"),
+            "contract_id": str(contract.get("contract_id") or ""),
+            "verdict": verdict.get("verdict"),
+            "promotion_allowed": verdict.get("promotion_allowed"),
+            "blocked": bool(gate.get("blocked")),
+            "reasons": list(verdict.get("reasons") or [])[:6],
+            "divergence": gate.get("divergence"),
+            "counterfactual": contract.get("counterfactual") or {},
+        }
+        new_value["evidence_gate"] = info
+        if info["blocked"]:
+            new_value["production_effective"] = False
+            new_value["reason"] = ((str(new_value.get("reason") or "") + "；" if new_value.get("reason") else "")
+                                   + "evidence_gate enforce 拦截："
+                                   + "；".join(str(r) for r in info["reasons"][:3])).strip("；")
+        return new_value, info
+    except Exception as exc:  # noqa: BLE001 - gate must not crash the host; record the failure
+        return value, {"error": f"{type(exc).__name__}: {exc}"[:300]}
+
+
 def promotion_decide(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
     if ((params.get('intent_contract') or {}).get('execution_constraints') or {}).get('proposal_only'):
         return {'ok':False,'status':'blocked','error':'用户仅授权研究方案，不能晋升或应用修改。'}
@@ -1193,6 +1276,13 @@ def promotion_decide(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
                            require=_require_gate)
         if isinstance(value.get("benchmark_gate"), dict):
             criteria["benchmark_gate"] = value["benchmark_gate"]
+    # T5: evidence_gate is evaluated at the real promotion call site.  It is
+    # record-only by default; enforce can only downgrade (never upgrade).
+    value, gate_effect = apply_evidence_gate_to_promotion(
+        _workspace(ctx), params=params, comparison=comparison, value=value,
+        evidence_paths=evidence_paths, metrics_before=metrics_before,
+        metrics_after=metrics_after, requested=requested,
+    )
     value["production_effective"] = False  # shadow approval does not apply code to production
     value["evolution_delta"] = bool(value.get("status") == "promoted")
     intent_contract = params.get("intent_contract") if isinstance(params.get("intent_contract"), dict) else {}

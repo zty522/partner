@@ -277,8 +277,8 @@ def contract_from_experiment(workspace: str | Path, payload: Mapping[str, Any]) 
     candidate_id = str(payload.get("candidate_id") or latest.get("candidate_id") or f"experiment:{experiment_id}")
     project_id = str(experiment.get("project_id") or "")
     criteria = experiment.get("success_criteria") or []
-    baseline_metrics = dict(latest.get("metrics_before") or {})
-    candidate_metrics = dict(latest.get("metrics_after") or {})
+    baseline_metrics = dict(latest.get("metrics_before") or payload.get("baseline_metrics") or {})
+    candidate_metrics = dict(latest.get("metrics_after") or payload.get("candidate_metrics") or {})
     task_material = {"experiment_id": experiment_id, "hypothesis": experiment.get("hypothesis") or "",
                      "intervention": experiment.get("intervention") or "",
                      "success_criteria": criteria, "tests": experiment.get("tests") or []}
@@ -301,7 +301,8 @@ def contract_from_experiment(workspace: str | Path, payload: Mapping[str, Any]) 
         if path.is_file():
             evidence.append({"path": str(path), "sha256": _sha_file(path), "role": "event-evidence"})
     reviewed = bool(latest.get("review") or payload.get("review"))
-    review = latest.get("review") if isinstance(latest.get("review"), dict) else {}
+    review = latest.get("review") if isinstance(latest.get("review"), dict) else (
+        payload.get("review") if isinstance(payload.get("review"), dict) else {})
     contract: dict[str, Any] = {
         "schema_version": 1,
         "contract_id": "experiment-" + experiment_id,
@@ -314,9 +315,10 @@ def contract_from_experiment(workspace: str | Path, payload: Mapping[str, Any]) 
         "candidate": {"executed": bool(candidate_metrics), "task_digest": task_digest,
                       "budget_fingerprint": budget_digest, "model_fingerprint": model_fp,
                       "metrics": candidate_metrics},
-        "held_out": {"tests": [], "baseline": {"total": 0, "passed": 0},
-                     "candidate": {"total": 0, "passed": 0}},
-        "outcome_contract": {},
+        "held_out": dict(payload.get("held_out") or {
+            "tests": [], "baseline": {"total": 0, "passed": 0},
+            "candidate": {"total": 0, "passed": 0}}),
+        "outcome_contract": dict(payload.get("outcome_contract") or {}),
         "review": review if reviewed else {},
         "evidence": evidence,
         "ledger": {},
