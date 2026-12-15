@@ -52,6 +52,10 @@ def _parser() -> argparse.ArgumentParser:
                         help="operator confirms a downstream business delta (C3 outcome gate)")
     parser.add_argument("--outcome-evidence", nargs="*", default=[],
                         help="downstream outcome artifacts proving the business delta (paths)")
+    parser.add_argument("--contract", default="", help="cf-gate pre-registered contract (YAML/JSON); runs A/B/C directly")
+    parser.add_argument("--rival-patch-file", default="", help="unified diff for the rival (B) arm")
+    parser.add_argument("--control", action="store_true", help="explicitly include unchanged control arm C")
+    parser.add_argument("--arms", nargs="*", default=[], help="arms to run; contract mode requires A B C")
     parser.add_argument("--patch-file", default="",
                         help="unified diff to hand to the isolated evaluator (real evidence)")
     parser.add_argument("--reproducer-test", action="append", default=[],
@@ -89,6 +93,17 @@ def main(argv: list[str] | None = None) -> int:
             print(f"cannot read workflow candidate: {exc}", file=sys.stderr)
             return 2
 
+    contract_doc = None
+    if str(args.contract or "").strip():
+        import yaml as _yaml
+        try:
+            contract_doc = _yaml.safe_load(Path(args.contract).expanduser().read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            print(f"cannot read cf-gate contract: {exc}", file=sys.stderr)
+            return 2
+        if not isinstance(contract_doc, dict):
+            print("cf-gate contract must be a mapping", file=sys.stderr)
+            return 2
     result = start_lab(
         args.workspace,
         reason=args.reason,
@@ -100,6 +115,10 @@ def main(argv: list[str] | None = None) -> int:
         risk=args.risk,
         evidence=args.evidence,
         patch_file=args.patch_file,
+        contract=contract_doc,
+        rival_patch_file=args.rival_patch_file,
+        control=bool(args.control),
+        arms=args.arms,
         workflow_document=workflow_document,
         reproducer_tests=args.reproducer_test,
         regression_tests=args.regression_test,
