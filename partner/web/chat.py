@@ -477,7 +477,16 @@ def _normalise_extra(message: dict) -> dict:
     }
 
 
-def public_messages(conversation: dict) -> list[dict]:
+def public_messages(conversation: dict, *, workspace: Path | str | None = None,
+                    jobs: object = None, flow_states: object = None) -> list[dict]:
+    """Return compatibility rows plus the unified ``bubble`` projection.
+
+    Record-layer fields stay at the top level for old clients; the canonical
+    BubbleView (``partner.web.bubble_view``) is always recomputed read-time so
+    historical messages and new messages share one display contract.
+    """
+    from partner.web import bubble_view
+
     out = []
     for message in conversation.get("messages") or []:
         extra = _normalise_extra(message)
@@ -497,6 +506,10 @@ def public_messages(conversation: dict) -> list[dict]:
             if value:
                 row[key] = value
         out.append(row)
+    projected = bubble_view.project_conversation(
+        conversation, workspace=workspace, jobs=jobs, flow_states=flow_states)
+    for row, bubble in zip(out, projected.get("messages") or []):
+        row["bubble"] = bubble
     return out
 
 
@@ -611,13 +624,18 @@ def project_evolution_queue(workspace: Path | str, conversation: dict) -> None:
     conversation["_evolution_pending"] = False
 
 
-def public_conversation(conversation: dict) -> dict:
+def public_conversation(conversation: dict, *, workspace: Path | str | None = None,
+                        jobs: object = None, flow_states: object = None) -> dict:
+    from partner.web.bubble_view import BUBBLE_SCHEMA_VERSION
+
     return {
         "conversation_id": str(conversation.get("conversation_id") or ""),
         "title": str(conversation.get("title") or ""),
         "created_at": str(conversation.get("created_at") or ""),
         "updated_at": str(conversation.get("updated_at") or ""),
-        "messages": public_messages(conversation),
+        "bubble_schema_version": BUBBLE_SCHEMA_VERSION,
+        "messages": public_messages(conversation, workspace=workspace,
+                                    jobs=jobs, flow_states=flow_states),
         "pending_evolution": bool(conversation.get("_evolution_pending")),
     }
 
@@ -1035,7 +1053,7 @@ def update_message(*, workspace: Path | str, conversation_id: str,
             return None
         conversation["updated_at"] = _now()
         _write(path, conversation)
-    public = public_messages({"messages": [found]})[0]
+    public = public_messages({"messages": [found]}, workspace=workspace)[0]
     return public
 
 
@@ -1060,7 +1078,7 @@ def _mutate_message(workspace: Path | str, conversation_id: str, message_id: str
             return None
         conversation["updated_at"] = _now()
         _write(path, conversation)
-    return public_messages({"messages": [found]})[0]
+    return public_messages({"messages": [found]}, workspace=workspace)[0]
 
 
 def append_step(*, workspace: Path | str, conversation_id: str, message_id: str,
