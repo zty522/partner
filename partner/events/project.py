@@ -1393,8 +1393,8 @@ def action_execute_inline(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
     declared_goals: dict[str, str] = {}
     for line in reply.splitlines():
         if "业务产物" in line and "bytes=" in line:
-            m = re.search(r"(/\S+\.(?:json|txt|csv|pdb|py|sh|md|sdf|mol|npy|nii|png|svg))", line)
-            if m:
+            m = re.search(r"(/[^\s`\"'，。；;]+\.(?:json|txt|csv|pdb|py|sh|md|sdf|mol|npy|nii|png|svg))", line)
+            if m and len(m.group(1)) <= 1024:
                 declared.append(m.group(1))
                 # v8：支持【业务产物】<path> [bytes=N] [goal=<对应本轮目标哪个方面>] 绑定
                 gm = re.search(r"\[goal=([^\]]+)\]", line)
@@ -1404,7 +1404,8 @@ def action_execute_inline(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
     # recorded successful commands can establish an execution delta.
     from partner.runtime.artifact_checks import check_file, inspect_artifacts
     if workspace_root is not None:
-        checks = [check_file(Path(path)) for path in declared if Path(path).is_file()]
+        checks = [check_file(Path(path)) for path in declared
+                  if len(path) <= 1024 and Path(path).is_file()]
     else:
         checks = inspect_artifacts(work)
     from partner.runtime.domain_handoff import read_request
@@ -1433,7 +1434,7 @@ def action_execute_inline(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
     # （R17 flow_8d5c4cb 实证：只收到受理回执+PDF）。
     executed = executed or bool(artifact_files)
     for declared_path in declared:
-        if Path(declared_path).is_file() and declared_path not in files:
+        if len(declared_path) <= 1024 and Path(declared_path).is_file() and declared_path not in files:
             files.append(declared_path)
     if workspace_root is not None and declared:
         # D12: a workspace task writes into the live project tree; changed_paths
