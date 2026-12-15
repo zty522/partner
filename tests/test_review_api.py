@@ -120,3 +120,19 @@ def test_review_page_only_local_route_no_new_service(web):
     # Same Flask app/port; page registered in app.url_map; no separate server started.
     rules = [rule.rule for rule in web.app.url_map.iter_rules()]
     assert "/review" in rules and "/api/review/overview" in rules and "/api/review/labels" in rules
+
+
+def test_review_rules_approval_panel_and_metrics(web):
+    page = web.client.get("/review")
+    html = page.get_data(as_text=True)
+    assert "批准协议规则草案" in html and "批准所选规则" in html and "批准 rubric" in html
+    rules = web.client.get("/api/review/rules")
+    assert rules.status_code == 200
+    payload = rules.get_json()
+    assert {r["id"] for r in payload["rules"]} >= {"artifact_policy", "reply_shape"}
+    assert payload["rubric"]["status"] in {"proposed", "approved"}
+    metrics = web.client.get("/api/review/metrics")
+    assert metrics.status_code == 200
+    data = metrics.get_json()
+    assert "misattached_artifact" in {c["class_id"] for c in data["classes"]}
+    assert "smoke_note" in data and "labels_export" in data

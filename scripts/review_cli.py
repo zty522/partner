@@ -13,6 +13,8 @@ User actions:
   review_cli.py rules                              # list proposed/approved rule drafts
   review_cli.py rules-approve RULE_ID [RULE_ID ...]  # USER approval: bumps version + ledger
   review_cli.py rubric-approve                     # USER approval of too-brief rubric
+  review_cli.py experiment [--smoke]               # T8 three-arm deterministic replay
+  review_cli.py anchor-check [--anchor FILE]       # T11 anchor regression
 """
 from __future__ import annotations
 
@@ -26,7 +28,8 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from partner.evolution import protocol_approval, review_loop, review_replay, review_store  # noqa: E402
+from partner.evolution import (protocol_approval, protocol_experiment, review_loop,  # noqa: E402
+                                review_replay, review_store)
 
 
 def _workspace(args) -> Path:
@@ -60,6 +63,10 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--note", default="")
     p = sub.add_parser("rubric-approve")
     p.add_argument("--note", default="")
+    p = sub.add_parser("experiment")
+    p.add_argument("--smoke", action="store_true")
+    p = sub.add_parser("anchor-check")
+    p.add_argument("--anchor", default="")
     args = parser.parse_args(argv)
     ws = _workspace(args)
     try:
@@ -103,6 +110,16 @@ def main(argv: list[str] | None = None) -> int:
         elif args.cmd == "rubric-approve":
             print(json.dumps(protocol_approval.approve_rubric(
                 ws, approver="user", note=args.note), ensure_ascii=False, indent=2))
+        elif args.cmd == "experiment":
+            result = protocol_experiment.run_attachment_experiment(ws, smoke=bool(args.smoke))
+            print(json.dumps({"final": result["final"], "label_source": result["label_source"],
+                              "verdict": result["verdict"].get("verdict"),
+                              "arms": {k: v["metrics"]["misattach_rate"] for k, v in result["arms"].items()},
+                              "out_dir": result["out_dir"],
+                              "warning": result["label"].get("warning", "")}, ensure_ascii=False, indent=2))
+        elif args.cmd == "anchor-check":
+            anchor = args.anchor or "share/review/case_sets/misattached_artifact-v1.jsonl"
+            print(json.dumps(protocol_experiment.anchor_regression(ws, anchor), ensure_ascii=False, indent=2))
     except Exception as exc:  # noqa: BLE001
         print(f"error: {type(exc).__name__}: {exc}", file=sys.stderr)
         return 1
