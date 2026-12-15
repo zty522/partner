@@ -100,35 +100,12 @@ def cua_plan(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
             "summary": plan[0], "model_calls": 0}
 
 
-def _append_cua_steps(workspace: Path, contract: dict[str, Any], actions: list[dict[str, Any]]) -> None:
-    conversation_id = str(contract.get("web_conversation_id") or "").strip()
-    message_id = str(contract.get("web_message_id") or "").strip()
-    if not conversation_id or not message_id:
-        return
-    try:
-        from partner.web import chat as chat_store
-
-        for action in actions:
-            action_id = str(action.get("action_id") or "")
-            label = f"电脑操作 {action.get('app') or ''}/{action.get('action') or ''}".strip()
-            status = str(action.get("status") or "")
-            detail = f"{action_id} {status}".strip()
-            kwargs = dict(
-                workspace=workspace, conversation_id=conversation_id,
-                message_id=message_id, label=label, detail=detail,
-                status=("ok" if status == "done" else "failed" if status in {"failed", "denied", "expired", "timed_out", "disconnected"} else "ok"),
-                event_id=f"cua:{action_id}",
-            )
-            try:
-                chat_store.append_step(kind="cua", **kwargs)
-            except TypeError:  # older chat.append_step without kind
-                chat_store.append_step(**kwargs)
-    except Exception:  # noqa: BLE001 - step projection is best-effort
-        logger.exception("computer_use: cannot append action steps")
-
-
 def cua_run(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
-    """Run one AgentLoop turn with computer_use enabled inside the flow."""
+    """Run one AgentLoop turn with computer_use enabled inside the flow.
+
+    The web layer pre-creates the SessionLog and stores ``web_session_id`` in
+    the contract; this product-layer handler opens it and never imports web.
+    """
 
     contract = _contract(params)
     workspace = Path(str(getattr(ctx, "workspace", "") or "."))
@@ -140,48 +117,51 @@ def cua_run(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
         return {"ok": True, "status": "completed", "disabled": True,
                 "answer": notice, "summary": notice, "actions": [],
                 "session_id": session_id, "model_calls": 0}
-    from partner.web import chat as chat_store
-    from partner.web import chat_loop
+    from partner.cua.chat_runner import run_cua_turn
     from partner.cua.service import get_cua_service
 
-    conversation_id = str(contract.get("web_conversation_id") or "").strip()
-    message_id = str(contract.get("web_message_id") or "").strip()
+    web_session_id = str(contract.get("web_session_id") or "").strip()
     provider = str(contract.get("entry_provider") or "")
     model = str(contract.get("entry_model") or contract.get("model") or "")
     request = str(params.get("request") or contract.get("original_request") or "")
     answer = ""
     ok = False
     error = ""
-    chat_session_id = ""
-    try:
-        conversation = chat_store.get_conversation(workspace, conversation_id)
-        session, _conversation = chat_loop.ensure_session(workspace, conversation_id, conversation)
-        chat_session_id = session.session_id
-        result = chat_loop._run_agent_turn(
-            session, workspace, provider, request, model=model, cua=True,
-            cua_session_id=session_id)
-        answer, status = chat_loop._projected_answer(session, result)
-        answer = str(answer or "").strip()
-        ok = bool(answer) and status == "done"
-        if not answer:
-            answer = chat_loop.FALLBACK_ERROR_TEXT
-    except Exception as exc:  # noqa: BLE001 - a CUA failure must stay an honest failed result
-        logger.exception("computer_use flow failed for %s", getattr(ctx, "job_id", ""))
-        error = f"{type(exc).__name__}: {exc}"
-        answer = "电脑操作没有完成：执行链路出现异常，未产生可验证的桌面结果。"
+    chat_session_id = web_session_id
+    if not web_session_id:
+        error = "missing web_session_id in contract"
+        answer = "电脑操作没有完成：会话未准备好，未执行任何桌面动作。"
+    else:
+        try:
+            result = run_cua_turn(
+                workspace=workspace, session_id=web_session_id, provider=provider,
+                user_text=request, model=model, cua_session_id=session_id)
+            answer = str(result.get("text") or "").strip()
+            ok = bool(answer) and result.get("status") == "done"
+            chat_session_id = str(result.get("session_id") or web_session_id)
+            if not answer:
+                answer = "电脑操作没有返回可用的回答。"
+        except Exception as exc:  # noqa: BLE001 - a CUA failure must stay an honest failed result
+            logger.exception("computer_use flow failed for %s", getattr(ctx, "job_id", ""))
+            error = f"{type(exc).__name__}: {exc}"
+            answer = "电脑操作没有完成：执行链路出现异常，未产生可验证的桌面结果。"
     actions: list[dict[str, Any]] = []
     try:
         actions = list(get_cua_service(workspace).list_actions(session_id=session_id, limit=50))
         actions.reverse()
     except Exception:  # noqa: BLE001
         logger.exception("computer_use: cannot list actions")
-    _append_cua_steps(workspace, contract, actions)
     cua = {"session_id": session_id, "actions": actions}
+    evidence_refs = []
+    for action in actions:
+        shot = action.get("screenshot")
+        if isinstance(shot, dict) and shot.get("path"):
+            evidence_refs.append(str(shot["path"]))
     return {"ok": ok, "status": "completed" if ok else "failed",
             "answer": answer, "summary": answer[:500],
             "actions": actions, "cua": cua, "session_id": session_id,
             "chat_session_id": chat_session_id, "provider": provider, "model": model,
-            "error": error, "evidence_refs": [a.get("screenshot", {}).get("path") if isinstance(a.get("screenshot"), dict) else "" for a in actions if isinstance(a.get("screenshot"), dict)],
+            "error": error, "evidence_refs": evidence_refs,
             "semantic_output": {"answer": answer, "cua": cua, "model_calls": 1 if ok else 0},
             "model_calls": 1 if ok else 0}
 

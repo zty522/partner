@@ -55,7 +55,8 @@
       "operations",
       "projections",
       "routing",
-      "ops"
+      "ops",
+      "protocol"
     ],
     "legacy": [
       "benchmark",
