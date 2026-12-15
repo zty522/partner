@@ -1,133 +1,42 @@
-// Normalisation of GET /api/chat/<conv> messages into the single bubble model.
+// Normalisation of GET /api/chat/<conv> messages into the unified BubbleView.
 //
-// The documented contract nests the work payload under `extra`:
-//   {id, role, ts, text, status, extra:{kind, job_id, model, elapsed_seconds,
-//    steps, artifacts, progress:{current_event_id, completed_events}}}
-// The deployed backend still answers with a flattened shape:
-//   {message_id, role, ts, text, status, kind, job_id, artifacts, progress}
-// Both are accepted here so the UI never depends on which deploy is live.
+// The backend projects every record (new or historical, direct/iteration/CUA/
+// guard) into `messages[].bubble` (schema_version=1).  The UI consumes ONLY
+// that field; legacy compatible fields are intentionally ignored here.
+import type {
+  BubbleAttachment,
+  BubbleCua,
+  BubbleFlowType,
+  BubbleImage,
+  BubbleView,
+  CuaAction,
+  RawTurnMessage,
+} from "./api";
 
-import type { CuaAction, MessageAttachment, RawArtifact, RawProgress, RawStep, RawTurnMessage } from "./api";
+export type { BubbleAttachment, BubbleFlowType, BubbleImage, BubbleView } from "./api";
 
-export type WorkState = "running" | "completed" | "failed" | "cancelled";
-
-export interface FlowStep {
-  ts: string;
-  label: string;
-  detail: string;
-  rawDetail: string;
-  status: string;
-}
-
-export interface ArtifactRow {
-  artifact_id: string;
-  name: string;
-  kind: string;
-  size_bytes: number;
-  created_at: number | string | null;
-  verified: boolean;
-  source_stage: string;
-  download_url: string;
-}
-
-export interface WorkSource {
-  url: string;
-  title: string;
-  snippet: string;
-  published: string;
-}
-
-export interface WorkExecution {
-  sources: number;
-  artifacts: number;
-  events: number;
-  failed_steps: number;
-  verified: boolean;
-}
-
-export interface WorkContextBlock {
-  type: string;
-  title: string;
-  text: string;
-}
-
-export interface WorkPresentation {
-  answer: string;
-  findings: string;
-  sources: WorkSource[];
-  artifacts: ArtifactRow[];
-  execution: WorkExecution | null;
-  contextBlocks: WorkContextBlock[];
-}
-
-export interface WorkInfo {
-  job_id: string;
-  model: string;
-  elapsed_seconds: number | null;
-  steps: FlowStep[];
-  artifacts: ArtifactRow[];
-  progress: RawProgress | null;
-  state: WorkState;
-  current_event: string;
-  phase_label: string;
-  completed_events: number | null;
-  presentation: WorkPresentation | null;
-}
-
-export interface BubbleAttachment {
-  name: string;
-  size: number;
-  contentType: string;
-  isImage: boolean;
-  url: string;
-}
-
-export interface CuaTrace {
-  session_id: string;
-  actions: CuaAction[];
-}
-
-export interface ChatItem {
+export interface ChatItem extends BubbleView {
   key: string;
+  /** Compatibility alias for message_id (retry/finalize callers). */
   id: string;
-  role: "user" | "assistant";
-  text: string;
-  ts: string;
-  status: string;
-  kind: "chat" | "work";
-  model: string;
-  work: WorkInfo | null;
-  attachments?: BubbleAttachment[];
-  cua?: CuaTrace | null;
 }
 
-function attachmentsFrom(raw: unknown): BubbleAttachment[] {
-  if (!Array.isArray(raw)) return [];
-  const rows: BubbleAttachment[] = [];
-  for (const item of raw) {
-    if (!item || typeof item !== "object") continue;
-    const value = item as MessageAttachment & Record<string, unknown>;
-    const url = text(value.url);
-    if (!url) continue;
-    rows.push({
-      name: text(value.name) || "附件",
-      size: Number(value.size) || 0,
-      contentType: text(value.content_type),
-      isImage: value.is_image === true,
-      url,
-    });
-  }
-  return rows;
-}
+export const FLOW_LABELS: Record<BubbleFlowType, string> = {
+  direct: "对话",
+  iteration: "工作",
+  computer_use: "电脑操作",
+  guard: "安全边界",
+};
 
-function cuaTraceFrom(raw: unknown): CuaTrace | null {
-  if (!raw || typeof raw !== "object") return null;
-  const value = raw as Record<string, unknown>;
-  const actions = Array.isArray(value.actions)
-    ? value.actions.filter((item): item is CuaAction => !!item && typeof item === "object")
-    : [];
-  if (!actions.length) return null;
-  return { session_id: text(value.session_id), actions };
+export const FLOW_ROLES: Record<BubbleFlowType, string> = {
+  direct: "对话/回复",
+  iteration: "工作",
+  computer_use: "电脑操作",
+  guard: "安全边界",
+};
+
+export function flowLabel(flow: BubbleFlowType | string | null | undefined): string {
+  return FLOW_LABELS[(flow || "direct") as BubbleFlowType] || FLOW_LABELS.direct;
 }
 
 export const TERMINAL_WORK = new Set([
@@ -140,193 +49,198 @@ export const TERMINAL_WORK = new Set([
   "expired",
   "cancelled",
   "canceled",
-]);
-
-const DONE_STATUS = new Set(["completed", "complete", "succeeded", "success"]);
-const FAILED_STATUS = new Set(["failed", "blocked", "expired", "error"]);
-const CANCELLED_STATUS = new Set(["cancelled", "canceled", "canceling", "cancelling"]);
-const RUNNING_JOB_STATUS = new Set([
-  "queued",
-  "waiting",
-  "assigned",
-  "dispatched",
-  "running",
-  "in_progress",
-  "pending",
-  "started",
+  "error",
+  "done",
 ]);
 
 function text(value: unknown): string {
-  return value === null || value === undefined ? "" : String(value);
+  if (value === null || value === undefined) return "";
+  return typeof value === "string" ? value : String(value);
 }
 
-function numberOrNull(value: unknown): number | null {
+function num(value: unknown): number | null {
   if (value === null || value === undefined || value === "") return null;
-  const numeric = Number(value);
-  return Number.isFinite(numeric) ? numeric : null;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : null;
 }
 
-function firstOf<T>(...values: Array<T | null | undefined>): T | undefined {
-  for (const value of values) {
-    if (value !== null && value !== undefined) return value as T;
-  }
-  return undefined;
+function bool(value: unknown): boolean {
+  return value === true;
 }
 
-function stepsFrom(raw: Array<RawStep | string> | null | undefined): FlowStep[] {
+function record(value: unknown): Record<string, unknown> {
+  return value && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : {};
+}
+
+function attachmentsFrom(raw: unknown): BubbleAttachment[] {
   if (!Array.isArray(raw)) return [];
-  const rows: FlowStep[] = [];
-  for (const entry of raw) {
-    if (typeof entry === "string") {
-      const label = entry.trim();
-      if (label) rows.push({ ts: "", label, detail: "", rawDetail: "", status: "" });
-      continue;
-    }
-    if (!entry || typeof entry !== "object") continue;
+  const rows: BubbleAttachment[] = [];
+  for (const item of raw) {
+    const value = record(item);
+    const url = text(value.url);
+    if (!url) continue;
     rows.push({
-      ts: text(firstOf(entry.ts)),
-      label: text(firstOf(entry.label, entry.name, entry.event_id)),
-      detail: text(firstOf(entry.detail, entry.message)),
-      rawDetail: text(firstOf(entry.raw_detail)),
-      status: text(firstOf(entry.status)).toLowerCase(),
+      ...value,
+      name: text(value.name) || "附件",
+      size: Number(value.size) || 0,
+      content_type: text(value.content_type),
+      is_image: bool(value.is_image),
+      url,
+      sha256: text(value.sha256),
     });
   }
   return rows;
 }
 
-function artifactsFrom(raw: RawArtifact[] | null | undefined): ArtifactRow[] {
+function imagesFrom(raw: unknown): BubbleImage[] {
+  if (!Array.isArray(raw)) return [];
+  const rows: BubbleImage[] = [];
+  for (const item of raw) {
+    const value = record(item);
+    const url = text(value.url);
+    if (!url) continue;
+    rows.push({
+      ...value,
+      url,
+      name: text(value.name) || "图片",
+      source: text(value.source) || "attachment",
+      sha256: text(value.sha256),
+      action_id: text(value.action_id),
+      artifact_id: text(value.artifact_id),
+    });
+  }
+  return rows;
+}
+
+function actionsFrom(raw: unknown): CuaAction[] {
   if (!Array.isArray(raw)) return [];
   return raw
-    .filter((entry): entry is RawArtifact => !!entry && typeof entry === "object")
-    .map((entry) => ({
-      artifact_id: text(entry.artifact_id),
-      name: text(firstOf(entry.name, entry.path)) || "产物",
-      kind: text(entry.kind),
-      size_bytes: numberOrNull(firstOf(entry.size_bytes, entry.byte_size)) ?? 0,
-      created_at: firstOf(entry.created_at) ?? null,
-      verified: entry.verified === true,
-      source_stage: text(entry.source_stage),
-      download_url: text(entry.download_url),
-    }));
+    .filter((item): item is CuaAction => !!item && typeof item === "object")
+    .map((item) => ({ ...item }));
 }
 
-function resolveState(messageStatus: string, progressStatus: string): WorkState {
-  const ps = progressStatus.trim().toLowerCase();
-  const ms = messageStatus.trim().toLowerCase();
-  if (CANCELLED_STATUS.has(ps)) return "cancelled";
-  if (DONE_STATUS.has(ps)) return "completed";
-  if (FAILED_STATUS.has(ps)) return "failed";
-  if (RUNNING_JOB_STATUS.has(ps)) return "running";
-  if (CANCELLED_STATUS.has(ms)) return "cancelled";
-  if (FAILED_STATUS.has(ms)) return "failed";
-  if (DONE_STATUS.has(ms) || ms === "done") return "completed";
-  return "running";
-}
-
-function completedEventCount(value: RawProgress["completed_events"]): number | null {
-  if (Array.isArray(value)) return value.length;
-  return numberOrNull(value);
-}
-
-function presentationFrom(raw: unknown): WorkPresentation | null {
+function cuaFrom(raw: unknown): BubbleCua | null {
   if (!raw || typeof raw !== "object") return null;
   const value = raw as Record<string, unknown>;
-  const sources = Array.isArray(value.sources)
-    ? value.sources
-        .filter((item): item is Record<string, unknown> => !!item && typeof item === "object")
-        .map((item) => ({
-          url: text(item.url),
-          title: text(item.title) || text(item.url),
-          snippet: text(item.snippet),
-          published: text(item.published),
-        }))
-    : [];
-  const executionRaw = value.execution && typeof value.execution === "object"
-    ? (value.execution as Record<string, unknown>) : null;
-  const context = Array.isArray(value.context_blocks)
-    ? value.context_blocks
-        .filter((item): item is Record<string, unknown> => !!item && typeof item === "object")
-        .map((item) => ({
-          type: text(item.type),
-          title: text(item.title),
-          text: text(item.text),
-        }))
+  const actions = actionsFrom(value.actions);
+  const approvals = actionsFrom(value.approvals);
+  if (!actions.length && !approvals.length) return null;
+  return { ...value, session_id: text(value.session_id), actions, approvals };
+}
+
+export function bubbleFrom(raw: unknown): BubbleView | null {
+  if (!raw || typeof raw !== "object") return null;
+  const value = raw as Record<string, unknown>;
+  const role = value.role === "user" ? "user" : "assistant";
+  const flow = ["direct", "iteration", "computer_use", "guard"].includes(text(value.flow_type))
+    ? (text(value.flow_type) as BubbleFlowType)
+    : "direct";
+  const status = ["running", "done", "error", "cancelled"].includes(text(value.status))
+    ? (text(value.status) as BubbleView["status"])
+    : "done";
+  const progress = record(value.progress);
+  const finalText = text(value.final_text ?? value.text);
+  const artifacts = Array.isArray(value.artifacts)
+    ? value.artifacts.filter((a) => a && typeof a === "object").map((a) => {
+        const item = a as Record<string, unknown>;
+        return {
+          ...item,
+          name: text(item.name) || "产物",
+          url: text(item.url ?? item.download_url),
+          kind: text(item.kind),
+          size_bytes: num(item.size_bytes ?? item.byte_size) ?? 0,
+          sha256: text(item.sha256),
+          verified: bool(item.verified),
+          source_stage: text(item.source_stage),
+        };
+      })
     : [];
   return {
-    answer: text(value.answer),
-    findings: text(value.findings),
-    sources,
-    artifacts: [],
-    execution: executionRaw ? {
-      sources: numberOrNull(executionRaw.sources) ?? 0,
-      artifacts: numberOrNull(executionRaw.artifacts) ?? 0,
-      events: numberOrNull(executionRaw.events) ?? 0,
-      failed_steps: numberOrNull(executionRaw.failed_steps) ?? 0,
-      verified: executionRaw.verified === true,
-    } : null,
-    contextBlocks: context,
+    schema_version: Number(value.schema_version) || 1,
+    message_id: text(value.message_id ?? value.id),
+    role,
+    flow_type: flow,
+    title: text(value.title),
+    final_text: finalText,
+    text: finalText,
+    ts: text(value.ts),
+    status,
+    error: text(value.error),
+    elapsed: num(value.elapsed ?? value.elapsed_seconds),
+    model: text(value.model),
+    steps: Array.isArray(value.steps)
+      ? value.steps.filter((s) => s && typeof s === "object").map((s) => {
+          const step = s as Record<string, unknown>;
+          return {
+            ...step,
+            ts: text(step.ts),
+            label: text(step.label ?? step.name ?? step.event_id),
+            detail: text(step.detail ?? step.message),
+            status: text(step.status).toLowerCase(),
+            event_id: text(step.event_id),
+            kind: text(step.kind) || "step",
+            cua: step.cua && typeof step.cua === "object" ? (step.cua as CuaAction) : null,
+          };
+        })
+      : [],
+    progress: {
+      ...progress,
+      status: text(progress.status),
+      current_event_id: text(progress.current_event_id),
+      completed_events: Array.isArray(progress.completed_events)
+        ? progress.completed_events.length
+        : Number(progress.completed_events) || 0,
+      phase_label: text(progress.phase_label),
+    },
+    artifacts,
+    attachments: attachmentsFrom(value.attachments),
+    images: imagesFrom(value.images),
+    cua: cuaFrom(value.cua),
+    job_id: text(value.job_id),
+    kind: text(value.kind),
+    extra: record(value.extra),
   };
 }
 
 export function normalizeMessage(raw: RawTurnMessage, index: number): ChatItem {
-  const extra =
-    raw.extra && typeof raw.extra === "object" ? (raw.extra as Record<string, unknown>) : {};
-  const id = text(firstOf(raw.id, raw.message_id)) || `msg-${index}`;
-  const role: "user" | "assistant" = raw.role === "user" ? "user" : "assistant";
-  const status = text(raw.status) || "done";
-  const kindText = text(firstOf(raw.kind, extra.kind)).trim();
-  const progress = (firstOf(raw.progress, extra.progress as RawProgress | undefined) ||
-    null) as RawProgress | null;
-  const jobId = text(firstOf(raw.job_id, extra.job_id));
-  const artifacts = artifactsFrom(
-    firstOf(raw.artifacts, extra.artifacts as RawArtifact[] | undefined),
-  );
-  const isWork = kindText === "work" || (!kindText && (!!jobId || artifacts.length > 0));
-  const attachments = attachmentsFrom(extra.attachments);
-  const cua = cuaTraceFrom(extra.cua);
-  if (!isWork) {
+  const message = record(raw);
+  const bubble = bubbleFrom(message.bubble);
+  if (!bubble) {
+    // Strict BubbleView consumer: ignore legacy text/extra if a server did not
+    // project a bubble.  Render an empty direct view instead of branching on
+    // old shapes.  (The backend projects every message; this is a safety net.)
+    const role = message.role === "user" ? "user" : "assistant";
+    const id = text(message.message_id ?? message.id) || `msg-${index}`;
     return {
-      key: id,
+      schema_version: 1,
+      message_id: id,
       id,
+      key: id,
       role,
-      text: text(raw.text),
-      ts: text(raw.ts),
-      status,
-      kind: "chat",
-      model: text(firstOf(raw.model, extra.model)),
-      work: null,
-      attachments,
-      cua,
+      flow_type: "direct",
+      title: "对话",
+      final_text: "",
+      text: "",
+      ts: text(message.ts),
+      status: "done",
+      error: "",
+      elapsed: null,
+      model: "",
+      steps: [],
+      progress: { status: "", current_event_id: "", completed_events: 0, phase_label: "" },
+      artifacts: [],
+      attachments: [],
+      images: [],
+      cua: null,
+      job_id: "",
+      kind: "",
+      extra: {},
     };
   }
-  const state = resolveState(status, text(progress?.status));
-  return {
-    key: id,
-    id,
-    role,
-    text: text(raw.text),
-    ts: text(raw.ts),
-    status,
-    kind: "work",
-    model: text(firstOf(raw.model, extra.model)),
-    work: {
-      job_id: jobId,
-      model: text(firstOf(raw.model, extra.model)),
-      elapsed_seconds: numberOrNull(
-        firstOf(raw.elapsed_seconds, extra.elapsed_seconds, progress?.elapsed_seconds),
-      ),
-      steps: stepsFrom(firstOf(raw.steps, extra.steps as Array<RawStep | string> | undefined)),
-      artifacts,
-      progress,
-      state,
-      current_event: text(progress?.current_event_id).trim(),
-      phase_label: text((progress as Record<string, unknown> | null)?.phase_label),
-      completed_events: completedEventCount(progress?.completed_events),
-      presentation: presentationFrom(extra.presentation),
-    },
-    attachments,
-    cua,
-  };
+  const id = bubble.message_id || `msg-${index}`;
+  return { ...bubble, message_id: id, id, key: id };
 }
 
 export function normalizeConversation(raw: {
@@ -337,29 +251,134 @@ export function normalizeConversation(raw: {
 }
 
 export function isPending(item: ChatItem): boolean {
-  if (item.status === "thinking" || item.status === "running") return true;
-  return !!item.work && item.work.state === "running";
+  if (item.status === "running") return true;
+  return (item.cua?.approvals?.length || 0) > 0;
 }
 
+const STATUS_LINE = /^工作(已)?(完成|失败|取消|执行|开始|正在|准备|排队)/;
+const OUTPUT_DECLARATION = /【(?:业务)?产出】|^\s*产物[：:]/m;
 
-export function bubbleCopyText(item: ChatItem): string {
-  const work = item.kind === "work" ? item.work : null;
-  const presentation = work?.presentation;
-  if (presentation) {
-    const parts: string[] = [];
-    if (presentation.answer.trim()) parts.push(presentation.answer.trim());
-    if (presentation.findings.trim()) parts.push(presentation.findings.trim());
-    if (presentation.sources.length) {
-      parts.push(
-        "来源：\n" +
-          presentation.sources
-            .map((source) => `- ${source.title || source.url} ${source.url}`)
-            .join("\n"),
-      );
-    }
-    if (parts.length) return parts.join("\n\n");
+// Display-only cleanup: never written back to the record.  Drops the legacy
+// "工作已完成（用时…）" status header (the flow header carries state now) and
+// avoids a contradictory "未登记产物" line when artifacts/output are present.
+export function cleanBubbleText(raw: string, artifacts: Array<{ name?: string }> = []): string {
+  let lines = String(raw || "").split("\n");
+  const first = (lines[0] || "").trim();
+  if (first && STATUS_LINE.test(first)) lines = lines.slice(1);
+  const declaresOutput = OUTPUT_DECLARATION.test(lines.join("\n"));
+  if (artifacts.length > 0 || declaresOutput) {
+    lines = lines.filter((line) => line.trim() !== "本次运行没有登记产物。");
   }
-  // Legacy bubbles have no structured presentation: copy the visible text only
-  // (the work trace and artifact appendix live outside this string).
-  return String(item.text || "").replace(/^工作(已完成|失败|已取消)[^\n]*\n*/, "").trim();
+  if (artifacts.length > 0) {
+    lines = lines.filter(
+      (line) => line.trim() !== "产物：" && !/^\s*-\s*\[[^\]]+\]\([^)]*\)\s*$/.test(line),
+    );
+  }
+  return lines.join("\n").replace(/\n{3,}/g, "\n\n").trim();
+}
+
+export function bubbleCopyText(item: BubbleView): string {
+  return cleanBubbleText(item.final_text || "", item.artifacts || []);
+}
+
+export function makePendingBubble(message = ""): ChatItem {
+  return {
+    schema_version: 1,
+    message_id: "pending-assistant",
+    id: "pending-assistant",
+    key: "pending-assistant",
+    role: "assistant",
+    flow_type: "direct",
+    title: "对话",
+    final_text: "",
+    text: "",
+    ts: new Date().toISOString(),
+    status: "running",
+    error: "",
+    elapsed: null,
+    model: "",
+    steps: [],
+    progress: { status: "queued", current_event_id: "", completed_events: 0, phase_label: "" },
+    artifacts: [],
+    attachments: [],
+    images: [],
+    cua: null,
+    job_id: "",
+    kind: "",
+    extra: { pending_message: message },
+  };
+}
+
+export interface LiveCuaState {
+  actions: CuaAction[];
+  approvals: CuaAction[];
+}
+
+function actionScreenshotUrl(action: CuaAction): string {
+  const explicit = text(action.screenshot_url);
+  if (explicit) return explicit;
+  if (action.action_id && (action.screenshot_sha256 || action.screenshot)) {
+    const ts = action.finished_at ?? action.screenshot_sha256 ?? action.action_id;
+    return `/api/cua/actions/${encodeURIComponent(action.action_id)}/screenshot?ts=${encodeURIComponent(String(ts))}`;
+  }
+  return "";
+}
+
+export function applyLiveCua(bubble: BubbleView, live: LiveCuaState | null | undefined, messageId: string): BubbleView {
+  if (!live) return bubble;
+  const session = `cua:${messageId}`;
+  const matchingActions = (live.actions || []).filter((row) => text(row.session_id) === session);
+  const matchingApprovals = (live.approvals || []).filter((row) => {
+    const label = text(row.session_id);
+    if (label === session) return true;
+    // Unlabelled legacy approvals only attach to a running/CUA bubble, never
+    // to every historical assistant bubble in the thread.
+    return !label.startsWith("cua:") && (bubble.flow_type === "computer_use" || bubble.status === "running");
+  });
+  if (!matchingActions.length && !matchingApprovals.length) return bubble;
+
+  const mergedActions = new Map<string, CuaAction>();
+  for (const action of [...(bubble.cua?.actions || []), ...matchingActions]) {
+    if (action && action.action_id) mergedActions.set(action.action_id, { ...action });
+  }
+  const mergedApprovals = new Map<string, CuaAction>();
+  for (const approval of [...(bubble.cua?.approvals || []), ...matchingApprovals]) {
+    if (approval && approval.action_id) mergedApprovals.set(approval.action_id, { ...approval });
+  }
+  const actions = Array.from(mergedActions.values());
+  const approvals = Array.from(mergedApprovals.values()).filter(
+    (row) => !actions.some((action) => action.action_id === row.action_id && action.decided_at),
+  );
+
+  const images = [...(bubble.images || [])];
+  const seen = new Set(images.map((image) => image.url));
+  for (const action of actions) {
+    const url = actionScreenshotUrl(action);
+    if (url && !seen.has(url)) {
+      seen.add(url);
+      images.push({
+        url,
+        name: `${text(action.app) || "desktop"}-${text(action.action) || "screenshot"}.png`,
+        source: "cua",
+        sha256: text(action.screenshot_sha256),
+        action_id: text(action.action_id),
+      });
+    }
+  }
+
+  const hasCua = actions.length > 0 || approvals.length > 0;
+  return {
+    ...bubble,
+    flow_type: hasCua ? "computer_use" : bubble.flow_type,
+    title: hasCua && bubble.flow_type !== "computer_use" ? "电脑操作" : bubble.title,
+    images,
+    cua: hasCua
+      ? {
+          ...(bubble.cua || {}),
+          session_id: session,
+          actions,
+          approvals,
+        }
+      : bubble.cua,
+  };
 }

@@ -102,24 +102,103 @@ export interface RawExtra {
   cua?: CuaTraceInfo | null;
 }
 
-// One bubble from GET /api/chat/<conv>.  The server may expose the work payload
-// either nested under `extra` (documented contract) or flattened on the message
-// (current backend); lib/turn.ts accepts both.
+export type BubbleFlowType = "direct" | "iteration" | "computer_use" | "guard";
+export type BubbleStatus = "running" | "done" | "error" | "cancelled";
+
+export interface BubbleStep {
+  ts: string;
+  label: string;
+  detail: string;
+  status: string;
+  event_id: string;
+  kind: string;
+  cua?: CuaAction | null;
+  [key: string]: unknown;
+}
+
+export interface BubbleProgress {
+  status: string;
+  current_event_id: string;
+  completed_events: number;
+  phase_label: string;
+  [key: string]: unknown;
+}
+
+export interface BubbleArtifact {
+  artifact_id?: string;
+  name: string;
+  url: string;
+  kind: string;
+  size_bytes?: number;
+  sha256?: string;
+  verified?: boolean;
+  source_stage?: string;
+  created_at?: number | string | null;
+  [key: string]: unknown;
+}
+
+export interface BubbleAttachment {
+  name: string;
+  size: number;
+  content_type: string;
+  is_image: boolean;
+  url: string;
+  sha256?: string;
+  [key: string]: unknown;
+}
+
+export interface BubbleImage {
+  url: string;
+  name: string;
+  source: "attachment" | "artifact" | "cua" | string;
+  sha256?: string;
+  action_id?: string;
+  artifact_id?: string;
+  [key: string]: unknown;
+}
+
+export interface BubbleCua {
+  session_id?: string;
+  actions: CuaAction[];
+  approvals: CuaAction[];
+  [key: string]: unknown;
+}
+
+// Unified BubbleView returned by GET /api/chat/<conv> at messages[].bubble.
+// Frontend components consume ONLY this shape (legacy fields are ignored).
+export interface BubbleView {
+  schema_version: number;
+  message_id: string;
+  role: "user" | "assistant";
+  flow_type: BubbleFlowType;
+  title: string;
+  final_text: string;
+  text?: string;
+  ts: string;
+  status: BubbleStatus;
+  error: string;
+  elapsed: number | null;
+  model: string;
+  steps: BubbleStep[];
+  progress: BubbleProgress;
+  artifacts: BubbleArtifact[];
+  attachments: BubbleAttachment[];
+  images: BubbleImage[];
+  cua: BubbleCua | null;
+  job_id: string;
+  kind: string;
+  extra: Record<string, unknown>;
+}
+
+// Raw message envelope from GET /api/chat/<conv>.  The old compatible fields
+// are still returned by the server for rollback, but the UI only reads
+// `bubble`; lib/turn.ts deliberately ignores the legacy fields.
 export interface RawTurnMessage {
   id?: string | null;
   message_id?: string | null;
   role?: string | null;
-  text?: string | null;
   ts?: string | number | null;
-  status?: string | null;
-  kind?: string | null;
-  job_id?: string | null;
-  model?: string | null;
-  elapsed_seconds?: number | null;
-  steps?: Array<RawStep | string> | null;
-  artifacts?: RawArtifact[] | null;
-  progress?: RawProgress | null;
-  extra?: RawExtra | null;
+  bubble?: BubbleView | null;
 }
 
 export interface RawConversation {
@@ -416,8 +495,10 @@ export interface CuaAction {
   elapsed_ms?: number;
   result?: string;
   error?: string;
-  screenshot?: { path?: string; sha256?: string; width?: number; height?: number } | null;
+  screenshot?: { path?: string; sha256?: string; width?: number; height?: number; url?: string } | null;
   screenshot_sha256?: string;
+  screenshot_url?: string;
+  [key: string]: unknown;
 }
 
 export interface CuaApprovalList {

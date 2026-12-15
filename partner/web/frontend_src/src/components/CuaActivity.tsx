@@ -116,6 +116,7 @@ export function CuaTrace({
   busy = {},
   error = "",
   pending = false,
+  embedded = false,
   onDecide,
   onOpenImage,
 }: {
@@ -126,18 +127,27 @@ export function CuaTrace({
   busy?: Record<string, boolean>;
   error?: string;
   pending?: boolean;
+  /** Inside a unified Bubble: the flow header already carries the label. */
+  embedded?: boolean;
   onDecide?: (actionId: string, allow: boolean, reason: string) => void;
   onOpenImage?: (src: string, alt: string) => void;
 }) {
   if (!actions.length && !approvals.length && !error) return null;
   const serverNow = Date.now() + serverOffset;
   return (
-    <div className="cua-trace" aria-label="电脑操作记录">
-      <div className="cua-trace-head">
-        <span className="cua-badge">电脑操作</span>
-        <span className="cua-trace-title">{pending ? "正在操作电脑" : "操作记录"}</span>
-        <span className="cua-count">{actions.length} 条动作</span>
-      </div>
+    <div className={"cua-trace" + (embedded ? " is-embedded" : "")} aria-label="电脑操作记录">
+      {embedded ? (
+        <div className="cua-embedded-head">
+          <span className="cua-trace-title">{pending ? "正在操作电脑" : "操作记录"}</span>
+          <span className="cua-count">{actions.length} 条动作</span>
+        </div>
+      ) : (
+        <div className="cua-trace-head">
+          <span className="cua-badge">电脑操作</span>
+          <span className="cua-trace-title">{pending ? "正在操作电脑" : "操作记录"}</span>
+          <span className="cua-count">{actions.length} 条动作</span>
+        </div>
+      )}
       {error ? <div className="cua-error">电脑操作状态读取失败：{error}</div> : null}
       {approvals.length ? (
         <div className="cua-approval-stack">
@@ -155,9 +165,11 @@ export function CuaTrace({
       {actions.length ? (
         <ul className="cua-trace-actions">
           {actions.map((row) => {
-            const shotUrl = row.screenshot_sha256
-              ? api.cuaScreenshotUrl(row.action_id, String(row.finished_at || row.screenshot_sha256 || ""))
-              : "";
+            const shotUrl = row.screenshot_url
+              ? String(row.screenshot_url)
+              : row.screenshot_sha256
+                ? api.cuaScreenshotUrl(row.action_id, String(row.finished_at || row.screenshot_sha256 || ""))
+                : "";
             const alt = `${cuaAppLabel(row.app)} ${cuaActionLabel(row.action)}`;
             return (
               <li key={row.action_id} className={"cua-action-row is-" + row.status}>
