@@ -53,7 +53,7 @@ DECISION_PROMPT = """你是 Partner 研究助手的对话入口。读下面的�
 
 flow 选择（每条消息都会落成一个真实 flow；按任务需要的能力/质量选择，不按速度）：
 - "direct_answer"：普通对话（mode=direct_answer 时必须是这个 flow；回答复用本次 reply，不再调第二次模型）。
-- "computer_use"：明确的桌面/应用操作请求（点击、输入、截图、打开应用等）；由 computer_use flow 在审批下执行。
+- "computer_use"：明确的桌面/应用操作请求（点击、输入、截图、打开应用等），或用户电脑上的本地文件读写/本机命令执行（app=local 的 local_list/local_read/local_write/local_run）；由 computer_use flow 在审批下执行。
 - "quick_action"：有界本地操作，且不需要外部证据/多步实验/深度分析；必须本地就能完成。
 - "research_brief"：研究工作，证据已经在工作区（如 papers/、external/、用户点名的本地文件），需要读/综合/比较并交付。
 - "project_iteration"：外部检索、多步实验、写代码/改项目、需要完整验证/结算/进化链路的任务。

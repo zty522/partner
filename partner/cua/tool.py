@@ -17,17 +17,19 @@ class ComputerUseTool:
     descriptor = ToolDescriptor(
         name="computer_use",
         description=(
-            "Operate an approved local application through the paired CUA bridge. "
-            "Every action requires an explicit web approval; unavailable or unapproved "
-            "apps fail closed. Use for UI actions such as click/type/key/screenshot/wait."
+            "Operate an approved local application or the user's local computer through the paired CUA bridge. "
+            "Every action requires web approval; unapproved apps fail closed. UI actions: click/type/key/scroll/drag/screenshot/wait. "
+            "Local capability: app=\"local\" with local_list/local_read/local_write/local_run for files/commands in allowed roots."
         ),
         inputs={
             "type": "object",
             "properties": {
-                "app": {"type": "string", "description": "Application id from the CUA allowlist."},
+                "app": {"type": "string",
+                        "description": "Application id from the CUA allowlist (a UI app such as notepad/desktop, or \"local\")."},
                 "action": {"type": "string", "enum": list(DEFAULT_ALLOWED_ACTIONS),
-                           "description": "UI action to perform."},
-                "params": {"type": "object", "description": "Action parameters (e.g. text, x, y, key, seconds)."},
+                           "description": "UI action (click/type/key/scroll/drag/screenshot/wait) or local action (local_list/local_read/local_write/local_run)."},
+                "params": {"type": "object",
+                           "description": "UI params: text/x/y/key/seconds/...; local params: path/limit/offset/content/append/command/cwd/timeout."},
                 "session_id": {"type": "string", "description": "Optional session label for per-session approval."},
                 "timeout_seconds": {"type": "number", "minimum": 0.05, "maximum": 300,
                                     "description": "Action execution timeout."},
