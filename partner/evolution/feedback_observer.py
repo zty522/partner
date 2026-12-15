@@ -97,24 +97,27 @@ def _append_observation(workspace: str | Path, signal: Dict[str, Any],
     return path
 
 
-_SELF_EVOLUTION_HINTS = (
-    "自进化", "自我改进", "改进 partner", "改进partner", "优化 partner", "优化partner",
-    "修复你自己", "修复自身", "工作台呈现", "气泡呈现", "改进工作台", "优化工作台",
+_SELF_TARGETS = ("partner", "工作台", "你自己", "本产品", "自身")
+_SELF_ACTIONS = (
+    "自进化", "改进", "优化", "调整", "修复", "升级", "迭代", "修改",
+    "改动", "改一下", "改成", "实现", "增加", "加个", "移除", "放到", "挪",
 )
 
 
 def detect_self_evolution_request(text: str) -> bool:
-    """A normal chat message that explicitly asks Partner to evolve itself."""
+    """Only explicit requests to change Partner itself may trigger evolution.
+
+    Research/discussion messages such as "综述递归自我改进（RSI）在 coding
+    agent 的工作" mention self-improvement but are not instructions to modify
+    Partner.  Both a self target and an actionable request are required.
+    """
 
     value = str(text or "").strip().lower()
     if not value:
         return False
-    if any(hint in value for hint in _SELF_EVOLUTION_HINTS):
-        return True
-    # "把气泡/轨迹/表格改成..." with an explicit Partner/工作台 target.
-    return bool(("partner" in value or "工作台" in value or "你自己" in value)
-                and any(token in value for token in ("气泡", "轨迹", "表格", "呈现", "界面", "前端"))
-                and any(token in value for token in ("改", "优化", "调整", "修复", "实现")))
+    has_target = any(target in value for target in _SELF_TARGETS)
+    has_action = any(action in value for action in _SELF_ACTIONS)
+    return bool(has_target and has_action)
 
 
 def tick(workspace: str | Path, *, now: Optional[float] = None,
