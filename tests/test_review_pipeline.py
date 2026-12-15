@@ -206,3 +206,16 @@ def test_loop_trigger_stop_budget_and_max_three_classes(tmp_path):
     # user "run once" respects stop; supported resets streak on a fresh state
     review_loop.request_run(tmp_path)
     assert review_loop.evaluate_gate(tmp_path, user_requested=True)["trigger"] is False
+
+
+def test_rescan_never_drops_user_labelled_cases(tmp_path):
+    from partner.evolution import review_store as store
+
+    _seed(tmp_path)
+    store.scan_history(tmp_path, limit_per_class=20)
+    case = store.load_cases(tmp_path, class_id="misattached_artifact")[0]
+    store.label_case(tmp_path, case["case_id"], "no_attach", source="user")
+    # a later scan with a smaller limit must keep the labelled case
+    store.scan_history(tmp_path, limit_per_class=10)
+    kept = {c["case_id"]: c for c in store.load_cases(tmp_path)}
+    assert case["case_id"] in kept and kept[case["case_id"]]["user_label"] == "no_attach"
