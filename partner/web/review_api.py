@@ -40,7 +40,9 @@ def register_review_routes(app: Any) -> None:
     @app.get("/review")
     @app.get("/review/<round_id>")
     def review_page(round_id: str = ""):  # noqa: ANN202
-        return app.response_class(_page_html(), mimetype="text/html; charset=utf-8")
+        response = app.response_class(_page_html(), mimetype="text/html; charset=utf-8")
+        response.headers["Cache-Control"] = "no-store, max-age=0"
+        return response
 
     @app.get("/api/review/overview")
     def review_overview():  # noqa: ANN202
