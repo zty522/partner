@@ -1401,6 +1401,8 @@ def improvement_narrative(ctx, params):
                 receiver.update(json.loads((evolution_dir / name).read_text()))
             except (OSError, ValueError, TypeError):
                 pass
+        from partner.evolution.receipts import load_evolution_receipt
+        receipt = load_evolution_receipt(ctx.workspace, str(ctx.job_id))
         grounded_issue = dict(counter.get('selected_issue') or {})
         target_files = list(dict.fromkeys(
             str(path) for path in (design.get('target_files') or
@@ -1419,7 +1421,8 @@ def improvement_narrative(ctx, params):
             'self_evolution': {
                 'audit_issue_count': len(rows), 'selected_issue': grounded_issue,
                 'decision': decision_row.get('decision') or ('inconclusive' if rows else 'no_candidate'),
-                'production_effective': settled.get('production_effective') is True,
+                'execution_state': receipt.get('state'),
+                'production_effective': receipt.get('production_effective') is True,
                 'real_experiment_executed': result.get('real_experiment_executed') is True,
                 'matched_verified': result.get('valid_matched_experiment') is True,
                 'reproducer': grounded_issue.get('reproduction_steps') or grounded_issue.get('reproducer'),
@@ -1438,23 +1441,23 @@ def improvement_narrative(ctx, params):
         target_text = '、'.join(target_files[:3]) or '未冻结真实源码文件'
         hl_decision = value['self_evolution']['decision']
         hl_prod = value['self_evolution']['production_effective']
-        if hl_prod:
-            hl_text = f'本轮修复已生效：{target_text or "问题定位"} 已完成修改并通过全部验证。'
-        elif hl_decision in {'validated_shadow', 'promoted'}:
-            hl_text = f'本轮修复已通过验证，等待下一轮回归确认真实效果（{target_text or "已定位"}）。'
+        if receipt.get('state') == 'applied' and hl_prod:
+            hl_text = f'本轮修复已生效：{target_text or "问题定位"} 已完成修改并通过验证。'
         elif hl_decision == 'no_change_verified':
             hl_text = '本轮未发现需要修改的问题。'
+        elif receipt.get('state') == 'no_attempt':
+            hl_text = f'本轮未形成可落地的修复：没有候选通过隔离验证（{issue_text}）。'
         elif hl_decision == 'rejected':
-            hl_text = '本轮修复未通过验证，已回退并保留证据。'
+            hl_text = '本轮修复未通过验证，未修改源码。'
         else:
-            hl_text = f'本轮未形成可落地的修复（{issue_text}）。'
+            hl_text = f'本轮修复未落地：候选未通过验证或未应用（{issue_text}）。'
         headline = hl_text
-        if value['self_evolution']['real_experiment_executed'] and value['self_evolution']['matched_verified']:
-            execution_text = '已运行隔离 baseline/candidate，且 matched comparison 有效'
-        elif value['self_evolution']['real_experiment_executed']:
-            execution_text = '已尝试隔离 baseline/candidate，但 matched comparison 无效'
+        if receipt.get('pair_runs', 0) >= 2:
+            execution_text = f"已实际执行 baseline/candidate {receipt.get('pair_runs')} 次，但没有形成可应用的改进"
+        elif receipt.get('pair_runs', 0) == 1:
+            execution_text = '只实际执行了一侧 baseline/candidate，无法形成同题对照'
         else:
-            execution_text = '已冻结候选缺陷，但没有成功执行隔离 baseline/candidate'
+            execution_text = '没有成功执行隔离 baseline/candidate'
         # (2026-10-09, engine + steering-wheel readability) Build the
         # milestone from user-facing ingredients: round summary first,
         # supervision findings, fix & verification trail, explicit anomalies.
@@ -1485,18 +1488,18 @@ def improvement_narrative(ctx, params):
             if len(gap_lines) >= 3:
                 break
         if not gap_lines:
-            gap_lines = ['本轮各检查项均符合预期']
+            gap_lines = ['本轮没有记录到监督缺口（不等于验证通过）']
         gap_text = '\n'.join(gap_lines[:3])
-        if rec_decision in {'promoted', 'validated_shadow'} and prod:
+        if receipt.get('state') == 'applied' and prod:
             outcome_label = '修复已生效（已写入生产源码并通过验证）'
-        elif rec_decision in {'promoted', 'validated_shadow'}:
-            outcome_label = '修复已通过验证，正等待在下一轮回归中确认真实效果'
+        elif receipt.get('state') == 'no_attempt':
+            outcome_label = '没有候选通过隔离验证，未形成可落地修复'
         elif rec_decision == 'no_change_verified':
             outcome_label = '未发现问题或无需修改'
         elif rec_decision == 'rejected':
-            outcome_label = '修复方案被验证拒绝，已回退并保留证据'
+            outcome_label = '修复方案被验证拒绝，未应用生产代码'
         else:
-            outcome_label = f'本轮裁决：{rec_decision}'
+            outcome_label = f'本轮未落地：{rec_decision}'
         anomaly = ''
         if gaps:
             anomaly = '⚠ 本轮监督发现以下与预期不符的地方：\n'
@@ -1505,12 +1508,13 @@ def improvement_narrative(ctx, params):
         next_step = ("发动机自动发起下一轮，验证本修复在真实回归中的效果"
                      if engine_ic.get("engine_loop") and not gaps and prod
                      else "本轮已停止，等待你的下一步指令")
+        modified = "已修改并通过验证" if receipt.get('state') == 'applied' and prod else "未修改源码"
         milestone = (f'【自进化结算 · 第{round_no}轮】\n'
-                     f'本轮做了什么：回归运行 {len(rows) and "3 轮"}，逐轮对照预期检查消息、报告与机制行为；'
+                     f'本轮做了什么：尝试 {receipt.get("attempt_count", 0)} 次候选，'
+                     f'baseline/candidate 实际执行 {receipt.get("pair_runs", 0)} 次；'
                      f'定位问题“{issue_text}”，目标文件：{target_text}；{execution_text}。\n'
                      f'{anomaly}监督发现：\n{gap_text}\n'
-                     f'修复与验证：{target_text} 已修改；隔离实验与全量基准验证通过，运行验证'
-                     f'{"通过" if prod else "未通过"}。\n'
+                     f'修复与验证：{target_text} {modified}；{outcome_label}。\n'
                      f'结果：{outcome_label}。\n'
                      f'下一步：{next_step}。')
     value['headline'] = headline

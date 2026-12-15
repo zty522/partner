@@ -84,37 +84,39 @@ def active_job(workspace: str | Path) -> str:
     return str(rows[0].get("job_id") or "")
 
 
-def _summary_and_effective(workspace: Path, job: dict) -> tuple[str, bool]:
-    flow = _flow(workspace, job)
-    outputs = flow.get("node_outputs") if isinstance(flow.get("node_outputs"), dict) else {}
-    settle = outputs.get("outcome_settle") if isinstance(outputs.get("outcome_settle"), dict) else {}
-    sem = settle.get("semantic_output") if isinstance(settle.get("semantic_output"), dict) else {}
-    production = bool(sem.get("production_effective"))
-    for node in ("narrative", "send_message", "outcome_settle"):
-        row = outputs.get(node) if isinstance(outputs.get(node), dict) else {}
-        message = str(row.get("message") or "").strip()
-        if message:
-            return message[:1200], production
-    return "", production
+def _summary_and_effective(workspace: Path, job: dict) -> tuple[str, bool, str]:
+    """Return (summary, production_effective, state) from execution receipts.
+
+    Never trust the model-authored narrative for user-visible outcome claims;
+    only production_effective=true may be described as 已落地.
+    """
+
+    from partner.evolution.receipts import load_evolution_receipt, summary_from_receipt
+
+    receipt = load_evolution_receipt(workspace, str(job.get("job_id") or ""))
+    state = str(receipt.get("state") or "inconclusive")
+    production = bool(receipt.get("production_effective"))
+    return summary_from_receipt(receipt)[:1200], production, state
 
 
 def _notify_conversation(workspace: Path, entry: dict, outcome: str,
-                          summary: str, production: bool) -> None:
+                          summary: str, production: bool, state: str = "") -> None:
     conversation_id = str(entry.get("conversation_id") or "")
     if not conversation_id:
         return
     try:
         outcome_label = "已完成" if outcome == "done" else "未完成"
         text = f"自进化任务{outcome_label}。" + (f"{summary}\n" if summary else "")
-        if production:
+        if state == "applied" and production:
             text += "改动已通过隔离验证并落地生产。"
-        elif outcome != "已完成":
+        else:
             text += "这次没有形成可落地的改动，详情可在自进化面板查看。"
         folder = workspace / "state" / "evolution" / "notifications"
         folder.mkdir(parents=True, exist_ok=True)
         payload = {"conversation_id": conversation_id, "text": text,
                    "queue_id": entry.get("id"), "job_id": entry.get("job_id") or "",
-                   "production_effective": bool(production)}
+                   "production_effective": bool(production),
+                   "execution_state": state or ("applied" if production else "no_attempt")}
         (folder / f"{entry.get('id') or uuid.uuid4().hex}.json").write_text(
             json.dumps(payload, ensure_ascii=False), encoding="utf-8")
     except Exception:  # noqa: BLE001 - notification must not break the queue
@@ -215,12 +217,14 @@ def _tick_unlocked(workspace: Path) -> Dict[str, Any]:
         # keep the queue entry running until the whole lineage is idle.
         if active:
             continue
-        summary, production = _summary_and_effective(workspace, job)
+        summary, production, execution_state = _summary_and_effective(workspace, job)
         entry["status"] = "done" if status == "completed" else "failed"
         entry["summary"] = summary
         entry["production_effective"] = production
+        entry["execution_state"] = execution_state
         entry["finished_at"] = str(job.get("finished_at") or job.get("updated_at") or _now())
-        _notify_conversation(workspace, entry, entry["status"], summary, production)
+        _notify_conversation(workspace, entry, entry["status"], summary, production,
+                             execution_state)
         changed = True
     active = active_job(workspace)
     has_running_entry = any(row.get("status") == "running" for row in entries)
@@ -235,8 +239,10 @@ def _tick_unlocked(workspace: Path) -> Dict[str, Any]:
             else:
                 queued["status"] = "failed"
                 queued["summary"] = str(submitted.get("error") or submitted.get("reason") or "提交失败")
+                queued["execution_state"] = "no_attempt"
                 queued["finished_at"] = _now()
-                _notify_conversation(workspace, queued, "未完成", queued["summary"], False)
+                _notify_conversation(workspace, queued, "未完成", queued["summary"], False,
+                                     "no_attempt")
             changed = True
     if changed:
         data["entries"] = entries[-200:]
