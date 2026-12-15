@@ -1,0 +1,95 @@
+#!/usr/bin/env python3
+"""CLI fallback for protocol-evolve review (T4/T5/T14).
+
+User actions:
+  review_cli.py status [--class CLASS]
+  review_cli.py list --tab pending_label [--class CLASS]
+  review_cli.py scan
+  review_cli.py replay [--class CLASS]
+  review_cli.py label --case CASE_ID --label LABEL   # explicit user action; one-shot
+  review_cli.py export [--class CLASS] [--out FILE]
+  review_cli.py run-once
+  review_cli.py select-classes CLASS [CLASS ...]
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from partner.evolution import review_loop, review_replay, review_store  # noqa: E402
+
+
+def _workspace(args) -> Path:
+    return Path(args.workspace or os.environ.get("PARTNER_WORKSPACE") or "~/partner_workspace").expanduser().resolve()
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="protocol-evolve review CLI (fallback for /review)")
+    parser.add_argument("--workspace", default="")
+    sub = parser.add_subparsers(dest="cmd", required=True)
+    p = sub.add_parser("status")
+    p.add_argument("--class", dest="class_id", default="")
+    p = sub.add_parser("list")
+    p.add_argument("--tab", default="pending_label")
+    p.add_argument("--class", dest="class_id", default="")
+    sub.add_parser("scan")
+    p = sub.add_parser("replay")
+    p.add_argument("--class", dest="class_id", default="")
+    p = sub.add_parser("label")
+    p.add_argument("--case", required=True)
+    p.add_argument("--label", required=True)
+    p = sub.add_parser("export")
+    p.add_argument("--class", dest="class_id", default="")
+    p.add_argument("--out", default="")
+    sub.add_parser("run-once")
+    p = sub.add_parser("select-classes")
+    p.add_argument("classes", nargs="+")
+    args = parser.parse_args(argv)
+    ws = _workspace(args)
+    try:
+        if args.cmd == "status":
+            data = review_store.overview(ws, tab="all", class_id=args.class_id or None)
+            print(json.dumps({"protocol": data["protocol"], "tabs": data["tabs"], "counts": data["counts"],
+                              "last_reviewed_at": data["last_reviewed_at"], "classes": data["classes"]},
+                             ensure_ascii=False, indent=2))
+        elif args.cmd == "list":
+            data = review_store.overview(ws, tab=args.tab, class_id=args.class_id or None)
+            for case in data["cases"]:
+                print(f"{case['case_id']}\t{case['class_id']}\t{case['status']}\tprelabel={case['agent_prelabel'].get('label')}\tlabel={case.get('user_label')}\t{case.get('user_msg','')[:60]}")
+            print(f"-- {len(data['cases'])} case(s); prelabel is not a user label", file=sys.stderr)
+        elif args.cmd == "scan":
+            print(json.dumps(review_store.scan_history(ws), ensure_ascii=False, indent=2))
+        elif args.cmd == "replay":
+            print(json.dumps(review_replay.replay_cases(ws, class_id=args.class_id or None), ensure_ascii=False, indent=2))
+        elif args.cmd == "label":
+            row = review_store.label_case(ws, args.case, args.label, source="user_cli")
+            print(json.dumps({"case_id": row["case_id"], "user_label": row["user_label"],
+                              "status": row["status"], "label_source": row["label_source"]}, ensure_ascii=False))
+        elif args.cmd == "export":
+            text = review_store.export_jsonl(ws, class_id=args.class_id or None)
+            if args.out:
+                Path(args.out).write_text(text, encoding="utf-8")
+                print(f"wrote {args.out} ({len(text.splitlines())} cases; holdout excluded)")
+            else:
+                sys.stdout.write(text)
+        elif args.cmd == "run-once":
+            review_loop.request_run(ws)
+            print(json.dumps(review_loop.evaluate_gate(ws, user_requested=True), ensure_ascii=False, indent=2))
+        elif args.cmd == "select-classes":
+            state = review_loop.set_selected_classes(ws, args.classes)
+            print(json.dumps(state, ensure_ascii=False, indent=2))
+    except Exception as exc:  # noqa: BLE001
+        print(f"error: {type(exc).__name__}: {exc}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

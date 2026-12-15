@@ -57,6 +57,9 @@ echo "== RSI field wiring =="
 echo "== protected files =="
 "$PY" scripts/check_protected_files.py --base "${PARTNER_PROTECTED_BASE:-HEAD~1}"
 
+echo "== review boundaries =="
+"$PY" scripts/check_review_boundaries.py
+
 echo "== architecture =="
 "$PY" scripts/check_architecture.py
 

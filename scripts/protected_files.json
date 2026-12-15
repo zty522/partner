@@ -48,7 +48,14 @@
     ],
     "interaction_protocol": [
       "rules/**",
-      "partner/protocol/**"
+      "partner/protocol/**",
+      "partner/evolution/review_*.py",
+      "partner/evolution/user_signals.py",
+      "partner/web/review_api.py",
+      "partner/web/review_static.html",
+      "scripts/check_review_boundaries.py",
+      "scripts/review_cli.py",
+      "docs-local/evidence/20261215-protocol-evolve/AUDIT.md"
     ]
   }
 }
