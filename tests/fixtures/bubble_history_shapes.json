@@ -1,0 +1,413 @@
+{
+  "count": 4,
+  "note": "redacted real-shape fixtures; no original text",
+  "records": [
+    {
+      "category": "legacy_direct",
+      "record": {
+        "message_id": "msg_fixture_legacy_direct",
+        "role": "assistant",
+        "text": "<redacted>",
+        "ts": "<redacted>",
+        "status": "done"
+      },
+      "expected_flow_type": "direct",
+      "expected_status": "done"
+    },
+    {
+      "category": "work_with_artifacts",
+      "record": {
+        "message_id": "msg_fixture_work_with_artifacts",
+        "role": "assistant",
+        "text": "<redacted>",
+        "ts": "<redacted>",
+        "status": "done",
+        "extra": {
+          "kind": "work",
+          "model": "x",
+          "elapsed_seconds": 357.6,
+          "steps": [
+            {
+              "ts": "<redacted>",
+              "label": "x",
+              "detail": "<redacted>",
+              "status": "ok"
+            },
+            {
+              "ts": "<redacted>",
+              "label": "x",
+              "detail": "<redacted>",
+              "status": "ok"
+            },
+            {
+              "ts": "<redacted>",
+              "label": "x",
+              "detail": "<redacted>",
+              "status": "ok",
+              "event_id": "evt_607ee2c78d364010"
+            },
+            {
+              "ts": "<redacted>",
+              "label": "x",
+              "detail": "x",
+              "status": "ok",
+              "event_id": "evt_ac97d273ec7d4041"
+            },
+            {
+              "ts": "<redacted>",
+              "label": "x",
+              "detail": "x",
+              "status": "ok",
+              "event_id": "evt_d8adb29204eb40f1"
+            },
+            {
+              "ts": "<redacted>",
+              "label": "x",
+              "detail": "x",
+              "status": "ok",
+              "event_id": "evt_71f5ebfe068143b1"
+            },
+            {
+              "ts": "<redacted>",
+              "label": "x",
+              "detail": "x",
+              "status": "ok",
+              "event_id": "evt_75de4b14a32b482a"
+            },
+            {
+              "ts": "<redacted>",
+              "label": "x",
+              "detail": "x",
+              "status": "ok",
+              "event_id": "evt_3764a636441c4c3b"
+            },
+            {
+              "ts": "<redacted>",
+              "label": "x",
+              "detail": "x",
+              "status": "ok",
+              "event_id": "evt_f402323483194075"
+            },
+            {
+              "ts": "<redacted>",
+              "label": "x",
+              "detail": "x",
+              "status": "ok",
+              "event_id": "evt_f302c2f082714b98"
+            },
+            {
+              "ts": "<redacted>",
+              "label": "x",
+              "detail": "x",
+              "status": "ok",
+              "event_id": "evt_529e503ca40b4393"
+            },
+            {
+              "ts": "<redacted>",
+              "label": "x",
+              "detail": "x",
+              "status": "ok",
+              "event_id": "evt_e20ae1ed9d154a08"
+            },
+            {
+              "ts": "<redacted>",
+              "label": "x",
+              "detail": "x",
+              "status": "ok",
+              "event_id": "evt_0f9c6a821fd3447e"
+            },
+            {
+              "ts": "<redacted>",
+              "label": "x",
+              "detail": "<redacted>",
+              "status": "ok",
+              "event_id": "evt_be9c8a46910340bd"
+            },
+            {
+              "ts": "<redacted>",
+              "label": "x",
+              "detail": "x",
+              "status": "ok",
+              "event_id": "evt_b8d9fd309836482c"
+            },
+            {
+              "ts": "<redacted>",
+              "label": "x",
+              "detail": "x",
+              "status": "ok",
+              "event_id": "evt_afc9c8d48c3341ac"
+            },
+            {
+              "ts": "<redacted>",
+              "label": "x",
+              "detail": "x",
+              "status": "ok",
+              "event_id": "evt_1bc97c83ff494cbb"
+            },
+            {
+              "ts": "<redacted>",
+              "label": "x",
+              "detail": "x",
+              "status": "ok",
+              "event_id": "evt_f437dc44bbef4cd9"
+            },
+            {
+              "ts": "<redacted>",
+              "label": "x",
+              "detail": "<redacted>",
+              "status": "ok",
+              "event_id": "evt_a2ec4a24229c4cf3"
+            },
+            {
+              "ts": "<redacted>",
+              "label": "x",
+              "detail": "x",
+              "status": "ok",
+              "event_id": "evt_8923f496be9e4bea"
+            },
+            {
+              "ts": "<redacted>",
+              "label": "x",
+              "detail": "x",
+              "status": "ok",
+              "event_id": "evt_e651d36c9e79466c"
+            },
+            {
+              "ts": "<redacted>",
+              "label": "x",
+              "detail": "x",
+              "status": "ok",
+              "event_id": "evt_074eeed2843e4991"
+            },
+            {
+              "ts": "<redacted>",
+              "label": "x",
+              "detail": "<redacted>",
+              "status": "ok",
+              "event_id": "evt_00b30c68ae3046a3"
+            },
+            {
+              "ts": "<redacted>",
+              "label": "x",
+              "detail": "<redacted>",
+              "status": "ok",
+              "event_id": "evt_a1924b3b44714b13"
+            },
+            {
+              "ts": "<redacted>",
+              "label": "x",
+              "detail": "<redacted>",
+              "status": "ok",
+              "event_id": "evt_2a07337ddc664033"
+            },
+            {
+              "ts": "<redacted>",
+              "label": "x",
+              "detail": "<redacted>",
+              "status": "ok",
+              "event_id": "evt_7d07ad96a6dc42a1"
+            },
+            {
+              "ts": "<redacted>",
+              "label": "x",
+              "detail": "<redacted>",
+              "status": "ok",
+              "event_id": "evt_4985d02bd50d476d"
+            },
+            {
+              "ts": "<redacted>",
+              "label": "x",
+              "detail": "x",
+              "status": "ok",
+              "event_id": "evt_81628f06b3774abd"
+            },
+            {
+              "ts": "<redacted>",
+              "label": "x",
+              "detail": "x",
+              "status": "ok",
+              "event_id": "evt_980ef36f806b41df"
+            },
+            {
+              "ts": "<redacted>",
+              "label": "x",
+              "detail": "x",
+              "status": "ok",
+              "event_id": "evt_a6ad29ef3c6e4eea"
+            },
+            {
+              "ts": "<redacted>",
+              "label": "x",
+              "detail": "x",
+              "status": "ok"
+            },
+            {
+              "ts": "<redacted>",
+              "label": "x",
+              "detail": "x",
+              "status": "ok",
+              "event_id": "evt_52cb0911407f4db7"
+            }
+          ],
+          "artifacts": [
+            {
+              "artifact_id": "<redacted>",
+              "name": "x",
+              "kind": "report_markdown",
+              "path": "<redacted>",
+              "size_bytes": 563,
+              "download_url": "/api/artifacts/artifact_1797139707015392118_47452701/download"
+            },
+            {
+              "artifact_id": "<redacted>",
+              "name": "x",
+              "kind": "report_markdown",
+              "path": "<redacted>",
+              "size_bytes": 562,
+              "download_url": "/api/artifacts/artifact_1797139707003527116_30116509/download"
+            }
+          ],
+          "progress": {
+            "status": "completed",
+            "current_event_id": "",
+            "completed_events": 29
+          },
+          "finalized": true,
+          "presentation": {
+            "answer": "<redacted>",
+            "findings": "",
+            "sources": [
+              {
+                "url": "<redacted>",
+                "title": "x",
+                "snippet": "",
+                "published": ""
+              },
+              {
+                "url": "<redacted>",
+                "title": "x",
+                "snippet": "",
+                "published": ""
+              }
+            ],
+            "artifacts": [
+              {
+                "artifact_id": "<redacted>",
+                "name": "x",
+                "kind": "report_markdown",
+                "path": "<redacted>",
+                "size_bytes": 563,
+                "download_url": "/api/artifacts/artifact_1797139707015392118_47452701/download"
+              },
+              {
+                "artifact_id": "<redacted>",
+                "name": "x",
+                "kind": "report_markdown",
+                "path": "<redacted>",
+                "size_bytes": 562,
+                "download_url": "/api/artifacts/artifact_1797139707003527116_30116509/download"
+              }
+            ]
+          }
+        }
+      },
+      "expected_flow_type": "iteration",
+      "expected_status": "done"
+    },
+    {
+      "category": "cua",
+      "record": {
+        "message_id": "msg_fixture_cua",
+        "role": "assistant",
+        "text": "<redacted>",
+        "ts": "<redacted>",
+        "status": "done",
+        "extra": {
+          "cua": {
+            "session_id": "x",
+            "actions": [
+              {
+                "action_id": "x",
+                "call_id": "<redacted>",
+                "app": "notepad",
+                "session_id": "x",
+                "action": "type",
+                "params_summary": {
+                  "text": "x"
+                },
+                "params_digest": "<redacted>",
+                "model_fingerprint": "x",
+                "status": "done",
+                "decision": "approved",
+                "reason": "<redacted>",
+                "created_at": 1797315318.1696017,
+                "expires_at": 1797315498.1696017,
+                "decided_at": 1797315321.8958352,
+                "decided_by": "x",
+                "delivered_at": 1797315322.2606254,
+                "finished_at": 1797315323.0581095,
+                "elapsed_ms": 797,
+                "result": "<redacted>",
+                "error": "",
+                "screenshot": null,
+                "screenshot_sha256": "",
+                "bridge_id": "x"
+              },
+              {
+                "action_id": "x",
+                "call_id": "<redacted>",
+                "app": "desktop",
+                "session_id": "x",
+                "action": "screenshot",
+                "params_summary": {},
+                "params_digest": "<redacted>",
+                "model_fingerprint": "x",
+                "status": "done",
+                "decision": "approved",
+                "reason": "<redacted>",
+                "created_at": 1797315323.977656,
+                "expires_at": 1797315503.977656,
+                "decided_at": 1797315324.32563,
+                "decided_by": "x",
+                "delivered_at": 1797315324.510624,
+                "finished_at": 1797315328.306812,
+                "elapsed_ms": 3796,
+                "result": "<redacted>",
+                "error": "",
+                "screenshot": {
+                  "sha256": "<redacted>",
+                  "path": "<redacted>",
+                  "bytes": 1491501,
+                  "width": 2560,
+                  "height": 1440,
+                  "redacted_regions": []
+                },
+                "screenshot_sha256": "<redacted>",
+                "bridge_id": "x"
+              }
+            ]
+          }
+        }
+      },
+      "expected_flow_type": "computer_use",
+      "expected_status": "done"
+    },
+    {
+      "category": "guard",
+      "record": {
+        "message_id": "msg_fixture_guard",
+        "role": "assistant",
+        "text": "<redacted>",
+        "ts": "<redacted>",
+        "status": "done",
+        "extra": {
+          "kind": "evolution",
+          "queue_id": "<redacted>",
+          "production_effective": false
+        }
+      },
+      "expected_flow_type": "guard",
+      "expected_status": "done"
+    }
+  ]
+}

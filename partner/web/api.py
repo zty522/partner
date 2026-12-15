@@ -293,7 +293,7 @@ def register_api_routes(app: Any) -> None:
             chat_store.project_evolution_queue(workspace, conversation)
         except Exception:  # noqa: BLE001 - projection is best-effort
             logger.exception("chat_get: evolution projection failed")
-        return jsonify(chat_store.public_conversation(conversation))
+        return jsonify(chat_store.public_conversation(conversation, workspace=workspace))
 
     @app.patch("/api/conversations/<conversation_id>")
     def conversation_rename(conversation_id: str) -> Any:
