@@ -15,7 +15,8 @@ from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional
 
 SIGNAL_REL = Path("state") / "user_signals" / "signals.jsonl"
-KINDS = ("preference", "need", "capability_gap", "outcome_feedback")
+KINDS = ("preference", "need", "capability_gap", "outcome_feedback", "interaction_feedback")
+INTERACTION_SIGNAL_TYPES = ("dissatisfaction", "correction", "reask", "silence", "thumbs_down")
 CONSENT_SCOPES = ("none", "improve", "personalize", "both")
 PRIVACY_LEVELS = ("private", "workspace", "public_safe")
 _SECRET_PATTERNS = (
@@ -98,6 +99,47 @@ def record_signal(workspace: str | Path, kind: str, summary: str, *,
     return {"ok": True, "signal": record}
 
 
+def record_interaction_signal(workspace: str | Path, signal_type: str, summary: str, *,
+                              review_class: str = "", case_id: str = "",
+                              conversation_id: str = "", message_id: str = "",
+                              source: str = "review_scan",
+                              consent: str = "improve", privacy: str = "workspace",
+                              user_scope: str = "workspace",
+                              metadata: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """Record a review-layer interaction signal in the existing signal pool.
+
+    This is an extension of ``record_signal``: same file, same consent/privacy
+    semantics and the same hash chain.  ``signal_type`` distinguishes
+    dissatisfaction / correction / reask / silence / thumbs_down; review
+    classes and cases remain traceable via ``metadata``.
+    """
+
+    kind = str(signal_type or "").strip().lower()
+    if kind not in INTERACTION_SIGNAL_TYPES:
+        return {"ok": False, "reason": f"unknown interaction signal type: {kind}"}
+    extra = dict(metadata or {})
+    extra.update({"signal_type": kind, "review_source": "interaction_feedback"})
+    if review_class:
+        extra["review_class"] = str(review_class)
+    if case_id:
+        extra["case_id"] = str(case_id)
+    if conversation_id:
+        extra["conversation_id"] = str(conversation_id)
+    if message_id:
+        extra["message_id"] = str(message_id)
+    result = record_signal(workspace, "interaction_feedback", summary,
+                           user_scope=user_scope, consent=consent, privacy=privacy,
+                           source=source, metadata=extra)
+    if result.get("ok"):
+        result["signal_type"] = kind
+    return result
+
+
+def list_interaction_signals(workspace: str | Path, *, limit: int = 1000) -> List[Dict[str, Any]]:
+    return [row for row in list_signals(workspace, kind="interaction_feedback", limit=limit)
+            if isinstance(row, dict)]
+
+
 def list_signals(workspace: str | Path, *, kind: str = "", limit: int = 200) -> List[Dict[str, Any]]:
     path = _path(workspace)
     if not path.is_file():
@@ -165,5 +207,6 @@ def summarize_preferences(workspace: str | Path, user_scope: str = "") -> Dict[s
     return {"preferences": latest, "count": len(latest)}
 
 
-__all__ = ["CONSENT_SCOPES", "KINDS", "PRIVACY_LEVELS", "SIGNAL_REL",
-           "aggregate_needs", "list_signals", "record_signal", "summarize_preferences"]
+__all__ = ["CONSENT_SCOPES", "INTERACTION_SIGNAL_TYPES", "KINDS", "PRIVACY_LEVELS", "SIGNAL_REL",
+           "aggregate_needs", "list_interaction_signals", "list_signals",
+           "record_interaction_signal", "record_signal", "summarize_preferences"]

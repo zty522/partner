@@ -1,0 +1,151 @@
+"""Review console API + page for protocol-evolve (`/review`, T4/T5/T6/T14).
+
+Mounted in the existing partner web app (no new service/port).  Page and APIs
+only expose main case sets; holdout is never loaded here.  Labels are written
+exactly once by a user action; replay is deterministic per current protocol.
+"""
+from __future__ import annotations
+
+import json
+import os
+from pathlib import Path
+from typing import Any
+
+try:
+    from flask import current_app, jsonify, request, session
+    _HAVE_FLASK = True
+except Exception:  # pragma: no cover
+    _HAVE_FLASK = False
+
+
+def _workspace() -> Path:
+    raw = (current_app.config.get("PARTNER_WORKSPACE")
+           or os.environ.get("PARTNER_WORKSPACE") or "~/partner_workspace")
+    return Path(raw).expanduser().resolve()
+
+
+def _require_session() -> None:
+    if not session.get("subject"):
+        raise PermissionError("not authenticated")
+
+
+def _page_html() -> str:
+    return (Path(__file__).with_name("review_static.html")).read_text(encoding="utf-8")
+
+
+def register_review_routes(app: Any) -> None:
+    if not _HAVE_FLASK:
+        return
+
+    @app.get("/review")
+    @app.get("/review/<round_id>")
+    def review_page(round_id: str = ""):  # noqa: ANN202
+        return app.response_class(_page_html(), mimetype="text/html; charset=utf-8")
+
+    @app.get("/api/review/overview")
+    def review_overview():  # noqa: ANN202
+        _require_session()
+        from partner.evolution import review_store
+
+        tab = str(request.args.get("tab") or "pending_label")
+        class_id = str(request.args.get("class_id") or "").strip() or None
+        return jsonify(review_store.overview(_workspace(), tab=tab, class_id=class_id))
+
+    @app.post("/api/review/scan")
+    def review_scan():  # noqa: ANN202
+        _require_session()
+        from partner.evolution import review_store
+
+        body = request.get_json(silent=True) or {}
+        try:
+            limit = int(body.get("limit_per_class") or 60)
+        except (TypeError, ValueError):
+            limit = 60
+        result = review_store.scan_history(_workspace(), limit_per_class=max(10, min(limit, 200)))
+        result["ok"] = True
+        return jsonify(result)
+
+    @app.post("/api/review/labels")
+    def review_labels():  # noqa: ANN202
+        _require_session()
+        from partner.evolution import review_store
+
+        body = request.get_json(silent=True) or {}
+        items = body.get("items")
+        if not isinstance(items, list) or not items:
+            return jsonify({"error": "items is required (one submission of case labels)"}), 400
+        updated: list[dict[str, Any]] = []
+        errors: list[dict[str, Any]] = []
+        for item in items:
+            if not isinstance(item, dict):
+                errors.append({"error": "bad item"})
+                continue
+            try:
+                row = review_store.label_case(_workspace(), str(item.get("case_id") or ""),
+                                              str(item.get("label") or ""), source="user",
+                                              note=str(item.get("note") or ""))
+                updated.append({"case_id": row["case_id"], "label": row["user_label"],
+                                "status": row["status"]})
+            except PermissionError as exc:
+                errors.append({"case_id": item.get("case_id"), "error": str(exc), "code": 409})
+            except KeyError as exc:
+                errors.append({"case_id": item.get("case_id"), "error": str(exc), "code": 404})
+            except ValueError as exc:
+                errors.append({"case_id": item.get("case_id"), "error": str(exc), "code": 400})
+        status = 200 if updated and not errors else (409 if any(e.get("code") == 409 for e in errors) else (400 if errors else 200))
+        return jsonify({"ok": not errors, "updated": updated, "errors": errors}), status
+
+    @app.post("/api/review/replay")
+    def review_replay_route():  # noqa: ANN202
+        _require_session()
+        from partner.evolution import review_replay
+
+        body = request.get_json(silent=True) or {}
+        class_id = str(body.get("class_id") or "").strip() or None
+        case_ids = body.get("case_ids") if isinstance(body.get("case_ids"), list) else None
+        result = review_replay.replay_cases(_workspace(), class_id=class_id, case_ids=case_ids)
+        result["ok"] = True
+        return jsonify(result)
+
+    @app.get("/api/review/export")
+    def review_export():  # noqa: ANN202
+        _require_session()
+        from partner.evolution import review_store
+
+        class_id = str(request.args.get("class_id") or "").strip() or None
+        text = review_store.export_jsonl(_workspace(), class_id=class_id)
+        name = f"review-{class_id or 'all'}.jsonl"
+        response = app.response_class(text, mimetype="application/x-ndjson; charset=utf-8")
+        response.headers["Content-Disposition"] = f'attachment; filename="{name}"'
+        return response
+
+    @app.get("/api/review/gate")
+    def review_gate():  # noqa: ANN202
+        _require_session()
+        from partner.evolution import review_loop
+
+        return jsonify(review_loop.evaluate_gate(_workspace(), user_requested=False))
+
+    @app.post("/api/review/run")
+    def review_run():  # noqa: ANN202
+        _require_session()
+        from partner.evolution import review_loop
+
+        review_loop.request_run(_workspace())
+        return jsonify(review_loop.evaluate_gate(_workspace(), user_requested=True))
+
+    @app.post("/api/review/classes/select")
+    def review_select_classes():  # noqa: ANN202
+        _require_session()
+        from partner.evolution import review_loop, review_store
+
+        body = request.get_json(silent=True) or {}
+        classes = body.get("classes")
+        if not isinstance(classes, list):
+            return jsonify({"error": "classes must be a list"}), 400
+        try:
+            state = review_loop.set_selected_classes(_workspace(), [str(c) for c in classes])
+        except ValueError as exc:
+            return jsonify({"error": str(exc)}), 400
+        return jsonify({"ok": True, "selected_classes": state["selected_classes"],
+                        "gate": review_loop.evaluate_gate(_workspace(), user_requested=False)})
