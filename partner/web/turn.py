@@ -754,6 +754,17 @@ def work_result(workspace: Path, job_id: str) -> dict:
     }
 
 
+_OUTPUT_DECLARATION = re.compile(
+    r"【产出】|【业务产物】|已生成(?:数据)?文件|已创建|写入.{0,12}(?:JSON|json|文件|报告)|"
+    r"生成.{0,8}(?:报告|文件)|产物：")
+
+
+def _body_declares_output(body: str) -> bool:
+    """Whether the body already tells the user which output/file was produced."""
+
+    return bool(_OUTPUT_DECLARATION.search(str(body or "")))
+
+
 def compose_work_text(result: dict) -> str:
     """Render the assistant bubble text for a finished work job."""
     if str(result.get("kind") or "") == "direct_answer":
@@ -787,7 +798,7 @@ def compose_work_text(result: dict) -> str:
                 lines.append(f"- [{name}]({url})")
             else:
                 lines.append(f"- {name}")
-    elif status == "completed":
+    elif status == "completed" and not _body_declares_output(body):
         lines.append("")
         lines.append("本次运行没有登记产物。")
     return "\n".join(lines)
