@@ -1419,6 +1419,7 @@ def freeze(ctx, params):
             value['feature_acceptance'] = feature_acceptance
         try:
             from partner.evolution.cfgate_adapter import build_intervention_contract
+            design_value = saved(ctx, 'design') or {}
             intervention_contract = build_intervention_contract(
                 design_value, plan.get('expectations') or [], tests=plan)
             value['intervention_contract'] = intervention_contract
