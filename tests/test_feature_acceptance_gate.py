@@ -1,6 +1,8 @@
 """User-visible features require frozen behavior checks, not just builds."""
 from __future__ import annotations
 
+import json
+
 from partner.evolution.feature_acceptance import (
     evaluate_feature_acceptance,
     feature_acceptance_contract,
@@ -81,3 +83,21 @@ def test_contract_without_matching_it_titles_is_rejected():
         "test_code": "describe('x', () => { expect(1).toBe(1) })",
         "checks": [{"id": "shows_model", "description": "显示模型"}],
     }}) is None
+
+
+def test_design_allows_frontend_verification_source():
+    from partner.events.improvement.autonomous_evolution import parse_design
+
+    raw = {
+        "no_change": False,
+        "target_files": ["partner/web/frontend_src/src/components/WorkBubble.tsx"],
+        "verification_files": ["partner/web/frontend_src/src/test/WorkBubble.test.tsx"],
+        "expectations": [{"description": "显示模型名", "kind": "repair",
+                          "test_name": "test_feature_model"}],
+        "feature_acceptance": {
+            "test_code": "it('shows model', () => {})",
+            "checks": [{"id": "model", "description": "显示模型", "test_title": "shows model"}],
+        },
+    }
+    value = parse_design(json.dumps(raw))
+    assert value["verification_files"] == raw["verification_files"]

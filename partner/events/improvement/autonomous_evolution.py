@@ -357,8 +357,12 @@ def parse_design(raw):
         experiment.safe_source(relative)
     for relative in value['verification_files']:
         path = (experiment.REPO / relative).resolve()
-        if (not relative.startswith('partner/') or not relative.endswith('.py')
-                or experiment.REPO not in path.parents or not path.is_file()):
+        frontend_verification = (
+            relative.startswith('partner/web/frontend_src/')
+            and path.suffix.lower() in {'.ts', '.tsx', '.css'}
+        )
+        if (not (relative.startswith('partner/') and relative.endswith('.py'))
+                and not frontend_verification) or experiment.REPO not in path.parents or not path.is_file():
             raise ValueError('verification source outside readable Partner boundary: ' + relative)
     if not value['expectations']:
         raise ValueError('design requires executable expectations')
