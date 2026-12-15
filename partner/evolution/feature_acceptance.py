@@ -89,15 +89,25 @@ def feature_acceptance_contract(design: Mapping[str, Any] | None) -> dict[str, A
     rows = raw.get("checks")
     if not code or not isinstance(rows, list) or not rows:
         return None
+    import re
+    parsed_titles = [match.group(2) for match in re.finditer(
+        r"\bit\(\s*(['\"`])(.*?)\1", code, flags=re.S)]
     checks: list[dict[str, str]] = []
-    for row in rows:
+    for index, row in enumerate(rows):
         if not isinstance(row, Mapping):
             continue
         check_id = str(row.get("id") or "").strip()
         description = str(row.get("description") or "").strip()
-        if check_id and description:
-            checks.append({"id": check_id, "description": description,
-                           "test_name": "test_feature_" + check_id})
+        if not (check_id and description):
+            continue
+        title = str(row.get("test_title") or "").strip()
+        if not title and index < len(parsed_titles):
+            title = parsed_titles[index].strip()
+        if not title:
+            return None
+        checks.append({"id": check_id, "description": description,
+                       "test_title": title,
+                       "test_name": "test_feature_" + check_id})
     if not checks:
         return None
     return {"test_code": code,
