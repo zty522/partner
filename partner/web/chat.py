@@ -461,6 +461,9 @@ def _normalise_extra(message: dict) -> dict:
     return {
         "kind": str(raw.get("kind") or ""),
         "job_id": str(raw.get("job_id") or ""),
+        "flow_type": str(raw.get("flow_type") or ""),
+        "route": str(raw.get("route") or ""),
+        "protocol_version": raw.get("protocol_version", 0),
         "model": str(raw.get("model") or ""),
         "elapsed_seconds": elapsed_value,
         "steps": _normalise_steps(raw.get("steps")),
