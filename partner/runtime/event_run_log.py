@@ -389,14 +389,17 @@ class EventRunLog:
         deliberately idempotent because a worker may observe the terminal
         boundary more than once during recovery.
         """
-        payload = {
+        payload = sanitize({
             "kind": "job_terminal", "status": status,
             "flow_id": flow_id, "flow_type": flow_type, "error": error,
             "completed_node_ids": list(completed_nodes or []),
             "failed_node_ids": list(failed_nodes or []),
             "skipped_node_ids": list(skipped_nodes or []),
             "final_outputs": final_outputs or {},
-        }
+        })
+        # D10: sign the stored (sanitized) terminal state, not pre-redaction
+        # input.  The event row is written from the same projection, so a
+        # later audit can recompute the signature from events.jsonl.
         body = ["## Job 终态", "", f"- 状态：`{status}`",
                 f"- Flow：`{flow_type}` (`{flow_id}`)",
                 f"- 已完成节点：`{len(payload['completed_node_ids'])}`",
@@ -405,7 +408,7 @@ class EventRunLog:
         if error:
             body.extend(["", "### 错误", "", "```text", str(sanitize(error)), "```"])
         body.extend(["", "### 最终节点输出", "", "```json",
-                     json.dumps(sanitize(final_outputs or {}), ensure_ascii=False, indent=2),
+                     json.dumps(payload.get("final_outputs") or {}, ensure_ascii=False, indent=2),
                      "```"])
         # A failed terminal may later be repaired through an explicit bounded
         # recovery.  Keep both append-only facts and let readers select the
