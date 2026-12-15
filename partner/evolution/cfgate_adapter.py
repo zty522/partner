@@ -72,6 +72,18 @@ def dirty_arm_details(contract: Mapping[str, Any], arm_results: Mapping[str, Any
         return {}
 
 
+def validate_contract(contract: Mapping[str, Any]) -> dict[str, Any]:
+    """Validate via the independent cf-gate schema; fail closed when unavailable."""
+    module = _load_verdict_module()
+    if module is None:
+        raise RuntimeError("cf-gate package unavailable")
+    root = find_cf_root()
+    if str(root) not in sys.path:
+        sys.path.insert(0, str(root))
+    from cf.contract import require_valid  # type: ignore
+    return require_valid(contract)
+
+
 def contract_sha256(contract: Mapping[str, Any]) -> str:
     body = json.dumps(contract, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
     return hashlib.sha256(body).hexdigest()
@@ -136,6 +148,7 @@ def build_intervention_contract(design: Mapping[str, Any], expectations: list[An
             "arm": "B",
             "hypothesis": rival_hypothesis,
             "expected_direction": expected_direction,
+            "scope": rival_scope,
         },
         "metric": {"name": "failure_rate", "direction": "lower_is_better", "unit": "ratio"},
         "arms": {
@@ -288,6 +301,6 @@ def export_labels_jsonl(workspace: str | Path, out: str | Path) -> int:
 __all__ = [
     "CFGATE_ROOT_ENV", "find_cf_root", "cf_available", "evaluate_verdict",
     "dirty_arm_details", "contract_sha256", "build_intervention_contract",
-    "arm_result_from_receipt", "counterfactual_label", "record_counterfactual",
+    "arm_result_from_receipt", "counterfactual_label", "record_counterfactual", "validate_contract",
     "export_labels_jsonl",
 ]

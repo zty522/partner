@@ -199,3 +199,23 @@ def test_evidence_gate_disabled_is_a_noop(tmp_path):
     )
     assert info == {"skipped": "disabled"}
     assert new_value is value
+
+
+def test_run_contract_rejects_contract_cf_gate_rejects(tmp_path):
+    from partner.evolution import cfgate_experiment as exp
+
+    contract = cf.build_intervention_contract(_design(), [{"test_name": "test_a"}], tests={
+        "test_code": "def test_a():\n    assert True\n",
+        "reproducer_names": ["test_a"], "expectations": [{"test_name": "test_a"}]})
+    contract["replay"]["epsilon"] = 0.2
+    contract["replay"]["min_effect"] = 0.05
+    with pytest.raises(ValueError, match="epsilon"):
+        exp.run_contract(tmp_path, contract, claim_patch="x", rival_patch="y",
+                         trace_tests=["benchmark/t.py::test_a"],
+                         regression_tests=["benchmark/t.py::test_b"], out_dir=tmp_path)
+
+
+def test_validate_contract_accepts_rival_scope_from_design():
+    contract = cf.build_intervention_contract(_design(), [{"test_name": "test_a"}, {"test_name": "test_b"}])
+    assert cf.validate_contract(contract)["rival"]["scope"] == [
+        "partner/web/frontend_src/src/pages/Chat.tsx"]
