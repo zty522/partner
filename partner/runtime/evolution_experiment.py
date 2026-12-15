@@ -69,7 +69,7 @@ def freeze(directory, tests, expectations):
     if (directory / 'freeze.json').exists():
         return json.loads((directory / 'freeze.json').read_text())
     target.mkdir(parents=True, exist_ok=True)
-    for name in ('partner','benchmark','scripts','shells'):
+    for name in ('partner','benchmark','tests','scripts','shells'):
         if (REPO / name).exists():
             shutil.copytree(REPO/name, target/name, dirs_exist_ok=True,
                 ignore=shutil.ignore_patterns('__pycache__','*.pyc','.pytest_cache','node_modules','.git'))

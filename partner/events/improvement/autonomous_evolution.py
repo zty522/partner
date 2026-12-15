@@ -1994,8 +1994,12 @@ def isolate(ctx, params):
         if frozen.get('held_out_tests'):
             kwargs['held_out_tests'] = list(frozen.get('held_out_tests'))
         value=make(ctx.workspace,kwargs,repo=frozen['repo'])
-        value.update(ready=True,target_files=targets,patch_corrections=corrections)
-        (directory(ctx)/f'candidate_{n}.patch').write_text(patch)
+        if value.get("error") or value.get("ok") is False:
+            value.setdefault("ready", False)
+            value.setdefault("reason", str(value.get("reason") or value.get("error")))
+        else:
+            value.update(ready=True,target_files=targets,patch_corrections=corrections)
+            (directory(ctx)/f'candidate_{n}.patch').write_text(patch)
     except (ValueError,OSError,KeyError,SyntaxError) as exc:
         value={'ready':False,'reason':str(exc)}
     return persist(ctx,params,value)
