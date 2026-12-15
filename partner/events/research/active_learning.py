@@ -237,7 +237,8 @@ def _refine_search_queries(ctx: Any, request: str) -> list[str]:
     )
     try:
         from partner.events._llm import call_model, json_object
-        raw, _usage = call_model(ctx, purpose="source_retrieve.query_refine", prompt=prompt)
+        raw, _usage = call_model(ctx, purpose="source_retrieve.query_refine", prompt=prompt,
+                                 inject_notes=False)
         value = json_object(raw)
         rows = value.get("queries") or []
         out = [str(q).strip() for q in rows if str(q).strip()]
@@ -366,7 +367,7 @@ def _paper_relevant(row: dict, terms: set[str]) -> bool:
     if not terms:
         return True
     hay = (str(row.get("title") or "") + " " + str(row.get("snippet") or "")).lower()
-    return any(term in hay for term in terms)
+    return any(_term_in_text(term, hay) for term in terms)
 
 
 def _arxiv_search(query: str, max_results: int = 5) -> list[dict]:
@@ -1297,7 +1298,7 @@ def _admissible_source_rows(sources: list[dict], gate_terms: set[str]) -> tuple[
         if not hay.strip():
             kept.append(row)
             continue
-        if any(term in hay for term in latin_terms):
+        if any(_term_in_text(term, hay) for term in latin_terms):
             kept.append(row)
         else:
             rejected.append(row)
@@ -1324,37 +1325,145 @@ def _looks_like_noise_token(token: str) -> bool:
     return False
 
 
+_TOPIC_REQUEST_STOP = {
+    "the", "and", "for", "with", "from", "that", "this", "into", "about", "over",
+    "2024", "2025", "2026", "2027", "paper", "papers", "review", "survey", "please",
+}
+
+
+def _request_topic_anchors(request: str, attachment_excerpt: str = "") -> list[str]:
+    """Latin topic anchors from *current* request (and current attachment only).
+
+    Long-term notes, old projects, previous conversations and stale action
+    checkpoints must never define the retrieval topic.  For a CJK request with
+    English entities (RSI / coding agent / GitHub ...), these anchors are a
+    deterministic guard against stale-topic query drift.
+    """
+
+    text = " ".join(str(x or "") for x in (request, attachment_excerpt))[:6000]
+    anchors: list[str] = []
+    for token in re.findall(r"[A-Za-z][A-Za-z0-9_.-]{2,}", text):
+        low = token.strip(".-_").lower()
+        if not low or low in _TOPIC_REQUEST_STOP or len(low) < 3:
+            continue
+        if low.isdigit() or low in anchors:
+            continue
+        anchors.append(low)
+    return anchors[:12]
+
+
+def _term_in_text(term: str, hay: str) -> bool:
+    """Word-boundary topic matching (prevents ``rsi`` matching ``version``)."""
+
+    t = str(term or "").strip().lower()
+    h = str(hay or "").lower()
+    if not t or not h:
+        return False
+    if re.search(r"[\u4e00-\u9fff]", t) or any(ch in t for ch in (" ", "-", "/")):
+        return t in h
+    return re.search(r"(?<![a-z0-9])" + re.escape(t) + r"(?![a-z0-9])", h) is not None
+
+
+def _fallback_request_queries(request: str) -> list[str]:
+    """Deterministic query from current request when the LLM/stale output drifts."""
+
+    anchors = _request_topic_anchors(request)
+    if not anchors:
+        return []
+    # Keep the user's named entities; RSI/coding-agent style requests remain
+    # searchable even when a model tries to substitute an older project topic.
+    return [" ".join(anchors[:6])]
+
+
+def _validate_request_queries(queries: list[str], request: str,
+                              attachment_excerpt: str, topic_terms: list[str]) -> list[str]:
+    cleaned: list[str] = []
+    for row in queries:
+        text = str(row or "").strip()
+        if not text or not re.search(r"[A-Za-z]{3,}", text) or text in cleaned:
+            continue
+        cleaned.append(text[:240])
+    anchors = _request_topic_anchors(request, attachment_excerpt)
+    if anchors:
+        valid = [q for q in cleaned if any(_term_in_text(a, q) for a in anchors)]
+        if valid:
+            return valid[:4]
+        return _fallback_request_queries(request)[:4]
+    # CJK-only current request: if the model declared topic terms, require the
+    # queries to stay inside them; otherwise keep the model's queries (existing
+    # behaviour for pure-Chinese research briefs).
+    model_terms = [str(x).strip().lower() for x in topic_terms if str(x).strip()]
+    if model_terms:
+        valid = [q for q in cleaned
+                 if any(_term_in_text(t, q) or t in q.lower() for t in model_terms)]
+        if valid:
+            return valid[:4]
+        return _fallback_request_queries(request)[:4] or cleaned[:4]
+    return cleaned[:4]
+
+
+def _query_scope_model(adapter: Any, prompt: str) -> str:
+    """Call a clean chat completion for query planning.
+
+    Deliberately avoids ``adapter.execute_task``: on DirectAdapter that enters
+    ``action_execution.execute`` whose default audit directory is the *shared*
+    instance workspace, so an old completed checkpoint / conversation can be
+    replayed and its old project topic returned without any model call (T3
+    job_5ee0a5b424cc4b4a: ultrasound queries from instances/exec-01).  Query
+    planning must be a pure, stateless model call with no notes/memory inject.
+    """
+
+    if hasattr(adapter, "chat"):
+        try:
+            return str(adapter.chat(prompt, purpose="source_retrieve_query") or "")
+        except Exception:
+            pass
+    # Compatibility for small test adapters / legacy adapters without chat.
+    if hasattr(adapter, "execute_task"):
+        try:
+            return str(adapter.execute_task(prompt) or "")
+        except Exception:
+            return ""
+    return ""
+
+
 def _queries_from_project_scope(adapter: Any, request: str,
                                 attachment_excerpt: str) -> list[str]:
-    """Translate a CJK project scope into English arXiv queries via the adapter.
+    """Translate the *current* CJK request into topic-constrained arXiv queries.
 
-    Generic: no topic dictionary; the current project scope/attachment text is the
-    only input.  Used only when the request has no usable English query terms.
+    Only the current user request (plus a current attachment excerpt when the
+    caller passes one) may define the topic.  Old notes, memory, project scopes
+    and action checkpoints are never read here; generated queries must keep a
+    Latin anchor from the current request (e.g. RSI / coding agent) or fall back
+    to a deterministic request-derived query.
     """
 
     excerpt = str(attachment_excerpt or "").strip()
-    scope = excerpt or str(request or "").strip()
-    if not scope or not re.search(r"[\u4e00-\u9fff]", scope):
+    scope = str(request or "").strip()
+    if not scope and not excerpt:
         return []
-    if not hasattr(adapter, "execute_task"):
+    if not re.search(r"[\u4e00-\u9fff]", scope + " " + excerpt):
+        return []
+    if not hasattr(adapter, "chat") and not hasattr(adapter, "execute_task"):
         return []
     prompt = (
-        "从下面的项目书/研究范围中提取 4 条适合 arXiv 全文检索的英文查询。"
+        "只依据下面这条**当前用户请求**（以及当前附件摘要，若有）生成 2–4 条英文 arXiv 检索查询。"
+        "不要使用长期笔记、历史项目、旧对话、旧 checkpoint 或任何未出现在当前请求中的主题；"
+        "严格保留当前请求中的实体/缩写（如 RSI、coding agent、GitHub 项目名）。"
         "每条只保留学术主题词，不要年份、不要句子、不要项目名。"
-        "只输出 JSON：{\"queries\":[\"...\"]}。\n"
-        "项目范围：" + str(request or "")[:1200] + "\n"
-        "项目书摘要：" + scope[:2500]
+        "先列出当前请求的主题词 topic_terms，再给出 queries；每条 query 必须包含至少一个 topic_terms 或当前请求实体。"
+        "只输出 JSON：{\"topic_terms\":[\"...\"],\"queries\":[\"...\"]}。\n"
+        "当前用户请求：" + scope[:1200] + "\n"
+        "当前附件/项目书摘要：" + excerpt[:2500]
     )
+    raw = _query_scope_model(adapter, prompt)
     try:
-        value = json_object(str(adapter.execute_task(prompt) or ""))
+        value = json_object(raw)
     except (RuntimeError, ValueError, TypeError):
-        return []
-    out = []
-    for row in value.get("queries") or []:
-        text = str(row).strip()
-        if text and re.search(r"[A-Za-z]{3,}", text) and text not in out:
-            out.append(text[:240])
-    return out[:4]
+        value = {}
+    queries = [str(row) for row in (value.get("queries") or [])]
+    topic_terms = [str(row) for row in (value.get("topic_terms") or [])]
+    return _validate_request_queries(queries, scope, excerpt, topic_terms)
 
 
 def source_retrieve(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
@@ -1677,9 +1786,9 @@ def source_retrieve(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
                                     'source_kind': _classify_source_kind(url)})
     # Generic pre-execute relevance gate: off-topic rows must not reach
     # execute/verify (a correct candidate set cannot rescue bad source evidence).
+    # Relevance is defined by the *current request* (and current attachment),
+    # never by query terms: a drifted query must not widen the source gate.
     _gate_terms = set(_topic_terms_set)
-    for _q in query_texts:
-        _gate_terms |= {w for w in re.findall(r"[A-Za-z][A-Za-z0-9._-]{2,}", str(_q))}
     for _word in re.findall(r"[A-Za-z][A-Za-z0-9._-]{2,}",
                             str(_contract.get("attachment_excerpt") or "")):
         _gate_terms.add(_word.lower())

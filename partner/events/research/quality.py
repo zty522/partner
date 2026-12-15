@@ -199,6 +199,39 @@ def enforce_message(message: str, table: Dict[str, Any], *,
     return text
 
 
+def _relevance_filter(sources: List[Dict[str, Any]], request: str) -> tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+    """Keep only sources that match the current request topic (no notes/scope).
+
+    Downstream execute may already have produced prose; the claims table/bubble
+    must not list an off-topic paper as a "point" merely because it was fetched
+    by a drifted query.
+    """
+
+    if not str(request or "").strip():
+        return list(sources), []
+    try:
+        from .active_learning import _term_in_text, _topic_terms
+        terms = _topic_terms(request)
+        terms = {term for term in terms if re.search(r"[A-Za-z]", term)}
+    except Exception:  # noqa: BLE001 - deterministic fallback: no filter
+        return list(sources), []
+    if not terms:
+        return list(sources), []
+    kept: List[Dict[str, Any]] = []
+    rejected: List[Dict[str, Any]] = []
+    for source in sources:
+        if source.get("user_requested"):
+            kept.append(source)
+            continue
+        hay = " ".join(str(source.get(key) or "") for key in
+                       ("title", "snippet", "claim", "text", "summary")).lower()
+        if not hay.strip() or any(_term_in_text(term, hay) for term in terms):
+            kept.append(source)
+        else:
+            rejected.append(source)
+    return kept, rejected
+
+
 def synthesize_research(ctx: Any, params: Dict[str, Any]) -> Dict[str, Any]:
     """Event handler: build the claims table from retrieved sources (no LLM)."""
 
@@ -212,7 +245,11 @@ def synthesize_research(ctx: Any, params: Dict[str, Any]) -> Dict[str, Any]:
         rows = semantic.get("sources") if isinstance(semantic, dict) else None
         if isinstance(rows, list):
             sources.extend(row for row in rows if isinstance(row, dict))
+    request = str(params.get("request") or params.get("original_request") or "")
+    sources, off_topic = _relevance_filter(sources, request)
     table = build_claims_table(sources)
+    if off_topic:
+        table["off_topic_filtered"] = len(off_topic)
     return {
         "ok": True,
         "status": "completed",
