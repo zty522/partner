@@ -48,9 +48,17 @@ def run_contract(workspace: str | Path, contract: Mapping[str, Any], *,
         "expectations": [{"test_name": name.split("::")[-1], "kind": "repair", "description": "replay trace"}
                          for name in trace_tests],
     }
-    from partner.boot.composer import ensure_installed
-    ensure_installed()
-    isolated = _mx.isolate(workspace, candidate, repo=repo)
+    # Boot/composer installation belongs to the process entry point (web,
+    # run_evolution_lab.py, tests); evolution must not import boot upward.
+    try:
+        isolated = _mx.isolate(workspace, candidate, repo=repo)
+    except RuntimeError as exc:
+        if 'storage providers are not installed' in str(exc):
+            raise RuntimeError(
+                'cf-gate experiment requires a booted Partner process '
+                '(call partner.boot.composer.ensure_installed at the entry point)'
+            ) from exc
+        raise
     experiment_id = isolated["experiment_id"]
     c_receipt = _mx.execute(workspace, experiment_id, "baseline")
     a_receipt = _mx.execute(workspace, experiment_id, "candidate")
