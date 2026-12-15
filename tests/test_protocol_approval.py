@@ -59,3 +59,23 @@ def test_approve_rubric_and_rule_count_limit(tmp_path):
         raise AssertionError("expected max-rules rejection")
     except ValueError as exc:
         assert "max 30" in str(exc)
+
+
+def test_anchor_regression_blocks_rule_approval(tmp_path):
+    root = _rules(tmp_path)
+    ws = tmp_path / "ws"
+    cs = ws / "share/review/case_sets"
+    cs.mkdir(parents=True)
+    (cs / "misattached_artifact-v1.jsonl").write_text(json.dumps({
+        "case_id": "anchor_fixed_bad", "user_msg": "你好", "reply": "你好！",
+        "artifacts": [], "observed": [{"value": "attach"}],
+        "user_label": "no_attach", "ever_fixed": True,
+    }) + "\n", encoding="utf-8")
+    try:
+        pa.approve_rules(ws, ["reply_shape"], directory=root)
+        raise AssertionError("expected anchor block")
+    except ValueError as exc:
+        assert "anchor regression" in str(exc)
+    # approval was refused: rule stays proposed and version unchanged
+    assert R.protocol_version(root) == 0
+    assert [r.status for r in R.active_rules(root)] == []

@@ -126,6 +126,33 @@ def approve_rules(workspace: str | Path, rule_ids: Iterable[str], *, approver: s
     if not changed:
         return {"ok": False, "changed": [], "protocol_version": state["protocol_version"],
                 "reason": "already approved"}
+    # T11 anchor gate: previously-fixed anchor cases must not regress.  With no
+    # user-confirmed anchor labels yet this records an open/no-label status; it
+    # never fabricates a pass.  Any explicit regression blocks the approval.
+    anchor_report: dict[str, Any] = {"status": "no_anchor"}
+    try:
+        from partner.evolution import protocol_experiment
+
+        reports = {}
+        regressed: list[str] = []
+        for cid in ("misattached_artifact", "too_brief_reply"):
+            path = ws / "share/review/case_sets" / f"{cid}-v1.jsonl"
+            if path.is_file():
+                rep = protocol_experiment.anchor_regression(ws, path)
+                reports[cid] = rep
+                regressed.extend(rep.get("regressed") or [])
+        if regressed:
+            _audit(ws, "protocol.rules_approval_blocked", {
+                "reason": "anchor_regression", "regressed": regressed, "rules": changed})
+            raise ValueError(f"anchor regression would break fixed cases: {regressed}; approval refused")
+        labeled = sum(int((rep or {}).get("n", 0)) - len((rep or {}).get("open") or []) for rep in reports.values())
+        anchor_report = {"status": "ok" if labeled else "no_user_labels", "regressed": [],
+                         "reports": reports}
+    except ValueError:
+        raise
+    except Exception as exc:  # noqa: BLE001 - anchor infrastructure failure fails closed
+        _audit(ws, "protocol.rules_approval_blocked", {"reason": "anchor_error", "error": str(exc)})
+        raise RuntimeError(f"anchor regression failed: {type(exc).__name__}: {exc}") from exc
     files = _rule_files(root)
     now = _now()
     for rid in changed:
@@ -145,6 +172,7 @@ def approve_rules(workspace: str | Path, rule_ids: Iterable[str], *, approver: s
         "newly_approved": changed, "approved_by": str(approver or "user"),
         "approved_at": now, "note": str(note or ""),
         "rule_hashes": {rid: rules[rid].sha256 for rid in new_approved},
+        "anchor_regression": anchor_report,
     }
     history.append(record)
     state_path.write_text(json.dumps({
@@ -161,6 +189,7 @@ def approve_rules(workspace: str | Path, rule_ids: Iterable[str], *, approver: s
             actor=str(approver or "user"),
             payload={"protocol_version": new_version, "rules": changed,
                      "rule_hashes": record["rule_hashes"], "note": str(note or ""),
+                     "anchor_regression": anchor_report,
                      "source": "user_approval"},
             evidence_refs=(str(state_path),))
         ledger_event = {"event_id": event.get("event_id"),
@@ -170,9 +199,10 @@ def approve_rules(workspace: str | Path, rule_ids: Iterable[str], *, approver: s
     _audit(ws, "protocol.rules_approved", {
         "protocol_version": new_version, "rules": changed,
         "approved_by": str(approver or "user"), "rule_hashes": record["rule_hashes"],
-        "ledger": ledger_event})
+        "anchor_regression": anchor_report, "ledger": ledger_event})
     return {"ok": True, "changed": changed, "protocol_version": new_version,
             "approved_rules": new_approved, "rule_hashes": record["rule_hashes"],
+            "anchor_regression": anchor_report,
             "ledger": ledger_event, "rule_count": len(rules), "max_rules": MAX_RULES}
 
 
