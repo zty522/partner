@@ -149,3 +149,52 @@ def register_review_routes(app: Any) -> None:
             return jsonify({"error": str(exc)}), 400
         return jsonify({"ok": True, "selected_classes": state["selected_classes"],
                         "gate": review_loop.evaluate_gate(_workspace(), user_requested=False)})
+
+
+def register_protocol_approval_routes(app: Any) -> None:
+    """User-only approval endpoints for rules/rubric (T10)."""
+    if not _HAVE_FLASK:
+        return
+
+    @app.get("/api/review/rules")
+    def review_rules():  # noqa: ANN202
+        _require_session()
+        from partner.evolution import protocol_approval
+
+        workspace = _workspace()
+        protocol_approval.ensure_rubric(workspace)
+        return jsonify(protocol_approval.list_rule_drafts())
+
+    @app.post("/api/review/rules/approve")
+    def review_rules_approve():  # noqa: ANN202
+        _require_session()
+        from partner.evolution import protocol_approval
+
+        body = request.get_json(silent=True) or {}
+        rule_ids = body.get("rule_ids")
+        if not isinstance(rule_ids, list) or not rule_ids:
+            return jsonify({"error": "rule_ids is required (select the drafts you approve)"}), 400
+        try:
+            result = protocol_approval.approve_rules(
+                _workspace(), [str(item) for item in rule_ids],
+                approver="user", note=str(body.get("note") or ""))
+        except ValueError as exc:
+            return jsonify({"error": str(exc)}), 400
+        except RuntimeError as exc:
+            return jsonify({"error": str(exc)}), 500
+        result["rules"] = protocol_approval.list_rule_drafts()
+        return jsonify(result)
+
+    @app.post("/api/review/rubric/approve")
+    def review_rubric_approve():  # noqa: ANN202
+        _require_session()
+        from partner.evolution import protocol_approval
+
+        body = request.get_json(silent=True) or {}
+        try:
+            result = protocol_approval.approve_rubric(
+                _workspace(), approver="user", note=str(body.get("note") or ""))
+        except RuntimeError as exc:
+            return jsonify({"error": str(exc)}), 500
+        result["rubric"] = protocol_approval.ensure_rubric(_workspace())
+        return jsonify(result)

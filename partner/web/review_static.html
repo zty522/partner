@@ -60,6 +60,22 @@
   <div class="notice">
     <b>定义权在用户：</b>预判（agent_prelabel）只是自动预填、用于排序与冒烟，<b>不是用户标签</b>；你只需改错的，然后一次提交确认。提交后 <span class="mono">user_label</span> 只读。holdout 不在此页显示、不进入任何 agent 上下文。
   </div>
+  <section id="approval-panel" style="background:#fff;border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin:10px 0">
+    <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+      <b>① 批准协议规则草案</b>
+      <span class="meta">规则文件在 <span class="mono">rules/</span>；只有你点「批准」才会生效并让协议版本 +1（agent 不能自批）。</span>
+      <span class="spacer"></span>
+      <button id="btn-rules-approve" class="primary">批准所选规则</button>
+    </div>
+    <div id="rules-list" style="margin-top:8px"></div>
+    <div style="margin-top:10px;border-top:1px dashed var(--line);padding-top:8px">
+      <b>② 太简略 rubric（草案）</b>
+      <span class="meta" id="rubric-status"></span>
+      <button id="btn-rubric-approve">批准 rubric</button>
+      <div id="rubric-body" class="snippet" style="display:none"></div>
+    </div>
+    <div class="meta" style="margin-top:6px">③ 失败集标注在下方「待确认」列表：预判已填好，只改错的，点页面底部「提交本次确认」；提交后标签只读。</div>
+  </section>
   <div class="meta" id="meta-line"></div>
   <div class="toolbar">
     <label>失败类：<select id="class-filter"><option value="">全部</option></select></label>
@@ -220,8 +236,51 @@ $("btn-submit").onclick = submit; $("btn-scan").onclick = scan; $("btn-replay").
 $("btn-run").onclick = runOnce; $("btn-select-classes").onclick = selectClasses;
 $("class-filter").onchange = (e) => { state.classId = e.target.value; state.dirty = false; load(); };
 $("btn-export").onclick = () => { const q = state.classId ? "?class_id=" + encodeURIComponent(state.classId) : ""; window.location.href = "/api/review/export" + q; };
+let rulesState = {rules: [], protocol_version: 0, rubric: null};
+
+async function loadRules() {
+  try {
+    const r = await api("/api/review/rules");
+    rulesState = r;
+    const rows = (r.rules || []).map(rule => `
+      <label style="display:block;margin:5px 0;font-size:13px">
+        <input type="checkbox" data-rule="${esc(rule.id)}" ${rule.status === "approved" ? "disabled" : "checked"}>
+        <b>${esc(rule.title)}</b> <span class="mono">${esc(rule.id)} v${esc(rule.version)}</span>
+        <span class="pill ${rule.status === "approved" ? "ok" : "warn"}">${esc(rule.status)}</span>
+        ${rule.approved_by ? `<span class="meta">approved_by=${esc(rule.approved_by)} ${esc(rule.approved_at || "")}</span>` : ""}
+        <details style="margin-left:18px"><summary>查看草案正文</summary><div class="snippet">${esc(rule.body || "")}</div></details>
+      </label>`).join("");
+    $("rules-list").innerHTML = rows || '<div class="empty">没有规则草案</div>';
+    const rb = r.rubric || {};
+    $("rubric-status").textContent = " · 状态：" + (rb.status || "proposed") + (rb.approved_by ? "（" + rb.approved_by + " " + (rb.approved_at || "") + "）" : "（未批准）");
+    const rbBody = await api("/api/review/rules").catch(() => null);
+    if (rbBody && rbBody.rubric && rbBody.rubric.path) {
+      $("rubric-body").style.display = "block";
+      $("rubric-body").textContent = "规则：先给结论/至少 3 句/给一句依据（完整草案在 share/review/rubric_too_brief.md；批准后写入 ledger）";
+    }
+    $("btn-rules-approve").disabled = !(r.rules || []).some(x => x.status !== "approved");
+    $("btn-rubric-approve").disabled = (rb.status === "approved");
+  } catch (e) { $("rules-list").innerHTML = '<div class="meta err">规则加载失败：' + esc(e.message) + '</div>'; }
+}
+
+async function approveRules() {
+  const ids = Array.from(document.querySelectorAll('input[data-rule]:checked')).map(x => x.dataset.rule);
+  if (!ids.length) { setStatus("没有选中要批准的规则（已批准的不可重复选）", "warn"); return; }
+  if (!confirm("确认以用户身份批准这些规则？将写入协议台账、规则 status=approved、协议版本 +1；批准后 agent 不能撤销。\n" + ids.join(", "))) return;
+  try {
+    const r = await api("/api/review/rules/approve", {method:"POST", body: JSON.stringify({rule_ids: ids, note: "approved via /review page"})});
+    setStatus("已批准：" + (r.changed || []).join(", ") + " → 协议 v" + r.protocol_version + "（ledger " + ((r.ledger || {}).event_hash || "").slice(0,12) + "）", "ok");
+    await loadRules(); await load();
+  } catch (e) { setStatus("批准失败：" + e.message, "err"); }
+}
+async function approveRubric() {
+  if (!confirm("确认以用户身份批准「太简略 rubric」草案？")) return;
+  try { const r = await api("/api/review/rubric/approve", {method:"POST", body: JSON.stringify({note: "approved via /review page"})}); setStatus("rubric 已批准，ledger " + ((r.ledger || {}).event_hash || "").slice(0,12), "ok"); await loadRules(); }
+  catch (e) { setStatus("rubric 批准失败：" + e.message, "err"); }
+}
+$("btn-rules-approve").onclick = approveRules; $("btn-rubric-approve").onclick = approveRubric;
 setInterval(() => { if (!state.dirty) load(); }, 8000);
-load();
+loadRules(); load();
 </script>
 </body>
 </html>
