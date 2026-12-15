@@ -21,6 +21,12 @@ import os
 import secrets
 import threading
 import time
+from contextlib import contextmanager
+
+try:
+    import fcntl
+except Exception:  # pragma: no cover - non-POSIX fallback
+    fcntl = None
 import uuid
 from pathlib import Path
 from typing import Any, Mapping
@@ -58,6 +64,23 @@ class CuaService:
         self._state = self._load()
 
     # -- persistence --------------------------------------------------------
+    @contextmanager
+    def _state_file_lock(self):
+        """Cross-process advisory lock for load-modify-persist sections."""
+        self.state_dir.mkdir(parents=True, exist_ok=True)
+        lock_path = self.state_dir / "state.lock"
+        handle = open(lock_path, "a+")
+        try:
+            if fcntl is not None:
+                fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+            yield
+        finally:
+            try:
+                if fcntl is not None:
+                    fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+            finally:
+                handle.close()
+
     def _load(self) -> dict[str, Any]:
         try:
             raw = json.loads(self.state_path.read_text(encoding="utf-8"))
@@ -214,7 +237,7 @@ class CuaService:
         token = "cua_pair_" + secrets.token_urlsafe(24)
         now = _now()
         expires = now + float(config["pairing_ttl_seconds"])
-        with self._cond:
+        with self._cond, self._state_file_lock():
             self._reload_locked()
             self._state["pairing_tokens"][hashlib.sha256(token.encode()).hexdigest()] = {
                 "created_at": now, "expires_at": expires, "used_at": None,
@@ -231,7 +254,7 @@ class CuaService:
         payload = payload if isinstance(payload, Mapping) else {}
         digest = hashlib.sha256(str(pairing_token or "").encode()).hexdigest()
         now = _now()
-        with self._cond:
+        with self._cond, self._state_file_lock():
             self._reload_locked()
             record = self._state["pairing_tokens"].get(digest)
             if not record:
@@ -308,7 +331,7 @@ class CuaService:
     def heartbeat(self, token: str, payload: Mapping[str, Any] | None = None) -> dict[str, Any]:
         payload = payload if isinstance(payload, Mapping) else {}
         config = self.config()
-        with self._cond:
+        with self._cond, self._state_file_lock():
             self._reload_locked()
             self._bridge_for(token)
             bridge = self._state["bridge"]
@@ -334,8 +357,6 @@ class CuaService:
             self._bridge_for(token)
             bridge = self._state["bridge"]
             bridge["last_seen"] = _now()
-            bridge["active_polls"] = int(bridge.get("active_polls") or 0) + 1
-            self._persist()
             try:
                 while True:
                     self._reload_locked()
@@ -348,20 +369,26 @@ class CuaService:
                         key=lambda row: float(row.get("created_at") or 0.0),
                     )
                     if queued:
-                        action = queued[0]
-                        if action.get("status") == "approved":
-                            # API/operator-requested actions have no in-process
-                            # tool waiter to promote approved -> queued; the
-                            # paired bridge's poll is the delivery signal.
-                            action["status"] = "queued"
+                        with self._state_file_lock():
+                            self._reload_locked()
+                            current = self._state["actions"].get(queued[0]["action_id"])
+                            if not isinstance(current, dict):
+                                continue
+                            action = current
+                            bridge = self._state.get("bridge") or bridge
+                            if action.get("status") == "approved":
+                                # API/operator-requested actions have no in-process
+                                # tool waiter to promote approved -> queued; the
+                                # paired bridge's poll is the delivery signal.
+                                action["status"] = "queued"
+                                self._persist()
+                                self._audit("queued", action)
+                            action["status"] = "running"
+                            action["delivered_at"] = _now()
+                            action["bridge_id"] = bridge.get("bridge_id")
                             self._persist()
-                            self._audit("queued", action)
-                        action["status"] = "running"
-                        action["delivered_at"] = _now()
-                        action["bridge_id"] = bridge.get("bridge_id")
-                        self._persist()
-                        self._audit("delivered", action)
-                        self._cond.notify_all()
+                            self._audit("delivered", action)
+                            self._cond.notify_all()
                         return {
                             "action_id": action["action_id"],
                             "app": action["app"],
@@ -375,31 +402,15 @@ class CuaService:
                     if remaining <= 0:
                         return None
                     self._cond.wait(min(remaining, 0.1))
-                    # Reload before touching/persisting state: another process may
-                    # have created/approved an action while this poll was waiting.
-                    self._reload_locked()
-                    self._bridge_for(token)
-                    # Long-poll itself is a liveness signal.
-                    if token:
-                        current = self._state.get("bridge")
-                        if isinstance(current, dict) and secrets.compare_digest(
-                                hashlib.sha256(str(token).encode()).hexdigest(),
-                                str(current.get("token_hash") or "")):
-                            current["last_seen"] = _now()
-                            self._persist()
+                    # Liveness is heartbeat age only; long-poll does not persist
+                    # state (avoids clobbering executor-created pending actions).
             finally:
-                self._reload_locked()
-                bridge = self._state.get("bridge")
-                if isinstance(bridge, dict):
-                    bridge["active_polls"] = max(0, int(bridge.get("active_polls") or 0) - 1)
-                    bridge["last_seen"] = _now()
-                    self._persist()
-                    self._cond.notify_all()
+                self._cond.notify_all()
 
     def submit_result(self, token: str, action_id: str, payload: Mapping[str, Any] | None = None) -> dict[str, Any]:
         payload = payload if isinstance(payload, Mapping) else {}
         config = self.config()
-        with self._cond:
+        with self._cond, self._state_file_lock():
             self._reload_locked()
             bridge = self._bridge_for(token)
             action = self._state["actions"].get(str(action_id))
@@ -463,7 +474,7 @@ class CuaService:
         params = params if isinstance(params, Mapping) else {}
         validate_action(config, app, action, params)
         now = _now()
-        with self._cond:
+        with self._cond, self._state_file_lock():
             self._reload_locked()
             for existing in self._state["actions"].values():
                 if existing.get("call_id") == call_id and existing.get("status") in {
@@ -534,7 +545,7 @@ class CuaService:
                     or action.get("status") in {"approved", "queued", "running", "done"})
 
     def approve(self, action_id: str, allow: bool, *, decided_by: str = "web", reason: str = "") -> dict[str, Any]:
-        with self._cond:
+        with self._cond, self._state_file_lock():
             self._reload_locked()
             action = self._state["actions"].get(str(action_id))
             if not action:
@@ -563,7 +574,7 @@ class CuaService:
             return self.public_action(action)
 
     def cancel(self, action_id: str, *, actor: str = "web", reason: str = "") -> dict[str, Any]:
-        with self._cond:
+        with self._cond, self._state_file_lock():
             self._reload_locked()
             action = self._state["actions"].get(str(action_id))
             if not action:
