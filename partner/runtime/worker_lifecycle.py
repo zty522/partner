@@ -258,7 +258,30 @@ class LifecycleMixin:
             job.status = "completed"
             job.finished_at = datetime.now(timezone.utc).isoformat()
             job.flow_type = "direct_answer"
+            job.route = "direct_answer"
             job.error = ""
+            # D4: the pre-created flow was a project_iteration shell that would
+            # never execute and later be reaped as stale.  Close it as a
+            # completed direct_answer flow so job.flow_id never points at an
+            # orphan and no project flow remains running.
+            try:
+                if job.flow_id:
+                    store = EventFlowStore(self.root)
+                    if store.path(job.flow_id).is_file():
+                        flow_state = store.load(job.flow_id)
+                        flow_state.flow_type = "direct_answer"
+                        flow_state.status = "completed"
+                        flow_state.ready_node_ids = []
+                        flow_state.current_event_id = ""
+                        flow_state.node_summaries["entry_decision"] = {
+                            "status": "completed",
+                            "outcome": "direct_answer",
+                            "finished_at": job.finished_at,
+                        }
+                        flow_state.run_context["entry_mode"] = "direct_answer"
+                        store.save(flow_state)
+            except Exception:  # noqa: BLE001 - closing the orphan must not fail the answer
+                logger.debug("direct_answer flow close skipped for %s", job.job_id, exc_info=True)
             metadata = dict(job.metadata or {})
             metadata["turn_reply"] = str(decision.get("reply") or "")
             metadata["turn_mode"] = "direct_answer"
