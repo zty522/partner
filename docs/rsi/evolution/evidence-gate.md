@@ -3,7 +3,7 @@ id: rsi_evolution_evidence_gate
 title: Evidence Gate 独立组件与审计
 tier: L2
 authority: canonical
-updated_at: 2026-12-14
+updated_at: 2026-12-15
 owner: partner
 tags: [rsi, evolution, evidence, gate, promotion, audit]
 schema_ref: ""
@@ -71,12 +71,28 @@ max_chars: 20000
 - `state/event_fabric/events.jsonl`、`share/mind/governance/evolution_events*.jsonl` 中
   携带 `contract` 的事件（如 `promotion.requested`、`evidence.requested`）；
 - `state/evolution/replays/*.json` 的真实回放记录，映射为 `evolution.replay` 事件；
+- 真实治理实验完成事件 `experiment/completed`：adapter 只读取真实
+  `experiments/<id>.json` 与 `promotion_decisions.jsonl` 生成契约；缺失的 baseline/
+  candidate/held-out/outcome/review/ledger 字段保持缺失，由门禁给出 `inconclusive`，
+  不编造证据；默认只处理近 48 小时（`experiment_lookback_hours` 可配）；
 - 读取光标持久化在 `state/evidence_gate/cursor.json`，不会重复评估同一事件；
-- 发出的事件写入 `state/evidence_gate/events.jsonl`，并可通过回调转发。
+- 发出的事件写入主 `state/evidence_gate/events.jsonl`，并可通过回调转发。
 
 adapter 在组合根注册（`partner/boot/composer.py` 绑定 `evidence_gate` provider）。
-启动订阅默认关闭；设置 `PARTNER_EVIDENCE_GATE_SUBSCRIBE=1` 时随组合根启动 daemon
-轮询。宿主不得 import 组件私有实现；组件不得 import `partner.*`。
+Web 应用启动时调用 `maybe_start_main(workspace)`：按 `<workspace>/config/evidence_gate.json`
+启动主账本轮询；默认 `enabled=true`、`mode=record_only`，可配置 `mode=enforce` 或
+`enabled=false`。`PARTNER_EVIDENCE_GATE_MODE` 可覆盖模式；旧的
+`PARTNER_EVIDENCE_GATE_SUBSCRIBE=1` 仍可用于显式测试订阅。轮询读取与 executor 共享的
+真实事件/回放文件，因此无需把 Job 执行迁入 web 进程。
+
+## 主账本
+
+- `state/evidence_gate/events.jsonl`：`evidence.recorded` 与 `promotion.verdict`；
+- `state/evidence_gate/ledger.jsonl`：门禁自有只追加账本（`previous_hash`/`entry_hash`）；
+- 外部锚：`anchor_dir`（默认 `/var/tmp/evidence_gate_anchors`）中的链尾存根；
+- 真实回放（`replay_code_copy`）在 record_only 下产生 `promoted` 且 divergence 一致；
+- 真实治理实验（缺 baseline/candidate/held-out/outcome 等证据）产生 `inconclusive`；
+  record_only 只记录 divergence，不改现有晋升；enforce 会返回 `blocked=true`。
 
 ## 审计
 
@@ -103,5 +119,6 @@ divergence、辅助 LLM 说明与证据引用。
 - 外部锚仍是本机目录（默认 `/var/tmp/evidence_gate_anchors`），不是第三方签名或不可写介质；
   agent 若同时可写账本与锚，仍可绕过。需要更强保证时接外部签名/审批存根。
 - 组件只做确定性验收，不执行 baseline/candidate，也不抓取外部证据；真实证据必须由
-  调用方/回放提供。真实实验目前使用历史回放；新的在线触发由 lead 接线后复用 adapter。
+  调用方/回放提供。在线自进化晋升路径的 enforce 拦截仍由调用方/后续接线决定；
+  当前主账本自动记录来自真实事件/回放，record_only 不改现有晋升行为。
 - gate 账本/锚写失败会显式降级为 `inconclusive` 并记录原因，不静默通过。
