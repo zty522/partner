@@ -45,6 +45,10 @@
       "**/*.key",
       "**/credentials*",
       "**/*secret*"
+    ],
+    "interaction_protocol": [
+      "rules/**",
+      "partner/protocol/**"
     ]
   }
 }

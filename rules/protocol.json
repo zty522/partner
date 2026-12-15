@@ -1,0 +1,11 @@
+{
+  "protocol_version": 0,
+  "approved_rules": [],
+  "history": [
+    {
+      "version": 0,
+      "note": "baseline before user-approved rules; current code behavior is baseline",
+      "created_at": "2026-12-15T15:05:00+08:00"
+    }
+  ]
+}
