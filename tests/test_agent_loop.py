@@ -139,3 +139,33 @@ def test_tool_exception_becomes_failed_step():
     assert out.status == "done"
     assert out.steps[0]["ok"] is False
     assert "ERR_TOOL_DISPATCH" in out.steps[0]["error"]
+
+
+def test_multiple_tool_results_precede_screenshot_user_message():
+    """Image user messages must come after every tool result in the batch."""
+    session = FakeSession()
+
+    class ImageResult(FakeResult):
+        def __init__(self):
+            super().__init__()
+            self.meta = {"model_images": [{"type": "image_url",
+                                          "image_url": {"url": "data:image/jpeg;base64,AAAA"}}]}
+
+    llm = FakeLLM([
+        LLMResponse(content="", tool_calls=[
+            ToolCallRequest(call_id="c1", name="computer_use", arguments={}),
+            ToolCallRequest(call_id="c2", name="fs_list", arguments={}),
+        ]),
+        LLMResponse(content="屏幕是白色的。"),
+    ])
+    tools = FakeTools({"computer_use": ImageResult(), "fs_list": FakeResult()})
+    loop = AgentLoop(llm, tools, session, max_steps=4)
+    out = _run(loop)
+    assert out.status == "done"
+    messages = llm.calls[1]["messages"]
+    roles = [m.get("role") for m in messages]
+    tool_positions = [i for i, m in enumerate(messages) if m.get("role") == "tool"]
+    image_positions = [i for i, m in enumerate(messages)
+                       if m.get("role") == "user" and isinstance(m.get("content"), list)]
+    assert [messages[i]["tool_call_id"] for i in tool_positions] == ["c1", "c2"]
+    assert len(image_positions) == 1 and image_positions[0] > max(tool_positions)

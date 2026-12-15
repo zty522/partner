@@ -1194,7 +1194,7 @@ def start_work(workspace: Path, conversation_id: str, message_id: str,
 # routes
 # ---------------------------------------------------------------------------
 _PARTNER_CHANGE_TARGET = re.compile(
-    r"(?:partner|工作台|前端|界面|气泡|框架|工具链|你自己|自进化|自我改进|自我进化|"
+    r"(?:partner|工作台|前端|界面|气泡|框架|工具链|你自己|"
     r"WorkBubble|Chat\.tsx|rich\.tsx|styles\.css|生产代码|前端代码)", re.I)
 _PARTNER_CHANGE_VERB = re.compile(
     r"(?:自进化|自我改进|自我进化|修改|改造|优化|重构|修复|调整|升级|更新|补齐|实现|改成|改一下|改掉)", re.I)
