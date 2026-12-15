@@ -651,10 +651,26 @@ def _declared_output_root(request: str, workspace: str,
 
 
 def _declared_changed_paths(declared: list[str]) -> list[str]:
-    """Resolve existing declared business artifacts for workspace tasks."""
+    """Resolve existing declared business artifacts for workspace tasks.
 
-    return sorted(dict.fromkeys(
-        str(Path(path).resolve()) for path in declared if path and Path(path).is_file()))
+    Declared paths can occasionally be contaminated by a long natural-language
+    summary from a prior execution; probing such a value with ``Path.is_file``
+    raises ``OSError(ENAMETOOLONG)``.  Only keep short, resolvable existing
+    files and never let a malformed declaration fail the action.
+    """
+
+    found: list[str] = []
+    for raw in declared or []:
+        text = str(raw or "").strip()
+        if not text or len(text) > 4096 or "\n" in text:
+            continue
+        try:
+            path = Path(text).expanduser().resolve()
+            if path.is_file():
+                found.append(str(path))
+        except (OSError, ValueError):
+            continue
+    return sorted(dict.fromkeys(found))
 
 
 def _artifact_snapshot(root: Path) -> dict[str, tuple[int, int]]:
