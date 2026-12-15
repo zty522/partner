@@ -31,6 +31,163 @@ from partner.runtime.worker_support import (
 logger = logging.getLogger("partner.runtime.event_worker")
 
 
+
+TERMINAL_JOB_STATUSES = {"completed", "failed", "cancelled"}
+
+
+def _finalize_terminal_root_task(worker: Any, job: JobRecord) -> None:
+    """Mirror an already-terminal Job into its root task (close ready/running ghosts)."""
+
+    try:
+        bridge = worker._task_graph_bridge()
+        bridge.repair_terminal_job(job)
+    except Exception:  # noqa: BLE001 - bookkeeping must not kill the loop
+        logger.debug("terminal root repair skipped for %s", getattr(job, "job_id", ""),
+                     exc_info=True)
+
+
+def _job_waiting_on_background_action(worker: Any, job: JobRecord) -> bool:
+    """True when a running Job is waiting on a live durable action or next check."""
+
+    flow_id = str(getattr(job, "flow_id", "") or "")
+    if not flow_id:
+        return False
+    store = getattr(worker, "store", None)
+    root = getattr(worker, "root", None)
+    if store is None or root is None:
+        return False
+    try:
+        state = store.load(flow_id)
+    except Exception:  # noqa: BLE001 - missing/corrupt flow is handled by the run path
+        return False
+    control = Path(root) / "state/application/controls" / f"{job.job_id}.json"
+    if control.exists():
+        return False
+    try:
+        next_check_at = float(getattr(state, "next_check_at", 0) or 0)
+    except (TypeError, ValueError):
+        next_check_at = 0.0
+    if next_check_at > time.time():
+        return True
+    waiting = str(getattr(state, "waiting_task_id", "") or "")
+    if waiting.startswith("action_"):
+        from partner.runtime.background_actions import BackgroundActions, TERMINAL
+        manager = BackgroundActions(root)
+        task_path = manager.directory / waiting / "task.json"
+        if task_path.exists():
+            try:
+                if manager.inspect(waiting).get("status") not in TERMINAL:
+                    return True
+            except Exception:  # noqa: BLE001 - an unreadable task is not a reason to spin
+                return True
+    return False
+
+
+def _job_has_live_other_lease(worker: Any, job_id: str) -> bool:
+    """Whether another live worker owns the authoritative per-Job lease."""
+
+    try:
+        from partner.kernel import storage as _storage
+
+        record = _storage.job_repository(worker.root).get_record(job_id) or {}
+    except Exception:  # noqa: BLE001 - no index DB: fall back to the file lock path
+        return False
+    owner = str(record.get("lease_owner") or "")
+    if not owner:
+        return False
+    try:
+        expiry = float(record.get("lease_expiry") or 0.0)
+    except (TypeError, ValueError):
+        expiry = 0.0
+    if expiry <= time.time():
+        return False
+    mine = str(getattr(worker, "_db_lease_owner", "") or "")
+    return owner != mine
+
+
+def _scheduler_task_claimable(worker: Any, task: Any) -> bool:
+    """Claim filter for the Job worker: only active Jobs, never terminal ghosts.
+
+    Terminal Jobs' root tasks are closed here (not claimed and re-released, which
+    was the FIFO head-of-line starvation loop).  Running Jobs waiting on a live
+    background action and Jobs whose next check is in the future are skipped
+    without touching the scheduler lease; another worker's live Job lease is
+    also skipped.  Non-root projection nodes are never Job work.
+    """
+
+    root_job_id = str(getattr(task, "root_job_id", "") or "")
+    task_id = str(getattr(task, "task_id", "") or "")
+    if task_id != root_job_id:
+        try:
+            graph = worker._task_graph_bridge().store.load_task_graph(root_job_id)
+            scheduled = str(((graph.metadata or {}) if graph is not None else {}).get("execution") or "") == "scheduled"
+        except Exception:  # noqa: BLE001
+            scheduled = False
+        return bool(scheduled and not (getattr(task, "metadata", {}) or {}).get("projection"))
+    job = worker._load_job(worker.jobs_dir / f"{root_job_id}.json")
+    if job is None:
+        return True  # let the claim path fail the missing-job task once
+    if job.status in TERMINAL_JOB_STATUSES:
+        _finalize_terminal_root_task(worker, job)
+        return False
+    if job.status not in {"queued", "dispatched", "running"}:
+        return False
+    if _job_has_live_other_lease(worker, job.job_id):
+        return False
+    task_meta = getattr(task, "metadata", None) or {}
+    try:
+        backoff_until = float(task_meta.get("claim_backoff_until") or 0.0)
+    except (TypeError, ValueError):
+        backoff_until = 0.0
+    if backoff_until > time.time():
+        return False
+    if job.status == "running" and _job_waiting_on_background_action(worker, job):
+        return False
+    return True
+
+
+def _close_projection_nodes(worker: Any, graph: Any) -> int:
+    """Terminalise non-schedulable flow projection nodes left ready/running.
+
+    These mirrors are driven by the Job/Flow, never by the task scheduler; an
+    old worker that claimed one failed with ``unsupported step kind: flow``.
+    Closing them here prevents any future claim and makes the terminal state
+    explicit.  Already-terminal nodes are left untouched.
+    """
+
+    if str((graph.metadata or {}).get("execution") or "") == "scheduled":
+        return 0
+    from partner.kernel.tasks import TERMINAL_TASK_STATUSES
+    closed = 0
+    for task in list(graph.tasks.values()):
+        if task.task_id == task.root_job_id:
+            continue
+        meta = task.metadata or {}
+        if not meta.get("projection") and str(getattr(task, "kind", "")) != "flow":
+            continue
+        if task.status in TERMINAL_TASK_STATUSES:
+            continue
+        try:
+            if task.status == "running":
+                task.transition("failed",
+                                error="unsupported step kind: flow (projection node closed)")
+            elif task.status in {"pending", "blocked", "ready"}:
+                task.transition("skipped",
+                                error="projection node closed; not scheduled work")
+            else:
+                continue
+            closed += 1
+        except Exception:  # noqa: BLE001 - best-effort close
+            continue
+    if closed:
+        try:
+            graph.refresh_readiness()
+            worker._task_graph_bridge().store.save_task_graph(graph)
+        except Exception:  # noqa: BLE001
+            pass
+    return closed
+
+
 class TaskGraphMixin:
     """EventWorker methods for worker_taskgraph."""
 
@@ -110,12 +267,37 @@ class TaskGraphMixin:
     def _claim_scheduled_job(self) -> JobRecord | None:
         """Claim one ready task-graph task and load the Job it mirrors."""
         scheduler = self._task_scheduler()
-        lease = scheduler.claim_next()
+        # dispatch="job" + task_filter: skip terminal/running-waiting/other-owner
+        # Jobs *before* taking a scheduler lease, so the old claim->release ->
+        # ready FIFO spin can no longer starve later Jobs.
+        try:
+            lease = scheduler.claim_next(
+                dispatch="job", task_filter=lambda task: _scheduler_task_claimable(self, task))
+        except TypeError:
+            # Backward-compatible with lightweight scheduler stubs that predate
+            # the task_filter/dispatch hooks; production TaskScheduler always
+            # takes the filtered path above.
+            try:
+                lease = scheduler.claim_next(dispatch="job")
+            except TypeError:
+                lease = scheduler.claim_next()
         if lease is None:
             return None
         if lease.task_id != lease.root_job_id:
             # (P2b/P3b, 2026-12-10) A non-root node of a scheduler-dispatched
             # graph is executed here, not as a whole Job.
+            graph = self._task_graph_bridge().store.load_task_graph(lease.root_job_id)
+            task = graph.get(lease.task_id) if graph is not None else None
+            meta = (getattr(task, "metadata", None) or {}) if task is not None else {}
+            if meta.get("projection") or (task is not None and str(getattr(task, "kind", "")) == "flow"):
+                try:
+                    scheduler.complete(
+                        lease, status="failed",
+                        error="unsupported step kind: flow (projection node is not schedulable)",
+                    )
+                except Exception:  # noqa: BLE001 - fall through to return
+                    pass
+                return None
             self._execute_graph_node(lease)
             return None
         job = self._load_job(self.jobs_dir / f"{lease.root_job_id}.json")
@@ -127,6 +309,24 @@ class TaskGraphMixin:
                 )
             except Exception:  # noqa: BLE001
                 logger.debug("scheduler completion failed for %s", lease.root_job_id, exc_info=True)
+            return None
+        if job.status in TERMINAL_JOB_STATUSES:
+            # A terminal Job's root task must be closed, not left ready/claimed.
+            try:
+                scheduler.complete(
+                    lease, status=self._task_status_for_job(job),
+                    output={"status": job.status, "flow_type": job.flow_type,
+                            "error": job.error, "finished_at": job.finished_at},
+                    error=job.error or "",
+                )
+            except Exception:  # noqa: BLE001
+                _finalize_terminal_root_task(self, job)
+            return None
+        if job.status not in {"queued", "dispatched", "running"}:
+            try:
+                scheduler.release(lease)
+            except Exception:  # noqa: BLE001
+                pass
             return None
         # (2026-12-09) Single-owner guard across both claim paths.  A task-graph
         # lease only serialises scheduler-mode workers; the queue path claims the
@@ -142,6 +342,33 @@ class TaskGraphMixin:
                 scheduler.release(lease)
             except Exception:  # noqa: BLE001 - lease expiry is the fallback
                 logger.debug("scheduler release failed for %s", lease.root_job_id, exc_info=True)
+            # Short per-task backoff breaks a claim->release hot loop even when
+            # the conflict is a lock-file race that the DB lease filter cannot
+            # see yet.  The root task stays ready; the next poll after the
+            # backoff may claim it normally.
+            try:
+                graph = self._task_graph_bridge().store.load_task_graph(job.job_id)
+                task = graph.get(job.job_id) if graph is not None else None
+                if task is not None:
+                    task.metadata = {**(task.metadata or {}),
+                                     "claim_backoff_until": time.time() + 5.0}
+                    self._task_graph_bridge().store.save_task_graph(graph)
+            except Exception:  # noqa: BLE001 - backoff is best-effort
+                pass
+            return None
+        if job.status in TERMINAL_JOB_STATUSES or (
+                job.status == "running" and _job_waiting_on_background_action(self, job)):
+            # Race: another worker/terminal state appeared between the filter
+            # and the authoritative Job lease.  Give both leases back once.
+            try:
+                self._release_claim()
+            finally:
+                try:
+                    scheduler.release(lease)
+                except Exception:  # noqa: BLE001
+                    pass
+            if job.status in TERMINAL_JOB_STATUSES:
+                _finalize_terminal_root_task(self, job)
             return None
         self._lock_held = job.job_id
         self._scheduler_lease = lease
@@ -274,6 +501,7 @@ class TaskGraphMixin:
 
         repo = _storage.job_repository(self.root)
         repaired = 0
+        closed = 0
         try:
             graphs = bridge.store.list_graphs(limit=limit)
         except Exception:
@@ -288,8 +516,14 @@ class TaskGraphMixin:
                     repaired += 1
             except Exception:
                 logger.debug("task graph repair skipped for %s", job_id, exc_info=True)
+            try:
+                closed += _close_projection_nodes(self, graph)
+            except Exception:
+                logger.debug("projection close skipped for %s", job_id, exc_info=True)
         if repaired:
             logger.info("task graph: repaired %s terminal graph(s)", repaired)
+        if closed:
+            logger.info("task graph: closed %s unschedulable projection node(s)", closed)
         return repaired
 
     def _ensure_task_projection(self, job: JobRecord) -> int:
