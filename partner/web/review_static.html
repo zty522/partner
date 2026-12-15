@@ -50,6 +50,7 @@
   <h1>交互协议评审</h1>
   <span class="pill" id="protocol-pill">协议加载中…</span>
   <span class="pill" id="last-rev-pill">上次重评：—</span>
+  <span class="pill" id="metrics-pill">确认 0 · 基线 —</span>
   <span class="spacer"></span>
   <button id="btn-scan">扫描历史</button>
   <button id="btn-replay">重评当前版本</button>
@@ -260,6 +261,13 @@ async function loadRules() {
     }
     $("btn-rules-approve").disabled = !(r.rules || []).some(x => x.status !== "approved");
     $("btn-rubric-approve").disabled = (rb.status === "approved");
+    try {
+      const m = await api("/api/review/metrics");
+      const cls = (m.classes || []).find(c => c.class_id === "misattached_artifact") || {};
+      const b = (cls.baseline || {});
+      $("metrics-pill").textContent = "确认 " + (cls.confirmed || 0) + "/" + (cls.candidates || 0)
+        + " · 误附率基线 " + (b.value == null ? "—（待用户标注）" : (b.numerator + "/" + b.denominator + "=" + b.value));
+    } catch (e) { /* metrics are optional */ }
   } catch (e) { $("rules-list").innerHTML = '<div class="meta err">规则加载失败：' + esc(e.message) + '</div>'; }
 }
 
