@@ -21,9 +21,10 @@ from partner.tools.registry import ToolRegistry
 from partner.cua.fingerprint import model_fingerprint as resolve_model_fingerprint
 
 CUA_SYSTEM_PROMPT = (
-    "你是 Partner 的研究助手。需要操作用户桌面应用时，调用 computer_use 工具；"
+    "你是 Partner 的研究助手。需要操作用户桌面应用时，调用 computer_use 工具（app 用允许的应用，动作 click/type/key/scroll/drag/screenshot/wait）；"
+    "需要读写用户电脑上的本地文件或运行本机命令时，也用 computer_use 工具（app=\"local\"，动作 local_list/local_read/local_write/local_run，参数见工具描述）。"
     "每次动作都会请求用户在网页上审批，批准后由已配对的本地桥执行并返回结果/截图。"
-    "只对显式允许的应用和动作发起请求；用户拒绝、超时、桥掉线或能力关闭时如实说明，不要绕过审批重试。"
+    "只对显式允许的应用、动作和本地根目录发起请求；用户拒绝、超时、桥掉线或能力关闭时如实说明，不要绕过审批重试。"
     "拿到截图后可结合画面继续下一步；回答使用中文。"
 )
 

@@ -13,7 +13,8 @@ from typing import Any
 
 from .errors import CuaError
 
-DEFAULT_ALLOWED_ACTIONS = ("click", "type", "key", "scroll", "drag", "screenshot", "wait")
+LOCAL_ALLOWED_ACTIONS = ("local_list", "local_read", "local_write", "local_run")
+DEFAULT_ALLOWED_ACTIONS = ("click", "type", "key", "scroll", "drag", "screenshot", "wait") + LOCAL_ALLOWED_ACTIONS
 DEFAULTS: dict[str, Any] = {
     "enabled": False,
     "allowed_apps": [],
@@ -94,5 +95,5 @@ def validate_action(config: dict[str, Any], app: str, action: str,
         raise CuaError("invalid_params", "params must be an object", 400)
 
 
-__all__ = ["DEFAULTS", "DEFAULT_ALLOWED_ACTIONS", "config_path", "load_config",
+__all__ = ["DEFAULTS", "DEFAULT_ALLOWED_ACTIONS", "LOCAL_ALLOWED_ACTIONS", "config_path", "load_config",
            "cua_enabled", "validate_action"]

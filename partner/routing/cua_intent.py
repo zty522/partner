@@ -21,6 +21,18 @@ _ENGLISH = re.compile(
     r"\b(?:computer use|desktop (?:action|automation)|click (?:on )?|type (?:in|into)|keypress|"
     r"press key|scroll (?:down|up)|take (?:a )?screenshot|screenshot the|mouse|keyboard)\b", re.I,
 )
+_LOCAL_SCOPE = r"(?:本地|本机|我(?:的)?(?:电脑|计算机)|这台电脑|电脑上|桌面上?)"
+_LOCAL_TARGET = r"(?:文件|文件夹|目录|路径|命令|终端|脚本|读取|写入|创建|新建|保存|列出|查看|运行|执行|删除|复制|移动|改名|搜索|查找)"
+_LOCAL = re.compile(
+    _LOCAL_SCOPE + r".{0,24}" + _LOCAL_TARGET + r"|" + _LOCAL_TARGET + r".{0,12}" + _LOCAL_SCOPE, re.I,
+)
+_LOCAL_DIRECT = re.compile(
+    r"(?:本地文件|本地目录|本地命令|本地能力|本机文件|本机目录|本机命令|local_(?:list|read|write|run))", re.I,
+)
+_LOCAL_ENGLISH = re.compile(
+    r"\b(?:local files?|local (?:directories|directory|commands?|folders?)|on (?:my|the user's) computer|my computer|files? on my computer)\b",
+    re.I,
+)
 
 
 def detect_cua_request(text: str) -> bool:
@@ -30,7 +42,8 @@ def detect_cua_request(text: str) -> bool:
     if not value:
         return False
     if re.search(r"写.{0,8}(?:代码|脚本|函数|程序)|代码实现|伪代码|解释.{0,8}(?:代码|函数)|如何用代码", value):
-        return False
+        if not (_LOCAL.search(value) or _LOCAL_DIRECT.search(value)):
+            return False
     if _CUA_VERBS.search(value):
         return True
     if _DIRECT_ACTIONS.search(value):
@@ -38,6 +51,12 @@ def detect_cua_request(text: str) -> bool:
             return False
         return True
     if _ENGLISH.search(value) and re.search(r"\b(?:please|can you|could you|help|now|then)\b", value, re.I):
+        return True
+    if _LOCAL_ENGLISH.search(value) and re.search(
+        r"\b(?:please|can you|could you|help|now|then|list|read|write|create|run|execute|show)\b", value, re.I,
+    ):
+        return True
+    if _LOCAL.search(value) or _LOCAL_DIRECT.search(value):
         return True
     return False
 

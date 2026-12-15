@@ -159,3 +159,12 @@ Windows 启动/配对/验证细节见本地设计文档。确定性全链路测�
 ### direct_answer 不再留下影子 flow（D4）
 
 `/api/turn` 的 direct_answer 由入口决策完成后，预创建的 flow 会被原地关闭为 `flow_type=direct_answer`、`status=completed`（清空 ready 节点、写 `node_summaries.entry_decision`），不再留下永不执行的 project_iteration 影子 flow 等待 20 分钟后被 reaper 置 failed。
+
+## 本地能力桥（2026-12-15 增补）
+
+- `computer_use` 工具新增 app=`local`，动作 `local_list` / `local_read` / `local_write` / `local_run`；
+  `partner/routing/cua_intent.py` 识别本地文件/命令请求并路由到 `computer_use` flow。
+- 这些动作仍走同一审批、审计、账本与气泡事件链；本地执行由 Windows 桥的 `cua_windows_backend.py`
+  + `local_capabilities.py` 完成，根目录白名单与 `.ssh/.dsh/keys` 拒绝规则在桥侧配置（`config.json` → `local`）。
+- `cua.json` 的 `allowed_apps` 要含 `local`、`allowed_actions` 要含 4 个 local 动作，模型才会看到并允许它们。
+- 桥侧默认根目录为用户家目录；`local_run` 默认走 `cmd.exe /d /s /c`，命令超时与读写上限可在桥配置里收紧。
