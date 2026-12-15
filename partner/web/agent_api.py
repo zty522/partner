@@ -145,7 +145,9 @@ def register_agent_routes(app: Any) -> None:
         # poll/decide requests on other threads meanwhile.  The store is shared
         # process-wide for this workspace, so a decision made by a *different*
         # request thread wakes this one through a threading.Event.
-        fingerprint = str(model or getattr(provider, "model", "") or "unknown")
+        from partner.cua.fingerprint import model_fingerprint as resolve_model_fingerprint
+        fingerprint = resolve_model_fingerprint(
+            ws, requested_model=model, actual_model=str(getattr(provider, "model", "") or ""))
         pipeline = _pipeline(ws, session,
                              approval=make_approval_provider(ApprovalStore(ws)),
                              model_fingerprint=fingerprint)

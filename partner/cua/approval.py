@@ -14,6 +14,7 @@ from typing import Any
 
 from .config import load_config, validate_action
 from .errors import CuaError
+from .fingerprint import model_fingerprint as resolve_model_fingerprint
 from .service import get_cua_service
 
 
@@ -61,7 +62,9 @@ class CuaApprovalProvider:
             params={**params, **({"redact_regions": args.get("redact_regions")}
                                  if isinstance(args.get("redact_regions"), list) else {})},
             session_id=session_id,
-            model_fingerprint=self.model_fingerprint or str(config.get("model_fingerprint") or "unknown"),
+            model_fingerprint=resolve_model_fingerprint(
+                self.workspace, requested_model=self.model_fingerprint,
+                actual_model="", config=config),
             timeout_seconds=timeout,
         )
         approved = await asyncio.to_thread(service.wait_for_approval, requested["action_id"])

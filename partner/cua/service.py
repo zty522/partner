@@ -118,9 +118,9 @@ class CuaService:
             record = append_event(
                 self.workspace, event_type="cua." + event, subject_id=row["action_id"] or "cua",
                 project_id="computer_use", actor="computer_use",
-                payload={k: row[k] for k in ("event", "app", "session_id", "action", "status",
-                                             "params_digest", "params_summary", "result", "error",
-                                             "screenshot_sha256", "model_fingerprint", "elapsed_ms")},
+                payload={k: row.get(k, "") for k in ("event", "app", "session_id", "action", "status",
+                                                    "params_digest", "params_summary", "result", "error",
+                                                    "reason", "screenshot_sha256", "model_fingerprint", "elapsed_ms")},
                 evidence_refs=(str((action.get("screenshot") or {}).get("path") or ""),) if action.get("screenshot") else (),
             )
             ledger_ref = str(record.get("event_hash") or "")
@@ -232,13 +232,21 @@ class CuaService:
                 "active_polls": 0,
             }
             # A replaced bridge must not keep a previously running action.
+            replaced: list[dict[str, Any]] = []
             for action in self._state["actions"].values():
                 if action.get("status") in {"approved", "queued", "running"}:
                     action["status"] = "failed"
                     action["error"] = "bridge_replaced"
                     action["finished_at"] = now
+                    action["elapsed_ms"] = int(max(
+                        0.0, (now - float(action.get("created_at") or now)) * 1000))
+                    replaced.append(dict(action))
             self._persist()
             self._cond.notify_all()
+        # D9: append one terminal audit/ledger row for every action failed by
+        # bridge replacement (previously state changed with no cua.failed row).
+        for action in replaced:
+            self._audit("failed", action, extra={"reason": "bridge_replaced"})
         self._audit("bridge.registered", {"action_id": bridge_id, "app": "", "action": "register",
                                           "status": "registered", "model_fingerprint": "bridge"})
         return {"bridge_id": bridge_id, "bridge_token": token,
@@ -480,7 +488,10 @@ class CuaService:
                     self._cond.notify_all()
                     break
                 self._cond.wait(min(remaining, 0.1))
-            return action.get("status") == "approved"
+            # The bridge may poll and move an approved action to queued/running
+            # before this waiter wakes; approval itself still succeeded.
+            return (str(action.get("decision") or "") == "approved"
+                    or action.get("status") in {"approved", "queued", "running", "done"})
 
     def approve(self, action_id: str, allow: bool, *, decided_by: str = "web", reason: str = "") -> dict[str, Any]:
         with self._cond:

@@ -395,6 +395,61 @@ export interface ApprovalList {
   server_time: number;
 }
 
+// Computer Use (CUA) bridge approvals/actions/events.
+export interface CuaAction {
+  action_id: string;
+  app: string;
+  action: string;
+  session_id?: string;
+  params_summary?: Record<string, unknown>;
+  model_fingerprint?: string;
+  status: string;
+  decision?: string;
+  reason?: string;
+  created_at?: number;
+  expires_at?: number;
+  decided_at?: number | null;
+  decided_by?: string;
+  finished_at?: number | null;
+  elapsed_ms?: number;
+  result?: string;
+  error?: string;
+  screenshot?: { path?: string; sha256?: string; width?: number; height?: number } | null;
+  screenshot_sha256?: string;
+}
+
+export interface CuaApprovalList {
+  approvals: CuaAction[];
+  server_time: number;
+}
+
+export interface CuaActionList {
+  actions: CuaAction[];
+}
+
+export interface CuaEvent {
+  ts?: number;
+  event?: string;
+  action_id?: string;
+  app?: string;
+  action?: string;
+  status?: string;
+  error?: string;
+  result?: string;
+}
+
+export interface CuaEventList {
+  events: CuaEvent[];
+}
+
+export interface CuaStatus {
+  enabled: boolean;
+  allowed_apps?: string[];
+  allowed_actions?: string[];
+  pending_approvals?: number;
+  bridge?: { bridge_id?: string; connected?: boolean; apps?: string[]; platform?: string } | null;
+}
+
 export interface WorkResult {
   job_id: string;
   status: string;
@@ -554,6 +609,35 @@ export const api = {
       headers: { "X-CSRF": csrf },
       body: JSON.stringify({ allow }),
     });
+  },
+  // Computer Use: status, approvals, actions and audit events.
+  cuaStatus(): Promise<CuaStatus> {
+    return request("/api/cua/status");
+  },
+  cuaApprovals(): Promise<CuaApprovalList> {
+    return request("/api/cua/approvals");
+  },
+  decideCuaApproval(
+    actionId: string,
+    allow: boolean,
+    reason: string,
+    csrf: string,
+  ): Promise<CuaAction> {
+    return request("/api/cua/approvals/" + encodeURIComponent(actionId), {
+      method: "POST",
+      headers: { "X-CSRF": csrf },
+      body: JSON.stringify({ allow, reason }),
+    });
+  },
+  cuaActions(limit = 10): Promise<CuaActionList> {
+    return request("/api/cua/actions?limit=" + encodeURIComponent(String(limit)));
+  },
+  cuaEvents(limit = 20): Promise<CuaEventList> {
+    return request("/api/cua/events?limit=" + encodeURIComponent(String(limit)));
+  },
+  cuaScreenshotUrl(actionId: string, version = ""): string {
+    const suffix = version ? `?t=${encodeURIComponent(version)}` : "";
+    return "/api/cua/actions/" + encodeURIComponent(actionId) + "/screenshot" + suffix;
   },
   // Evolution console: snapshot + timeline + explicit local actions.
   evolution(): Promise<EvolutionSnapshot> {

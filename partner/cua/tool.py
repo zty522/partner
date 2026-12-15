@@ -68,6 +68,10 @@ class ComputerUseTool:
         except CuaError as exc:
             return self._failure(call, "ERR_CUA_" + exc.code.upper(), exc.message)
         status = str(result.get("status") or "")
+        model_images = []
+        if status == "done":
+            from .image_input import screenshot_content
+            model_images = screenshot_content(result.get("screenshot"))
         meta = {
             "cua": {
                 "action_id": result.get("action_id"),
@@ -85,6 +89,8 @@ class ComputerUseTool:
             },
             "max_output_bytes": 64 * 1024,
         }
+        if model_images:
+            meta["model_images"] = model_images
         if status == "done":
             payload = {
                 "ok": True,

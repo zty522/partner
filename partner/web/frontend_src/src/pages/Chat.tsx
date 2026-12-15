@@ -10,9 +10,10 @@ import { ModelSelect } from "../components/ModelSelect";
 import type { ModelPickerState } from "../components/ModelSelect";
 import { SystemPanel } from "../components/SystemPanel";
 import { EvolutionPanel } from "../components/EvolutionPanel";
+import { CuaActivity } from "../components/CuaActivity";
 import { WorkBubble } from "../components/WorkBubble";
 import { api } from "../lib/api";
-import type { ApprovalRecord, BackendInfo, ConversationSummary, RawConversation } from "../lib/api";
+import type { ApprovalRecord, BackendInfo, ConversationSummary, CuaAction, CuaEvent, RawConversation } from "../lib/api";
 import { fmtClock, fmtStamp } from "../lib/labels";
 import { useModelCatalog } from "../lib/model";
 import { RichText } from "../lib/rich";
@@ -220,6 +221,13 @@ export function Chat({ csrf, backend }: { csrf: string; backend?: BackendInfo })
   const [approvals, setApprovals] = useState<ApprovalRecord[]>([]);
   const [approvalsError, setApprovalsError] = useState("");
   const [deciding, setDeciding] = useState<Record<string, boolean>>({});
+  const [cuaEnabled, setCuaEnabled] = useState(false);
+  const [cuaApprovals, setCuaApprovals] = useState<CuaAction[]>([]);
+  const [cuaActions, setCuaActions] = useState<CuaAction[]>([]);
+  const [cuaEvents, setCuaEvents] = useState<CuaEvent[]>([]);
+  const [cuaError, setCuaError] = useState("");
+  const [cuaDeciding, setCuaDeciding] = useState<Record<string, boolean>>({});
+  const [cuaServerOffset, setCuaServerOffset] = useState(0);
   const serverOffset = useRef(0); // server clock - local clock, in ms
 
   const { models, selected, defaultModel, loading: modelsLoading, error: modelsError, setSelected } =
@@ -328,6 +336,58 @@ export function Chat({ csrf, backend }: { csrf: string; backend?: BackendInfo })
       }
     },
     [csrf],
+  );
+
+  // Computer Use: poll status; when enabled, poll pending approvals, recent
+  // actions and audit events for the in-page approval cards + screenshot preview.
+  const refreshCua = useCallback(async () => {
+    try {
+      const status = await api.cuaStatus();
+      const enabled = Boolean(status.enabled);
+      setCuaEnabled(enabled);
+      if (!enabled) {
+        setCuaApprovals([]);
+        setCuaActions([]);
+        setCuaEvents([]);
+        setCuaError("");
+        return;
+      }
+      const [approvalResult, actionResult, eventResult] = await Promise.all([
+        api.cuaApprovals(),
+        api.cuaActions(8),
+        api.cuaEvents(20),
+      ]);
+      if (typeof approvalResult.server_time === "number") {
+        setCuaServerOffset(approvalResult.server_time * 1000 - Date.now());
+      }
+      setCuaApprovals(Array.isArray(approvalResult.approvals) ? approvalResult.approvals : []);
+      setCuaActions(Array.isArray(actionResult.actions) ? actionResult.actions : []);
+      setCuaEvents(Array.isArray(eventResult.events) ? eventResult.events : []);
+      setCuaError("");
+    } catch (err) {
+      setCuaError(errText(err));
+    }
+  }, []);
+
+  const decideCua = useCallback(
+    async (actionId: string, allow: boolean, reason: string) => {
+      setCuaDeciding((prev) => ({ ...prev, [actionId]: true }));
+      try {
+        await api.decideCuaApproval(actionId, allow, reason, csrf);
+        setCuaApprovals((prev) => prev.filter((row) => row.action_id !== actionId));
+        setCuaError("");
+        await refreshCua();
+      } catch (err) {
+        setCuaError(errText(err));
+      } finally {
+        setCuaDeciding((prev) => {
+          const next = { ...prev };
+          delete next[actionId];
+          return next;
+        });
+      }
+    },
+    [csrf, refreshCua],
   );
 
   const refreshConversation = useCallback(async (conversationId: string) => {
@@ -571,6 +631,25 @@ export function Chat({ csrf, backend }: { csrf: string; backend?: BackendInfo })
   }, [refreshApprovals]);
 
   useEffect(() => {
+    const sync = async () => {
+      if (document.visibilityState !== "visible") return;
+      await refreshCua();
+    };
+    void sync();
+    const timer = window.setInterval(() => {
+      void sync();
+    }, 1000);
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") void sync();
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [refreshCua]);
+
+  useEffect(() => {
     const element = textareaRef.current;
     if (!element) return;
     element.style.height = "auto";
@@ -724,6 +803,18 @@ export function Chat({ csrf, backend }: { csrf: string; backend?: BackendInfo })
                 );
               })}
             </div>
+          ) : null}
+
+          {cuaEnabled || cuaApprovals.length || cuaActions.length || cuaEvents.length || cuaError ? (
+            <CuaActivity
+              approvals={cuaApprovals}
+              actions={cuaActions}
+              events={cuaEvents}
+              serverOffset={cuaServerOffset}
+              busy={cuaDeciding}
+              error={cuaError}
+              onDecide={(actionId, allow, reason) => void decideCua(actionId, allow, reason)}
+            />
           ) : null}
 
           <div className={"chat-thread" + (showEmpty ? " is-empty" : "")}

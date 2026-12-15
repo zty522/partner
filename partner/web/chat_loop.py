@@ -33,6 +33,7 @@ from partner.tools.builtin import builtin_tools
 from partner.tools.hooks import PathGuard, ReadOnlyGuard
 from partner.tools.pipeline import ToolPipeline
 from partner.tools.registry import ToolRegistry
+from partner.cua.fingerprint import model_fingerprint as resolve_model_fingerprint
 
 logger = logging.getLogger("partner.web.chat_loop")
 
@@ -170,32 +171,46 @@ def ensure_session(workspace: Path | str, conversation_id: str,
 # ---------------------------------------------------------------------------
 # the AgentLoop turn
 # ---------------------------------------------------------------------------
+CUA_SYSTEM_PROMPT = (
+    "你是 Partner 的研究助手。需要操作用户桌面应用时，调用 computer_use 工具；"
+    "每次动作都会请求用户在网页上审批，批准后由已配对的本地桥执行并返回结果/截图。"
+    "只对显式允许的应用和动作发起请求；用户拒绝、超时、桥掉线或能力关闭时如实说明，不要绕过审批重试。"
+    "拿到截图后可结合画面继续下一步；回答使用中文。"
+)
+
+
 def _run_agent_turn(session: SessionLog, workspace: Path, provider: str,
-                    user_text: str):
+                    user_text: str, *, model: str = "", cua: bool = False):
     """Build all three seams (LLM, tools, session) and run one synchronous turn."""
-    llm = build_provider(workspace, str(provider or ""))
+    from partner.cua.config import cua_enabled
+
+    llm = build_provider(workspace, str(provider or ""), model=str(model or ""))
     registry = ToolRegistry()
     registry.register_many(builtin_tools(workspace, allow_workflow_run=True))
     from partner.cua.registration import register_cua_tool
     register_cua_tool(registry, workspace)
     from partner.cua.approval import wrap_approval_provider
-    approval = wrap_approval_provider(
-        workspace, None,
-        model_fingerprint=str(getattr(llm, "model", "") or "unknown"))
+    fingerprint = resolve_model_fingerprint(
+        workspace, requested_model=str(model or ""),
+        actual_model=str(getattr(llm, "model", "") or ""))
+    approval = wrap_approval_provider(workspace, None, model_fingerprint=fingerprint)
     pipeline = ToolPipeline(
         registry,
         session_log=session,
         hooks=[PathGuard(workspace), ReadOnlyGuard()],
         approval=approval,
     )
+    use_cua = bool(cua and cua_enabled(workspace))
     loop = AgentLoop(
         llm,
         pipeline,
         session,
         workspace=str(workspace),
-        system_prompt=DEFAULT_SYSTEM_PROMPT,
+        system_prompt=(CUA_SYSTEM_PROMPT if use_cua else DEFAULT_SYSTEM_PROMPT),
+        max_tokens=4096 if use_cua else 2048,
+        timeout=180.0 if use_cua else 180.0,
     )
-    return run_turn_sync(loop, user_text)
+    return run_turn_sync(loop, user_text, model=str(model or ""))
 
 
 def _projected_answer(session: SessionLog, result) -> Tuple[str, str]:
@@ -222,7 +237,8 @@ def _projected_answer(session: SessionLog, result) -> Tuple[str, str]:
 
 
 def answer_direct_turn(workspace: Path | str, conversation_id: str, message_id: str,
-                       user_text: str, provider: str = "") -> Dict[str, Any]:
+                       user_text: str, provider: str = "", *, model: str = "",
+                       cua: bool = False) -> Dict[str, Any]:
     """Answer one auto-routed direct turn and write the bubble back.
 
     Runs in the chat reply worker thread.  Never raises: every failure is
@@ -238,7 +254,7 @@ def answer_direct_turn(workspace: Path | str, conversation_id: str, message_id: 
         session, _conversation = ensure_session(ws, conversation_id, conversation)
         session_id = session.session_id
         result = _run_agent_turn(session, ws, str(provider or ""),
-                                 str(user_text or "").strip())
+                                 str(user_text or "").strip(), model=model, cua=cua)
         text, status = _projected_answer(session, result)
         if not str(text or "").strip():
             text, status = FALLBACK_ERROR_TEXT, "error"

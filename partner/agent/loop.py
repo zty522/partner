@@ -184,6 +184,21 @@ class AgentLoop:
                     )
                     tool_content = step.get("detail") or step.get("error") or ""
                     messages.append({"role": "tool", "tool_call_id": tc.call_id, "content": tool_content})
+                    # Tools may return already-sanitised image content (CUA
+                    # screenshots).  Feed it back as a user image message so a
+                    # vision-capable provider can inspect the actual screen.
+                    extra_images = []
+                    if result is not None:
+                        meta = getattr(result, "meta", None) or {}
+                        extra_images = list(meta.get("model_images") or [])
+                    if extra_images:
+                        messages.append({
+                            "role": "user",
+                            "content": [
+                                {"type": "text", "text": "以下是工具返回的截图，请结合截图继续完成用户请求。"},
+                                *extra_images,
+                            ],
+                        })
             else:
                 status = "max_steps"
                 text = f"已达到工具调用上限（{self.max_steps} 步），先给出当前能确认的结论。"

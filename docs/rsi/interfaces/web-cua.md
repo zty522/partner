@@ -124,3 +124,38 @@ Windows 启动/配对/验证细节见本地设计文档。确定性全链路测�
 - 截图按配置区域脱敏，不做内容识别；调用方须将敏感区域写入 `redact_regions`；
 - 原始参数保存在本地状态文件供桥执行，不通过 API/审计/账本暴露；
 - Team/Subagent 不注册 CUA 工具。
+
+## 单入口聊天触发（2026-12-15）
+
+`POST /api/turn` 是唯一入口，不新建 flow 类型或第二页面。对“点击/输入/按键/滚动/截图/操作桌面应用”等显式电脑操作请求：
+
+1. 系统先用 `partner/cua/intent.py` 做保守意图识别（代码/解释类请求不会误判）；
+2. **CUA 关闭时**：不创建 Job、不调用模型，直接把安全拒绝说明写入同一对话气泡（配置 `enabled=true` + `allowed_apps` 后重试）；
+3. **CUA 开启时**：走已有 `AgentLoop + ToolPipeline + computer_use`（与 `/api/agent/turn` 同一路径），不创建 worker Job；模型收到 `computer_use` 工具描述与 CUA 系统提示；
+4. 每次动作前由 `CuaApprovalProvider` 创建 `pending_approval`，模型回合阻塞等待；Web/API 批准后 bridge 才能取走执行；拒绝/超时/取消/断线均 fail-closed；
+5. 动作返回的脱敏截图会以 OpenAI `image_url` data URL 形式（降采样 ≤1024px、≤1.5MB JPEG）作为下一条 user image content 送回模型，供模型基于真实画面继续；
+6. 模型最终回答写回该对话气泡；CUA 动作状态、审计事件和截图预览可在聊天页“电脑操作”面板查看（`/api/cua/approvals`、`/api/cua/actions`、`/api/cua/events`）。
+
+### 审批与状态 UI
+
+- 待审批卡：显示 app、动作、参数摘要、倒计时、理由输入、允许/拒绝；批准/拒绝带 `reason` 进入审计；
+- 动作状态流：pending_approval/approved/queued/running/done/failed/denied/cancelled/timed_out/expired；
+- 截图预览：对最近有截图的动作加载 `/api/cua/actions/<id>/screenshot`，并显示 sha256 前缀；
+- 审计事件流：可展开查看最近 `cua.*` 事件（`/api/cua/events`）；
+- 审批只能在 Web session（`X-CSRF`）完成；bridge token 不能调用审批接口。
+
+### 模型指纹（D11）
+
+`partner/cua/fingerprint.py::model_fingerprint` 统一口径：显式配置的 `config/cua.json.model_fingerprint`（非空且非 `unknown`）优先，其次请求模型、实际 provider 模型，最后 `unknown`。`/api/turn` CUA 聊天、`/api/agent/turn`、CuaApprovalProvider 和审计行使用同一函数，因此审计指纹可以区分配置值与实际模型。
+
+### bridge 替换审计（D9）
+
+新 bridge 注册替换旧 bridge 时，旧的 approved/queued/running 动作会被置为 `failed/bridge_replaced`，并逐条追加 `cua.failed` 审计行（含 `reason=bridge_replaced`）与账本事件；不再出现只有 requested/approved 而状态 failed 的轨迹缺口。
+
+### 自进化请求安全边界（P0-3）
+
+对 Partner 自身的自进化/修改请求（`detect_self_evolution_request` 及 `partner/工作台/前端/气泡` + 修改类动词），`/api/turn` **不会启动 project_iteration chat Job，也不会在聊天任务里直接修改生产代码**。系统把请求交给 `feedback_observer.tick()` / 自进化队列，并在原对话返回安全说明；队列与进化面板负责后续隔离验证、审批、上线或回滚。CUA 意图优先走上面的 AgentLoop 路径，两者不混淆。
+
+### direct_answer 不再留下影子 flow（D4）
+
+`/api/turn` 的 direct_answer 由入口决策完成后，预创建的 flow 会被原地关闭为 `flow_type=direct_answer`、`status=completed`（清空 ready 节点、写 `node_summaries.entry_decision`），不再留下永不执行的 project_iteration 影子 flow 等待 20 分钟后被 reaper 置 failed。
