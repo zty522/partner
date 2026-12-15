@@ -114,20 +114,42 @@ def _walk(worker, job):
     return result, saved, traces
 
 
-def test_entry_decision_answers_directly_and_completes_job(monkeypatch):
+def test_entry_decision_switches_to_real_direct_answer_flow(tmp_path, monkeypatch):
+    from partner.event_fabric import EventFlowController, EventFlowStore, build_catalog
+    from partner.event_flows.registry import build_flow_registry
     from partner.runtime import entry_decision
+    from partner.runtime.event_worker import EventWorker
 
+    store = EventFlowStore(tmp_path)
+    flows = build_flow_registry(str(tmp_path))
+    catalog = build_catalog(workspace=str(tmp_path))
+    old = EventFlowController(store).start(
+        flows.get("project_iteration"), catalog_version=catalog.version,
+        builtin_catalog_version=catalog.builtin_version, task_id="job_direct_flow",
+        project_id="p", instance_id="01")
+    old.root_event_id = "evt_direct"
+    store.save(old)
+    job = _job(job_id="job_direct_flow", flow_id=old.flow_id, flow_type="project_iteration")
+    saved: list[JobRecord] = []
+    worker = SimpleNamespace(root=tmp_path, instance_id="01", store=store, flows=flows,
+                            _save_job=saved.append, _write_terminal_trace=lambda record: None)
     monkeypatch.setattr(entry_decision, "decide_turn", lambda **kwargs: {
         "mode": "direct_answer", "reply": "直接回答", "plan": []})
-    worker = SimpleNamespace(root=Path("/tmp/ws"), instance_id="shared-0")
-    job = _job()
-    result, saved, traces = _walk(worker, job)
-    assert result is True
-    assert job.status == "completed"
+    result = EventWorker._apply_entry_decision(worker, job)
+    # U1/U2: direct answer is a real flow; entry decision never completes the job.
+    assert result is False
+    assert job.status == "queued"
     assert job.flow_type == "direct_answer"
-    assert job.metadata["turn_reply"] == "直接回答"
-    assert job.intent_contract["entry_done"] is True
-    assert saved and traces
+    assert job.flow_id != old.flow_id
+    assert job.intent_contract["entry_reply"] == "直接回答"
+    assert job.intent_contract["entry_flow"] == "direct_answer"
+    assert "turn_reply" not in (job.metadata or {})
+    new_state = store.load(job.flow_id)
+    assert new_state.flow_type == "direct_answer"
+    assert [n.node_id for n in flows.get("direct_answer").nodes] == [
+        "compose", "send", "delivery_verify"]
+    assert store.load(old.flow_id).status == "cancelled"
+    assert saved
 
 
 def test_entry_decision_keeps_plan_for_the_flow(monkeypatch):

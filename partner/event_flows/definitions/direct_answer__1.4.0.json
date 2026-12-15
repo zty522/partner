@@ -1,0 +1,48 @@
+{
+  "description": "Direct answer as a real flow: reuse the entry reply, deterministic compose/send/verify (0 extra model calls).",
+  "name": "direct_answer",
+  "nodes": [
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [],
+      "event_type": "interaction.entry_reply",
+      "node_id": "compose",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "compose"
+      ],
+      "event_type": "delivery.send_text",
+      "node_id": "send",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "send"
+      ],
+      "event_type": "delivery.verify",
+      "node_id": "delivery_verify",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    }
+  ],
+  "soft_orchestrated": false,
+  "version": "1.4.0"
+}

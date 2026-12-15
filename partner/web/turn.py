@@ -717,11 +717,58 @@ def _work_presentation(workspace: Path, record: dict, summary: str,
             "context_blocks": context_blocks}
 
 
+def _flow_entry_reply(workspace: Path, record: dict) -> tuple[str, dict, str]:
+    """Read the deterministic answer/CUA trace from a direct/CUA entry flow.
+
+    The flow state is authoritative until the worker materializes metadata;
+    this fallback removes any race between terminal job status and bubble
+    finalization.
+    """
+
+    flow_type = str(record.get("flow_type") or "")
+    if flow_type not in {"direct_answer", "computer_use"}:
+        return "", {}, flow_type
+    flow = _load_flow(workspace, record)
+    if flow is None:
+        return "", {}, flow_type
+    outputs = dict(flow.node_outputs or {})
+    reply = ""
+    cua: dict = {}
+    for key in ("compose", "answer", "computer_use", "verify"):
+        row = outputs.get(key)
+        if not isinstance(row, dict):
+            continue
+        for field in ("message", "answer", "text"):
+            value = str(row.get(field) or "").strip()
+            if value:
+                reply = value
+                break
+        if not reply:
+            nested = row.get("semantic_output") if isinstance(row.get("semantic_output"), dict) else {}
+            for field in ("message", "answer", "text"):
+                value = str(nested.get(field) or "").strip()
+                if value:
+                    reply = value
+                    break
+        if isinstance(row.get("cua"), dict) and row["cua"].get("actions") is not None:
+            cua = dict(row["cua"])
+        if reply:
+            if not cua and isinstance(row.get("actions"), list):
+                cua = {"session_id": str(row.get("session_id") or ""), "actions": row["actions"]}
+            break
+    return reply, cua, flow_type
+
+
 def work_result(workspace: Path, job_id: str) -> dict:
     """Summary + artifacts for one work job (used by the bubble and the API)."""
     record = _record(workspace, job_id)
     status = str(record.get("status") or "")
-    reply = str((record.get("metadata") or {}).get("turn_reply") or "").strip()
+    metadata = record.get("metadata") if isinstance(record.get("metadata"), dict) else {}
+    reply = str(metadata.get("turn_reply") or "").strip()
+    flow_reply, flow_cua, flow_type = _flow_entry_reply(workspace, record)
+    if not reply and flow_reply:
+        reply = flow_reply
+    cua = metadata.get("cua") if isinstance(metadata.get("cua"), dict) else flow_cua
     kind = "direct_answer" if reply else "work"
     if status in TERMINAL_STATUSES and not reply:
         _register_work_outputs(workspace, job_id)
@@ -751,6 +798,10 @@ def work_result(workspace: Path, job_id: str) -> dict:
         "elapsed_seconds": round(_elapsed_seconds(record), 1),
         "summary": str(summary or ""),
         "artifacts": artifacts,
+        "flow_type": flow_type or str(record.get("flow_type") or ""),
+        "route": str(record.get("route") or ""),
+        "cua": cua or {},
+        "protocol_version": int(((record.get("intent_contract") or {}).get("protocol_version") or 0)),
     }
 
 
@@ -913,10 +964,14 @@ def finalize_work_message(workspace: Path, conversation_id: str,
         message_id=message_id, text=text, status=done_status,
         extra={
             "kind": "chat" if is_chat else "work", "job_id": job_id,
+            "flow_type": str(result.get("flow_type") or ""),
+            "route": str(extra.get("route") or result.get("route") or result.get("flow_type") or ""),
+            "protocol_version": int(result.get("protocol_version") or 0),
             "model": str(extra.get("model") or ""),
             "elapsed_seconds": elapsed,
             "artifacts": [] if is_chat else (result.get("artifacts") or []),
             "presentation": {} if is_chat else (result.get("presentation") or {}),
+            "cua": (result.get("cua") or {}) if (result.get("cua") or "") else {},
             "progress": {"status": status, "current_event_id": "",
                          "completed_events": len(rows)},
             "finalized": True,
@@ -1110,7 +1165,8 @@ def requested_round_budget(text: str) -> int | None:
 
 def start_work(workspace: Path, conversation_id: str, message_id: str,
                user_text: str, model: str = "", provider: str = "",
-               attachments: list[dict[str, Any]] | None = None) -> str:
+               attachments: list[dict[str, Any]] | None = None,
+               entry_route: str = "") -> str:
     """Create the single entry job for one user turn.
 
     Every message becomes a Job.  The executor's one-call entry decision either
@@ -1128,8 +1184,51 @@ def start_work(workspace: Path, conversation_id: str, message_id: str,
     mode = "project_iteration"
     contract = dict(_intent_contract_for_mode(mode, text) or {})
     contract["entry"] = "turn"
+    try:
+        from partner.protocol.rules import protocol_version as _protocol_version
+        from partner.protocol.rules import rules_dir as _rules_dir
+
+        contract["protocol_version"] = int(_protocol_version(_rules_dir(workspace)))
+    except Exception:  # noqa: BLE001 - protocol version is optional metadata
+        pass
     contract["entry_provider"] = str(provider or "")
+    contract["entry_model"] = str(model or "")
     contract["recent_messages"] = _recent_messages(workspace, conversation_id)
+    # Deterministic entry flow routes.  Every message still becomes one Job;
+    # CUA / self-change simply pre-register which real flow runs (and for the
+    # guard the deterministic notice reply, reusing the same direct_answer flow).
+    from partner.cua.intent import detect_cua_request
+
+    self_change = (entry_route == "self_evolution_guard"
+                   or (not entry_route and is_partner_self_change_request(text)))
+    cua_request = (entry_route == "computer_use"
+                   or (not entry_route and not self_change and detect_cua_request(text)))
+    entry_flow = ""
+    if not attachments:
+        if cua_request:
+            entry_flow = "computer_use"
+        elif self_change:
+            entry_flow = "direct_answer"
+    if entry_flow:
+        contract["entry_flow"] = entry_flow
+        contract["profile"] = "quick"
+        contract.setdefault("execution_constraints", {})["evolution_cycle"] = False
+        if self_change:
+            contract["entry_route"] = "self_evolution_guard"
+            contract["entry_done"] = True
+            contract["entry_reply"] = (
+                "这是对 Partner 自身的自进化请求。聊天任务不会直接修改生产代码；"
+                "已交给自进化观察器/队列处理，请在“进化”面板查看排队、验证与上线结果。"
+            )
+            try:
+                _handoff_self_evolution(
+                    workspace, str(conversation_id), str(message_id), text)
+            except Exception:  # noqa: BLE001 - handoff failure must not lose the turn
+                logger.exception("self-evolution handoff failed for %s", conversation_id)
+        else:
+            contract["entry_route"] = "computer_use"
+        contract["route"] = "project_iteration"
+        contract["dispatch_target"] = "computer_use" if cua_request else "project_iteration"
     # Deterministic pre-classification only: the executor's entry decision is
     # still the single model call.  A quick classification selects the short
     # action flow at submit time, which the decision then confirms or overrides
@@ -1204,10 +1303,14 @@ def start_work(workspace: Path, conversation_id: str, message_id: str,
     # The semantic entry decision runs in the executor.  Until it answers, use a
     # normal pending chat bubble for requests the rules do not confidently mark
     # as local work; explicit work requests keep the full work bubble.
-    if not attachments and _rule.mode != "project_iteration":
+    _entry_flow = str(contract.get("entry_flow") or "")
+    _entry_route = str(contract.get("entry_route") or _entry_flow)
+    if _entry_flow in {"direct_answer", "computer_use"} or (not attachments and _rule.mode != "project_iteration"):
         chat_store.update_message(workspace=workspace, conversation_id=conversation_id,
                                   message_id=message_id, text="", status="running",
-                                  extra={"kind": "chat", "job_id": job_id, "finalized": False})
+                                  extra={"kind": "chat", "job_id": job_id,
+                                         "flow_type": _entry_flow, "route": _entry_route,
+                                         "finalized": False})
         _start_monitor(workspace, conversation_id, message_id, job_id)
         return job_id
     catalog = model_catalog(workspace)
@@ -1219,6 +1322,8 @@ def start_work(workspace: Path, conversation_id: str, message_id: str,
         extra={
             "kind": "work",
             "job_id": job_id,
+            "flow_type": _entry_flow or str(getattr(_rule, "flow", "") or ""),
+            "route": _entry_route or "work",
             "model": str(model or catalog.get("default") or ""),
             "elapsed_seconds": None,
             "steps": [],
@@ -1274,46 +1379,6 @@ def _handoff_self_evolution(workspace: Path, conversation_id: str, message_id: s
         logger.exception("self-evolution handoff failed for %s", conversation_id)
 
 
-def _cua_turn(workspace: Path, value: dict[str, Any], message: str,
-              provider: str, model: str) -> Any:
-    """Route an explicit desktop-action request through the AgentLoop CUA path."""
-
-    from partner.cua.config import cua_enabled, load_config
-    from partner.web import chat as chat_store
-    from partner.web import chat_loop
-
-    conversation_id = str(value["conversation_id"])
-    message_id = str(value["message_id"])
-    if not cua_enabled(workspace):
-        config_path = workspace / "config" / "cua.json"
-        notice = (
-            "电脑操作能力当前未开启（默认关闭），这条请求没有执行任何桌面动作。"
-            "请在服务器工作区的 config/cua.json 中显式设置 enabled=true 并配置 allowed_apps，"
-            "重启后可再试；每个动作仍需你在网页上审批。"
-        )
-        try:
-            chat_store.finish_message(workspace, conversation_id, message_id, notice, "done")
-        except Exception:  # noqa: BLE001
-            logger.exception("cua disabled notice write failed")
-        return jsonify({
-            **value, "status": "done", "job_id": "", "route": "computer_use",
-            "cua_disabled": True, "attachments": [],
-            "model": model or model_catalog(workspace)["default"],
-        })
-    thread = threading.Thread(
-        target=chat_loop.answer_direct_turn,
-        args=(str(workspace), conversation_id, message_id, message, str(provider or "")),
-        kwargs={"model": str(model or ""), "cua": True},
-        name=f"cua-chat-{conversation_id}", daemon=True,
-    )
-    thread.start()
-    return jsonify({
-        **value, "status": "queued", "job_id": "", "route": "computer_use",
-        "attachments": [],
-        "model": model or model_catalog(workspace)["default"],
-    })
-
-
 def register_turn_routes(app: Any) -> None:
     from partner.web import chat as chat_store
     from partner.web import chat_loop
@@ -1361,35 +1426,17 @@ def register_turn_routes(app: Any) -> None:
             logger.exception("turn: conversation storage failed")
             return jsonify({"error": f"conversation storage unavailable: {exc}"}), 503
         attachments: list[dict[str, Any]] = []
-        # Single entry, no new flow: explicit desktop actions go through the
-        # existing AgentLoop + ToolPipeline + CUA tool (no worker Job).  The
-        # request still lives in the same conversation page and approvals flow
-        # through the CUA approval API/UI.
-        if not files:
-            from partner.cua.intent import detect_cua_request
+        # One entry: every message starts one Job and runs one real flow.
+        # CUA / self-change are deterministic flow choices inside that Job;
+        # turn.py never finishes a bubble or runs a side thread itself.
+        from partner.cua.intent import detect_cua_request
 
+        entry_route = ""
+        if not files:
             if detect_cua_request(message):
-                return _cua_turn(workspace, value, message, provider, model)
-            if is_partner_self_change_request(message):
-                # P0-3: chat jobs must never directly edit Partner production
-                # code.  Hand the request to the observer/evolution queue and
-                # answer immediately with the safety boundary.
-                _handoff_self_evolution(
-                    workspace, str(value["conversation_id"]), str(value["message_id"]), message)
-                notice = (
-                    "这是对 Partner 自身的自进化请求。聊天任务不会直接修改生产代码；"
-                    "已交给自进化观察器/队列处理，请在“进化”面板查看排队、验证与上线结果。"
-                )
-                try:
-                    chat_store.finish_message(
-                        workspace, str(value["conversation_id"]), str(value["message_id"]),
-                        notice, "done")
-                except Exception:  # noqa: BLE001
-                    logger.exception("self-change safe notice write failed")
-                return jsonify({
-                    **value, "status": "done", "job_id": "", "route": "self_evolution_guard",
-                    "attachments": [], "model": model or model_catalog(workspace)["default"],
-                })
+                entry_route = "computer_use"
+            elif is_partner_self_change_request(message):
+                entry_route = "self_evolution_guard"
         try:
             if files:
                 attachments = save_uploaded_files(
@@ -1400,16 +1447,24 @@ def register_turn_routes(app: Any) -> None:
             job_id = start_work(
                 workspace, str(value["conversation_id"]), str(value["message_id"]),
                 message, model=model, provider=provider, attachments=attachments,
+                entry_route=entry_route,
             )
         except ValueError as exc:
             return jsonify({"error": str(exc)}), 400
         except Exception as exc:  # noqa: BLE001 - surface submission failures as 503
             logger.exception("turn: job submission failed")
             return jsonify({"error": f"job submission failed: {exc}"}), 503
+        try:
+            _pv = int(((_record(workspace, job_id) or {}).get("intent_contract") or {}).get(
+                "protocol_version", 0) or 0)
+        except Exception:  # noqa: BLE001
+            _pv = 0
         return jsonify({
             **value,
             "status": "queued",
             "job_id": job_id,
+            "route": entry_route or "work",
+            "protocol_version": _pv,
             "attachments": attachments,
             "model": model or model_catalog(workspace)["default"],
         })
@@ -1455,7 +1510,17 @@ def register_turn_routes(app: Any) -> None:
         message = finalize_work_message(_workspace(), conversation_id, message_id)
         if not message:
             return jsonify({"status": "pending"})
-        return jsonify({"status": "finalized", "message": message})
+        payload = {"status": "finalized", "message": message}
+        _pv = ((message.get("extra") or {}).get("protocol_version") if isinstance(message.get("extra"), dict) else None)
+        if _pv is not None:
+            payload["protocol_version"] = _pv
+        try:
+            from partner.web.bubble_view import project_bubble
+
+            payload["bubble"] = project_bubble(message)
+        except Exception:  # noqa: BLE001 - projection is optional; message stays authoritative
+            pass
+        return jsonify(payload)
 
 
 __all__ = [

@@ -30,6 +30,13 @@ from partner.routing import (
     local_evidence_research,
 )
 
+try:  # user-approved protocol rules (T1); loaders are stdlib-only
+    from partner.protocol.rules import protocol_version as _protocol_version
+    from partner.protocol.rules import render_rules_block as _render_rules_block
+    from partner.protocol.rules import rules_dir as _rules_dir
+except Exception:  # noqa: BLE001 - rules are optional; never break the entry decision
+    _protocol_version = _render_rules_block = _rules_dir = None
+
 logger = logging.getLogger("partner.runtime.entry_decision")
 
 DECISION_MODES = (DIRECT_ANSWER, PROJECT_ITERATION)
@@ -44,14 +51,16 @@ DECISION_PROMPT = """你是 Partner 研究助手的对话入口。读下面的�
 - "quick"：一次有界的本地操作（读文件、列目录、跑一条命令、改一个文件、看状态），1-2 步即可。
 - "deep"：需要外部检索、多步实验、写报告、改代码、跨多个文件的操作。
 
-flow 建议（只在 project_iteration 时有意义；按任务需要的能力/质量选择，不按速度）：
+flow 选择（每条消息都会落成一个真实 flow；按任务需要的能力/质量选择，不按速度）：
+- "direct_answer"：普通对话（mode=direct_answer 时必须是这个 flow；回答复用本次 reply，不再调第二次模型）。
+- "computer_use"：明确的桌面/应用操作请求（点击、输入、截图、打开应用等）；由 computer_use flow 在审批下执行。
 - "quick_action"：有界本地操作，且不需要外部证据/多步实验/深度分析；必须本地就能完成。
 - "research_brief"：研究工作，证据已经在工作区（如 papers/、external/、用户点名的本地文件），需要读/综合/比较并交付。
 - "project_iteration"：外部检索、多步实验、写代码/改项目、需要完整验证/结算/进化链路的任务。
 不确定时选 "project_iteration"；research/质量要求高的任务不得选 quick_action。
 
 只输出 JSON，格式：
-{"mode": "direct_answer" 或 "project_iteration", "profile": "quick" 或 "deep", "flow": "quick_action 或 research_brief 或 project_iteration（project_iteration 时填）", "reply": "direct_answer 时填回答", "plan": ["步骤1", "步骤2"]}
+{"mode": "direct_answer" 或 "project_iteration", "profile": "quick" 或 "deep", "flow": "direct_answer 或 computer_use 或 quick_action 或 research_brief 或 project_iteration", "reply": "direct_answer 时填回答", "plan": ["步骤1", "步骤2"]}
 
 reply 的内容契约（direct_answer 时）：
 - 用户要示例、解释、模板、翻译或代码片段时，把内容直接写在 reply 里；不要声称已经运行、创建文件或生成附件；
@@ -64,7 +73,7 @@ reply 的内容契约（direct_answer 时）：
 MAX_RECENT_MESSAGES = 12
 MAX_MESSAGE_CHARS = 1200
 MAX_PROMPT_CHARS = 14000
-FLOW_CHOICES = ("quick_action", "research_brief", "project_iteration")
+FLOW_CHOICES = ("direct_answer", "computer_use", "quick_action", "research_brief", "project_iteration")
 
 
 def _workspace_overview(workspace: Any, limit: int = 30) -> str:
@@ -113,7 +122,19 @@ def build_prompt(text: str, messages: Iterable[Any], rule: TurnDecision | None =
     overview = f"\n\n【工作区可见条目】\n{_workspace_overview(workspace)}" if workspace else ""
     prompt = (f"{DECISION_PROMPT}\n\n【最近对话】\n{history}\n\n【用户最新消息】\n{body}"
               f"{overview}{hint}")
-    return prompt[:MAX_PROMPT_CHARS]
+    prompt = prompt[:MAX_PROMPT_CHARS]
+    # T1 protocol roll: append user-approved rules last so they are never cut
+    # off by the history/message budget.  Empty when no rule is approved.
+    if _render_rules_block is not None:
+        try:
+            directory = _rules_dir(workspace) if workspace else None
+            block = _render_rules_block(directory=directory)
+            if block:
+                prompt = (prompt[:max(0, MAX_PROMPT_CHARS - len(block) - 2)]
+                          + "\n\n" + block)
+        except Exception:  # noqa: BLE001 - rule injection must fail open
+            logger.debug("protocol rules injection skipped", exc_info=True)
+    return prompt
 
 
 def _strip_fence(raw: str) -> str:
@@ -165,6 +186,8 @@ def parse_decision(raw: str) -> dict:
     flow = str(data.get("flow") or "").strip().lower()
     if flow not in FLOW_CHOICES:
         flow = ""
+    if mode == DIRECT_ANSWER:
+        flow = DIRECT_ANSWER
     return {"mode": mode, "profile": profile, "reply": reply, "plan": plan, "flow": flow}
 
 
@@ -204,11 +227,19 @@ def normalize_entry_flow(flow: str, decision: dict, rule: TurnDecision, text: st
     """Guard a model-recommended flow; return "" when the default flow should stay."""
 
     mode = str(decision.get("mode") or "")
+    if mode == DIRECT_ANSWER:
+        return DIRECT_ANSWER
     if mode != PROJECT_ITERATION:
         return ""
     candidate = str(flow or "").strip().lower()
-    if candidate not in FLOW_CHOICES:
+    if candidate not in FLOW_CHOICES or candidate == DIRECT_ANSWER:
         return ""
+    if candidate == "computer_use":
+        from partner.cua.intent import detect_cua_request
+
+        if detect_cua_request(text):
+            return "computer_use"
+        return "project_iteration"
     if candidate == "quick_action":
         # research/quality-heavy work must never take the fast lane
         if rule.research_intent or (rule.mode == PROJECT_ITERATION and rule.profile != QUICK):
@@ -223,6 +254,18 @@ def decide_turn(*, workspace: Any, text: str, messages: Iterable[Any] = (),
                 provider: str = "", chat: Callable[[Any, str, str], str] | None = None,
                 has_attachments: bool = False) -> dict:
     """One model call: answer directly, or return the plan for a work flow."""
+    # Deterministic CUA routing: an explicit desktop/app action always takes the
+    # computer_use flow; no second entry-decision model call is needed.
+    from partner.cua.intent import detect_cua_request
+
+    if detect_cua_request(text) and not has_attachments:
+        rule = classify_request(text, recent_messages=messages)
+        return {
+            "mode": PROJECT_ITERATION, "profile": QUICK, "research_intent": False,
+            "flow": "computer_use", "reply": "", "plan": ["解析电脑操作请求（默认关闭则确定性拒绝）"],
+            "rule": "deterministic:computer_use", "deterministic": True,
+            "error": "",
+        }
     rule = classify_request(text, recent_messages=messages)
     prompt = build_prompt(text, messages, rule, workspace=workspace)
     caller = chat or _default_chat
@@ -251,8 +294,11 @@ def decide_turn(*, workspace: Any, text: str, messages: Iterable[Any] = (),
     decision["profile"] = profile
     decision["research_intent"] = bool(rule.research_intent)
     decision["rule"] = rule.reason
-    decision["flow"] = normalize_entry_flow(str(decision.get("flow") or ""), decision,
-                                            rule, text, workspace)
+    if decision["mode"] == DIRECT_ANSWER:
+        decision["flow"] = DIRECT_ANSWER
+    else:
+        decision["flow"] = normalize_entry_flow(str(decision.get("flow") or ""), decision,
+                                                rule, text, workspace)
     if decision["mode"] == PROJECT_ITERATION and not decision["plan"]:
         decision["plan"] = [str(text or "").strip()[:800] or "执行用户请求"]
     return decision

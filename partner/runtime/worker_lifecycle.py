@@ -241,6 +241,30 @@ class LifecycleMixin:
         contract = job.intent_contract if isinstance(job.intent_contract, dict) else {}
         if str(contract.get("entry") or "") != "turn":
             return False
+        # Deterministic entry flows (CUA / guard direct reply) were pre-registered
+        # by /api/turn; they skip the entry-decision model and run their real flow.
+        entry_flow = str(contract.get("entry_flow") or "").strip().lower()
+        if entry_flow in {"direct_answer", "computer_use"} or contract.get("entry_done"):
+            target = entry_flow if entry_flow in {"direct_answer", "computer_use"} else "direct_answer"
+            if str(getattr(job, "flow_type", "") or "") != target:
+                LifecycleMixin._apply_entry_flow_switch(
+                    self, job, {"flow": target, "reply": str(contract.get("entry_reply") or ""),
+                                "complete": True})
+            contract = dict(contract)
+            contract.pop("entry", None)
+            contract["entry_flow"] = target
+            contract["entry_done"] = True
+            contract.setdefault("precomputed_plan", [str(job.request or "")[:800] or "执行用户请求"])
+            job.intent_contract = contract
+            if target == "direct_answer":
+                job.route = str(contract.get("entry_route") or "direct_answer")
+            elif not job.route:
+                job.route = target
+            try:
+                self._save_job(job)
+            except Exception:  # noqa: BLE001
+                logger.debug("entry deterministic save skipped for %s", job.job_id, exc_info=True)
+            return False
         from partner.runtime.entry_decision import decide_turn
         try:
             decision = decide_turn(
@@ -254,38 +278,13 @@ class LifecycleMixin:
             logger.warning("entry decision failed for %s: %s", job.job_id, exc)
             decision = {"mode": "project_iteration", "reply": "", "plan": []}
         if str(decision.get("mode")) == "direct_answer" and str(decision.get("reply") or "").strip():
-            from datetime import datetime, timezone
-            job.status = "completed"
-            job.finished_at = datetime.now(timezone.utc).isoformat()
-            job.flow_type = "direct_answer"
-            job.route = "direct_answer"
-            job.error = ""
-            # D4: the pre-created flow was a project_iteration shell that would
-            # never execute and later be reaped as stale.  Close it as a
-            # completed direct_answer flow so job.flow_id never points at an
-            # orphan and no project flow remains running.
-            try:
-                if job.flow_id:
-                    store = EventFlowStore(self.root)
-                    if store.path(job.flow_id).is_file():
-                        flow_state = store.load(job.flow_id)
-                        flow_state.flow_type = "direct_answer"
-                        flow_state.status = "completed"
-                        flow_state.ready_node_ids = []
-                        flow_state.current_event_id = ""
-                        flow_state.node_summaries["entry_decision"] = {
-                            "status": "completed",
-                            "outcome": "direct_answer",
-                            "finished_at": job.finished_at,
-                        }
-                        flow_state.run_context["entry_mode"] = "direct_answer"
-                        store.save(flow_state)
-            except Exception:  # noqa: BLE001 - closing the orphan must not fail the answer
-                logger.debug("direct_answer flow close skipped for %s", job.job_id, exc_info=True)
-            metadata = dict(job.metadata or {})
-            metadata["turn_reply"] = str(decision.get("reply") or "")
-            metadata["turn_mode"] = "direct_answer"
-            job.metadata = metadata
+            # U1/U2: direct answers are a real direct_answer flow too.  Switch
+            # the pre-created flow and hand the single pre-registered reply to
+            # it; never complete the Job or finish the bubble from turn.py.
+            reply = str(decision.get("reply") or "").strip()
+            if str(getattr(job, "flow_type", "") or "") != "direct_answer":
+                LifecycleMixin._apply_entry_flow_switch(
+                    self, job, {"flow": "direct_answer", "reply": reply, "complete": True})
             contract = dict(contract)
             contract["profile"] = "quick"
             _constraints = contract.get("execution_constraints")
@@ -293,17 +292,18 @@ class LifecycleMixin:
             _constraints.setdefault("evolution_cycle", False)
             _constraints["profile"] = "quick"
             contract["execution_constraints"] = _constraints
+            contract["entry_flow"] = "direct_answer"
             contract["entry_done"] = True
+            contract["entry_reply"] = reply
+            contract.pop("entry", None)
+            contract.setdefault("precomputed_plan", [str(job.request or "")[:800] or "直接回答"])
             job.intent_contract = contract
+            job.route = "direct_answer"
             try:
                 self._save_job(job)
             except Exception:  # noqa: BLE001
                 logger.debug("entry decision save skipped for %s", job.job_id, exc_info=True)
-            try:
-                self._write_terminal_trace(job)
-            except Exception:  # noqa: BLE001
-                logger.debug("entry terminal trace skipped for %s", job.job_id, exc_info=True)
-            return True
+            return False
         contract = dict(contract)
         contract.pop("entry", None)
         _switch = getattr(self, "_apply_entry_flow_switch", None)
@@ -352,7 +352,8 @@ class LifecycleMixin:
             # Canary instrumentation: keep the pre-selected scenario flow stable.
             return False
         target = str((decision or {}).get("flow") or "").strip().lower()
-        if target not in {"quick_action", "research_brief", "project_iteration"}:
+        if target not in {"direct_answer", "computer_use", "quick_action", "research_brief",
+                          "project_iteration"}:
             return False
         if target == str(getattr(job, "flow_type", "") or ""):
             return False
@@ -387,6 +388,8 @@ class LifecycleMixin:
                                          "from_flow_id": old.flow_id,
                                          "at": __import__("time").strftime("%Y-%m-%dT%H:%M:%S"),
                                      }}
+            if str((decision or {}).get("reply") or "").strip():
+                new_state.run_context["entry_reply"] = str(decision.get("reply") or "")
             store.save(new_state)
             old.status = "cancelled"
             old.run_context = {**dict(old.run_context or {}),
@@ -411,6 +414,53 @@ class LifecycleMixin:
         except Exception:  # noqa: BLE001 - keep the pre-created flow on any error
             logger.exception("entry flow switch failed for %s", job.job_id)
             return False
+
+    def _materialize_entry_reply(self, job: JobRecord) -> None:
+        """Persist the direct/CUA flow answer and CUA trace onto the Job.
+
+        The bubble can also read the flow state directly; this keeps the Job
+        record/API complete once the real flow reaches its terminal state.
+        """
+        flow_type = str(getattr(job, "flow_type", "") or "")
+        if flow_type not in {"direct_answer", "computer_use"}:
+            return
+        contract = job.intent_contract if isinstance(job.intent_contract, dict) else {}
+        metadata = dict(job.metadata or {})
+        reply = str(contract.get("entry_reply") or "").strip()
+        cua = metadata.get("cua") if isinstance(metadata.get("cua"), dict) else None
+        try:
+            store = getattr(self, "store", None)
+            flow_id = str(getattr(job, "flow_id", "") or "")
+            if store is not None and flow_id:
+                flow = store.load(flow_id)
+                outputs = dict(flow.node_outputs or {})
+                cua_row = outputs.get("computer_use") if isinstance(outputs.get("computer_use"), dict) else {}
+                if not reply:
+                    for key in ("compose", "answer", "computer_use"):
+                        row = outputs.get(key)
+                        if not isinstance(row, dict):
+                            continue
+                        reply = str(row.get("message") or row.get("answer") or row.get("text") or "").strip()
+                        if reply:
+                            break
+                if cua_row:
+                    actions = cua_row.get("actions") if isinstance(cua_row.get("actions"), list) else []
+                    cua = cua_row.get("cua") if isinstance(cua_row.get("cua"), dict) else {
+                        "session_id": str(cua_row.get("session_id") or ""), "actions": actions}
+        except Exception:  # noqa: BLE001 - metadata projection must not break terminalization
+            logger.debug("entry reply materialization skipped for %s", job.job_id, exc_info=True)
+        if reply:
+            metadata["turn_reply"] = reply
+            metadata["turn_mode"] = flow_type
+        if cua:
+            metadata["cua"] = cua
+        if contract.get("entry_route"):
+            job.route = str(contract.get("entry_route"))
+        job.metadata = metadata
+        try:
+            self._save_job(job)
+        except Exception:  # noqa: BLE001
+            logger.debug("entry reply save skipped for %s", job.job_id, exc_info=True)
 
     async def _run_job_to_terminal(self, job: JobRecord) -> None:
         """Drive one claimed job through checkpoints until it reaches a
@@ -468,6 +518,7 @@ class LifecycleMixin:
                     except Exception:
                         pass
                     try:
+                        self._materialize_entry_reply(job)
                         self._write_terminal_trace(job)
                     except Exception:
                         pass
@@ -485,6 +536,7 @@ class LifecycleMixin:
                 except Exception:
                     pass
                 try:
+                    self._materialize_entry_reply(job)
                     self._write_terminal_trace(job)
                 except Exception:
                     pass

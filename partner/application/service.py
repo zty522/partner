@@ -1058,6 +1058,12 @@ class PartnerApplicationService:
             route = "project_iteration"
             dispatch_target = project_id or dispatch_target or persona_hint or "benchmark"
 
+        _forced_entry_flow = str(
+            synth_sem.get('entry_flow') or intent_contract.get('entry_flow')
+            or explicit.get('entry_flow') or '').strip().lower()
+        if _forced_entry_flow in {'direct_answer', 'computer_use'}:
+            route = "project_iteration"
+            dispatch_target = dispatch_target or persona_hint or _forced_entry_flow
         if route not in {"direct_answer", "project_iteration"}:
             return Submission(False, "", "", persona_hint, "rejected", "enqueue_work",
                               f"意图审议未给出有效 route：{route!r}")
@@ -1238,7 +1244,13 @@ class PartnerApplicationService:
         read_link_request = bool(user_urls) and (
             mode in {'learning_improvement', 'active_learning'}
             or workstream_type in {'active_learning', 'learning_improvement'})
-        if mode == 'benchmark':
+        if _forced_entry_flow in {'direct_answer', 'computer_use'}:
+            # Unified entry: the deterministic / entry-decision flow is a real
+            # flow definition selected here; no direct_answer sync shortcut.
+            flow_name = _forced_entry_flow
+            dispatch_target = dispatch_target or (
+                'computer_use' if _forced_entry_flow == 'computer_use' else 'project_iteration')
+        elif mode == 'benchmark':
             flow_name = ('v4_benchmark_suite'
                          if benchmark_protocol_id == 'v4_longitudinal_closed_loop_v1'
                          else 'v5_research_study'
@@ -1484,6 +1496,8 @@ class PartnerApplicationService:
             job.event_catalog_version = event_catalog.version
             job.flow_id = flow_state.flow_id
             job.flow_type = flow_state.flow_type
+            if _forced_entry_flow in {'direct_answer', 'computer_use'}:
+                job.route = str(intent_contract.get('entry_route') or _forced_entry_flow)
             job.ready_event_ids = list(flow_state.ready_node_ids)
             with self._locked():
                 self._save(job)

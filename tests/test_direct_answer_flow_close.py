@@ -1,4 +1,4 @@
-"""D4: a direct answer closes its pre-created flow instead of leaving an orphan."""
+"""U1/U2: a direct answer runs a real direct_answer flow (no orphan / no direct finish)."""
 from __future__ import annotations
 
 from pathlib import Path
@@ -23,7 +23,7 @@ def _job(**overrides) -> JobRecord:
     return JobRecord(**data)
 
 
-def test_direct_answer_marks_precreated_flow_completed(tmp_path, monkeypatch):
+def test_direct_answer_switches_to_real_flow_and_keeps_job_running(tmp_path, monkeypatch):
     from partner.runtime import entry_decision
 
     store = EventFlowStore(tmp_path)
@@ -37,16 +37,17 @@ def test_direct_answer_marks_precreated_flow_completed(tmp_path, monkeypatch):
     store.save(flow)
     job = _job(flow_id=flow.flow_id)
     saved: list[JobRecord] = []
-    worker = SimpleNamespace(root=Path(tmp_path), instance_id="01",
+    worker = SimpleNamespace(root=Path(tmp_path), instance_id="01", store=store, flows=flows,
                              _save_job=saved.append, _write_terminal_trace=lambda record: None)
     monkeypatch.setattr(entry_decision, "decide_turn", lambda **kwargs: {
         "mode": "direct_answer", "reply": "直接回答", "plan": []})
-    assert EventWorker._apply_entry_decision(worker, job) is True
-    assert job.status == "completed" and job.route == "direct_answer"
-    assert job.flow_id == flow.flow_id
-    closed = store.load(flow.flow_id)
-    assert closed.status == "completed"
-    assert closed.flow_type == "direct_answer"
-    assert closed.ready_node_ids == []
-    assert closed.node_summaries["entry_decision"]["outcome"] == "direct_answer"
+    assert EventWorker._apply_entry_decision(worker, job) is False
+    assert job.status == "queued" and job.route == "direct_answer"
+    assert job.flow_id != flow.flow_id
+    old = store.load(flow.flow_id)
+    assert old.status == "cancelled" and old.run_context.get("superseded_by") == job.flow_id
+    new = store.load(job.flow_id)
+    assert new.flow_type == "direct_answer"
+    assert [n.node_id for n in flows.get("direct_answer").nodes] == ["compose", "send", "delivery_verify"]
+    assert job.intent_contract["entry_reply"] == "直接回答"
     assert saved and saved[0].flow_type == "direct_answer"

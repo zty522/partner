@@ -105,18 +105,22 @@ def test_upload_cannot_take_inline_route(tmp_path):
     assert result["mode"] == "project_iteration"
 
 
-def test_generic_entry_worker_answers_direct_without_flow(tmp_path, monkeypatch):
+def test_generic_entry_worker_hands_direct_reply_to_direct_flow(tmp_path, monkeypatch):
     reply = "```python\ndef down(n):\n    return n - 1\n```"
     def respond(workspace, provider, prompt):
         return _direct(reply)
     monkeypatch.setattr(entry_decision, "_default_chat", respond)
     job = SimpleNamespace(job_id="job_inline", request="写一个递减函数示例",
-                          intent_contract={"entry": "turn"}, metadata={}, attachments=[])
+                          intent_contract={"entry": "turn"}, metadata={}, attachments=[],
+                          flow_type="project_iteration", route="", status="queued")
     worker = SimpleNamespace(root=tmp_path, _save_job=lambda job: None,
                              _write_terminal_trace=lambda job: None)
-    assert EventWorker._apply_entry_decision(worker, job)
-    assert (job.status, job.flow_type, job.metadata["turn_reply"]) == (
-        "completed", "direct_answer", reply)
+    # U1/U2: no in-place completion in the entry decision; the reply is handed
+    # to the real direct_answer flow (flow switch is exercised in test_entry_decision).
+    assert EventWorker._apply_entry_decision(worker, job) is False
+    assert job.status != "completed"
+    assert job.intent_contract["entry_flow"] == "direct_answer"
+    assert job.intent_contract["entry_reply"] == reply
 
 
 def test_simple_example_suppresses_audit_attachments():

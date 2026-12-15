@@ -10,7 +10,7 @@
     "SELF_EVOLUTION": "continue",
     "WAITING": "complete"
   },
-  "event_catalog_version": "f6a425472fec6010",
+  "event_catalog_version": "5160438f01eefc7f",
   "event_names": [
     "acceptance.echo",
     "active_learning.adoption_candidate",
@@ -101,6 +101,11 @@
     "commitment.bet_state",
     "commitment.prior_recall",
     "commitment.reply_reconcile",
+    "computer_use.compose",
+    "computer_use.plan",
+    "computer_use.prepare",
+    "computer_use.run",
+    "computer_use.verify",
     "core.commitment_freeze",
     "core.route_next",
     "core.settlement",
@@ -173,6 +178,7 @@
     "improvement.recall",
     "improvement.report",
     "interaction.direct_answer",
+    "interaction.entry_reply",
     "interaction.intent_counter_read",
     "interaction.intent_observe",
     "interaction.intent_synthesize",
@@ -319,6 +325,7 @@
     "autonomous_evolution_attempt",
     "benchmark_experiment",
     "benchmark_subject",
+    "computer_use",
     "content_read_reply",
     "direct_answer",
     "learning_improvement_cycle",
@@ -344,7 +351,7 @@
     "v4_benchmark_suite",
     "v5_research_study"
   ],
-  "flow_registry_version": "a5080a36262a8cbe",
+  "flow_registry_version": "8cf8c4f212d60ea2",
   "job_record_fields": [
     "assigned_instance",
     "attachments",

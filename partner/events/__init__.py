@@ -14,6 +14,7 @@ from partner.event_fabric.catalog import EventDefinition
 def builtin_definitions() -> list[EventDefinition]:
     from partner.events.orchestration import DEFINITIONS as orchestration
     from partner.events.interaction import DEFINITIONS as interaction
+    from partner.events.entry import DEFINITIONS as entry
     from partner.events.memory import DEFINITIONS as memory
     from partner.events.decision import DEFINITIONS as decision
     from partner.events.report.presentation import DEFINITIONS as presentation
@@ -54,7 +55,7 @@ def builtin_definitions() -> list[EventDefinition]:
     from partner.events.notes import DEFINITIONS as notes
     from partner.events.research.research_explain import DEFINITIONS as research_explain
     from partner.events.research.knowledge import DEFINITIONS as rsi_knowledge
-    return [*orchestration, *interaction, *memory, *decision, *presentation, *project,
+    return [*orchestration, *interaction, *entry, *memory, *decision, *presentation, *project,
             *active_learning, *self_evolution, *delivery,
             *figure_assets, *cross_cutting, *evolution_pipeline,
             *pre_iteration_reflect, *cycle, *autonomous_evolution,
