@@ -26,15 +26,35 @@ else
   echo "== outgoing commits: $(printf '%s\n' "$newrevs" | wc -l)"
   echo "== scan trees of outgoing commits"
   hits=0
-  for c in $newrevs; do
-    if git grep -l -I -F -f "$PAT" "$c" -- . 2>/dev/null | grep -vq '^$'; then
-      git grep -n -I -F -f "$PAT" "$c" -- .
-      hits=$((hits + 1))
+  # Fast path: deduplicated blob scan (same tree coverage as the per-commit
+  # `git grep` loop below, but 230+ outgoing commits do not re-scan unchanged
+  # files).  Falls back to the original loop if Python is unavailable or the
+  # helper fails for infrastructure reasons (exit >= 2).
+  scan_rc=2
+  pyscan=""
+  for cand in "${PY_SCAN:-}" "$HOME/miniconda3/envs/partner/bin/python" python3 python; do
+    [ -n "$cand" ] || continue
+    if command -v "$cand" >/dev/null 2>&1 && "$cand" -c 'import sys; sys.exit(0 if sys.version_info[0] >= 3 else 1)' >/dev/null 2>&1; then
+      pyscan="$cand"; break
     fi
   done
-  if [ "$hits" -ne 0 ]; then
-    echo "prepush_check: FAILED: private patterns in $hits outgoing commit tree(s)" >&2
+  if [ -n "$pyscan" ] && [ -f scripts/security/prepush_scan.py ]; then
+    "$pyscan" scripts/security/prepush_scan.py "$PAT" $newrevs
+    scan_rc=$?
+  fi
+  if [ "$scan_rc" -eq 1 ]; then
     rc=1
+  elif [ "$scan_rc" -ne 0 ]; then
+    for c in $newrevs; do
+      if git grep -l -I -F -f "$PAT" "$c" -- . 2>/dev/null | grep -vq '^$'; then
+        git grep -n -I -F -f "$PAT" "$c" -- .
+        hits=$((hits + 1))
+      fi
+    done
+    if [ "$hits" -ne 0 ]; then
+      echo "prepush_check: FAILED: private patterns in $hits outgoing commit tree(s)" >&2
+      rc=1
+    fi
   fi
   echo "== scan outgoing commit messages"
   if git log --format='%h %B' HEAD --not --remotes | grep -F -f "$PAT"; then
