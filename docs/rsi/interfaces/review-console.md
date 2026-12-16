@@ -166,3 +166,6 @@ ledger：`governance.protocol_approval`、`governance.protocol_rejection`、
 > 2026-12-16 统一壳：`/review` 仍 302 → `/improve`；统一壳左侧栏的「改进」六视图（待办/改进项/检查项/实验/历史/自进化）
 > 即当前评审入口。`/review/legacy` 保留旧卡片控制台 200（不经统一壳）；`/review/round_*` 等仍 302 → `/improve`。
 > 新协议面仍为 `review.*` 事件与 `/api/review/*`，本轮未改 API；详见 `improve-console.md` §0。
+
+> 2026-12-16 v3：左栏精简为 `新对话 / 待办 / 改进 / 对话记录 / 系统`；`改进` 页内 3 标签为 `改进项 / 检查项 / 自进化`。
+> `自进化` 含运行中/排队步骤、可展开历史卡片（要求+步骤+效果）、对照实验段与折叠技术记录；`/review/legacy` 保留旧评审页。

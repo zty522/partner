@@ -17,36 +17,47 @@ max_chars: 40000
 架构/组件/契约/运行时/团队/任务图）；旧 `/review` 链接仍可达（评审 API 全部保留）。cf-gate 仍是独立裁判
 （`~/cf-gate` 不 import partner）。
 
-## 0. 统一壳与导航（2026-12-16，取代旧三页标题栏导航）
+## 0. 统一壳与导航（v3，2026-12-16 重新设计）
 
-桌面端与浏览器共用一个 **DSH 式固定壳**（React SPA；`/`、`/improve*`、`/system` 返回同一 `index.html`）：
+桌面端与浏览器共用一个 **DSH 式固定壳**（React SPA；`/`、`/todo`、`/improve*`、`/system` 返回同一 `index.html`）：
 
-- **固定顶栏（44px）**：左 = 品牌 favicon + `Partner`（无页名副标题、无协议 v1 chip、无顶部 nav、无新对话）；
-  右 = 颜色（ThemeControl）+ 字体（FontSizeControl）+（`window.__PARTNER_APP__` 时）— □ ✕ 窗口控制。
-  PartnerApp 下顶栏空白处可拖动、双击最大化；非 app 模式无控制/无拖动。
-- **固定左侧栏**（不随视图重建、滚动位置保持），自上而下：
+- **固定顶栏（44px）**：左 = 品牌 favicon + `Partner`（无页名副标题、无协议 chip、无顶部 nav、无新对话）；
+  右 = 颜色 + 字体 +（`window.__PARTNER_APP__` 时）— □ ✕ 窗口控制（拖动/双击最大化仅在 app 模式）。
+- **固定左栏**（不随视图重建、滚动位置保持），严格顺序：
   1. `＋ 新对话`（整行）→ 切到对话并开新会话；
-  2. 改进视图 nav：**待办、改进项、检查项、实验、历史、自进化**（图标/计数 badge；当前项高亮）；
-  3. **对话记录** + 总数；会话列表（标题/时间/运行中/重命名/加载更多；点会话切到对话并打开；当前会话高亮）；
-  4. 底部 **系统** nav + 最底状态行（后端在线 · CPU-3 · 服务器，来自 `/api/session` + `/healthz`）。
-  旧 improve 侧栏的待办进度、类型筛选保留在改进主区（待办视图头部）；导出/最近评审/协议版本在改进/系统主区。
-- **主区只切换右侧**：对话（Chat 始终挂载，非当前视图 `display:none`，发送/流式/滚动状态不丢；去掉自身顶栏/侧栏）、
-  改进 6 视图、系统；不整页刷新、无白屏。URL 同步：`/`（对话）、`/improve` 或 `/improve/<view>`
-  （`todo|items|checks|experiments|history|evolution`，也接受 `?view=`）、`/system`；刷新/直达恢复视图，前进后退可用
-  （`history.pushState` + `popstate`）。服务端 `/improve*`、`/system` 均 SPA fallback 到同一壳。
-- **改进/系统主区 = 同源 iframe 嵌入旧静态页的 embed 模式**：
-  - 资源路由 `GET /embed/improve?embed=1&view=<view>`、`GET /embed/system?embed=1`；旧静态页在 `embed=1` 时
-    `html.embed` 隐藏自身 `.titlebar` / `.sidebar` / `.window` 外框，主区填满 iframe，无双重框/双滚动条。
-  - 壳 → iframe：`postMessage({type:"partner-shell", action:"view", view})` 切换改进视图（iframe 不重载）；
-    iframe → 壳：`postMessage({type:"partner-improve", event:"state", view, counts:{todo,items,checks,experiments,history,evolution}})`
-    更新侧栏 badge（约 0.8s 节流）；iframe 通过 URL `view` 恢复直达视图。
-  - 主题/字体：壳把当前 `--accent*` 变量与字号（`zoom = font-size/16`）同步进 iframe 文档；主题/字号切换即时生效并持久化。
-  - 旧直接访问 `/improve`、`/system` 的静态页不再对用户可见；只保留 `/embed/*` 嵌入资源。`/review`→302 `/improve`；
-    `/review/legacy` 旧评审页保留 200；API 全部不变。
-- **测试**：`src/test/Shell.test.tsx`（侧栏顺序、只切主区/不重建、URL 同步、直达恢复、popstate、新对话/会话/重命名/加载更多、抽屉）；
-  `src/test/AppTopBar.test.tsx`（无 nav/新对话/协议 chip；品牌/主题/字体；app 窗口控制/拖动）；`tests/test_improve_api_v2.py`
-  （SPA 路由同壳、embed 资源、shell bundle token）。
-- 证据：`docs-local/evidence/20261216-unified-shell/`。
+  2. `待办 (n)` → 「现在要你做什么」：一页行动队列（rubric / 检查项提案 / 待确认改进项 / 成对偏好 / 规则补丁；每卡操作后按钮处理中 →
+     成功/失败提示 → 卡片与计数即时更新）；
+  3. `改进` → 页内 3 个标签：**改进项 / 检查项 / 自进化**（不再有 6 个并列项、不再有类型筛选 chips、无第二个侧栏）；
+  4. `对话记录 (n)` + 会话列表（标题/时间/运行中/重命名/加载更多；点击切对话并打开；当前高亮）；
+  5. 底部 `系统` + 状态行（后端在线 · CPU-3 · 服务器）。
+- **主区只切换右侧**：对话（Chat 始终挂载，非当前视图 `display:none`，状态/滚动保留）；待办与改进共用一个 embed iframe；
+  系统独立 embed iframe；不整页刷新、无白屏。URL 同步：`/`（对话）、`/todo`（待办）、`/improve`（改进·改进项）、
+  `/improve/items|checks|evolution`、`/system`；刷新/直达恢复，前进后退可用（`pushState` + `popstate`）。
+  旧地址映射：`/improve/todo` → `/todo`；`/improve/experiments`、`/improve/history` → `/improve/evolution`；`/review`→302 `/improve`；
+  `/review/legacy` 保留 200；`/review/round_*` 等 302 保持。
+- **改进/系统主区 = 同源 iframe embed**：`GET /embed/improve?embed=1&view=<todo|items|checks|evolution>`、`GET /embed/system?embed=1`；
+  旧静态页在 `embed=1` 时 `html.embed` 隐藏自身 `.titlebar`/`.sidebar`/`.window`，主区填满。壳 → iframe
+  `postMessage({type:"partner-shell", action:"view", view})`（切视图不重载）；iframe → 壳
+  `postMessage({type:"partner-improve", event:"state", view, counts:{todo,items,checks,experiments,history,evolution}})` 更新侧栏/标签计数。
+  壳把 `--accent*` 变量与字号（`zoom = font-size/16`）同步进 iframe。
+- **自进化（重点）**：状态区（空闲 / 运行中 / 排队中；运行中显示发起时间、已用时、正在做什么（阶段）、步骤 k/N、步骤列表，每 2.5s 轮询）→
+  发要求（提交中… → 成功后立即在状态区出现运行/排队条目并持续轮询；失败提示）→ 历史卡片（可展开：要求原文 + 运行步骤/事件 +
+  结果 summary/outcome/是否 `production_effective`/改动文件 + 技术细节/作业 id）→ 「对照实验」段（并入自进化，不再单独成页：
+  0 条时说明门槛；点「跑一次」→ 提交中… → 实验运行中… → verdict/结果）→ 底部折叠「技术记录 (n)」（审计事件人话摘要：
+  时间/中文事件名/一句话；点开才看 payload JSON）。时间统一本地 `Asia/Shanghai`（`今天 HH:mm` / `MM-DD HH:mm`，hover 给完整时间），
+  不显示 epoch/UTC 裸串。
+- **后端数据**：`GET /api/improve/evolution/runs?limit=12`（轻量只读；从自进化 job 的 `state/run_logs/<job_id>/events.jsonl` 提取步骤、
+  当前步骤、进度 k/N、阶段、结果/落地/文件，并合并队列/历史）；不改 `/api/improve/board` 体积与 `/api/evolution` 语义；
+  发要求/批准/标注/跑一次等复用既有写 API。
+- **检查项**：卡片保留 名称/状态/定义/检测规则/试标进度/关联改进项/讨论；批准/不批准/退役按钮点击即 `disabled` + 文案
+  （批准中…/不批准中…/退役中…）→ 成功/失败 toast/行内 → 卡片状态与计数即时更新。
+- **规则目录**：`<workspace>/rules/` 首次使用时从仓库 `rules/` 复制（含用户已批准的检查项/规则）；之后用户批准/撤销等写操作只写
+  workspace 副本，**不再把 git checkout 弄脏**；仓库 `rules/` 作为分发基线与回退（`PARTNER_RULES_DIR` 仍可覆盖）。
+- **测试**：`src/test/Shell.test.tsx`（左栏顺序、待办/改进/3 标签、共享 iframe 不重载、URL/直达/popstate、会话操作、计数、抽屉）；
+  `src/test/AppTopBar.test.tsx`；`tests/test_improve_api_v2.py`（SPA 路由同壳、embed 资源与 v3 token）；`tests/test_rules_workspace.py`
+  （workspace rules 种子与写隔离）；`tests/test_evolution_runs_api.py`（runs 接口与步骤/进度）。
+- 证据：`docs-local/evidence/20261216-shell-v3/`。
+
 
 ## 0.1 PartnerApp 窗口外壳 / 标题栏窗口控制（2026-12-16）
 
