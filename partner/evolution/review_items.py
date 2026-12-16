@@ -310,7 +310,9 @@ def apply_observed(workspace: str | Path, item_id: str, observed_entry: Mapping[
         prev.append(entry)
         target["observed"] = prev
         target["unreplayable"] = False
+        target["needs_review"] = False
         target.pop("unreplayable_reason", None)
+        target.pop("needs_review_reason", None)
         label = target.get("user_label")
         if label not in (None, "") and str(entry.get("value")) == str(label):
             target["ever_fixed"] = True

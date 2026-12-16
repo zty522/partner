@@ -189,3 +189,12 @@ def test_review_redirects_to_improve_and_legacy_alias(web):
     assert r.status_code == 302 and r.headers["Location"].endswith("/improve")
     assert web.get("/review/legacy").status_code == 200
     assert web.get("/review/round_x").status_code == 302
+
+
+def test_improve_system_pages_serve(web):
+    r = web.get("/improve")
+    assert r.status_code == 200 and "现在要你做什么" in r.get_data(as_text=True)
+    sub = web.get("/improve/checks")
+    assert sub.status_code == 200 and "现在要你做什么" in sub.get_data(as_text=True)
+    s = web.get("/system")
+    assert s.status_code == 200 and ("系统" in s.get_data(as_text=True) or "协议" in s.get_data(as_text=True))
