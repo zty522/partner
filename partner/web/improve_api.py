@@ -98,6 +98,50 @@ def _safe_evidence(entries: Any) -> list[str]:
     return out
 
 
+
+def _dispatch_proposal_event(ws: Path, mode: str, reason: str, body: dict[str, Any]) -> dict[str, Any] | None:
+    """Trigger the P2 review.curiosity/external.requested handler (event consumer).
+
+    The page calls this command API; the handler is the single event consumer
+    that runs the proposal source and writes audit/receipts.  Returns None when
+    the event module/handler is unavailable so the caller can fall back to the
+    direct P4 source (tests/temporary deployments).
+    """
+    try:
+        import uuid
+        from types import SimpleNamespace
+
+        from partner.events import review as review_events
+
+        ctx = SimpleNamespace(workspace=str(ws), job_id="improve_api",
+                              correlation_id=f"improve:{uuid.uuid4().hex[:10]}")
+        event_id = f"evt_improve_{uuid.uuid4().hex[:16]}"
+        params: dict[str, Any] = {
+            "workspace": str(ws), "event_id": event_id, "correlation_id": ctx.correlation_id,
+            "actor": "user", "version": review_events.EVENT_VERSION,
+            "reason": reason, "source": mode,
+        }
+        if mode == "external":
+            sources = body.get("sources") if isinstance(body.get("sources"), list) else None
+            if sources:
+                params["sources"] = sources
+            else:
+                from partner.evolution.review_external_fetch import fetch_text
+
+                params["fetcher"] = lambda u: fetch_text(u, workspace=str(ws))  # noqa: E731
+            result = review_events.external_requested(ctx, params)
+        else:
+            result = review_events.curiosity_requested(ctx, params)
+        if not isinstance(result, dict):
+            return None
+        sem = result.get("semantic_output") if isinstance(result.get("semantic_output"), dict) else {}
+        merged = {**result, **sem}
+        merged.setdefault("mode", mode)
+        return merged
+    except Exception:  # noqa: BLE001 - fall back to direct source; never crash the API
+        return None
+
+
 def build_board(workspace: str | Path) -> dict[str, Any]:
     ws = Path(workspace).expanduser().resolve()
     review_checks.refresh_lifecycle(ws)
@@ -350,8 +394,11 @@ def register_improve_routes(app: Any) -> None:
         try:
             from partner.evolution import review_curiosity
 
-            if mode == "external":
-                ws = _workspace()
+            ws = _workspace()
+            dispatched = _dispatch_proposal_event(ws, mode, reason, body)
+            if dispatched is not None:
+                result = dispatched
+            elif mode == "external":
                 sources = body.get("sources") if isinstance(body.get("sources"), list) else None
                 has_inline = bool(sources) and all(isinstance(s, dict) and s.get("text") for s in sources)
                 fetcher = None
@@ -361,7 +408,7 @@ def register_improve_routes(app: Any) -> None:
                     fetcher = lambda u: fetch_text(u, workspace=str(ws))  # noqa: E731 - bounded whitelist fetch
                 result = review_curiosity.propose_from_external(ws, reason=reason, sources=sources, fetcher=fetcher)
             else:
-                result = review_curiosity.propose_from_curiosity(_workspace(), reason=reason)
+                result = review_curiosity.propose_from_curiosity(ws, reason=reason)
         except Exception as exc:  # noqa: BLE001
             result = {"mode": mode, "ok": False, "error": f"{type(exc).__name__}: {exc}",
                       "note": "提案源不可用；未改变任何检查项"}
