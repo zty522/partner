@@ -2994,6 +2994,7 @@ try { if (new URLSearchParams(location.search).get("embed") === "1") document.do
         renderSidebar();
         syncStatus();
       }
+      if (isEmbed()) postShellState();
     } catch (e) {
       state.loading = false;
       if (e.status === 401) {
@@ -3624,6 +3625,10 @@ try { if (new URLSearchParams(location.search).get("embed") === "1") document.do
   }
   function postShellState() {
     if (!isEmbed() || window.parent === window) return;
+    // Never publish zero counts before the board has loaded (sidebar would
+    // flash "待办 0" then jump to the real count).  Until then the shell keeps
+    // its initial "—".
+    if (!state.board) return;
     try {
       window.parent.postMessage({ type: "partner-improve", event: "state", view: state.view, counts: embedCounts() }, "*");
     } catch (e) { /* parent unavailable */ }

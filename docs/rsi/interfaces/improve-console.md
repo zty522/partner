@@ -56,7 +56,7 @@ max_chars: 40000
 - **测试**：`src/test/Shell.test.tsx`（左栏顺序、待办/改进/3 标签、共享 iframe 不重载、URL/直达/popstate、会话操作、计数、抽屉）；
   `src/test/AppTopBar.test.tsx`；`tests/test_improve_api_v2.py`（SPA 路由同壳、embed 资源与 v3 token）；`tests/test_rules_workspace.py`
   （workspace rules 种子与写隔离）；`tests/test_evolution_runs_api.py`（runs 接口与步骤/进度）。
-- 证据：`docs-local/evidence/20261216-shell-v3/`。
+- 证据：`docs-local/evidence/20261216-unified-shell-v3/`。
 
 
 ## 0.1 PartnerApp 窗口外壳 / 标题栏窗口控制（2026-12-16）
