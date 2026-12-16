@@ -703,6 +703,69 @@
   html.embed .titlebar, html.embed .sidebar { display: none !important; }
   html.embed .body { display: block; height: 100%; min-height: 0; }
   html.embed .main { height: 100%; max-width: none; padding: 14px 20px 28px; }
+
+  /* ---- v3 self-evolution: live status, steps, history cards, experiments, tech records ---- */
+  .evo-current-card { margin: 9px 0 4px; padding: 10px 12px; border: 1px solid #cfe0f5; background: #f7fbff; border-radius: 10px; }
+  .evo-current-card.queued { border-color: #f0d9a8; background: #fffbf2; }
+  .evo-current-top { display: flex; align-items: center; flex-wrap: wrap; margin-bottom: 5px; }
+  .evo-current-top > * { margin: 0 10px 3px 0; }
+  .evo-cur-badge { display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 999px; background: #e8f1ff; color: #1d4ed8; font-size: 11.5px; font-weight: 650; }
+  .evo-current-card.queued .evo-cur-badge { background: #fff3d6; color: #92400e; }
+  .evo-cur-phase { font-size: 13px; color: #1f2937; flex: 1; min-width: 200px; }
+  .evo-cur-phase b { color: #111827; }
+  .evo-cur-meta { font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .evo-progress-row { display: flex; align-items: center; gap: 9px; margin: 7px 0 6px; }
+  .evo-progress { flex: 1; height: 6px; border-radius: 99px; background: #e5eaf1; overflow: hidden; min-width: 80px; }
+  .evo-progress > i { display: block; height: 100%; background: linear-gradient(90deg, #3b82f6, #2563eb); border-radius: 99px; transition: width .35s ease; }
+  .evo-progress-text { font-size: 11.5px; color: #374151; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .evo-steps { list-style: none; margin: 5px 0 0; padding: 0; }
+  .evo-step { display: flex; align-items: baseline; gap: 8px; padding: 3px 0; border-top: 1px dashed #e6ebf1; font-size: 12px; line-height: 1.5; }
+  .evo-step:first-child { border-top: 0; }
+  .es-dot { width: 7px; height: 7px; border-radius: 50%; background: #9aa3af; flex: none; position: relative; top: -1px; }
+  .evo-step.done .es-dot { background: #22a06b; }
+  .evo-step.running .es-dot { background: #2563eb; box-shadow: 0 0 0 3px #dbeafe; animation: esPulse 1.2s infinite; }
+  .evo-step.failed .es-dot { background: #dc2626; }
+  .es-label { color: #1f2937; flex: 1; min-width: 0; }
+  .evo-step.running .es-label { font-weight: 650; }
+  .es-meta { color: var(--faint); font-size: 11px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  @keyframes esPulse { 0%,100% { opacity: 1; } 50% { opacity: .45; } }
+  .evo-cur-foot { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 6px; font-size: 11px; color: var(--muted); }
+  .evo-cur-foot code, .evo-effect-line code { font-family: "Cascadia Code", Consolas, monospace; font-size: 11px; background: #f2f4f7; border-radius: 4px; padding: 1px 5px; }
+  .evo-hist-card { border: 1px solid var(--line); background: #fff; border-radius: 10px; margin-bottom: 8px; overflow: hidden; }
+  .evo-hist-card.open { border-color: #cfd8e3; box-shadow: 0 2px 8px rgba(16, 24, 40, .06); }
+  .evo-hist-head { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; width: 100%; padding: 9px 11px; border: 0; background: transparent; text-align: left; cursor: pointer; font-family: inherit; color: var(--text); }
+  .evo-hist-head:hover { background: #f8f9fb; }
+  .evo-hist-head > * { margin: 0; }
+  .evo-hist-head .evo-when { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; flex: none; }
+  .evo-hist-head .evo-req-line { flex: 1; min-width: 160px; font-size: 12.5px; color: #1f2937; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 560; }
+  .evo-chev { font-size: 11.5px; color: var(--muted); flex: none; }
+  .evo-hist-body { border-top: 1px solid var(--line-soft); padding: 10px 12px 12px; background: #fcfcfd; }
+  .evo-section { margin-bottom: 10px; }
+  .evo-section:last-child { margin-bottom: 0; }
+  .evo-sec-title { font-size: 11.5px; font-weight: 650; color: #55606e; letter-spacing: .02em; margin-bottom: 4px; }
+  .evo-req-full { margin: 0; padding: 8px 10px; background: #fff; border: 1px solid var(--line-soft); border-radius: 8px; font-family: inherit; font-size: 12.5px; line-height: 1.65; color: #1f2937; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .evo-summary-full { font-size: 12.5px; line-height: 1.65; color: #1f2937; white-space: pre-wrap; overflow-wrap: anywhere; margin-bottom: 5px; }
+  .evo-effect-line { font-size: 12px; color: #374151; line-height: 1.6; }
+  .evo-tech { margin-top: 6px; }
+  .exp-running { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin: 8px 0; padding: 8px 10px; border: 1px dashed #c7d7f0; background: #f7fbff; border-radius: 9px; font-size: 12.5px; color: #1e3a8a; }
+  .exp-running .dots { display: inline-flex; }
+  .exp-running .dots i { width: 4px; height: 4px; border-radius: 50%; background: #2563eb; margin-right: 3px; display: inline-block; animation: bounce 1.1s infinite ease-in-out; }
+  .exp-running .dots i:nth-child(2) { animation-delay: .15s; }
+  .exp-running .dots i:nth-child(3) { animation-delay: .3s; }
+  .exp-rounds { display: flex; flex-direction: column; gap: 6px; margin-bottom: 8px; }
+  .exp-round { border: 1px solid var(--line); border-radius: 9px; padding: 8px 10px; background: #fff; }
+  .exp-round-head { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+  .exp-run { font-size: 12px; font-weight: 650; color: #2b3340; font-family: "Cascadia Code", Consolas, monospace; }
+  .exp-effect { font-size: 11.5px; color: var(--muted); }
+  .exp-reason, .exp-extra { font-size: 12px; color: #3a4250; line-height: 1.6; margin-top: 4px; }
+  .tech-records { margin-top: 12px; border-top: 1px solid var(--line-soft); padding-top: 10px; }
+  .evo-collapse { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; width: 100%; border: 1px solid var(--line); background: #fafbfc; border-radius: 9px; padding: 8px 10px; cursor: pointer; font-family: inherit; text-align: left; color: var(--text); }
+  .evo-collapse:hover { background: #f3f5f7; }
+  .ec-title { font-size: 12.5px; font-weight: 650; }
+  .ec-hint { flex: 1; min-width: 180px; font-size: 11.5px; color: var(--muted); }
+  .ec-chev { font-size: 11.5px; color: var(--muted); }
+  .tech-records .audit-list { margin-top: 8px; }
+  .evo-req { display: none; }
 </style>
 <script>
 /* Unified shell embed mode: hide the legacy window chrome and fill the iframe. */
@@ -862,7 +925,7 @@ try { if (new URLSearchParams(location.search).get("embed") === "1") document.do
     checks: "用户资产：agent 只能提议；你批准后先试标 20 条；被拒/未采纳保留记录。",
     experiments: "轮次结论、规则补丁与成对偏好；契约在 ≥20 条已确认标签或点「跑一次」后生成。",
     history: "协议版本、已批准规则与最近审计事件（新→旧，最多 80 条）。",
-    evolution: "给自进化的要求：提交后会开始或排队一次自进化；当前状态、队列与历史来自 /api/evolution（每 5 秒刷新）。"
+    evolution: "给自进化的要求、运行中步骤、历史效果与对照实验；状态来自 /api/improve/evolution/runs（每 2.5 秒刷新，只在本视图激活时）。"
   };
 
   var state = {
@@ -894,17 +957,26 @@ try { if (new URLSearchParams(location.search).get("embed") === "1") document.do
     statusErr: false,
     loading: false,
     timer: null,
-    // 自进化 view (GET /api/evolution every 5s only while this view is active)
-    evolution: null,
-    evoSig: "",
-    evoLoaded: false,
+    // 自进化 view: GET /api/improve/evolution/runs every 2.5s only while active
+    runs: null,
+    runsSig: "",
+    runsLoaded: false,
     evoError: "",
     evoLoading: false,
     evoTimer: null,
     evoStale: false,
     evoDraft: "",
     evoSending: false,
-    evoResult: null
+    evoResult: null,
+    evoOpen: {},
+    evoTechOpen: false,
+    evoRunningSince: 0,
+    lastRunsFetch: 0,
+    // experiments (对照实验, inside 自进化)
+    runPending: false,
+    runPendingAt: 0,
+    runRoundsBefore: 0,
+    busyAction: {}
   };
 
   function $(sel, root) { return (root || document).querySelector(sel); }
@@ -919,16 +991,61 @@ try { if (new URLSearchParams(location.search).get("embed") === "1") document.do
     function p(n) { return (n < 10 ? "0" : "") + n; }
     return p(d.getHours()) + ":" + p(d.getMinutes()) + ":" + p(d.getSeconds());
   }
+  function pad2(n) { return (n < 10 ? "0" : "") + n; }
+  function parseTimeMs(at) {
+    if (at == null || at === "") return NaN;
+    if (typeof at === "number") return at < 1e12 ? at * 1000 : at;
+    var str = String(at).trim();
+    if (/^\d+(\.\d+)?$/.test(str)) {
+      var num = Number(str);
+      return num < 1e12 ? num * 1000 : num;
+    }
+    var m = str.match(/^(\d{4})-(\d\d)-(\d\d)[T ](\d\d):(\d\d)(?::(\d\d)(?:\.\d+)?)?(Z|[+-]\d\d:?\d\d)?$/);
+    if (!m) {
+      var fallback = new Date(str);
+      return fallback.getTime();
+    }
+    if (!m[7]) {
+      // No timezone suffix: treat as local wall-clock time (never as UTC).
+      return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), Number(m[4]), Number(m[5]), Number(m[6] || 0)).getTime();
+    }
+    return new Date(str.replace(" ", "T")).getTime();
+  }
   function formatTs(at) {
-    var s = String(at == null ? "" : at);
-    if (!s) return "—";
-    var m = s.match(/^(\d{4}-\d\d-\d\d)[T ](\d\d:\d\d(?::\d\d)?)(?:\.\d+)?(Z|[+-]\d\d:\d\d)?$/);
-    if (!m) return s.length > 24 ? s.slice(0, 24) : s;
-    var tz = "";
-    if (m[3] === "Z" || m[3] === "+00:00") tz = " UTC";
-    else if (m[3] === "+08:00") tz = " +08";
-    else if (m[3]) tz = " " + m[3];
-    return m[1] + " " + m[2] + tz;
+    var ms = parseTimeMs(at);
+    if (!isFinite(ms)) return String(at == null ? "" : at).slice(0, 24) || "—";
+    var d = new Date(ms);
+    var now = new Date();
+    var hm = pad2(d.getHours()) + ":" + pad2(d.getMinutes());
+    if (d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth() && d.getDate() === now.getDate()) {
+      return "今天 " + hm;
+    }
+    return pad2(d.getMonth() + 1) + "-" + pad2(d.getDate()) + " " + hm;
+  }
+  function fullTs(at) {
+    var ms = parseTimeMs(at);
+    if (!isFinite(ms)) return String(at == null ? "" : at);
+    var d = new Date(ms);
+    return d.getFullYear() + "-" + pad2(d.getMonth() + 1) + "-" + pad2(d.getDate()) + " " +
+      pad2(d.getHours()) + ":" + pad2(d.getMinutes()) + ":" + pad2(d.getSeconds()) + " (本地时间)";
+  }
+  function durationText(ms) {
+    var n = Number(ms);
+    if (!isFinite(n) || n < 0) return "";
+    if (n < 1000) return Math.round(n) + "ms";
+    if (n < 60000) return (n / 1000).toFixed(n < 10000 ? 1 : 0) + "s";
+    var mins = Math.floor(n / 60000);
+    var secs = Math.round((n % 60000) / 1000);
+    return mins + " 分 " + secs + " 秒";
+  }
+  function elapsedText(start) {
+    var ms = parseTimeMs(start);
+    if (!isFinite(ms)) return "";
+    var diff = Math.max(0, Date.now() - ms);
+    var secs = Math.floor(diff / 1000);
+    if (secs < 60) return secs + " 秒";
+    var mins = Math.floor(secs / 60);
+    return mins + " 分 " + (secs % 60) + " 秒";
   }
   function labelText(label) { return LABEL_TEXT[label] ? LABEL_TEXT[label][0] : (label || "—"); }
   function statusText(status) {
@@ -1382,8 +1499,8 @@ try { if (new URLSearchParams(location.search).get("embed") === "1") document.do
       : statusPill(pair.status || "pending");
     var nextPair = opts && opts.nextPairId ? opts.nextPairId : "";
     var disableAttr = canChoose ? "" : " disabled";
-    var btnA = '<button type="button" class="btn' + (chosen === "A" ? " primary" : "") + '" data-act="choose-pair" data-item="' + esc(itemId) + '" data-pair="' + esc(pair.pair_id) + '" data-choice="A"' + disableAttr + '>' + (chosen === "A" ? "已选 A" : "选 A") + '</button>';
-    var btnB = '<button type="button" class="btn' + (chosen === "B" ? " primary" : "") + '" data-act="choose-pair" data-item="' + esc(itemId) + '" data-pair="' + esc(pair.pair_id) + '" data-choice="B"' + disableAttr + '>' + (chosen === "B" ? "已选 B" : "选 B") + '</button>';
+    var btnA = '<button type="button" class="btn' + (chosen === "A" ? " primary" : "") + '" data-act="choose-pair" data-item="' + esc(itemId) + '" data-pair="' + esc(pair.pair_id) + '" data-choice="A"' + disableAttr + '>' + (busyChoose ? "记录中…" : (chosen === "A" ? "已选 A" : "选 A")) + '</button>';
+    var btnB = '<button type="button" class="btn' + (chosen === "B" ? " primary" : "") + '" data-act="choose-pair" data-item="' + esc(itemId) + '" data-pair="' + esc(pair.pair_id) + '" data-choice="B"' + disableAttr + '>' + (busyChoose ? "记录中…" : (chosen === "B" ? "已选 B" : "选 B")) + '</button>';
     var choiceNote;
     if (chosen) {
       choiceNote = '<span class="pick-note">你的偏好：' + esc(chosen === "A" ? "A · 当前回复" : "B · 按 rubric 改写") + '（一次性，不可更改）' + (pair.chosen_at ? " · " + esc(formatTs(pair.chosen_at)) : "") + '</span>';
@@ -1576,11 +1693,13 @@ try { if (new URLSearchParams(location.search).get("embed") === "1") document.do
     else if (card.kind === "rubric") busy = !!state.busy["rubric"];
     else if (card.kind === "patch") busy = !!state.busy["patch:" + card.patch_id];
     else if (card.kind === "check" || card.kind === "proposal") busy = !!state.busy["check:" + key];
+    var bAction = state.busyAction[card.kind === "rule" ? "rule:" + card.rule_id : (card.kind === "rubric" ? "rubric" : (card.kind === "patch" ? "patch:" + card.patch_id : "check:" + key))] || "";
+    var bConfirm = busy ? (bAction === "retire" ? "退役中…" : (bAction === "revoke" ? "撤销中…" : "不批准中…")) : info.confirm;
     return '<div class="reject-box" data-key="' + esc(key) + '">' +
       '<div class="rb-title">' + esc(info.heading) + '</div>' +
       '<textarea data-role="reject-reason" data-key="' + esc(key) + '" placeholder="' + esc(info.placeholder) + '">' + esc(draft) + '</textarea>' +
       '<div class="rb-actions">' +
-        '<button type="button" class="btn danger sm" data-act="reject-confirm" data-card="' + esc(key) + '"' + (busy ? " disabled" : "") + '>' + esc(busy ? "处理中…" : info.confirm) + '</button>' +
+        '<button type="button" class="btn danger sm" data-act="reject-confirm" data-card="' + esc(key) + '"' + (busy ? " disabled" : "") + '>' + esc(bConfirm) + '</button>' +
         '<button type="button" class="btn ghost sm" data-act="reject-cancel" data-card="' + esc(key) + '">取消</button>' +
         '<span class="rb-hint">' + esc(info.hint) + '</span>' +
       '</div></div>';
@@ -1608,10 +1727,11 @@ try { if (new URLSearchParams(location.search).get("embed") === "1") document.do
       : '<div class="note-line">rubric 正文未随接口返回。</div>';
     var a = r.actions || {};
     var busy = !!state.busy["rubric"];
+    var rba = state.busyAction["rubric"] || "";
     var acts = [];
-    if (a.approve) acts.push('<button type="button" class="btn primary" data-act="rubric-approve"' + (busy ? " disabled" : "") + '>' + (r.status === "rejected" ? "重新批准" : "批准") + '</button>');
-    if (a.revoke) acts.push('<button type="button" class="btn danger" data-act="reject-open" data-card="rubric"' + (busy ? " disabled" : "") + '>撤销批准</button>');
-    else if (a.reject) acts.push('<button type="button" class="btn danger" data-act="reject-open" data-card="rubric"' + (busy ? " disabled" : "") + '>不批准</button>');
+    if (a.approve) acts.push('<button type="button" class="btn primary" data-act="rubric-approve"' + (busy ? " disabled" : "") + '>' + (busy ? (rba === "approve" ? "批准中…" : "处理中…") : (r.status === "rejected" ? "重新批准" : "批准")) + '</button>');
+    if (a.revoke) acts.push('<button type="button" class="btn danger" data-act="reject-open" data-card="rubric"' + (busy ? " disabled" : "") + '>' + (busy && rba === "revoke" ? "撤销中…" : "撤销批准") + '</button>');
+    else if (a.reject) acts.push('<button type="button" class="btn danger" data-act="reject-open" data-card="rubric"' + (busy ? " disabled" : "") + '>' + (busy && rba === "reject" ? "不批准中…" : "不批准") + '</button>');
     if (busy) acts.push('<span class="action-note">处理中…</span>');
     else if (r.status === "approved") acts.push('<span class="action-note">已批准；撤销会过锚定回归并按协议版本 +1 记录</span>');
     else if (r.status === "rejected") acts.push('<span class="action-note">已不批准；原文保留，可重新批准</span>');
@@ -1643,10 +1763,11 @@ try { if (new URLSearchParams(location.search).get("embed") === "1") document.do
       : "";
     var a = r.actions || {};
     var busy = !!state.busy["rule:" + r.rule_id];
+    var lba = state.busyAction["rule:" + r.rule_id] || "";
     var acts = [];
-    if (a.approve) acts.push('<button type="button" class="btn primary" data-act="rule-approve" data-id="' + esc(r.rule_id) + '"' + (busy ? " disabled" : "") + '>' + (r.status === "rejected" ? "重新批准" : "批准") + '</button>');
-    if (a.revoke) acts.push('<button type="button" class="btn danger" data-act="reject-open" data-card="' + esc(key) + '"' + (busy ? " disabled" : "") + '>撤销批准</button>');
-    else if (a.reject) acts.push('<button type="button" class="btn danger" data-act="reject-open" data-card="' + esc(key) + '"' + (busy ? " disabled" : "") + '>不批准</button>');
+    if (a.approve) acts.push('<button type="button" class="btn primary" data-act="rule-approve" data-id="' + esc(r.rule_id) + '"' + (busy ? " disabled" : "") + '>' + (busy ? (lba === "approve" ? "批准中…" : "处理中…") : (r.status === "rejected" ? "重新批准" : "批准")) + '</button>');
+    if (a.revoke) acts.push('<button type="button" class="btn danger" data-act="reject-open" data-card="' + esc(key) + '"' + (busy ? " disabled" : "") + '>' + (busy && lba === "revoke" ? "撤销中…" : "撤销批准") + '</button>');
+    else if (a.reject) acts.push('<button type="button" class="btn danger" data-act="reject-open" data-card="' + esc(key) + '"' + (busy ? " disabled" : "") + '>' + (busy && lba === "reject" ? "不批准中…" : "不批准") + '</button>');
     if (busy) acts.push('<span class="action-note">处理中…</span>');
     else if (r.status === "approved") acts.push('<span class="action-note">' + (inProto ? "已注入对话；撤销会立即移除并协议版本 +1" : "已批准但未在协议清单中") + '</span>');
     else if (r.status === "rejected") acts.push('<span class="action-note">不批准原因见「历史」审计；原文保留</span>');
@@ -1673,9 +1794,10 @@ try { if (new URLSearchParams(location.search).get("embed") === "1") document.do
     if (p.verdict) bits.push("<b>三臂结论</b> " + esc(typeof p.verdict === "object" ? JSON.stringify(p.verdict) : p.verdict));
     var a = p.actions || {};
     var busy = !!state.busy["patch:" + p.patch_id];
+    var pba = state.busyAction["patch:" + p.patch_id] || "";
     var acts = [];
-    if (a.approve) acts.push('<button type="button" class="btn primary" data-act="patch-approve" data-id="' + esc(p.patch_id) + '"' + (busy ? " disabled" : "") + '>批准并应用</button>');
-    if (a.reject) acts.push('<button type="button" class="btn danger" data-act="reject-open" data-card="' + esc(key) + '"' + (busy ? " disabled" : "") + '>不批准</button>');
+    if (a.approve) acts.push('<button type="button" class="btn primary" data-act="patch-approve" data-id="' + esc(p.patch_id) + '"' + (busy ? " disabled" : "") + '>' + (busy ? (pba === "approve" ? "批准并应用中…" : "处理中…") : "批准并应用") + '</button>');
+    if (a.reject) acts.push('<button type="button" class="btn danger" data-act="reject-open" data-card="' + esc(key) + '"' + (busy ? " disabled" : "") + '>' + (busy && pba === "reject" ? "不批准中…" : "不批准") + '</button>');
     if (busy) acts.push('<span class="action-note">处理中…</span>');
     else if (p.status === "approved") acts.push('<span class="action-note">已应用，不可撤销；要回退请提新补丁</span>');
     else if (p.status === "rejected") acts.push('<span class="action-note">已不批准：target 未改动，版本未 +1；记录保留</span>');
@@ -1697,6 +1819,9 @@ try { if (new URLSearchParams(location.search).get("embed") === "1") document.do
     var key = c.card_id;
     var kind = c.kind === "proposal" ? "proposal" : "check";
     var busy = !!state.busy["check:" + key];
+    var ba = state.busyAction["check:" + key] || "";
+    var busyApprove = ba === "reject" ? "不批准中…" : (ba === "retire" ? "退役中…" : "批准中…");
+    var busyReject = ba === "retire" ? "退役中…" : "不批准中…";
     var badgeText = kind === "proposal" ? (c.status === "approved" ? "提案 · 已采纳" : "检查项提案") : "检查项";
     var bits = [];
     bits.push("<b>ID</b> " + esc(c.check_id || "—"));
@@ -1734,9 +1859,9 @@ try { if (new URLSearchParams(location.search).get("embed") === "1") document.do
     }
     var acts = [];
     var approveLabel = kind === "proposal" ? "批准提案" : "批准";
-    if (c.actions && c.actions.approve) acts.push('<button type="button" class="btn primary" data-act="check-approve" data-card="' + esc(key) + '"' + (busy ? " disabled" : "") + '>' + approveLabel + '</button>');
-    if (c.actions && c.actions.reject) acts.push('<button type="button" class="btn danger" data-act="reject-open" data-card="' + esc(key) + '"' + (busy ? " disabled" : "") + '>不批准</button>');
-    if (c.actions && c.actions.retire) acts.push('<button type="button" class="btn danger" data-act="reject-open" data-card="' + esc(key) + '"' + (busy ? " disabled" : "") + '>退役</button>');
+    if (c.actions && c.actions.approve) acts.push('<button type="button" class="btn primary" data-act="check-approve" data-card="' + esc(key) + '"' + (busy ? " disabled" : "") + '>' + (busy ? busyApprove : approveLabel) + '</button>');
+    if (c.actions && c.actions.reject) acts.push('<button type="button" class="btn danger" data-act="reject-open" data-card="' + esc(key) + '"' + (busy ? " disabled" : "") + '>' + (busy && ba === "reject" ? busyReject : "不批准") + '</button>');
+    if (c.actions && c.actions.retire) acts.push('<button type="button" class="btn danger" data-act="reject-open" data-card="' + esc(key) + '"' + (busy ? " disabled" : "") + '>' + (busy && ba === "retire" ? busyReject : "退役") + '</button>');
     var note = "";
     if (busy) note = '<span class="action-note">处理中…</span>';
     else if (c.status === "proposed") note = '<span class="action-note">批准后进入 ' + threadRequired() + ' 条试标；不会自动确认标签</span>';
@@ -1942,7 +2067,7 @@ try { if (new URLSearchParams(location.search).get("embed") === "1") document.do
       if (items[i].status === "pending_label") pending++;
       if (items[i].user_label) confirmed++;
     }
-    var filter = state.itemsFilter;
+    var filter = "all";
     var rows = [];
     for (var j = 0; j < items.length; j++) {
       var it = items[j];
@@ -1950,16 +2075,8 @@ try { if (new URLSearchParams(location.search).get("embed") === "1") document.do
       if (filter === "labeled" && !it.user_label) continue;
       rows.push(it);
     }
-    var chips = [
-      ["all", "全部 " + items.length],
-      ["pending", "待确认 " + pending],
-      ["labeled", "已确认 " + confirmed]
-    ].map(function (p) {
-      return '<button type="button" class="chip' + (filter === p[0] ? " active" : "") + '" data-act="items-filter" data-filter="' + p[0] + '">' + esc(p[1]) + '</button>';
-    }).join("");
     var html = '<div class="summary-bar"><div class="summary-main">改进项 <span class="sv">' + items.length + '</span> 条 · 待确认 <span class="sv">' + pending + '</span> · 已确认 <span class="sv">' + confirmed + '</span></div>' +
-      '<div class="summary-note">每条只能确认一次（一次性写入，确认后只读）；预判只用于排序，不是你的标签。偏好型条目可先生成两版对比（选 A/B 记偏好证据，不写入用户标签）。</div>' +
-      '<div class="filter-row">' + chips + '</div></div>';
+      '<div class="summary-note">每条只能确认一次（一次性写入，确认后只读）；预判只用于排序，不是你的标签。偏好型条目可先生成两版对比（选 A/B 记偏好证据，不写入用户标签）。</div></div>';
     if (!items.length) {
       return html + '<div class="empty"><b>还没有改进项</b>检测到新的失败或待确认案例后会出现在这里。</div>';
     }
@@ -2216,6 +2333,70 @@ try { if (new URLSearchParams(location.search).get("embed") === "1") document.do
     if (picked.length > 7) parts.push("…");
     return parts.join(" · ");
   }
+  var AUDIT_LABELS = {
+    "review.check.approved": "批准检查项",
+    "review.check.rejected": "不批准检查项",
+    "review.check.retired": "退役检查项",
+    "review.check.proposed": "提议检查项",
+    "review.check.saturated": "检查项饱和",
+    "review.item.labeled": "确认改进项",
+    "review.item.rejected": "不批准改进项",
+    "review.item.replayed": "重评改进项",
+    "review.rubric.approved": "批准 rubric",
+    "review.rubric.rejected": "不批准 rubric",
+    "review.patch.approved": "批准规则补丁",
+    "review.patch.rejected": "不批准规则补丁",
+    "review.rules.approved": "批准规则",
+    "review.rules.rejected": "不批准规则",
+    "review.items_migrated": "迁移旧改进项",
+    "review.pair.generated": "生成成对偏好",
+    "review.pair.chosen": "选择成对偏好",
+    "review.discuss.message": "讨论消息",
+    "protocol.rules_approved": "协议规则生效",
+    "history_scan": "扫描历史信号",
+    "replay_observed": "回放观察",
+    "replay_run": "回放运行"
+  };
+  function auditLabel(ev) {
+    var key = String(ev || "");
+    if (AUDIT_LABELS[key]) return AUDIT_LABELS[key];
+    return key ? key.replace(/[._]/g, " ") : "事件";
+  }
+  function auditSummary(ev, p) {
+    p = p || {};
+    var key = String(ev || "");
+    try {
+      if (key === "review.check.approved") return "批准检查项 " + (p.check_id || "—") + (p.trial_required ? "（进入 " + p.trial_required + " 条试标，不自动确认标签）" : "");
+      if (key === "review.check.rejected") return "不批准检查项 " + (p.check_id || p.target_id || "—") + (p.reason ? "；原因：" + p.reason : "");
+      if (key === "review.check.retired") return "退役检查项 " + (p.check_id || "—") + (p.reason ? "；原因：" + p.reason : "");
+      if (key === "review.item.labeled") return "确认改进项 " + (p.item_id || p.case_id || "—") + " → " + labelText(p.label || p.user_label || "—");
+      if (key === "review.item.rejected") return "不批准改进项 " + (p.item_id || "—") + (p.reason ? "；原因：" + p.reason : "");
+      if (key === "review.rubric.approved") return "批准太简略 rubric（之后才参与判定）";
+      if (key === "review.rubric.rejected") return "不批准 rubric" + (p.reason ? "；原因：" + p.reason : "");
+      if (key === "review.patch.approved") return "批准并应用规则补丁 " + (p.patch_id || "—") + (p.target ? " → rules/" + p.target : "");
+      if (key === "review.patch.rejected") return "不批准规则补丁 " + (p.patch_id || "—");
+      if (key === "review.rules.approved") return "批准规则 " + ((p.rules || p.rule_ids || []).join("、") || "—") + (p.protocol_version != null ? "；协议 v" + p.protocol_version : "");
+      if (key === "review.rules.rejected") return "不批准规则 " + ((p.rules || p.rule_ids || []).join("、") || "—");
+      if (key === "review.items_migrated") return "迁移旧改进项 " + (p.legacy_count != null ? p.legacy_count : "—") + " → " + (p.items_count != null ? p.items_count : "—") + " 条（已确认 " + (p.confirmed_labels != null ? p.confirmed_labels : 0) + "）";
+      if (key === "review.pair.chosen") return "选择成对偏好 " + (p.pair_id || "—") + " → " + (p.choice || "—");
+      if (key === "review.pair.generated") return "生成成对偏好 " + (p.pair_id || "—") + "（" + (p.item_id || "—") + "）";
+      if (key === "review.discuss.message") return "讨论消息 · " + (p.item_id || p.check_id || p.key || "—") + "：" + String(p.text || p.message || "").slice(0, 80);
+      if (key === "protocol.rules_approved") return "协议 v" + (p.protocol_version != null ? p.protocol_version : "?") + " 生效；已批准规则：" + ((p.rules || []).join("、") || "—");
+      if (key === "history_scan") {
+        var sc = p.signal_counts || {};
+        var cc = p.case_counts || {};
+        var ck = Object.keys(cc).map(function (k) { return k + ":" + cc[k]; }).join("，");
+        return "扫描到信号 " + (sc.recorded != null ? sc.recorded : "—") + " 条" + (ck ? "；案例 " + ck : "");
+      }
+      if (key === "replay_run") {
+        var st = p.stats || {};
+        return "回放 " + (st.checked != null ? st.checked : "—") + " 条：已修复 " + (st.fixed != null ? st.fixed : 0) + "，待确认 " + (st.pending_label != null ? st.pending_label : 0) + "，需重评 " + (st.needs_review != null ? st.needs_review : 0);
+      }
+      if (key === "replay_observed") return "回放 " + (p.case_id || "—") + "：" + (p.class_id || "—") + " → " + (p.value || "—") + (p.unreplayable ? "（不可回放）" : "");
+    } catch (e) { /* fall through */ }
+    return payloadSummary(p) || "—";
+  }
+
   function evClass(ev) {
     var s = String(ev || "");
     if (s.indexOf("protocol.") === 0) return "protocol";
@@ -2275,45 +2456,150 @@ try { if (new URLSearchParams(location.search).get("embed") === "1") document.do
    * ===================================================================== */
   function evoOutcomeClass(outcome) {
     var t = String(outcome || "");
-    if (/已完成|回放通过/.test(t)) return "done";
-    if (/正在|排队/.test(t)) return "todo";
+    if (/已完成|回放通过|已落地/.test(t)) return "done";
+    if (/正在|排队|运行/.test(t)) return "todo";
+    if (/失败|取消/.test(t)) return "muted";
     return "muted";
   }
+  function evoRunSummary(request, max) {
+    var text = String(request || "").replace(/\s+/g, " ").trim();
+    if (!text) return "（未记录要求原文）";
+    return text.length > (max || 72) ? text.slice(0, max || 72) + "…" : text;
+  }
+  function evoStepsHtml(steps, limit) {
+    var rows = (steps || []).slice(0, limit || 30);
+    if (!rows.length) return '<div class="note-line">没有记录到步骤（作业可能尚未开始，或事件尚未写入）。</div>';
+    return '<ol class="evo-steps">' + rows.map(function (st) {
+      var stateCls = st.status === "running" ? "running" : (st.status === "failed" ? "failed" : "done");
+      var stateText = stateCls === "running" ? "进行中" : (stateCls === "failed" ? "失败" : "完成");
+      var meta = [];
+      if (st.duration_ms != null) meta.push(durationText(st.duration_ms));
+      if (st.at) meta.push(formatTs(st.at));
+      return '<li class="evo-step ' + stateCls + '"><span class="es-dot" aria-hidden="true"></span>' +
+        '<span class="es-label">' + esc(st.label || st.node || st.event_type || "步骤") + '</span>' +
+        '<span class="es-meta">' + esc(stateText + (meta.length ? " · " + meta.join(" · ") : "")) + '</span></li>';
+    }).join("") + '</ol>';
+  }
+  function renderExperimentsSection() {
+    var b = state.board || {};
+    var v = b.views || {};
+    var rounds = v.experiments || [];
+    var req = threadRequired();
+    var runBusy = !!state.runBusy;
+    var pending = !!state.runPending;
+    var btn = '<button type="button" class="btn' + (pending ? " ghost" : "") + '" data-act="run-once"' + ((runBusy || pending) ? " disabled" : "") + '>' +
+      (runBusy ? "提交中…" : (pending ? "实验运行中…" : "跑一次")) + '</button>';
+    var body = "";
+    if (pending) {
+      body += '<div class="exp-running" role="status"><span class="dots"><i></i><i></i><i></i></span> <b>实验运行中…</b> 已记录触发，等待评估循环生成 verdict' +
+        (state.runPendingAt ? '（已等待 ' + Math.max(0, Math.round((Date.now() - state.runPendingAt) / 1000)) + ' 秒）' : '') + '；完成后自动刷新。</div>';
+    }
+    if (state.runResult) {
+      body += runResultHtml();
+    }
+    if (rounds.length) {
+      body += '<div class="exp-rounds">' + rounds.map(function (rd) {
+        var verdict = rd.verdict;
+        var verdictText = verdict == null || verdict === "" ? "—" : (typeof verdict === "object" ? JSON.stringify(verdict) : String(verdict));
+        var extra = "";
+        if (verdict && typeof verdict === "object") {
+          var bits = [];
+          if (verdict.claim) bits.push("claim：" + verdict.claim);
+          if (verdict.rival) bits.push("rival：" + verdict.rival);
+          if (verdict.arms) bits.push("三臂：" + (typeof verdict.arms === "string" ? verdict.arms : JSON.stringify(verdict.arms)));
+          if (verdict.counts) bits.push("计数：" + JSON.stringify(verdict.counts));
+          if (bits.length) extra = '<div class="exp-extra">' + esc(bits.join(" · ")) + '</div>';
+        }
+        var vcls = /pass|win|promot|通过|胜|采纳|支持/.test(verdictText) ? "done" : (/fail|reject|未通过|失败|拒绝/.test(verdictText) ? "muted" : "todo");
+        return '<div class="exp-round"><div class="exp-round-head"><span class="exp-run">实验 ' + esc(rd.run || "—") + '</span>' +
+          '<span class="status ' + vcls + '"><span class="sd"></span>verdict：' + esc(verdictText) + '</span>' +
+          (rd.effect ? '<span class="exp-effect">' + esc(rd.effect) + '</span>' : '') + '</div>' +
+          (rd.reason ? '<div class="exp-reason"><b>原因：</b>' + esc(rd.reason) + '</div>' : '') + extra + '</div>';
+      }).join("") + '</div>';
+    } else if (!pending) {
+      body += '<div class="empty sm"><b>还没有对照实验</b>当某类改进项确认到 <b>' + req + '</b> 条后会出现「跑一次」；点「跑一次」会记录触发并返回门槛判定（run_requested），由评估循环生成 A/B/C 三臂与 verdict。当前已确认标签 <b>' +
+        esc(((b.counts || {}).items_total != null ? ((b.counts.items_total || 0) - (b.counts.items_pending || 0)) : 0)) + '</b> 条。</div>';
+    }
+    return sectionHtml(st("对照实验"), rounds.length, esc("实验并入自进化：不再单独成页；点「跑一次」有处理中/运行中/结果反馈。"), body,
+      '<div class="tc-actions">' + btn + '<span class="tc-hint">「跑一次」只记录触发并返回门槛判定，不直接运行模型；实验运行/verdict 由评估循环写入。</span></div>');
+  }
+  function renderTechRecords() {
+    var b = state.board || {};
+    var history = ((b.views || {}).history) || [];
+    var open = !!state.evoTechOpen;
+    var rows = history.map(function (row) {
+      var ev = row.event || "—";
+      var payload = row.payload || {};
+      return '<div class="audit-row"><div class="audit-time" title="' + esc(fullTs(row.at)) + '">' + esc(formatTs(row.at)) + '</div>' +
+        '<div class="audit-main"><div class="audit-top"><span class="ev-pill ' + evClass(ev) + '">' + esc(auditLabel(ev)) + '</span>' +
+        '<span class="audit-sum">' + esc(auditSummary(ev, payload)) + '</span></div>' +
+        '<details class="json-details"><summary>查看技术细节（事件 + payload JSON）</summary><pre class="json-pre">' + esc(JSON.stringify({ event: ev, at: row.at, payload: payload }, null, 2)) + '</pre></details></div></div>';
+    }).join("");
+    return '<div class="tech-records">' +
+      '<button type="button" class="evo-collapse" data-act="evo-tech" aria-expanded="' + (open ? "true" : "false") + '">' +
+      '<span class="ec-title">技术记录 (' + history.length + ')</span>' +
+      '<span class="ec-hint">审计事件的人话摘要（时间 / 中文事件名 / 一句话）；点开才看 payload JSON</span>' +
+      '<span class="ec-chev">' + (open ? "收起 ▴" : "展开 ▾") + '</span></button>' +
+      (open ? (rows ? '<div class="audit-list">' + rows + '</div>' : '<div class="empty sm">还没有审计事件。</div>') : '') +
+      '</div>';
+  }
   function renderEvolutionView() {
-    var d = state.evolution;
-    var se = d && d.self_evolution ? d.self_evolution : null;
+    var runs = state.runs;
     var errBanner = "";
     if (state.evoError) {
-      errBanner = '<div class="evo-result err" role="status"><b>自进化状态刷新失败：</b>' + esc(state.evoError) + (se ? '（下面保留上次成功加载的内容）' : '') +
+      errBanner = '<div class="evo-result err" role="status"><b>自进化状态刷新失败：</b>' + esc(state.evoError) + (runs ? '（下面保留上次成功加载的内容）' : '') +
         ' <button type="button" class="btn ghost sm" data-act="evo-retry">重试</button></div>';
     }
-    if (!se) {
+    if (!runs) {
       if (state.evoError) {
         return '<div class="empty"><b>自进化状态加载失败</b>' + esc(state.evoError) + '<div class="empty-actions"><button type="button" class="btn primary" data-act="evo-retry">重试</button></div></div>';
       }
-      return '<div class="empty"><b>正在加载自进化状态…</b>读取 /api/evolution。</div>';
+      return '<div class="empty"><b>正在加载自进化状态…</b>读取 /api/improve/evolution/runs。</div>';
     }
-    var running = se.status === "running" || !!se.current;
-    var cur = se.current || null;
-    var q = se.queue || {};
-    var pending = q.pending || [];
-    var hist = (se.history || []).slice(0, 20);
-    var draft = state.evoDraft || "";
+    var status = runs.status || "idle";
+    var cur = runs.current || null;
+    var queue = runs.queue || [];
+    var hist = runs.history || [];
     var sending = !!state.evoSending;
     var res = state.evoResult;
+    var draft = state.evoDraft || "";
+    var statusWord = cur ? "运行中" : (queue.length ? "排队中" : "空闲");
+    var statusCls = cur ? "todo" : (queue.length ? "todo" : "done");
 
     var html = errBanner;
     html += '<div class="evo-head"><div class="evo-status-row">' +
-      '<span class="evo-title">' + (running ? "正在自进化" : "当前空闲") + '</span>' +
-      '<span class="status ' + (running ? "todo" : "done") + '"><span class="sd"></span>' + (running ? "运行中" : "空闲") + '</span>' +
-      '<span class="evo-meta">' + (running ? "当前有自进化任务在运行" : "没有正在运行的自进化任务") + ' · 排队 ' + pending.length + ' 个 · 历史 ' + hist.length + ' 条（最多展示 20）</span>' +
-      '</div>' +
-      (cur ? '<div class="evo-current"><b>当前进展：</b>' + esc(cur.summary || cur.phase || "正在自进化…") + (cur.when ? ' <span class="evo-when">· ' + esc(formatTs(cur.when)) + '</span>' : '') + '</div>' : '') +
-      '<div class="evo-form-hint">状态来自 <code>GET /api/evolution</code> 的 <code>self_evolution</code>；只在本视图激活时每 5 秒刷新，其它视图的看板轮询暂停、离开后恢复。</div>' +
+      '<span class="evo-title">' + (cur ? "正在自进化" : (queue.length ? "排队中" : "当前空闲")) + '</span>' +
+      '<span class="status ' + statusCls + '"><span class="sd"></span>' + esc(statusWord) + '</span>' +
+      '<span class="evo-meta">' + (cur ? '已用时 ' + esc(elapsedText(cur.started_at || cur.created_at)) : (queue.length ? '排队 ' + queue.length + ' 个' : '没有正在运行的自进化任务')) +
+      ' · 排队 ' + queue.length + ' 个 · 历史 ' + hist.length + ' 条</span>' +
+      '</div>';
+    if (cur) {
+      var prog = cur.progress || {};
+      var done = Number(prog.done || 0);
+      var total = Number(prog.total || 0);
+      var pct = total > 0 ? Math.min(100, Math.round(done * 100 / total)) : 0;
+      var curSteps = cur.steps || [];
+      var runningStep = null;
+      for (var si = 0; si < curSteps.length; si++) if (curSteps[si].status === "running") runningStep = curSteps[si];
+      html += '<div class="evo-current-card" role="status" aria-live="polite">' +
+        '<div class="evo-current-top"><span class="evo-cur-badge">运行中</span>' +
+        '<span class="evo-cur-phase">正在做什么：<b>' + esc(cur.phase || (runningStep && runningStep.label) || "正在启动…") + '</b></span>' +
+        '<span class="evo-cur-meta">发起 ' + esc(formatTs(cur.started_at || cur.created_at)) + ' · 已用时 ' + esc(elapsedText(cur.started_at || cur.created_at)) + '</span></div>' +
+        '<div class="evo-req-line"><b>要求：</b>' + esc(evoRunSummary(cur.request, 120)) + '</div>' +
+        '<div class="evo-progress-row"><div class="evo-progress"><i style="width:' + pct + '%"></i></div>' +
+        '<span class="evo-progress-text">步骤 ' + done + (total ? " / " + total : "") + (total && done >= total ? "（步骤已全部结束，等待收尾）" : "") + '</span></div>' +
+        evoStepsHtml((curSteps || []).slice(-8), 8) +
+        (cur.job_id ? '<div class="evo-cur-foot"><span>作业 <code>' + esc(cur.job_id) + '</code></span>' + (cur.current_step ? '<span>当前步骤 <code>' + esc(cur.current_step) + '</code></span>' : '') + '</div>' : '') +
+        '</div>';
+    } else if (queue.length) {
+      html += '<div class="evo-current-card queued"><div class="evo-current-top"><span class="evo-cur-badge">排队中</span>' +
+        '<span class="evo-cur-phase">前面的任务完成后自动开始</span><span class="evo-cur-meta">排队 ' + queue.length + ' 个</span></div></div>';
+    }
+    html += '<div class="evo-form-hint">状态与步骤来自 <code>GET /api/improve/evolution/runs</code>（读取作业事件）；本视图每 2.5 秒刷新；其它视图的看板轮询暂停、离开后恢复。时间均为本地时间。</div>' +
       '</div>';
 
     html += '<div class="evo-form">' +
-      '<div class="evo-form-label"><label for="evo-input">给自进化的要求</label><span class="subhint">写下你想让 Partner 自我改进的方向；提交后会开始一次自进化，已有任务在跑时进入队列。</span></div>' +
+      '<div class="evo-form-label"><label for="evo-input">给自进化的要求</label><span class="subhint">写下你想让 Partner 自我改进的方向；提交后立刻在状态区出现（运行中/排队中），并持续刷新到历史。</span></div>' +
       '<div class="evo-input-row">' +
         '<textarea id="evo-input" data-role="evo-input" aria-label="给自进化的要求" rows="3" placeholder="例如：优化工作台气泡的代码块呈现；或：梳理并修复某个反复出现的问题…"' + (sending ? " disabled" : "") + '>' + esc(draft) + '</textarea>' +
         '<button type="button" class="btn primary" data-act="evo-send" aria-label="发送给自进化的要求"' + (sending ? " disabled" : "") + '>' + (sending ? "提交中…" : "发送要求") + '</button>' +
@@ -2323,65 +2609,117 @@ try { if (new URLSearchParams(location.search).get("embed") === "1") document.do
       '</div>';
 
     var queueBody;
-    if (pending.length) {
-      queueBody = '<div class="evo-queue-list">' + pending.map(function (row, idx) {
-        var text = typeof row === "string" ? row : String((row && (row.text || row.request)) || "");
-        var at = row && row.at ? formatTs(row.at) : "";
-        return '<div class="evo-queue-row"><span class="evo-idx">' + (idx + 1) + '</span><span class="evo-queue-text">' + esc(text) + '</span>' + (at ? '<span class="evo-queue-meta">' + esc(at) + '</span>' : '') + '</div>';
+    if (queue.length) {
+      queueBody = '<div class="evo-queue-list">' + queue.map(function (row, idx) {
+        var text = String((row && (row.text || row.request)) || "");
+        var src = row && row.origin === "user" ? "我提的" : "系统自动";
+        return '<div class="evo-queue-row"><span class="evo-idx">' + (idx + 1) + '</span>' +
+          '<span class="evo-queue-text">' + esc(evoRunSummary(text, 110)) + '</span>' +
+          '<span class="evo-queue-meta">' + esc(src) + (row && row.at ? ' · ' + esc(formatTs(row.at)) : '') + '</span></div>';
       }).join("") + '</div>';
     } else {
       queueBody = '<div class="empty sm">队列为空：没有排队中的自进化任务。</div>';
     }
-    html += sectionHtml(st("排队中的要求"), pending.length, esc("按提交顺序执行；提交结果会告诉你前面还有几个任务。"), queueBody, "");
+    html += sectionHtml(st("排队中的要求"), queue.length, esc("按提交顺序执行；提交结果会告诉你前面还有几个任务。"), queueBody, "");
 
     var histBody;
     if (hist.length) {
       histBody = '<div class="evo-hist">' + hist.map(function (h) {
-        var outcome = String((h && h.outcome) || "—");
-        var landed = !!(h && h.production_effective);
-        var src = String((h && (h.source_label || h.source)) || "—");
-        return '<div class="evo-hist-row"><div class="evo-hist-top">' +
-          '<span class="evo-src">' + esc(src) + '</span>' +
-          '<span class="status ' + evoOutcomeClass(outcome) + '"><span class="sd"></span>' + esc(outcome) + '</span>' +
-          (landed ? '<span class="status done" title="production_effective=true"><span class="sd"></span>已落地</span>' : '') +
-          '<span class="evo-when">' + esc(formatTs(h && h.when)) + '</span>' +
-          '</div>' +
-          (h && h.request ? '<div class="evo-req"><b>要求：</b>' + esc(h.request) + '</div>' : '') +
-          (h && h.summary ? '<div class="evo-sum"><b>总结：</b>' + esc(h.summary) + '</div>' : '') +
-          '</div>';
+        h = h || {};
+        var outcome = String(h.outcome || "—");
+        var landed = !!h.production_effective;
+        var src = String(h.source_label || h.source || "—");
+        var jobId = String(h.job_id || "");
+        var open = !!state.evoOpen[jobId || String(h.when || "")];
+        var steps = h.steps || [];
+        var files = h.files || [];
+        var prog = h.progress || {};
+        return '<article class="evo-hist-card' + (open ? " open" : "") + '" data-job="' + esc(jobId) + '">' +
+          '<button type="button" class="evo-hist-head" data-act="evo-toggle" data-job="' + esc(jobId || String(h.when || "")) + '" aria-expanded="' + (open ? "true" : "false") + '">' +
+            '<span class="evo-when" title="' + esc(fullTs(h.when)) + '">' + esc(formatTs(h.when)) + '</span>' +
+            '<span class="evo-src">' + esc(src) + '</span>' +
+            '<span class="status ' + evoOutcomeClass(outcome) + '"><span class="sd"></span>' + esc(outcome) + '</span>' +
+            (landed ? '<span class="status done" title="production_effective=true"><span class="sd"></span>已落地</span>' : '<span class="status muted">未落地</span>') +
+            '<span class="evo-req-line">' + esc(evoRunSummary(h.request, 70)) + '</span>' +
+            '<span class="evo-chev">' + (open ? "收起 ▴" : "展开 ▾") + '</span>' +
+          '</button>' +
+          (open ? '<div class="evo-hist-body">' +
+            '<div class="evo-section"><div class="evo-sec-title">要求原文</div><pre class="evo-req-full">' + esc(h.request || "—") + '</pre></div>' +
+            '<div class="evo-section"><div class="evo-sec-title">运行步骤' + (prog.total ? '（' + (prog.done || 0) + ' / ' + prog.total + '）' : '') + '</div>' + evoStepsHtml(steps, 40) +
+              ((h.events || []).length > 0 && steps.length === 0 ? evoStepsHtml(h.events, 40) : '') + '</div>' +
+            '<div class="evo-section"><div class="evo-sec-title">结果 / 效果</div>' +
+              '<div class="evo-summary-full">' + esc(h.summary || "没有留下可读总结。") + '</div>' +
+              '<div class="evo-effect-line">结论：<b>' + esc(outcome) + '</b> · 是否落地：<b>' + (landed ? "已落地（production_effective）" : "未落地") + '</b>' +
+                (files.length ? ' · 改动文件：' + files.map(function (f) { return '<code>' + esc(f) + '</code>'; }).join('、') : '') + '</div>' +
+              (h.error ? '<div class="reason-line bad"><b>错误：</b>' + esc(h.error) + '</div>' : '') +
+            '</div>' +
+            '<details class="json-details evo-tech"><summary>技术细节 / 作业 ID</summary><pre class="json-pre">' + esc(pretty({
+              job_id: h.job_id || "", status: h.status || "", origin: h.origin || "", apply: h.apply,
+              started_at: h.started_at || "", finished_at: h.finished_at || "", progress: prog,
+              events: (h.events || []).length, steps: steps.length, files: files
+            })) + '</pre></details>' +
+          '</div>' : '') +
+        '</article>';
       }).join("") + '</div>';
     } else {
       histBody = '<div class="empty sm">还没有自进化记录。</div>';
     }
-    html += sectionHtml(st("自进化历史"), hist.length, esc("最多 20 条（新→旧）；「已落地」只在 production_effective=true 时显示（以执行回执为准，不采信模型自述）。"), histBody, "");
+    html += sectionHtml(st("自进化历史"), hist.length, esc("每条可展开：要求原文 + 运行步骤/事件 + 结果（summary / outcome / 是否落地）；时间均为本地时间。"), histBody, "");
+
+    html += renderExperimentsSection();
+    html += renderTechRecords();
     return html;
   }
 
+  async function pollExperiment() {
+    if (!state.runPending) return;
+    try {
+      var b = await api("/api/improve/board");
+      applyBoard(b);
+      var rounds = ((b.views || {}).experiments) || [];
+      var before = Number(state.runRoundsBefore || 0);
+      var elapsed = Date.now() - Number(state.runPendingAt || Date.now());
+      if (rounds.length > before || elapsed > 12000) {
+        state.runPending = false;
+        if (rounds.length > before) {
+          var latest = rounds[0] || {};
+          state.runResult = { ok: true, gate: (state.runResult && state.runResult.gate) || {}, verdict: latest };
+          toast("实验已生成新结果：verdict=" + (typeof latest.verdict === "object" ? JSON.stringify(latest.verdict) : (latest.verdict || "—")));
+        } else {
+          toast("已记录「跑一次」；评估循环尚未生成新 verdict（后台继续）");
+        }
+      }
+      if (state.view === "evolution") renderAll();
+    } catch (e) {
+      /* keep pending; next tick retries */
+    }
+  }
   async function loadEvolution(soft, force) {
     if (state.evoLoading) return;
     state.evoLoading = true;
-    if (!state.evoLoaded && state.view === "evolution") {
+    if (!state.runsLoaded && state.view === "evolution") {
       state.statusText = "加载自进化状态…";
       state.statusErr = false;
       syncStatus();
     }
     try {
-      var d = await api("/api/evolution");
+      var d = await api("/api/improve/evolution/runs?limit=12");
       state.evoLoading = false;
       state.evoError = "";
       state.authError = false;
-      var se = d && d.self_evolution ? d.self_evolution : null;
-      var sig = JSON.stringify(se || {});
-      var prevSig = state.evoSig;
-      var changed = !state.evoLoaded || sig !== prevSig || !!force;
-      state.evolution = d;
-      state.evoLoaded = true;
-      state.evoSig = sig;
+      var sig = JSON.stringify(d || {});
+      var prevSig = state.runsSig;
+      var changed = !state.runsLoaded || sig !== prevSig || !!force;
+      state.runs = d || {};
+      state.runsLoaded = true;
+      state.runsSig = sig;
+      state.lastRunsFetch = Date.now();
       state.lastLoadedAt = clock();
       if (state.view === "evolution") {
         state.statusText = "已更新 " + state.lastLoadedAt;
         state.statusErr = false;
-        if (changed || state.evoStale) {
+        var live = (state.runs.status || "idle") !== "idle";
+        if (changed || state.evoStale || live) {
           var ae = document.activeElement;
           var typing = ae && ae.getAttribute && ae.getAttribute("data-role") === "evo-input";
           if (typing) {
@@ -2392,8 +2730,6 @@ try { if (new URLSearchParams(location.search).get("embed") === "1") document.do
           }
         }
         syncStatus();
-        var upd = $("#side-updated");
-        if (upd) upd.textContent = "最近更新：" + state.lastLoadedAt;
       } else {
         renderSidebar();
         syncStatus();
@@ -2411,7 +2747,7 @@ try { if (new URLSearchParams(location.search).get("embed") === "1") document.do
       }
       state.evoError = apiErrText(e);
       if (state.view === "evolution") {
-        state.statusText = "自进化状态刷新失败：" + state.evoError + (state.evolution ? "（保留上次内容）" : "");
+        state.statusText = "自进化状态刷新失败：" + state.evoError + (state.runs ? "（保留上次内容）" : "");
         state.statusErr = true;
         renderAll();
       } else {
@@ -2424,7 +2760,12 @@ try { if (new URLSearchParams(location.search).get("embed") === "1") document.do
     if (state.view !== "evolution") return;
     if (state.authError) return;
     if (state.evoLoading) return;
+    // Running/queued: refresh every 2.5s.  Idle: refresh every ~5s to keep the
+    // runs payload light; experiment polling still runs when pending.
+    var idle = !state.runs || (state.runs.status || "idle") === "idle";
+    if (idle && !state.runPending && Date.now() - Number(state.lastRunsFetch || 0) < 4800) return;
     await loadEvolution(true, false);
+    if (state.runPending) await pollExperiment();
   }
   async function doInstruct() {
     if (state.evoSending) return;
@@ -2476,7 +2817,11 @@ try { if (new URLSearchParams(location.search).get("embed") === "1") document.do
     renderAll();
     toast(msg, !ok);
     if (!state.authError && state.view === "evolution") {
-      try { await loadEvolution(true, true); } catch (e) { /* handled in loadEvolution */ }
+      // Immediately refresh so the new running/queued entry shows up at once.
+      try { await loadEvolution(false, true); } catch (e) { /* handled in loadEvolution */ }
+      if (state.runs && (state.runs.status || "idle") !== "idle") {
+        state.evoRunningSince = Date.now();
+      }
     }
   }
   function refreshCurrent() {
@@ -2487,8 +2832,7 @@ try { if (new URLSearchParams(location.search).get("embed") === "1") document.do
   function renderView() {
     if (state.view === "items") return renderItemsView();
     if (state.view === "checks") return renderChecksView();
-    if (state.view === "experiments") return renderExperimentsView();
-    if (state.view === "history") return renderHistoryView();
+    if (state.view === "experiments" || state.view === "history") return renderEvolutionView();
     if (state.view === "evolution") return renderEvolutionView();
     return renderTodoView();
   }
@@ -2521,10 +2865,8 @@ try { if (new URLSearchParams(location.search).get("embed") === "1") document.do
     setText("#nav-exp-cnt", b ? String((v.experiments || []).length) : "—");
     setText("#nav-hist-cnt", b ? String((v.history || []).length) : "—");
     var evoCnt = "—";
-    var se = state.evolution && state.evolution.self_evolution;
-    if (state.evoLoaded && se) {
-      var evoPending = ((se.queue || {}).pending || []).length;
-      evoCnt = String(evoPending + (se.current ? 1 : 0));
+    if (state.runsLoaded && state.runs) {
+      evoCnt = String((state.runs.queue || []).length + (state.runs.current ? 1 : 0));
     }
     setText("#nav-evo-cnt", evoCnt);
     setText("#protocol-label", "协议 v" + (b && b.protocol_version != null ? b.protocol_version : "-"));
@@ -2761,16 +3103,23 @@ try { if (new URLSearchParams(location.search).get("embed") === "1") document.do
     }
   }
   async function doRunOnce() {
-    if (state.runBusy) return;
+    if (state.runBusy || state.runPending) return;
     state.runBusy = true;
     state.runResult = null;
+    state.runPendingAt = Date.now();
+    state.runRoundsBefore = (((state.board || {}).views || {}).experiments || []).length;
     renderAll();
+    var ok = false;
     try {
       var r = await post("/api/review/run", {});
       state.runResult = { ok: true, gate: r || {} };
-      toast("已记录「跑一次」请求");
+      state.runPending = true;
+      state.runPendingAt = Date.now();
+      ok = true;
+      toast("已提交「跑一次」，实验运行中…");
     } catch (e) {
       var msg = apiErrText(e);
+      state.runPending = false;
       state.runResult = { ok: false, error: msg };
       toast("跑一次失败：" + msg, true);
       if (e.status === 401) state.authError = true;
@@ -2778,13 +3127,14 @@ try { if (new URLSearchParams(location.search).get("embed") === "1") document.do
       state.runBusy = false;
       renderAll();
     }
+    if (ok) await pollExperiment();
   }
-
   async function doRuleAction(rule, action, reason) {
     if (!rule) return;
     var key = "rule:" + rule.rule_id;
     if (state.busy[key]) return;
     state.busy[key] = true;
+    state.busyAction[key] = action;
     renderAll();
     var title = rule.title || rule.rule_id;
     try {
@@ -2800,6 +3150,7 @@ try { if (new URLSearchParams(location.search).get("embed") === "1") document.do
       if (e.status === 401) state.authError = true;
     } finally {
       delete state.busy[key];
+      delete state.busyAction[key];
       await loadBoard(true);
       renderAll();
     }
@@ -2809,6 +3160,7 @@ try { if (new URLSearchParams(location.search).get("embed") === "1") document.do
     var key = "rubric";
     if (state.busy[key]) return;
     state.busy[key] = true;
+    state.busyAction[key] = action;
     renderAll();
     try {
       var r;
@@ -2823,6 +3175,7 @@ try { if (new URLSearchParams(location.search).get("embed") === "1") document.do
       if (e.status === 401) state.authError = true;
     } finally {
       delete state.busy[key];
+      delete state.busyAction[key];
       await loadBoard(true);
       renderAll();
     }
@@ -2832,6 +3185,7 @@ try { if (new URLSearchParams(location.search).get("embed") === "1") document.do
     var key = "patch:" + patch.patch_id;
     if (state.busy[key]) return;
     state.busy[key] = true;
+    state.busyAction[key] = action;
     renderAll();
     try {
       var r;
@@ -2846,6 +3200,7 @@ try { if (new URLSearchParams(location.search).get("embed") === "1") document.do
       if (e.status === 401) state.authError = true;
     } finally {
       delete state.busy[key];
+      delete state.busyAction[key];
       await loadBoard(true);
       renderAll();
     }
@@ -2856,6 +3211,7 @@ try { if (new URLSearchParams(location.search).get("embed") === "1") document.do
     if (state.busy[key]) return;
     var targetId = check.kind === "proposal" ? (check.proposal_id || check.check_id) : (check.check_id || check.proposal_id);
     state.busy[key] = true;
+    state.busyAction[key] = action;
     renderAll();
     var name = check.name || targetId;
     try {
@@ -2877,6 +3233,7 @@ try { if (new URLSearchParams(location.search).get("embed") === "1") document.do
       if (e.status === 404 || e.status === 409) { try { await loadBoard(true); } catch (x) { /* ignore */ } }
     } finally {
       delete state.busy[key];
+      delete state.busyAction[key];
       renderAll();
     }
   }
@@ -2910,6 +3267,7 @@ try { if (new URLSearchParams(location.search).get("embed") === "1") document.do
     state.confirm = null;
     renderModal();
     state.busy[key] = true;
+    state.busyAction[key] = "confirm";
     renderAll();
     try {
       var r = await post("/api/improve/items/" + encodeURIComponent(itemId) + "/label", { label: label });
@@ -2923,6 +3281,7 @@ try { if (new URLSearchParams(location.search).get("embed") === "1") document.do
       if (e.status === 409 || e.status === 400 || e.status === 404) { try { await loadBoard(true); } catch (x) { /* ignore */ } }
     } finally {
       delete state.busy[key];
+      delete state.busyAction[key];
       renderAll();
     }
   }
@@ -2943,6 +3302,7 @@ try { if (new URLSearchParams(location.search).get("embed") === "1") document.do
     state.confirm = null;
     renderModal();
     state.busy[key] = true;
+    state.busyAction[key] = "choose";
     renderAll();
     try {
       var r = await post("/api/improve/pairs/" + encodeURIComponent(pairId) + "/choose", { choice: choice, note: note });
@@ -2958,6 +3318,7 @@ try { if (new URLSearchParams(location.search).get("embed") === "1") document.do
       if (e.status === 409 || e.status === 404 || e.status === 400) { try { await loadBoard(true); } catch (x) { /* ignore */ } }
     } finally {
       delete state.busy[key];
+      delete state.busyAction[key];
       renderAll();
     }
   }
@@ -3075,6 +3436,7 @@ try { if (new URLSearchParams(location.search).get("embed") === "1") document.do
     sendMessage(key, text);
   }
   function setView(view) {
+    if (view === "history" || view === "experiments") view = "evolution";
     if (!VIEW_TITLE[view]) return;
     var wasEvo = state.view === "evolution";
     state.view = view;
@@ -3082,9 +3444,9 @@ try { if (new URLSearchParams(location.search).get("embed") === "1") document.do
     state.confirm = null;
     renderModal();
     if (view === "evolution") {
-      if (!state.evoTimer) state.evoTimer = setInterval(evolutionTick, 5000);
+      if (!state.evoTimer) state.evoTimer = setInterval(evolutionTick, 2500);
       renderAll(true);
-      loadEvolution(state.evoLoaded, false);
+      loadEvolution(false, false);
     } else {
       if (state.evoTimer) { clearInterval(state.evoTimer); state.evoTimer = null; }
       state.evoStale = false;
@@ -3177,6 +3539,17 @@ try { if (new URLSearchParams(location.search).get("embed") === "1") document.do
     if (act === "goto-view") { setView(el.getAttribute("data-view")); return; }
     if (act === "evo-send") { doInstruct(); return; }
     if (act === "evo-retry") { state.evoError = ""; loadEvolution(false, true); return; }
+    if (act === "evo-toggle") {
+      var jobKey = el.getAttribute("data-job") || "";
+      state.evoOpen[jobKey] = !state.evoOpen[jobKey];
+      renderAll();
+      return;
+    }
+    if (act === "evo-tech") {
+      state.evoTechOpen = !state.evoTechOpen;
+      renderAll();
+      return;
+    }
     if (act === "retry-load") {
       state.loadError = "";
       refreshCurrent();
@@ -3238,9 +3611,8 @@ try { if (new URLSearchParams(location.search).get("embed") === "1") document.do
     var b = state.board || {};
     var c = b.counts || {};
     var v = b.views || {};
-    var se = state.evolution && state.evolution.self_evolution;
-    var evo = 0;
-    if (state.evoLoaded && se) evo = ((se.queue || {}).pending || []).length + (se.current ? 1 : 0);
+    var runs = state.runs || {};
+    var evo = (runs.queue || []).length + (runs.current ? 1 : 0);
     return {
       todo: c.todo || 0,
       items: c.items_total || 0,
@@ -3262,6 +3634,7 @@ try { if (new URLSearchParams(location.search).get("embed") === "1") document.do
     if (isEmbed()) {
       try {
         var qv = new URLSearchParams(location.search).get("view");
+        if (qv === "history" || qv === "experiments") qv = "evolution";
         if (VIEW_TITLE[qv]) state.view = qv;
       } catch (e) { /* old query parser */ }
       window.addEventListener("message", function (ev) {
@@ -3298,6 +3671,10 @@ try { if (new URLSearchParams(location.search).get("embed") === "1") document.do
     });
     await loadBoard(false);
     schedule();
+    if (state.view === "evolution") {
+      if (!state.evoTimer) state.evoTimer = setInterval(evolutionTick, 2500);
+      try { await loadEvolution(false, true); } catch (e) { /* handled */ }
+    }
   }
 
 

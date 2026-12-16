@@ -329,10 +329,12 @@ def test_frontend_report_scans_sources_and_polling(frontend_report):
     assert summary["coverage"]["calls_method_allowed"] == summary["counts"]["url_calls"]
     # polling intervals and SSE reconnect behaviour are reported.
     intervals = {p["interval_ms"] for p in summary["polling_intervals"] if p["interval_ms"] is not None}
-    assert {1000, 3000, 5000, 15000} <= intervals
+    # v3 (2026-12-16): 自进化 polls /api/improve/evolution/runs every 2.5s; the
+    # static embed also reports counts every 0.8s.  5s is no longer used.
+    assert {1000, 2500, 3000, 15000} <= intervals
     # The old EvolutionPanel (EventSource) was removed in the 2026-12-16 nav
-    # unification; the 自进化 view now polls /api/evolution every 5s.  If any
-    # SSE consumer remains, it must report reconnect behaviour.
+    # unification; the 自进化 view now polls every 2.5s.  If any SSE consumer
+    # remains, it must report reconnect behaviour.
     assert isinstance(summary["sse"], list)
     for row in summary["sse"]:
         assert row.get("reconnect") in {"none", "auto", "manual", None, "unknown"}

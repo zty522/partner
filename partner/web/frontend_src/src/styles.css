@@ -3600,3 +3600,49 @@ a.artifact-row:hover {
   .shell-body .drawer-backdrop { display: none; }
   .shell-body .drawer-backdrop.show { display: block; }
 }
+
+/* ---------- improve tabs (v3: 3 tabs above the shared embed iframe) ---------- */
+.improve-tabs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--border);
+  background: #fff;
+  flex: none;
+}
+.improve-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 12px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  font-family: var(--font);
+  font-size: calc(13px * var(--font-scale));
+  font-weight: 560;
+  cursor: pointer;
+}
+.improve-tab:hover { background: var(--surface-soft); color: var(--text); }
+.improve-tab.active {
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+  color: var(--accent-strong);
+  font-weight: 650;
+}
+.improve-tab .ico { font-size: calc(12px * var(--font-scale)); color: var(--muted); }
+.improve-tab.active .ico { color: var(--accent-strong); }
+.improve-tab .cnt {
+  min-width: 20px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--surface-soft);
+  color: var(--muted);
+  font-size: calc(11px * var(--font-scale));
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+.improve-tab.active .cnt { background: #fff; color: var(--accent-strong); }

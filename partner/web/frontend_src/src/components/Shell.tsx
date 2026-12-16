@@ -4,35 +4,27 @@ import { api } from "../lib/api";
 import { fmtStamp } from "../lib/labels";
 import { Chat } from "../pages/Chat";
 import { AppTopBar } from "./AppTopBar";
-import {
-  EMPTY_CHAT_SNAPSHOT,
-  ShellBridgeContext,
-} from "../lib/chatBridge";
-import type {
-  ChatListActions,
-  ChatListSnapshot,
-  ShellBridge,
-} from "../lib/chatBridge";
+import { EMPTY_CHAT_SNAPSHOT, ShellBridgeContext } from "../lib/chatBridge";
+import type { ChatListActions, ChatListSnapshot, ShellBridge } from "../lib/chatBridge";
 
-type ShellView = "chat" | "improve" | "system";
-type ImproveView = "todo" | "items" | "checks" | "experiments" | "history" | "evolution";
+type ShellView = "chat" | "todo" | "improve" | "system";
+type ImproveTab = "items" | "checks" | "evolution";
+type EmbedView = "todo" | ImproveTab;
 
-const IMPROVE_NAV: { id: ImproveView; label: string; icon: string }[] = [
-  { id: "todo", label: "待办", icon: "◐" },
+const IMPROVE_TABS: { id: ImproveTab; label: string; icon: string }[] = [
   { id: "items", label: "改进项", icon: "▤" },
   { id: "checks", label: "检查项", icon: "◈" },
-  { id: "experiments", label: "实验", icon: "△" },
-  { id: "history", label: "历史", icon: "◷" },
   { id: "evolution", label: "自进化", icon: "◎" },
 ];
-const IMPROVE_IDS = IMPROVE_NAV.map((row) => row.id);
+const TAB_IDS = IMPROVE_TABS.map((row) => row.id);
 
-type ImproveCounts = Partial<Record<ImproveView, number>>;
+type ImproveCounts = Partial<Record<EmbedView, number>>;
 
-function parseLocation(): { view: ShellView; improveView: ImproveView } {
-  if (typeof window === "undefined") return { view: "chat", improveView: "todo" };
+function parseLocation(): { view: ShellView; improveTab: ImproveTab } {
+  if (typeof window === "undefined") return { view: "chat", improveTab: "items" };
   const path = window.location.pathname.replace(/\/+$/, "") || "/";
-  if (path === "/system") return { view: "system", improveView: "todo" };
+  if (path === "/system") return { view: "system", improveTab: "items" };
+  if (path === "/todo") return { view: "todo", improveTab: "items" };
   if (path === "/improve" || path.startsWith("/improve/")) {
     const seg = path.split("/")[2] || "";
     let q = "";
@@ -41,19 +33,20 @@ function parseLocation(): { view: ShellView; improveView: ImproveView } {
     } catch {
       q = "";
     }
-    const improveView = IMPROVE_IDS.includes(seg as ImproveView)
-      ? (seg as ImproveView)
-      : IMPROVE_IDS.includes(q as ImproveView)
-        ? (q as ImproveView)
-        : "todo";
-    return { view: "improve", improveView };
+    const raw = seg || q;
+    // Legacy deep links: experiments/history now live inside 自进化.
+    if (raw === "todo") return { view: "todo", improveTab: "items" };
+    if (raw === "experiments" || raw === "history") return { view: "improve", improveTab: "evolution" };
+    if (TAB_IDS.includes(raw as ImproveTab)) return { view: "improve", improveTab: raw as ImproveTab };
+    return { view: "improve", improveTab: "items" };
   }
-  return { view: "chat", improveView: "todo" };
+  return { view: "chat", improveTab: "items" };
 }
 
-function pathFor(view: ShellView, improveView: ImproveView): string {
+function pathFor(view: ShellView, improveTab: ImproveTab): string {
   if (view === "system") return "/system";
-  if (view === "improve") return improveView === "todo" ? "/improve" : `/improve/${improveView}`;
+  if (view === "todo") return "/todo";
+  if (view === "improve") return improveTab === "items" ? "/improve" : `/improve/${improveTab}`;
   return "/";
 }
 
@@ -79,15 +72,12 @@ function sameSnapshot(a: ChatListSnapshot, b: ChatListSnapshot): boolean {
 }
 
 // Fixed DSH-style shell: topbar + fixed sidebar + switchable main area.
-// Navigation only swaps the right-side view (Chat stays mounted; improve/system
-// are embed iframes) and mirrors the view in the URL for refresh/back-forward.
+// Sidebar (2026-12-16 v3): 新对话 / 待办 / 改进 (3 tabs) / 对话记录 / 系统.
+// The improve embed iframe is shared by 待办 and 改进 (postMessage view, no reload).
 export function Shell({ csrf, backend }: { csrf: string; backend?: BackendInfo }) {
   const initial = useMemo(parseLocation, []);
   const [view, setView] = useState<ShellView>(initial.view);
-  const [improveView, setImproveView] = useState<ImproveView>(initial.improveView);
-  // The embed iframe is loaded once with the initial view; later view switches
-  // are postMessage commands (no iframe reload, state/scroll preserved).
-  const [improveSrc] = useState<string>(`/embed/improve?embed=1&view=${initial.improveView}`);
+  const [improveTab, setImproveTab] = useState<ImproveTab>(initial.improveTab);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [systemLoaded, setSystemLoaded] = useState<boolean>(initial.view === "system");
   const [snapshot, setSnapshot] = useState<ChatListSnapshot>(EMPTY_CHAT_SNAPSHOT);
@@ -98,8 +88,12 @@ export function Shell({ csrf, backend }: { csrf: string; backend?: BackendInfo }
   const improveRef = useRef<HTMLIFrameElement | null>(null);
   const systemRef = useRef<HTMLIFrameElement | null>(null);
   const convScrollRef = useRef<HTMLDivElement | null>(null);
-  const improveViewRef = useRef<ImproveView>(improveView);
-  improveViewRef.current = improveView;
+  const viewRef = useRef<ShellView>(view);
+  const tabRef = useRef<ImproveTab>(improveTab);
+  viewRef.current = view;
+  tabRef.current = improveTab;
+  const initialEmbedView: EmbedView = initial.view === "todo" ? "todo" : initial.improveTab;
+  const [improveSrc] = useState<string>(`/embed/improve?embed=1&view=${initialEmbedView}`);
 
   const bridge = useMemo<ShellBridge>(
     () => ({
@@ -112,25 +106,25 @@ export function Shell({ csrf, backend }: { csrf: string; backend?: BackendInfo }
   );
 
   const navigate = useCallback(
-    (nextView: ShellView, nextImprove: ImproveView = improveView) => {
-      const path = pathFor(nextView, nextImprove);
+    (nextView: ShellView, nextTab: ImproveTab = tabRef.current) => {
+      const path = pathFor(nextView, nextTab);
       const current = window.location.pathname + window.location.search;
       if (current !== path) {
-        window.history.pushState({ view: nextView, improveView: nextImprove }, "", path);
+        window.history.pushState({ view: nextView, improveTab: nextTab }, "", path);
       }
       setView(nextView);
-      setImproveView(nextImprove);
+      setImproveTab(nextTab);
       setSidebarOpen(false);
       if (nextView === "system") setSystemLoaded(true);
     },
-    [improveView],
+    [],
   );
 
   useEffect(() => {
     const onPop = () => {
       const next = parseLocation();
       setView(next.view);
-      setImproveView(next.improveView);
+      setImproveTab(next.improveTab);
       setSidebarOpen(false);
       if (next.view === "system") setSystemLoaded(true);
     };
@@ -140,33 +134,49 @@ export function Shell({ csrf, backend }: { csrf: string; backend?: BackendInfo }
 
   // Window title follows the active view (PartnerApp mirrors document.title).
   useEffect(() => {
-    document.title = view === "improve" ? "Partner · 改进" : view === "system" ? "Partner · 系统" : "Partner · 对话";
+    document.title =
+      view === "todo"
+        ? "Partner · 待办"
+        : view === "improve"
+          ? "Partner · 改进"
+          : view === "system"
+            ? "Partner · 系统"
+            : "Partner · 对话";
   }, [view]);
 
-  // Notify the improve iframe when the shell view changes.
+  // Tell the shared improve iframe which view it should render.
   useEffect(() => {
     const win = improveRef.current?.contentWindow;
     if (!win) return;
+    const embedView: EmbedView = view === "todo" ? "todo" : improveTab;
     try {
-      win.postMessage({ type: "partner-shell", action: "view", view: improveView }, "*");
+      win.postMessage({ type: "partner-shell", action: "view", view: embedView }, "*");
     } catch {
       /* iframe not ready */
     }
-  }, [improveView, view, systemLoaded]);
+  }, [view, improveTab, systemLoaded]);
 
-  // Improve iframe reports current view + sidebar counts.
+  // Improve iframe reports sidebar counts.
   useEffect(() => {
     const onMessage = (event: MessageEvent) => {
       const data = event.data as
-        | { type?: string; event?: string; counts?: ImproveCounts }
+        | { type?: string; event?: string; counts?: ImproveCounts; view?: string }
         | null;
       if (!data || data.type !== "partner-improve" || data.event !== "state") return;
       if (event.source !== improveRef.current?.contentWindow) return;
+      // The embed can change its own view (e.g. a "去检查项" link in 待办);
+      // mirror that into the shell tab/URL so sidebar and content stay in sync.
+      const reported = String(data.view || "");
+      const expected: EmbedView = view === "todo" ? "todo" : improveTab;
+      if (reported && reported !== expected) {
+        if (reported === "todo") navigate("todo");
+        else if (TAB_IDS.includes(reported as ImproveTab)) navigate("improve", reported as ImproveTab);
+      }
       const counts = data.counts || {};
       setImproveCounts((prev) => {
         const next: ImproveCounts = { ...prev };
         let changed = false;
-        for (const id of IMPROVE_IDS) {
+        for (const id of ["todo", ...TAB_IDS] as EmbedView[]) {
           const value = Number(counts[id]);
           if (Number.isFinite(value) && prev[id] !== value) {
             next[id] = value;
@@ -178,7 +188,7 @@ export function Shell({ csrf, backend }: { csrf: string; backend?: BackendInfo }
     };
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
-  }, []);
+  }, [view, improveTab, navigate]);
 
   // Health/status line for the sidebar footer.
   useEffect(() => {
@@ -250,8 +260,9 @@ export function Shell({ csrf, backend }: { csrf: string; backend?: BackendInfo }
     syncIframeChrome();
     const win = improveRef.current?.contentWindow;
     if (win) {
+      const embedView: EmbedView = viewRef.current === "todo" ? "todo" : tabRef.current;
       try {
-        win.postMessage({ type: "partner-shell", action: "view", view: improveViewRef.current }, "*");
+        win.postMessage({ type: "partner-shell", action: "view", view: embedView }, "*");
       } catch {
         /* ignore */
       }
@@ -276,10 +287,12 @@ export function Shell({ csrf, backend }: { csrf: string; backend?: BackendInfo }
     }
   };
 
-  const counts = (id: ImproveView): string => {
+  const countText = (id: EmbedView): string => {
     const value = improveCounts[id];
     return value == null ? "—" : String(value);
   };
+
+  const embedVisible = view === "todo" || view === "improve";
 
   return (
     <div className="app-shell shell-root">
@@ -295,26 +308,28 @@ export function Shell({ csrf, backend }: { csrf: string; backend?: BackendInfo }
             <span aria-hidden="true">＋</span> 新对话
           </button>
 
-          <nav className="shell-nav" aria-label="改进视图">
-            {IMPROVE_NAV.map((row) => {
-              const active = view === "improve" && improveView === row.id;
-              return (
-                <button
-                  type="button"
-                  key={row.id}
-                  className={"shell-nav-item" + (active ? " active" : "")}
-                  data-testid={`nav-${row.id}`}
-                  aria-current={active ? "page" : undefined}
-                  onClick={() => navigate("improve", row.id)}
-                >
-                  <span className="ico" aria-hidden="true">
-                    {row.icon}
-                  </span>
-                  <span className="lbl">{row.label}</span>
-                  <span className="cnt">{counts(row.id)}</span>
-                </button>
-              );
-            })}
+          <nav className="shell-nav" aria-label="主导航项">
+            <button
+              type="button"
+              className={"shell-nav-item" + (view === "todo" ? " active" : "")}
+              data-testid="nav-todo"
+              aria-current={view === "todo" ? "page" : undefined}
+              onClick={() => navigate("todo")}
+            >
+              <span className="ico" aria-hidden="true">◐</span>
+              <span className="lbl">待办</span>
+              <span className="cnt">{countText("todo")}</span>
+            </button>
+            <button
+              type="button"
+              className={"shell-nav-item" + (view === "improve" ? " active" : "")}
+              data-testid="nav-improve"
+              aria-current={view === "improve" ? "page" : undefined}
+              onClick={() => navigate("improve", improveTab)}
+            >
+              <span className="ico" aria-hidden="true">▤</span>
+              <span className="lbl">改进</span>
+            </button>
           </nav>
 
           <div className="sidebar-head shell-conv-head">
@@ -330,11 +345,7 @@ export function Shell({ csrf, backend }: { csrf: string; backend?: BackendInfo }
             {snapshot.error ? (
               <div className="conv-error">
                 <p>对话列表读取失败：{snapshot.error}</p>
-                <button
-                  type="button"
-                  className="ghost"
-                  onClick={() => actionsRef.current?.retry()}
-                >
+                <button type="button" className="ghost" onClick={() => actionsRef.current?.retry()}>
                   重试
                 </button>
               </div>
@@ -408,9 +419,7 @@ export function Shell({ csrf, backend }: { csrf: string; backend?: BackendInfo }
               aria-current={view === "system" ? "page" : undefined}
               onClick={() => navigate("system")}
             >
-              <span className="ico" aria-hidden="true">
-                ⚙
-              </span>
+              <span className="ico" aria-hidden="true">⚙</span>
               <span className="lbl">系统</span>
             </button>
           </nav>
@@ -424,9 +433,7 @@ export function Shell({ csrf, backend }: { csrf: string; backend?: BackendInfo }
             }
           >
             <span className={"status-dot" + (healthOk === false ? " off" : "")} />
-            <span>
-              {healthOk === null ? "连接中…" : healthOk ? "后端在线" : "后端离线"}
-            </span>
+            <span>{healthOk === null ? "连接中…" : healthOk ? "后端在线" : "后端离线"}</span>
             {backend ? <span className="sidebar-backend">{backend.label}</span> : null}
           </div>
         </aside>
@@ -454,13 +461,38 @@ export function Shell({ csrf, backend }: { csrf: string; backend?: BackendInfo }
           <div
             className="view-pane iframe-pane"
             data-testid="view-improve"
-            aria-hidden={view !== "improve"}
-            style={{ display: view === "improve" ? "flex" : "none" }}
+            data-mode={view === "todo" ? "todo" : "improve"}
+            aria-hidden={!embedVisible}
+            style={{ display: embedVisible ? "flex" : "none" }}
           >
+            {view === "improve" ? (
+              <div className="improve-tabs" role="tablist" aria-label="改进视图" data-testid="improve-tabs">
+                {IMPROVE_TABS.map((tab) => {
+                  const active = improveTab === tab.id;
+                  return (
+                    <button
+                      type="button"
+                      key={tab.id}
+                      role="tab"
+                      className={"improve-tab" + (active ? " active" : "")}
+                      data-testid={`improve-tab-${tab.id}`}
+                      aria-selected={active}
+                      aria-controls="improve-embed"
+                      onClick={() => navigate("improve", tab.id)}
+                    >
+                      <span className="ico" aria-hidden="true">{tab.icon}</span>
+                      <span>{tab.label}</span>
+                      <span className="cnt">{countText(tab.id)}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            ) : null}
             <iframe
               ref={improveRef}
+              id="improve-embed"
               className="embed-frame"
-              title="改进"
+              title={view === "todo" ? "待办" : "改进"}
               src={improveSrc}
               onLoad={onIframeLoad}
             />

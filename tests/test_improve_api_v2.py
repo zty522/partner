@@ -49,7 +49,10 @@ def test_board_counts_and_views(web):
     assert r.status_code == 200
     d = r.get_json()
     assert d["protocol_version"] == 0 and d["holdout_exposed"] is False
-    assert d["counts"]["checks_active"] == 4 and d["counts"]["checks_proposed"] == 4
+    # User approved missing_attachment on 2026-12-16: 5 active / 3 proposed.
+    assert d["counts"]["checks_active"] == 5 and d["counts"]["checks_proposed"] == 3
+    active_ids = {c["check_id"] for c in d["views"]["checks"] if c["kind"] == "check" and c["status"] == "active"}
+    assert "missing_attachment" in active_ids
     assert d["counts"]["items_pending"] == 3 and d["counts"]["items_total"] == 3
     assert len(d["views"]["checks"]) == 8 and len(d["views"]["items"]) == 3
     assert {c["kind"] for c in d["todo"]} >= {"rubric", "check", "item"}
@@ -72,16 +75,18 @@ def test_item_label_one_shot_and_audit(web, tmp_path):
 
 
 def test_check_approve_reject_retire_paths(web, tmp_path):
-    r = web.post("/api/improve/checks/missing_attachment/approve", json={"note": "试标"})
+    # missing_attachment is already user-approved (kept active); exercise the
+    # write paths on proposed checks so the test never rolls back user data.
+    r = web.post("/api/improve/checks/overlong_reply/approve", json={"note": "试标"})
     assert r.status_code == 200, r.data
     body = r.get_json()
     assert body["ok"] is True and body["check"]["status"] == "active"
     assert body["check"]["trial"]["required"] == 20
-    assert body["board"]["counts"]["checks_proposed"] == 3
-    r2 = web.post("/api/improve/checks/overlong_reply/reject", json={"reason": "暂不需要"})
+    assert body["board"]["counts"]["checks_proposed"] == 2
+    r2 = web.post("/api/improve/checks/premature_stop/reject", json={"reason": "暂不需要"})
     assert r2.status_code == 200 and r2.get_json()["ok"] is True
-    assert r2.get_json()["board"]["counts"]["checks_proposed"] == 2
-    r3 = web.post("/api/improve/checks/missing_attachment/retire", json={"reason": "先停"})
+    assert r2.get_json()["board"]["counts"]["checks_proposed"] == 1
+    r3 = web.post("/api/improve/checks/overlong_reply/retire", json={"reason": "先停"})
     assert r3.status_code == 200 and r3.get_json()["check"]["status"] == "retired"
     from partner.evolution import review_store
 
@@ -206,14 +211,16 @@ def test_spa_shell_serves_all_navigation_routes(web):
     """/, /improve*, /system all return the same React shell; views restore from URL."""
     index, js = _shell(web)
     root_html = web.get("/").get_data(as_text=True)
-    for path in ("/", "/improve", "/improve/todo", "/improve/items", "/improve/checks",
+    for path in ("/", "/todo", "/improve", "/improve/todo", "/improve/items", "/improve/checks",
                  "/improve/experiments", "/improve/history", "/improve/evolution",
                  "/improve?view=checks", "/system"):
         r = web.get(path)
         assert r.status_code == 200, path
         assert r.get_data(as_text=True) == root_html, path
     assert "assets/index-" in root_html
-    for token in ("新对话", "对话记录", "待办", "改进项", "检查项", "实验", "历史", "自进化", "系统"):
+    for token in ("新对话", "对话记录", "待办", "改进", "改进项", "检查项", "自进化", "系统",
+                  "win-controls", "partner-window", "__PARTNER_APP__",
+                  "/embed/improve", "/embed/system"):
         assert token in js, token
 
 
@@ -222,6 +229,10 @@ def test_embed_resources_keep_migrated_panels(web):
     imp = web.get("/embed/improve").get_data(as_text=True)
     assert "现在要你做什么" in imp and "自进化" in imp and "给自进化的要求" in imp
     assert "embed" in imp and "partner-improve" in imp
+    # v3: self-evolution runs/steps, history cards, experiments, technical records
+    for keyword in ("/api/improve/evolution/runs", "运行步骤", "对照实验", "技术记录", "evo-hist-card",
+                    "data-act=\"evo-toggle\"", "data-act=\"evo-tech\"", "实验运行中", "批准中…"):
+        assert keyword in imp, keyword
     sys = web.get("/embed/system").get_data(as_text=True)
     for keyword in ("架构", "运行架构检查", "组件", "契约", "最近团队"):
         assert keyword in sys, keyword
