@@ -106,6 +106,7 @@ describe("Shell (fixed sidebar + switchable main, DSH-style)", () => {
 
     fireEvent.click(screen.getByTestId("nav-checks"));
     expect(window.location.pathname).toBe("/improve/checks");
+    expect(document.title).toBe("Partner · 改进");
     expect(screen.getByTestId("nav-checks")).toHaveAttribute("aria-current", "page");
     expect(improvePane).toHaveStyle({ display: "flex" });
     expect(chatPane).toHaveStyle({ display: "none" });
@@ -121,6 +122,7 @@ describe("Shell (fixed sidebar + switchable main, DSH-style)", () => {
 
     fireEvent.click(screen.getByTestId("nav-system"));
     expect(window.location.pathname).toBe("/system");
+    expect(document.title).toBe("Partner · 系统");
     expect(screen.getByTestId("view-system")).toHaveStyle({ display: "flex" });
     expect(screen.getByTestId("view-chat")).toHaveStyle({ display: "none" });
     expect(screen.getByTitle("系统")).toHaveAttribute("src", "/embed/system?embed=1");
@@ -128,6 +130,7 @@ describe("Shell (fixed sidebar + switchable main, DSH-style)", () => {
 
     fireEvent.click(screen.getByTestId("nav-todo"));
     expect(window.location.pathname).toBe("/improve");
+    expect(document.title).toBe("Partner · 改进");
     expect(screen.getByTestId("view-improve")).toHaveStyle({ display: "flex" });
     expect(screen.getByTestId("view-system")).toHaveStyle({ display: "none" });
   });
@@ -139,6 +142,7 @@ describe("Shell (fixed sidebar + switchable main, DSH-style)", () => {
     fireEvent.click(screen.getByTestId("new-chat"));
     expect(mocks.chatActions.newChat).toHaveBeenCalledTimes(1);
     expect(window.location.pathname).toBe("/");
+    expect(document.title).toBe("Partner · 对话");
     expect(screen.getByTestId("view-chat")).toHaveStyle({ display: "flex" });
 
     fireEvent.click(screen.getByText("桌面文件"));
