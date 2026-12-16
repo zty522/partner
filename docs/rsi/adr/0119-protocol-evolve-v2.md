@@ -65,3 +65,27 @@ max_chars: 40000
   evolution ledger；旧评审 API/页面保留兼容。
 - 门禁：`scripts/check_review_boundaries.py`、`scripts/check_protected_files.py`、`scripts/ci.sh`。
 - 接口契约：`docs/rsi/interfaces/improve-console.md`（新）、`review-console.md`（v1 保留 + v2 注记）。
+
+## 验证（2026-12-16）
+
+- 全量 CI：首轮 `fd40761` 1 failed / 1092 passed——旧债审计测试因证据报告写到 `/api/review/gate`
+  被文档语料误判「已文档化」；修 evidence 措辞（未放宽断言）后，最终 `9336a81` **1093 passed / CI OK**；
+  frontend 31、docs 60、benchmark 12/12、flow 92 valid、protected OK、review boundaries OK、arch OK。
+- 三份体检脚本 `--strict` 均 exit 0：新 `review.*` 13/13、新 API/页面 20/20、新前端 20/20 零缺口；
+  旧事件/旧 API/旧前端缺口作为 legacy_gap 如实报告。
+- 生产迁移：64 legacy cases → 64 items（误附 32 + 太简略 32），`confirmed=0`、holdout 4 文件 hash 未变、
+  audit 链 201 events；`rules/checks.json` 8 项（4 active + 4 proposed）。
+- 本地证据（不入公共仓库）：`docs-local/evidence/20261216-protocol-evolve-v2/`（REPORT/ACCEPTANCE/TASKGRAPH/
+  P0–P5/审计报告/33 截图/CI_RESULT）。
+- 复核：lead 独立验证（三 audit strict、`/improve` 200、`/review` 302→`/improve`、`/review/legacy` 200、
+  `/system` 200、focused 92 passed、P0/P1 26 passed、迁移/holdout/audit 核对）通过。
+
+## 后续（非阻塞，已记录）
+
+1. `review_items.label_item_once` 的允许标签/`label_kind` 应从 `review_checks.check_by_id` 取（当前沿用
+   旧 `CLASS_BY_ID` 与硬编码集合，覆盖当前 8 项；未来 curiosity/external 新检查项需切换并保留 fallback）。
+2. `review_reval` flow 默认走 `review_replay`（仅误附/太简略可重放）；API `/api/improve/reval` 走确定性
+   `review_checks.revalidate_items`（全部 active）；后续统一 flow 映射。
+3. 体检的文档语料目前含 `docs-local/evidence/**`；后续可收紧到 `docs/rsi/**`，并为旧 `/api/review/*` 的
+   gate 端点补契约测试或 canonical 文档。
+4. 提案「修改」当前经讨论/不批准表达（无内联编辑表单）；`ignored` 尚无自动写入点；真实外部抓取未做 live e2e。
