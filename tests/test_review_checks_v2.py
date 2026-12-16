@@ -19,16 +19,18 @@ def _ws(tmp_path: Path) -> Path:
     return tmp_path
 
 
-def test_eight_checks_four_active_four_proposed():
+def test_eight_checks_five_active_three_proposed():
+    # 2026-12-16: the user approved missing_attachment (5 active / 3 proposed).
     checks = rc.load_checks(directory=REPO_CHECKS.parent)
     ids = {c["check_id"] for c in checks}
     assert ids == {"misattached_artifact", "too_brief_reply", "missing_confirmation",
                    "unnecessary_clarification", "missing_attachment", "overlong_reply",
                    "repeated_confirmation", "premature_stop"}
     assert {c["check_id"] for c in checks if c["status"] == "active"} == {
-        "misattached_artifact", "too_brief_reply", "missing_confirmation", "unnecessary_clarification"}
+        "misattached_artifact", "too_brief_reply", "missing_confirmation",
+        "unnecessary_clarification", "missing_attachment"}
     assert {c["check_id"] for c in checks if c["status"] == "proposed"} == {
-        "missing_attachment", "overlong_reply", "repeated_confirmation", "premature_stop"}
+        "overlong_reply", "repeated_confirmation", "premature_stop"}
     for c in checks:
         assert c["definition"] and c["detect"].get("rule") and c["label_kind"] in {"decision", "preference"}
         assert c["direction"] in {"false_positive", "false_negative", "output"}
@@ -124,4 +126,6 @@ def test_check_limit_30_and_retire_required(tmp_path):
     out = rc.propose_check(ws, {"name": "new", "definition": "d", "detect": {"rule": "x"}})
     assert out["status"] == "capped" and "30" in out["reason"]
     health = rc.check_health(ws, directory=ws / "rules")
-    assert health["total"] == 30 and health["by_status"]["proposed"] == 26
+    # 8 baseline checks (5 active + 3 proposed after the user approved
+    # missing_attachment) + 22 extra proposed = 30 total, 25 proposed.
+    assert health["total"] == 30 and health["by_status"]["proposed"] == 25
