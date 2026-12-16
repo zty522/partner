@@ -105,11 +105,39 @@ def main(argv: list[str]) -> int:
         except OSError:
             pass
     if hits:
-        for sha, message in hits:
-            print(f"{sha}: {message}")
-        print(f"prepush_check: FAILED: private patterns in {len(hits)} outgoing commit tree blob(s)", file=sys.stderr)
+        # Preserve the original output/count semantics: identify the outgoing
+        # commits whose trees contain a hit blob, then emit the same
+        # `git grep -n -I -F` lines and "N outgoing commit tree(s)" count that
+        # the per-commit loop produced.  This path only runs when a pattern is
+        # actually found, so the slow per-hit-commit grep is acceptable.
+        hit_shas = {sha for sha, _ in hits}
+        hit_revs: list[str] = []
+        for rev in revs:
+            tree = _git("ls-tree", "-r", "-z", rev)
+            if tree.returncode != 0:
+                continue
+            found = False
+            for entry in tree.stdout.split(b"\x00"):
+                if not entry:
+                    continue
+                meta = entry.partition(b"\t")[0].split()
+                if len(meta) >= 3 and meta[1] == b"blob" and meta[2].decode() in hit_shas:
+                    found = True
+                    break
+            if found:
+                hit_revs.append(rev)
+        for rev in hit_revs:
+            grep = _git("grep", "-n", "-I", "-F", "-f", pat_file, rev, "--", ".")
+            out = grep.stdout.decode("utf-8", errors="replace")
+            if out:
+                sys.stdout.write(out)
+        print(f"prepush_check: FAILED: private patterns in {len(hit_revs)} outgoing commit tree(s)", file=sys.stderr)
         return 1
-    print(f"prepush_scan: {len(blobs)} unique outgoing blobs scanned, no matches")
+    # No match: stay silent like the original per-commit loop (the caller
+    # already printed the section header).  Set PREPUSH_SCAN_VERBOSE=1 for a
+    # one-line scan summary on stderr.
+    if os.environ.get("PREPUSH_SCAN_VERBOSE"):
+        print(f"prepush_scan: {len(blobs)} unique outgoing blobs scanned, no matches", file=sys.stderr)
     return 0
 
 
