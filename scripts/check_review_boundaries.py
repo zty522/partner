@@ -8,7 +8,9 @@ Checks (fail-closed, exit 1 on violations):
 - holdout files: 600 permissions, manifest hash match, never referenced by prompt/agent
   context code (only evaluator/review_store/review_replay/tests/scripts may mention it).
 - per-round selected classes <= 3; review config budgets present.
-- audit chain valid.
+- audit chain valid; protocol approval/revocation/patch audit events agree with
+  protocol.json history (anchor regression recorded; draft/patch rejections never
+  bump the version).
 - protected_files.json covers rules/** and review pipeline files.
 - page/overview/export do not expose holdout.
 
@@ -124,6 +126,128 @@ def check_holdout_static(repo_root: Path, errors: list[str], info: dict[str, Any
                 hits.append(f"rules/{path.name}: mentions holdout")
     info["holdout_static_hits"] = hits
     errors.extend(hits)
+
+
+def check_protocol_events(workspace: Path, repo_root: Path, errors: list[str],
+                          info: dict[str, Any]) -> None:
+    """Approval / rejection / revocation audit events must agree with protocol.json.
+
+    T11/T12 boundary: a rule change is only real when the user action left both
+    a hash-chained audit event and a protocol-history record; a draft rejection
+    or a patch rejection must never bump the protocol version.
+    """
+    audit_path = workspace / "share/review/audit.jsonl"
+    if not audit_path.is_file():
+        return
+    # The rules dir and the audit chain only belong to the same deployment when
+    # the workspace owns its rules (repo rules fall back only to the real
+    # partner_workspace).  A temp/test workspace checked against the repository
+    # rules has production approval history but its own empty audit chain; skip
+    # the cross-check there rather than reporting a false mismatch.
+    owns_rules = ((workspace / "rules").is_dir()
+                  or (workspace / ".partner_workspace_identity").exists()
+                  or workspace.name == "partner_workspace")
+    if not owns_rules:
+        info["protocol_audit_check"] = "skipped: workspace does not own rules"
+        return
+    state = protocol_rules.protocol_state(repo_root / "rules")
+    raw = state.get("raw") or {}
+    history = {}
+    for rec in raw.get("history") or []:
+        if isinstance(rec, dict) and rec.get("version") is not None:
+            try:
+                history[int(rec["version"])] = rec
+            except (TypeError, ValueError):
+                errors.append(f"protocol history record has bad version: {rec.get('version')!r}")
+    events: list[dict[str, Any]] = []
+    for line in audit_path.read_text(encoding="utf-8", errors="replace").splitlines():
+        if not line.strip():
+            continue
+        try:
+            row = json.loads(line)
+        except ValueError:
+            continue
+        event = str(row.get("event") or "")
+        if event.startswith("protocol."):
+            events.append({"event": event, "payload": row.get("payload") or {}})
+    info["protocol_audit_events"] = len(events)
+    approvals: dict[int, dict[str, Any]] = {}
+    revocations: dict[int, dict[str, Any]] = {}
+    patch_approvals: dict[int, dict[str, Any]] = {}
+    for row in events:
+        event, payload = row["event"], row["payload"]
+        if event == "protocol.rules_approved":
+            try:
+                ver = int(payload.get("protocol_version"))
+            except (TypeError, ValueError):
+                errors.append("protocol.rules_approved audit missing protocol_version")
+                continue
+            approvals[ver] = payload
+            if "anchor_regression" not in payload:
+                errors.append(f"protocol.rules_approved v{ver} missing anchor_regression")
+        elif event == "protocol.rules_rejected":
+            try:
+                ver = int(payload.get("protocol_version"))
+            except (TypeError, ValueError):
+                errors.append("protocol.rules_rejected audit missing protocol_version")
+                continue
+            # draft-only rejections keep the current version; revocations must agree with history
+            if payload.get("revoked"):
+                revocations[ver] = payload
+                if "anchor_regression" not in payload:
+                    errors.append(f"protocol.rules_rejected (revocation) v{ver} missing anchor_regression")
+            else:
+                if ver > int(state["protocol_version"]):
+                    errors.append(f"protocol.rules_rejected draft-only audit claims v{ver} > current")
+        elif event == "protocol.patch_approved":
+            try:
+                ver = int(payload.get("protocol_version"))
+            except (TypeError, ValueError):
+                errors.append("protocol.patch_approved audit missing protocol_version")
+                continue
+            patch_approvals[ver] = payload
+    latest = max(history) if history else 0
+    if latest != int(state["protocol_version"]):
+        errors.append(f"protocol history latest version {latest} != protocol.json v{state['protocol_version']}")
+    for ver, rec in history.items():
+        if ver == 0 and not (rec.get("newly_approved") or rec.get("revoked_rules") or rec.get("patch_id")):
+            continue
+        if rec.get("patch_id"):
+            payload = patch_approvals.get(ver)
+            if payload is None:
+                errors.append(f"protocol history v{ver} (patch {rec.get('patch_id')}) has no audit event")
+            elif str(payload.get("patch_id") or "") != str(rec.get("patch_id")):
+                errors.append(f"protocol history v{ver} patch_id != audit patch_id")
+            continue
+        if rec.get("revoked_rules"):
+            payload = revocations.get(ver)
+            if payload is None:
+                errors.append(f"protocol history v{ver} revocation has no audit event")
+            else:
+                if set(payload.get("revoked") or []) != set(rec.get("revoked_rules") or []):
+                    errors.append(f"protocol history v{ver} revoked_rules != audit revoked")
+                if payload.get("anchor_regression") != rec.get("anchor_regression"):
+                    errors.append(f"protocol history v{ver} anchor_regression != audit anchor_regression")
+            continue
+        if rec.get("newly_approved"):
+            payload = approvals.get(ver)
+            if payload is None:
+                errors.append(f"protocol history v{ver} approval has no audit event")
+            else:
+                if set(payload.get("rules") or []) != set(rec.get("newly_approved") or []):
+                    errors.append(f"protocol history v{ver} newly_approved != audit rules")
+                if payload.get("anchor_regression") != rec.get("anchor_regression"):
+                    errors.append(f"protocol history v{ver} anchor_regression != audit anchor_regression")
+    current_rec = history.get(int(state["protocol_version"]))
+    if current_rec is not None and "approved_rules" in current_rec:
+        if set(current_rec.get("approved_rules") or []) != set(state["approved_rules"]):
+            errors.append("protocol history current approved_rules != protocol.json approved_rules")
+    for ver, payload in approvals.items():
+        if ver not in history:
+            errors.append(f"protocol.rules_approved audit v{ver} has no protocol history record")
+    for ver in revocations:
+        if ver not in history:
+            errors.append(f"protocol.rules_rejected revocation audit v{ver} has no protocol history record")
 
 
 def check_workspace(workspace: Path, errors: list[str], warnings: list[str], info: dict[str, Any]) -> None:
@@ -250,6 +374,7 @@ def check(repo_root: Path, workspace: Path) -> dict[str, Any]:
     check_rules(repo_root, errors, info)
     check_protected(repo_root, errors, info)
     check_holdout_static(repo_root, errors, info)
+    check_protocol_events(workspace, repo_root, errors, info)
     check_workspace(workspace, errors, warnings, info)
     return {"ok": not errors, "errors": errors, "warnings": warnings, "info": info}
 
