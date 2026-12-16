@@ -166,7 +166,7 @@ documents:
   owner: partner
   schema_ref: ''
   max_chars: 30000
-  chars: 1662
+  chars: 1870
 - id: rsi_adr_index
   path: docs/rsi/adr/README.md
   title: 公开 ADR 索引
