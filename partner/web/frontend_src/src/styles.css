@@ -1607,6 +1607,7 @@ a.artifact-row:hover {
   .topbar-right { gap: 4px; }
   .topbar-link { padding: 0 7px; margin-left: 0; }
   .topbar-right .btn-primary { padding: 0 9px; height: 30px; }
+  .win-btn { width: 40px; }
 
   .topbar-right .model-select select {
     max-width: 132px;
@@ -3426,3 +3427,36 @@ a.artifact-row:hover {
   .flow-cua { padding-left: 8px; padding-right: 8px; }
   .bubble-image-thumb { width: 104px; height: 78px; }
 }
+
+/* ---------- PartnerApp (WinForms + WebView2) native frame ---------- */
+/* Shown only when the host injects window.__PARTNER_APP__ = true and exposes
+   chrome.webview.postMessage; plain browser tabs are unchanged. */
+.win-controls {
+  display: none;
+  align-self: stretch;
+  align-items: stretch;
+  height: 44px;
+  margin-left: 4px;
+}
+.app-topbar.partner-app { padding-right: 0; }
+.app-topbar.partner-app .win-controls { display: flex; }
+.win-btn {
+  width: 46px;
+  height: 44px;
+  border: 0;
+  background: transparent;
+  color: #3a4250;
+  font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+  font-size: 13px;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: default;
+  padding: 0;
+  margin: 0;
+  -webkit-app-region: no-drag;
+}
+.win-btn:hover { background: #e6e8ec; color: #111827; }
+.win-btn.win-close:hover { background: #e81123; color: #fff; }
+.win-btn svg { width: 12px; height: 12px; display: block; stroke: currentColor; stroke-width: 1.1; fill: none; shape-rendering: crispEdges; }

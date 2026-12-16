@@ -649,7 +649,7 @@ documents:
   owner: partner
   schema_ref: ''
   max_chars: 40000
-  chars: 7040
+  chars: 8457
 - id: rsi_interface_kernel
   path: docs/rsi/interfaces/kernel_ports.md
   title: Kernel Port 契约（生成视图）

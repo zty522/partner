@@ -33,6 +33,28 @@ max_chars: 40000
     不 3s 轮询重型 `/api/arch`。
 - `/review` → 302 `/improve`；`/review/legacy` 保留 2026-12-16 上午单卡评审台；旧 `/api/review/*` 保留。
 
+## 0.1 PartnerApp 窗口外壳 / 标题栏窗口控制（2026-12-16）
+
+桌面端由 WinForms + WebView2 的原生窗口外壳 `PartnerApp.exe` 承载（本地 `partner-win`，无浏览器标题栏/框），
+加载 `http://127.0.0.1:8765/...`；窗口标题跟随 `document.title`，宿主在文档创建时注入
+`window.__PARTNER_APP__ = true`（并提供 `window.chrome.webview.postMessage`）。
+
+- **仅在 `window.__PARTNER_APP__ === true` 且 `window.chrome.webview.postMessage` 可用时**：
+  - 三个页面（`/`、`/improve`、`/system`）标题栏最右端（nav/刷新/新对话之后）显示窗口控制
+    `class="win-controls"`：`data-win="minimize"`（—，aria-label 最小化）、`data-win="maximize"`（□，最大化/还原，
+    aria-label 最大化）、`data-win="close"`（✕，aria-label 关闭）；每钮 46px×44px，hover 浅灰、关闭 hover
+    `#e81123` 白字；app 模式标题栏 `padding-right` 归零，控件贴右。
+  - 点击按钮 / 标题栏空白处（排除 `a, button, input, select, textarea, .win-controls`）左键 `mousedown` /
+    空白处 `dblclick` → `window.chrome.webview.postMessage(JSON.stringify({type:"partner-window",
+    action:"minimize"|"maximize"|"close"|"drag"}))`；宿主执行最小化/最大化切换/关闭/拖动（`maximize` 为切换）。
+  - `html.partner-app`（静态页）/ `.app-topbar.partner-app`（React）标记 app 模式；协议 chip、导航、刷新、
+    主题/字号等保持原样。
+- **普通浏览器标签页**：不显示窗口控制、不注册拖动/双击处理（`AppTopBar` 仅在 app 模式渲染 controls；
+  静态页 controls 默认 `hidden` 且无 `partner-app` 类）——行为与 v2 完全一致。
+- 测试：`AppTopBar.test.tsx` 6 项（含 app 模式三按钮/点击消息/空白拖动/双击最大化/交互元素不触发拖动/非 app 隐藏）；
+  `tests/test_improve_api_v2.py::test_partner_app_window_chrome_markup_and_bundle`（三页标记 + bundle 关键字）。
+- 不在本仓库：`PartnerApp.exe`/`start.ps1` 在本地 `partner-win` 由 lead 维护；页面只发协议消息。
+
 ## 1. 两个对象
 
 ### 检查项（check，用户资产）

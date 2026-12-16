@@ -363,6 +363,22 @@
     .nav-item { white-space: nowrap; margin-bottom: 0; margin-right: 3px; }
     .main { padding: 12px 12px 24px; }
   }
+
+  /* PartnerApp (WinForms + WebView2) native frame: window controls at the far
+     right of the titlebar, shown only when the host injects __PARTNER_APP__. */
+  .win-controls { display: none; align-self: stretch; align-items: stretch; height: 44px; margin-left: 4px; }
+  .partner-app .win-controls { display: flex; }
+  .partner-app .titlebar { padding-right: 0; }
+  .partner-app .app-topbar { padding-right: 0; }
+  .win-btn {
+    width: 46px; height: 44px; border: 0; background: transparent; color: #3a4250;
+    font-family: "Segoe UI", system-ui, -apple-system, sans-serif; font-size: 13px; line-height: 1;
+    display: inline-flex; align-items: center; justify-content: center; cursor: default;
+    padding: 0; margin: 0; -webkit-app-region: no-drag;
+  }
+  .win-btn:hover { background: #e6e8ec; color: #111827; }
+  .win-btn.win-close:hover { background: #e81123; color: #fff; }
+  .win-btn svg { width: 12px; height: 12px; display: block; stroke: currentColor; stroke-width: 1.1; fill: none; shape-rendering: crispEdges; }
 </style>
 </head>
 <body>
@@ -381,6 +397,11 @@
       <a class="tb-link active" href="/system" aria-current="page">系统</a>
     </nav>
     <button type="button" class="tb-btn tb-icon" id="refresh-btn" title="刷新全部（含架构/团队/任务图）" aria-label="刷新全部">⟳</button>
+    <div class="win-controls" id="win-controls" role="group" aria-label="窗口控制" hidden>
+      <button type="button" class="win-btn" data-win="minimize" aria-label="最小化" title="最小化"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M1 6h10"/></svg></button>
+      <button type="button" class="win-btn" data-win="maximize" aria-label="最大化" title="最大化/还原"><svg viewBox="0 0 12 12" aria-hidden="true"><rect x="1.5" y="1.5" width="9" height="9"/></svg></button>
+      <button type="button" class="win-btn win-close" data-win="close" aria-label="关闭" title="关闭"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M1.5 1.5l9 9M10.5 1.5l-9 9"/></svg></button>
+    </div>
   </header>
   <div class="body">
     <aside class="sidebar">
@@ -1324,6 +1345,52 @@
     });
     refreshAll().then(schedule);
   }
+
+
+  /* PartnerApp (WinForms + WebView2) window chrome.  Only active when the host
+     injects window.__PARTNER_APP__ = true and exposes chrome.webview.postMessage.
+     Plain browser tabs: no controls, no drag handlers, behaviour unchanged. */
+  (function initPartnerWindowControls() {
+    var isApp = window.__PARTNER_APP__ === true && window.chrome && window.chrome.webview &&
+      typeof window.chrome.webview.postMessage === "function";
+    if (!isApp) return;
+    document.documentElement.classList.add("partner-app");
+    var bar = document.querySelector(".titlebar");
+    var controls = document.getElementById("win-controls");
+    if (controls) controls.hidden = false;
+    function send(action) {
+      try {
+        window.chrome.webview.postMessage(JSON.stringify({ type: "partner-window", action: action }));
+      } catch (e) { /* host unavailable */ }
+    }
+    if (controls) {
+      controls.addEventListener("click", function (ev) {
+        var btn = ev.target && ev.target.closest ? ev.target.closest("[data-win]") : null;
+        if (!btn || !controls.contains(btn)) return;
+        ev.preventDefault();
+        ev.stopPropagation();
+        send(btn.getAttribute("data-win"));
+      });
+    }
+    function blankTarget(ev) {
+      var t = ev.target;
+      if (!t || !t.closest) return null;
+      if (t.closest("a, button, input, select, textarea, .win-controls, #win-controls")) return null;
+      return t.closest(".titlebar");
+    }
+    if (bar) {
+      bar.addEventListener("mousedown", function (ev) {
+        if (ev.button !== 0) return;
+        if (!blankTarget(ev)) return;
+        send("drag");
+      });
+      bar.addEventListener("dblclick", function (ev) {
+        if (!blankTarget(ev)) return;
+        ev.preventDefault();
+        send("maximize");
+      });
+    }
+  })();
 
   init();
 })();
