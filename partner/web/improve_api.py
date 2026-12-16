@@ -378,6 +378,10 @@ def register_improve_routes(app: Any) -> None:
     def improve_page(sub: str = ""):  # noqa: ANN202
         return _shell_response(app)
 
+    @app.get("/todo")
+    def todo_page():  # noqa: ANN202
+        return _shell_response(app)
+
     @app.get("/system")
     def system_page():  # noqa: ANN202
         return _shell_response(app)
@@ -403,6 +407,15 @@ def register_improve_routes(app: Any) -> None:
     def improve_system():  # noqa: ANN202
         _require_session()
         return jsonify(system_summary(_workspace()))
+
+    @app.get("/api/improve/evolution/runs")
+    def improve_evolution_runs():  # noqa: ANN202
+        _require_session()
+        from partner.evolution.console import evolution_runs
+        from partner.evolution.run_steps import normalize_limit
+
+        limit = normalize_limit(request.args.get("limit"))
+        return jsonify(evolution_runs(_workspace(), limit=limit))
 
     @app.post("/api/improve/checks/propose")
     def improve_checks_propose():  # noqa: ANN202

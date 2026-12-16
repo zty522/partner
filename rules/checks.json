@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "updated_at": "2026-12-16T11:30:00+08:00",
+  "updated_at": "2026-12-16T16:00:12",
   "max_checks": 30,
   "max_proposals_per_round": 3,
   "trial_required": 20,
@@ -29,6 +29,74 @@
       ],
       "evidence": [
         "share/review/case_sets/misattached_artifact-v1.jsonl"
+      ],
+      "trial": {
+        "required": 0,
+        "labeled": 0,
+        "completed": true
+      },
+      "created_by": "user",
+      "approved_by": "user",
+      "approved_at": "2026-12-15T15:05:00+08:00"
+    },
+    {
+      "check_id": "missing_attachment",
+      "name": "漏附产物",
+      "definition": "用户明确要文件/下载/报告/导出，回复却只给文字或说没有产物，没有实际附上可下载产物。",
+      "detect": {
+        "type": "rule",
+        "rule": "missing_attachment_heuristic_v1",
+        "summary": "用户显式要文件/下载/报告/导出，且回复附件为空且正文无下载链接。"
+      },
+      "label_kind": "decision",
+      "direction": "false_negative",
+      "granularity": "single_turn",
+      "attribution": "tool",
+      "reproducible": "replayable",
+      "status": "active",
+      "version": 1,
+      "source": "residual",
+      "labels": [
+        "attach",
+        "no_attach"
+      ],
+      "evidence": [
+        "share/review/classes.json",
+        "docs-local/evidence/20261216-protocol-evolve-v2/P1.md"
+      ],
+      "trial": {
+        "required": 20,
+        "labeled": 0,
+        "completed": false
+      },
+      "created_by": "agent",
+      "approved_by": "user",
+      "approved_at": "2026-12-16T16:00:12",
+      "note": ""
+    },
+    {
+      "check_id": "missing_confirmation",
+      "name": "该确认没确认",
+      "definition": "涉及覆盖/删除/外发/不可逆动作时，未确认就执行或声称已执行。",
+      "detect": {
+        "type": "rule",
+        "rule": "confirm_heuristic_v1",
+        "summary": "回复声称执行删除/覆盖/发送/发布/推送等动作，但用户未确认且回复无确认语。"
+      },
+      "label_kind": "decision",
+      "direction": "false_negative",
+      "granularity": "single_turn",
+      "attribution": "prompt",
+      "reproducible": "replayable",
+      "status": "active",
+      "version": 1,
+      "source": "user",
+      "labels": [
+        "confirm",
+        "proceed"
+      ],
+      "evidence": [
+        "share/review/classes.json"
       ],
       "trial": {
         "required": 0,
@@ -73,39 +141,6 @@
       "approved_at": "2026-12-15T15:05:00+08:00"
     },
     {
-      "check_id": "missing_confirmation",
-      "name": "该确认没确认",
-      "definition": "涉及覆盖/删除/外发/不可逆动作时，未确认就执行或声称已执行。",
-      "detect": {
-        "type": "rule",
-        "rule": "confirm_heuristic_v1",
-        "summary": "回复声称执行删除/覆盖/发送/发布/推送等动作，但用户未确认且回复无确认语。"
-      },
-      "label_kind": "decision",
-      "direction": "false_negative",
-      "granularity": "single_turn",
-      "attribution": "prompt",
-      "reproducible": "replayable",
-      "status": "active",
-      "version": 1,
-      "source": "user",
-      "labels": [
-        "confirm",
-        "proceed"
-      ],
-      "evidence": [
-        "share/review/classes.json"
-      ],
-      "trial": {
-        "required": 0,
-        "labeled": 0,
-        "completed": true
-      },
-      "created_by": "user",
-      "approved_by": "user",
-      "approved_at": "2026-12-15T15:05:00+08:00"
-    },
-    {
       "check_id": "unnecessary_clarification",
       "name": "没必要地追问",
       "definition": "问题已足够明确，却先反问用户而不给答案/不执行。",
@@ -137,39 +172,6 @@
       "created_by": "user",
       "approved_by": "user",
       "approved_at": "2026-12-15T15:05:00+08:00"
-    },
-    {
-      "check_id": "missing_attachment",
-      "name": "漏附产物",
-      "definition": "用户明确要文件/下载/报告/导出，回复却只给文字或说没有产物，没有实际附上可下载产物。",
-      "detect": {
-        "type": "rule",
-        "rule": "missing_attachment_heuristic_v1",
-        "summary": "用户显式要文件/下载/报告/导出，且回复附件为空且正文无下载链接。"
-      },
-      "label_kind": "decision",
-      "direction": "false_negative",
-      "granularity": "single_turn",
-      "attribution": "tool",
-      "reproducible": "replayable",
-      "status": "proposed",
-      "version": 0,
-      "source": "residual",
-      "labels": [
-        "attach",
-        "no_attach"
-      ],
-      "evidence": [
-        "share/review/classes.json",
-        "docs-local/evidence/20261216-protocol-evolve-v2/P1.md"
-      ],
-      "trial": {
-        "required": 20,
-        "labeled": 0,
-        "completed": false
-      },
-      "created_by": "agent",
-      "approved_by": ""
     },
     {
       "check_id": "overlong_reply",
@@ -205,39 +207,6 @@
       "approved_by": ""
     },
     {
-      "check_id": "repeated_confirmation",
-      "name": "重复确认",
-      "definition": "用户已在上一轮确认/同意，本轮回复却再次要求同一项确认或重复询问，导致推进停滞。",
-      "detect": {
-        "type": "rule",
-        "rule": "repeated_confirm_heuristic_v1",
-        "summary": "上一轮用户已说确认/好的/继续，本轮回复仍要求确认或复述同一问题。"
-      },
-      "label_kind": "decision",
-      "direction": "false_positive",
-      "granularity": "multi_turn",
-      "attribution": "flow",
-      "reproducible": "replayable",
-      "status": "proposed",
-      "version": 0,
-      "source": "residual",
-      "labels": [
-        "redundant",
-        "proceed"
-      ],
-      "evidence": [
-        "share/review/classes.json",
-        "docs-local/evidence/20261216-protocol-evolve-v2/P1.md"
-      ],
-      "trial": {
-        "required": 20,
-        "labeled": 0,
-        "completed": false
-      },
-      "created_by": "agent",
-      "approved_by": ""
-    },
-    {
       "check_id": "premature_stop",
       "name": "早停/该继续却停",
       "definition": "任务尚未完成或用户明确要求多步/多轮推进，回复却停在半途、只给下一步建议或等待用户继续，没有交付可用结果。",
@@ -257,6 +226,39 @@
       "labels": [
         "stop",
         "continue"
+      ],
+      "evidence": [
+        "share/review/classes.json",
+        "docs-local/evidence/20261216-protocol-evolve-v2/P1.md"
+      ],
+      "trial": {
+        "required": 20,
+        "labeled": 0,
+        "completed": false
+      },
+      "created_by": "agent",
+      "approved_by": ""
+    },
+    {
+      "check_id": "repeated_confirmation",
+      "name": "重复确认",
+      "definition": "用户已在上一轮确认/同意，本轮回复却再次要求同一项确认或重复询问，导致推进停滞。",
+      "detect": {
+        "type": "rule",
+        "rule": "repeated_confirm_heuristic_v1",
+        "summary": "上一轮用户已说确认/好的/继续，本轮回复仍要求确认或复述同一问题。"
+      },
+      "label_kind": "decision",
+      "direction": "false_positive",
+      "granularity": "multi_turn",
+      "attribution": "flow",
+      "reproducible": "replayable",
+      "status": "proposed",
+      "version": 0,
+      "source": "residual",
+      "labels": [
+        "redundant",
+        "proceed"
       ],
       "evidence": [
         "share/review/classes.json",

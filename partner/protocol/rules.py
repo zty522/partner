@@ -47,10 +47,25 @@ def rules_dir(workspace: str | Path | None = None) -> Path:
         if candidate.is_dir():
             return candidate
         # Only the real Partner workspace (or an explicit identity marker) may
-        # fall back to the repository rules; temp/test workspaces must be
-        # isolated so they can never read/write production protocol state.
+        # use the repository rules; temp/test workspaces must be isolated so
+        # they can never read/write production protocol state.
         if ws.name == "partner_workspace" or (ws / ".partner_workspace_identity").exists():
-            return Path(__file__).resolve().parents[2] / "rules"
+            repo_rules = Path(__file__).resolve().parents[2] / "rules"
+            # Seed the workspace's own rules directory from the repository on
+            # first use.  User approvals (checks/rubric/protocol) then write to
+            # <workspace>/rules and never dirty the git checkout; the repository
+            # rules remain the distribution baseline / fallback.  (2026-12-16)
+            try:
+                if repo_rules.is_dir() and not candidate.exists():
+                    import shutil
+
+                    candidate.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copytree(repo_rules, candidate)
+                if candidate.is_dir():
+                    return candidate
+            except OSError:
+                pass
+            return repo_rules
         return candidate
     return Path(__file__).resolve().parents[2] / "rules"
 
