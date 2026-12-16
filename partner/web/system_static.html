@@ -1,0 +1,673 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Partner · 系统</title>
+<link rel="icon" href="/static/brand/favicon-crimson.png">
+<style>
+  :root {
+    --bg: #e9ecf1;
+    --window: #ffffff;
+    --side: #f5f6f8;
+    --card: #ffffff;
+    --line: #e4e7ec;
+    --line-soft: #eef0f3;
+    --text: #1c2127;
+    --muted: #6b7380;
+    --faint: #98a1ad;
+    --accent: #a61b33;
+    --accent-strong: #7f1526;
+    --accent-soft: #fbebee;
+    --accent-line: #f0c0ca;
+    --ok: #166534;
+    --ok-soft: #e9f6ee;
+    --warn: #92400e;
+    --warn-soft: #fdf3e3;
+    --bad: #991b1b;
+    --bad-soft: #fdecec;
+    --blue: #1d4ed8;
+    --blue-soft: #eaf0ff;
+    --violet: #5b3cc4;
+    --violet-soft: #f1ecff;
+    --amber: #b45309;
+    --amber-soft: #fdf1e0;
+    --shadow: 0 24px 64px rgba(15, 23, 42, .18), 0 2px 8px rgba(15, 23, 42, .07);
+    --radius: 12px;
+    --kind: #9aa3af;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    margin: 0;
+    background: radial-gradient(1200px 700px at 12% -10%, #eef1f6 0%, #e2e6ec 55%, #d9dee6 100%);
+    font-family: "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", system-ui, sans-serif;
+    color: var(--text);
+    font-size: 13.5px;
+    -webkit-font-smoothing: antialiased;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+  }
+  .window {
+    width: 1296px;
+    max-width: 100%;
+    height: 828px;
+    max-height: calc(100vh - 48px);
+    background: var(--window);
+    border: 1px solid #d4d9e0;
+    border-radius: 14px;
+    box-shadow: var(--shadow);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    min-height: 460px;
+  }
+  .titlebar {
+    height: 44px;
+    flex: 0 0 44px;
+    display: flex;
+    align-items: center;
+    padding: 0 12px 0 14px;
+    background: linear-gradient(#fcfcfd, #f3f4f7);
+    border-bottom: 1px solid var(--line);
+    user-select: none;
+  }
+  .brand { display: flex; align-items: center; margin-right: 10px; white-space: nowrap; }
+  .brand img { width: 22px; height: 22px; border-radius: 6px; box-shadow: 0 1px 2px rgba(0,0,0,.14); margin-right: 8px; }
+  .brand .name { font-size: 13.5px; font-weight: 650; letter-spacing: .1px; margin-right: 8px; }
+  .brand .sub { font-size: 11.5px; font-weight: 500; color: var(--muted); padding-left: 8px; border-left: 1px solid var(--line); }
+  .title-chip {
+    display: inline-flex; align-items: center;
+    font-size: 11px; color: var(--muted);
+    background: #f7f8fa; border: 1px solid var(--line);
+    padding: 3px 8px; border-radius: 999px; white-space: nowrap;
+  }
+  .title-chip .dot { width: 7px; height: 7px; border-radius: 50%; background: #22a06b; display: inline-block; margin-right: 6px; }
+  .dot.busy { background: #d97706; animation: pulse 1.2s ease-in-out infinite; }
+  .dot.err { background: #dc2626; }
+  @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
+  .titlebar .spacer { flex: 1; }
+  .tb-nav { display: flex; align-items: center; }
+  .tb-link {
+    display: inline-flex; align-items: center; height: 26px; padding: 0 9px;
+    border-radius: 7px; color: #4b5563; text-decoration: none; font-size: 12px; font-weight: 560;
+    border: 1px solid transparent; margin-left: 2px;
+  }
+  .tb-link:hover { background: #e9ebef; color: #111827; }
+  .tb-link.active { background: #fff; color: var(--accent-strong); border-color: var(--accent-line); box-shadow: 0 1px 2px rgba(16, 24, 40, .05); }
+  .tb-btn {
+    height: 26px; min-width: 26px; padding: 0 8px;
+    display: inline-flex; align-items: center; justify-content: center;
+    border: 1px solid transparent; border-radius: 7px;
+    background: transparent; color: #4b5563; font-size: 12px; cursor: pointer;
+    font-family: inherit; margin-left: 4px;
+  }
+  .tb-btn:hover { background: #e9ebef; color: #111827; }
+  .tb-icon { font-size: 14px; color: #6b7380; }
+
+  .body { flex: 1; min-height: 0; display: flex; }
+  .sidebar {
+    width: 236px; flex: 0 0 236px;
+    background: var(--side);
+    border-right: 1px solid var(--line);
+    padding: 14px 12px 12px;
+    display: flex; flex-direction: column;
+    overflow-y: auto;
+  }
+  .sidebar > * { margin-bottom: 12px; }
+  .sidebar > *:last-child { margin-bottom: 0; }
+  .side-card { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 11px 12px 12px; }
+  .side-title { font-size: 11px; font-weight: 650; color: var(--faint); letter-spacing: .4px; margin: 0 0 8px; }
+  .proto-row { display: flex; justify-content: space-between; align-items: baseline; font-size: 11.5px; color: var(--muted); padding: 3px 0; }
+  .proto-row b { color: #3a4250; font-weight: 620; margin-left: 8px; text-align: right; }
+  .proto-row b.ok { color: var(--ok); }
+  .proto-row b.bad { color: var(--bad); }
+  .nav { display: flex; flex-direction: column; }
+  .nav-item {
+    display: flex; align-items: center;
+    border: 1px solid transparent; border-radius: 8px;
+    padding: 8px 9px; background: transparent; cursor: pointer;
+    font-family: inherit; font-size: 13px; color: #3a4250; text-align: left; width: 100%;
+    text-decoration: none; margin-bottom: 3px;
+  }
+  .nav-item:last-child { margin-bottom: 0; }
+  .nav-item:hover { background: #eceef2; }
+  .nav-item .ico { width: 18px; height: 18px; display: inline-flex; align-items: center; justify-content: center; font-size: 13px; color: var(--muted); margin-right: 8px; flex: 0 0 18px; }
+  .nav-item .lbl { flex: 1; font-weight: 520; }
+  .nav-item .hint { font-size: 10.5px; color: var(--faint); }
+  .nav-item.active { background: #fff; border-color: var(--line); box-shadow: 0 1px 2px rgba(16, 24, 40, .06); color: #111827; }
+  .side-foot { margin-top: auto; padding-top: 4px; font-size: 11px; color: var(--faint); line-height: 1.55; }
+  .side-foot > div { margin-bottom: 2px; }
+
+  .main { flex: 1; min-width: 0; overflow-y: auto; background: #fbfbfc; padding: 18px 22px 34px; }
+  .main-head { display: flex; align-items: flex-end; flex-wrap: wrap; margin-bottom: 12px; }
+  .main-head h1 { margin: 0 10px 0 0; font-size: 17px; font-weight: 680; letter-spacing: -.2px; }
+  .main-head .sub { font-size: 12px; color: var(--muted); margin-bottom: 1px; flex: 1; min-width: 180px; line-height: 1.5; }
+  .head-tools { display: flex; align-items: center; margin-left: auto; }
+  .status-line { font-size: 11px; color: var(--faint); margin-right: 8px; white-space: nowrap; }
+  .status-line.err { color: var(--bad); }
+  .empty {
+    border: 1px dashed #d5dae2; border-radius: var(--radius); padding: 32px 20px;
+    text-align: center; color: var(--muted); font-size: 13px; background: #fff; line-height: 1.7;
+  }
+  .empty > b { display: block; color: #3a4250; font-size: 14px; margin-bottom: 4px; }
+  .empty .empty-actions { margin-top: 12px; }
+  .empty .empty-actions .btn { margin: 0 4px; }
+
+  .cards { display: flex; flex-direction: column; }
+  .cards > .card { margin-bottom: 13px; }
+  .cards > .card:last-child { margin-bottom: 0; }
+  .card {
+    background: var(--card); border: 1px solid var(--line); border-left: 3px solid var(--kind);
+    border-radius: 10px; box-shadow: 0 1px 2px rgba(16, 24, 40, .04);
+    padding: 14px 16px 13px;
+  }
+  .card[data-kind="rule"] { --kind: #a61b33; }
+  .card[data-kind="check"] { --kind: #b45309; }
+  .card[data-kind="review"] { --kind: #64748b; }
+  .card[data-kind="service"] { --kind: #1d4ed8; }
+  .card[data-kind="job"] { --kind: #5b3cc4; }
+  .card-head { display: flex; align-items: flex-start; flex-wrap: wrap; margin: -3px -8px 0 0; }
+  .card-head > * { margin-right: 8px; margin-top: 3px; }
+  .badge {
+    flex: 0 0 auto; display: inline-flex; align-items: center; height: 20px; padding: 0 8px;
+    border-radius: 6px; font-size: 11px; font-weight: 650; letter-spacing: .2px;
+    background: #eef0f3; color: #4b5563; white-space: nowrap;
+  }
+  .badge.rule { background: var(--accent-soft); color: var(--accent-strong); }
+  .badge.check { background: var(--amber-soft); color: var(--amber); }
+  .badge.review { background: #eef0f3; color: #4b5563; }
+  .badge.service { background: var(--blue-soft); color: var(--blue); }
+  .badge.job { background: var(--violet-soft); color: var(--violet); }
+  .card-title { font-size: 14.5px; font-weight: 650; letter-spacing: -.1px; margin: 0; line-height: 1.4; flex: 1 1 200px; min-width: 140px; padding-top: 1px; overflow-wrap: break-word; }
+  .card-tools { margin-left: auto; }
+  .status {
+    flex: 0 0 auto; display: inline-flex; align-items: center;
+    height: 21px; padding: 0 8px; border-radius: 999px; font-size: 11px; font-weight: 600;
+    background: #f1f3f5; color: #5b6472; white-space: nowrap;
+  }
+  .status .sd { width: 5px; height: 5px; border-radius: 50%; background: currentColor; margin-right: 5px; }
+  .status.todo { background: var(--warn-soft); color: var(--warn); }
+  .status.done { background: var(--ok-soft); color: var(--ok); }
+  .status.rejected { background: var(--bad-soft); color: var(--bad); }
+  .status.muted { background: #eef0f3; color: #5b6472; }
+  .hchip { display: inline-flex; align-items: center; height: 21px; padding: 0 8px; border-radius: 6px; font-size: 11px; font-weight: 600; background: #f2f4f7; color: #55606e; margin: 0 6px 4px 0; white-space: nowrap; }
+  .hchip.ok { background: var(--ok-soft); color: var(--ok); }
+  .hchip.warn { background: var(--warn-soft); color: var(--warn); }
+  .hchip.bad { background: var(--bad-soft); color: var(--bad); }
+  .hchip.blue { background: var(--blue-soft); color: var(--blue); }
+  .chips { display: flex; flex-wrap: wrap; margin-top: 8px; }
+  .note-line { margin-top: 8px; font-size: 11.5px; color: var(--muted); line-height: 1.6; }
+  .big-v { font-size: 22px; font-weight: 680; color: var(--accent-strong); letter-spacing: -.3px; margin-right: 10px; }
+  .rule-chips { display: flex; flex-wrap: wrap; margin-top: 8px; }
+  .rule-chip { display: inline-flex; align-items: center; background: #f7f8fa; border: 1px solid var(--line-soft); border-radius: 7px; padding: 4px 9px; font-size: 12px; color: #2b3340; margin: 0 6px 6px 0; }
+  .rule-chip .rid { font-family: "Cascadia Code", Consolas, monospace; font-size: 10.5px; color: var(--faint); margin-left: 6px; }
+  .sys-list { margin-top: 9px; display: flex; flex-direction: column; }
+  .sys-row { display: flex; align-items: center; flex-wrap: wrap; padding: 7px 0; border-top: 1px dashed var(--line-soft); font-size: 12px; color: #3a4250; }
+  .sys-row:first-child { border-top: 0; }
+  .sys-row > * { margin-right: 9px; margin-bottom: 2px; }
+  .sys-row .rname { font-weight: 620; color: #2b3340; }
+  .sys-row .rid { font-family: "Cascadia Code", Consolas, monospace; font-size: 10.5px; color: var(--faint); }
+  .sys-row .rtrial { font-size: 11px; color: var(--muted); margin-left: auto; }
+  .sys-row .rflow { font-size: 11px; color: var(--muted); }
+  .sys-row .rjob { font-family: "Cascadia Code", Consolas, monospace; font-size: 11px; color: #55606e; }
+  .sys-row .rtime { font-size: 11px; color: var(--faint); font-family: "Cascadia Code", Consolas, monospace; margin-left: auto; }
+  .kv-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-gap: 8px 16px; margin-top: 9px; }
+  .kv { font-size: 12px; color: var(--muted); line-height: 1.55; border: 1px solid var(--line-soft); border-radius: 8px; padding: 8px 10px; background: #fbfbfc; overflow-wrap: break-word; }
+  .kv b { display: block; font-size: 11px; color: var(--faint); font-weight: 600; letter-spacing: .3px; margin-bottom: 2px; }
+  .kv .v { font-size: 12.5px; color: #2b3340; font-weight: 560; }
+  .kv .v.mono { font-family: "Cascadia Code", Consolas, monospace; font-size: 11.5px; }
+  .sys-links { display: flex; flex-wrap: wrap; align-items: center; margin-top: 13px; font-size: 12px; color: var(--muted); }
+  .sys-links > * { margin: 0 8px 4px 0; }
+
+  .btn {
+    display: inline-flex; align-items: center; justify-content: center;
+    height: 30px; padding: 0 13px; border-radius: 8px;
+    border: 1px solid #d5dae2; background: #fff; color: #2b3340;
+    font-size: 12.5px; font-weight: 560; cursor: pointer; font-family: inherit;
+    text-decoration: none; white-space: nowrap;
+  }
+  .btn:hover { background: #f6f7f9; border-color: #c6cdd6; }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; box-shadow: 0 1px 2px rgba(166, 27, 51, .25); }
+  .btn.primary:hover { background: var(--accent-strong); border-color: var(--accent-strong); }
+  .btn.ghost { border-color: transparent; background: transparent; color: #4b5563; }
+  .btn.ghost:hover { background: #f1f3f5; }
+  .btn.sm { height: 27px; padding: 0 10px; font-size: 12px; }
+
+  .toast {
+    position: fixed; left: 50%; bottom: 34px; transform: translateX(-50%) translateY(12px);
+    background: #1c2127; color: #fff; font-size: 12.5px; padding: 8px 14px; border-radius: 9px;
+    box-shadow: 0 10px 30px rgba(0, 0, 0, .22); opacity: 0; pointer-events: none;
+    transition: opacity .2s ease, transform .2s ease; z-index: 80; max-width: 80vw; line-height: 1.5;
+  }
+  .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+  .toast.err { background: #8f1d1d; }
+
+  ::-webkit-scrollbar { width: 10px; height: 10px; }
+  ::-webkit-scrollbar-thumb { background: #d5dae2; border-radius: 99px; border: 2px solid transparent; background-clip: content-box; }
+  ::-webkit-scrollbar-thumb:hover { background: #bcc3cd; background-clip: content-box; border: 2px solid transparent; }
+  ::-webkit-scrollbar-track { background: transparent; }
+
+  @media (max-width: 1360px), (max-height: 880px) {
+    body { padding: 0; }
+    .window { width: 100%; height: 100vh; max-width: none; max-height: none; border: 0; border-radius: 0; box-shadow: none; }
+  }
+  @media (max-width: 900px) {
+    body { padding: 10px; }
+    .window { height: calc(100vh - 20px); border-radius: 12px; }
+    .sidebar { width: 196px; flex-basis: 196px; }
+    .main { padding: 14px 14px 28px; }
+    .kv-grid { grid-template-columns: 1fr; }
+  }
+  @media (max-width: 700px) {
+    .body { flex-direction: column; }
+    .sidebar { width: 100%; flex: 0 0 auto; flex-direction: row; align-items: center; overflow-x: auto; border-right: 0; border-bottom: 1px solid var(--line); padding: 8px 10px; }
+    .sidebar > * { margin-bottom: 0; margin-right: 8px; }
+    .side-card, .side-foot { display: none; }
+    .nav { flex-direction: row; }
+    .nav-item { white-space: nowrap; margin-bottom: 0; margin-right: 3px; }
+    .main { padding: 12px 12px 24px; }
+  }
+</style>
+</head>
+<body>
+<div class="window" role="application" aria-label="Partner 系统">
+  <header class="titlebar">
+    <div class="brand">
+      <img src="/static/brand/favicon-crimson.png" alt="Partner" onerror="this.style.display='none'">
+      <span class="name">Partner</span>
+      <span class="sub">系统</span>
+    </div>
+    <span class="title-chip" id="protocol-chip"><span class="dot" id="status-dot"></span><span id="protocol-label">协议 v-</span></span>
+    <span class="spacer"></span>
+    <nav class="tb-nav" aria-label="页面导航">
+      <a class="tb-link" href="/">对话</a>
+      <a class="tb-link" href="/improve">改进</a>
+      <a class="tb-link active" href="/system" aria-current="page">系统</a>
+    </nav>
+    <button type="button" class="tb-btn tb-icon" id="refresh-btn" title="刷新 (R)" aria-label="刷新">⟳</button>
+  </header>
+  <div class="body">
+    <aside class="sidebar">
+      <div class="side-card">
+        <div class="side-title">系统状态</div>
+        <div class="proto-row"><span>服务健康</span><b id="side-health">—</b></div>
+        <div class="proto-row"><span>协议版本</span><b id="side-proto">—</b></div>
+        <div class="proto-row"><span>审计链</span><b id="side-audit">—</b></div>
+        <div class="proto-row"><span>改进项</span><b id="side-items">—</b></div>
+        <div class="proto-row"><span>审计事件</span><b id="side-events">—</b></div>
+      </div>
+      <nav class="nav" aria-label="页面">
+        <a class="nav-item" href="/"><span class="ico">◐</span><span class="lbl">对话</span><span class="hint">↗</span></a>
+        <a class="nav-item" href="/improve"><span class="ico">▤</span><span class="lbl">改进</span><span class="hint">↗</span></a>
+        <a class="nav-item active" href="/system"><span class="ico">◈</span><span class="lbl">系统</span></a>
+      </nav>
+      <div class="side-foot">
+        <div>本页只读：不提供批准/确认入口；写操作只在「改进」页由你本人完成。</div>
+        <div>holdout 不进入本页；任务执行在独立 executor 进程。</div>
+        <div id="side-updated">最近更新：—</div>
+      </div>
+    </aside>
+    <main class="main" id="main">
+      <div class="main-head">
+        <h1>系统</h1>
+        <span class="sub">只读系统概况：协议、检查项、任务、审计链与服务状态。</span>
+        <div class="head-tools">
+          <span class="status-line" id="status-line">加载中…</span>
+          <button type="button" class="btn sm ghost" id="reload-btn">刷新</button>
+        </div>
+      </div>
+      <div id="view-root"><div class="empty"><b>正在加载系统状态…</b>读取协议、检查项、任务与审计链。</div></div>
+    </main>
+  </div>
+</div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script>
+(function () {
+  "use strict";
+
+  /* Partner 系统页（P3，只读）
+   * - 数据源：GET /api/improve/system（协议版本/规则、检查项健康、最近任务、审计链、服务）
+   * - 3s 轮询；数据不变不重绘；隐藏或输入时不刷新
+   * - 旧 Chrome 78 兼容：不用 ?? / ?. / min() / clamp()；flex 间距用 margin */
+
+  var STATUS_TEXT = {
+    pending_label: ["待确认", "todo"], open: ["观察中", "todo"], fixed: ["已修复", "done"],
+    regressed: ["回归", "todo"], needs_review: ["需重评", "todo"], unreplayable: ["无法重放", "muted"],
+    proposed: ["待批准", "todo"], active: ["生效中", "done"], saturated: ["已饱和", "muted"],
+    retired: ["已退役", "muted"], rejected: ["已不批准", "rejected"], approved: ["已批准", "done"],
+    chosen: ["已选", "done"], pending: ["待选择", "todo"]
+  };
+  var SOURCE_TEXT = {
+    user: ["用户", "user"], curiosity: ["好奇心", "curiosity"], external: ["外部", "external"], residual: ["残差", "residual"]
+  };
+  var JOB_TEXT = {
+    completed: ["已完成", "done"], failed: ["失败", "rejected"], running: ["运行中", "todo"],
+    queued: ["排队中", "muted"], pending: ["等待中", "todo"], waiting: ["等待中", "todo"],
+    cancelled: ["已取消", "muted"], canceled: ["已取消", "muted"]
+  };
+
+  var state = {
+    data: null,
+    sig: "",
+    authError: false,
+    loadError: "",
+    statusText: "加载中…",
+    statusErr: false,
+    loading: false,
+    lastLoadedAt: "",
+    timer: null
+  };
+
+  function $(sel) { return document.querySelector(sel); }
+  function esc(s) {
+    return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
+      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+    });
+  }
+  function clock() {
+    var d = new Date();
+    function p(n) { return (n < 10 ? "0" : "") + n; }
+    return p(d.getHours()) + ":" + p(d.getMinutes()) + ":" + p(d.getSeconds());
+  }
+  function formatTs(at) {
+    var s = String(at == null ? "" : at);
+    if (!s) return "—";
+    var m = s.match(/^(\d{4}-\d\d-\d\d)[T ](\d\d:\d\d(?::\d\d)?)(?:\.\d+)?(Z|[+-]\d\d:\d\d)?$/);
+    if (!m) return s.length > 24 ? s.slice(0, 24) : s;
+    var tz = "";
+    if (m[3] === "Z" || m[3] === "+00:00") tz = " UTC";
+    else if (m[3] === "+08:00") tz = " +08";
+    else if (m[3]) tz = " " + m[3];
+    return m[1] + " " + m[2] + tz;
+  }
+  function toast(text, err) {
+    var el = $("#toast");
+    if (!el) return;
+    el.textContent = text;
+    el.className = "toast show" + (err ? " err" : "");
+    clearTimeout(toast._t);
+    toast._t = setTimeout(function () { el.className = "toast"; }, 3400);
+  }
+  function syncStatus() {
+    var line = $("#status-line");
+    var dot = $("#status-dot");
+    if (line) {
+      line.textContent = state.statusText || "—";
+      line.className = "status-line" + (state.statusErr ? " err" : "");
+    }
+    if (dot) dot.className = "dot" + (state.loading ? " busy" : (state.authError || state.statusErr ? " err" : ""));
+  }
+  function setStatus(text, err) { state.statusText = text || ""; state.statusErr = !!err; syncStatus(); }
+  function statusPill(status) {
+    var st = STATUS_TEXT[status] || [status || "未知", "muted"];
+    return '<span class="status ' + st[1] + '"><span class="sd"></span>' + esc(st[0]) + '</span>';
+  }
+  function sourceBadge(src) {
+    var s = SOURCE_TEXT[src] || [src || "未知", ""];
+    return '<span class="src" style="display:inline-flex;align-items:center;height:20px;padding:0 7px;border-radius:6px;font-size:10.5px;font-weight:600;background:#f2f4f7;color:#55606e;white-space:nowrap">来源：' + esc(s[0]) + '</span>';
+  }
+  function jobPill(status) {
+    var s = String(status || "").toLowerCase();
+    var m = JOB_TEXT[s] || [status || "未知", "muted"];
+    return '<span class="status ' + m[1] + '" title="' + esc(status || "") + '"><span class="sd"></span>' + esc(m[0]) + '</span>';
+  }
+  function trialText(t) {
+    if (!t || typeof t !== "object") return "—";
+    var required = Number(t.required || 0);
+    var labeled = Number(t.labeled || 0);
+    if (!required) return "无需试标";
+    return "试标 " + labeled + " / " + required + (t.completed ? "（完成）" : "");
+  }
+  function statusText(status) { return STATUS_TEXT[status] ? STATUS_TEXT[status][0] : (status || "—"); }
+
+  async function api(path) {
+    var r = await fetch(path, { credentials: "same-origin", headers: { "Accept": "application/json" } });
+    var data = {};
+    try { data = await r.json(); } catch (e) { data = {}; }
+    if (!r.ok) {
+      var msg = data && data.error ? data.error : ("请求失败 (" + r.status + ")");
+      var err = new Error(msg);
+      err.status = r.status;
+      throw err;
+    }
+    return data;
+  }
+  function apiErrText(e) {
+    if (!e) return "未知错误";
+    if (e.status === 401) return "未登录或会话已过期，请先到对话页登录";
+    return e.message || "请求失败";
+  }
+
+  /* ---------------- views ---------------- */
+  function loadingView() {
+    return '<div class="empty"><b>正在加载系统状态…</b>读取协议、检查项、任务与审计链。</div>';
+  }
+  function authView() {
+    return '<div class="empty"><b>需要登录</b>未登录或会话已过期。请先到 <a href="/">对话页</a> 登录，再回到系统页。<div class="empty-actions"><a class="btn primary" href="/">去登录</a> <button type="button" class="btn" data-act="retry-load">已登录，重试</button></div></div>';
+  }
+  function errorView() {
+    return '<div class="empty"><b>加载失败</b>' + esc(state.loadError || "无法读取系统概况") + '<div class="empty-actions"><button type="button" class="btn primary" data-act="retry-load">重试</button></div></div>';
+  }
+  function cardHead(kind, kindLabel, title, rightHtml) {
+    return '<div class="card-head"><span class="badge ' + kind + '">' + esc(kindLabel) + '</span>' +
+      '<h2 class="card-title">' + esc(title) + '</h2>' + (rightHtml || "") + '</div>';
+  }
+
+  function protocolCard(d) {
+    var rules = d.approved_rules || [];
+    var chips = [];
+    for (var i = 0; i < rules.length; i++) {
+      chips.push('<span class="rule-chip"><span>' + esc(rules[i]) + '</span></span>');
+    }
+    var body = '<div class="sys-row" style="border-top:0;padding-top:0"><span class="big-v">协议 v' + esc(d.protocol_version != null ? d.protocol_version : "-") + '</span>' +
+      '<span style="font-size:12px;color:var(--muted)">已批准规则 <b style="color:#2b3340">' + rules.length + '</b> 条</span></div>' +
+      (chips.length ? '<div class="rule-chips">' + chips.join("") + '</div>' : '<div class="note-line">还没有已批准规则。</div>') +
+      '<div class="note-line">已批准规则构成当前对话协议；规则原文与撤销操作在「改进」页。协议版本随规则/rubric/补丁的批准或撤销 +1。</div>' +
+      '<div class="sys-links"><a class="btn sm" href="/improve">到改进页查看规则全文 →</a></div>';
+    return '<article class="card" data-kind="rule" data-card="sys-protocol">' +
+      cardHead("rule", "协议", "协议与已批准规则", "") + body + '</article>';
+  }
+
+  function checksCard(d) {
+    var checks = d.checks || {};
+    var list = checks.checks || [];
+    var by = checks.by_status || {};
+    var chips = [];
+    chips.push('<span class="hchip ok">生效 ' + (by.active || 0) + '</span>');
+    chips.push('<span class="hchip warn">待批准 ' + (by.proposed || 0) + '</span>');
+    chips.push('<span class="hchip">已饱和 ' + (by.saturated || 0) + '</span>');
+    chips.push('<span class="hchip">已退役 ' + (by.retired || 0) + '</span>');
+    if (by.rejected) chips.push('<span class="hchip bad">被拒 ' + by.rejected + '</span>');
+    chips.push('<span class="hchip">总数 ' + (checks.total != null ? checks.total : list.length) + ' / 上限 ' + (checks.max_checks || 30) + '</span>');
+    chips.push('<span class="hchip blue">待批提案 ' + (checks.pending_proposals || 0) + ' / ' + (checks.max_proposals_per_round || 3) + '</span>');
+    chips.push('<span class="hchip ' + (checks.can_propose === false ? "warn" : "ok") + '">' + (checks.can_propose === false ? "提案已达上限" : "可提议") + '</span>');
+    var rows = [];
+    for (var i = 0; i < list.length; i++) {
+      var c = list[i] || {};
+      rows.push('<div class="sys-row"><span class="rname">' + esc(c.name || c.check_id || "未命名") + '</span>' +
+        '<span class="rid">' + esc(c.check_id || "") + '</span>' +
+        sourceBadge(c.source) + statusPill(c.status) +
+        '<span class="rtrial">' + esc(trialText(c.trial)) + '</span></div>');
+    }
+    var body = '<div class="chips">' + chips.join("") + '</div>' +
+      (rows.length ? '<div class="sys-list">' + rows.join("") + '</div>' : '<div class="note-line">暂无检查项。到「改进」页的「检查项」视图提议或批准。</div>') +
+      '<div class="note-line">检查项由用户批准后进入试标；agent 只能提议，不能自批、自标。检查项定义、证据与试标进度在「改进 → 检查项」。</div>';
+    return '<article class="card" data-kind="check" data-card="sys-checks">' +
+      cardHead("check", "检查项", "检查项摘要", "") + body + '</article>';
+  }
+
+  function reviewCard(d) {
+    var rv = d.review || {};
+    var auditOk = rv.audit_ok === true;
+    var body = '<div class="kv-grid">' +
+      '<div class="kv"><b>审计链（review.audit.jsonl）</b><span class="v">' + (auditOk ? "正常 · hash 链校验通过" : "异常 · hash 链校验未通过") + '</span></div>' +
+      '<div class="kv"><b>审计事件数</b><span class="v mono">' + esc(rv.audit_events != null ? rv.audit_events : "—") + '</span></div>' +
+      '<div class="kv"><b>改进项（items）</b><span class="v mono">' + esc(rv.items != null ? rv.items : "—") + '</span></div>' +
+      '<div class="kv"><b>确认状态</b><span class="v">' + (auditOk ? "审计链可信；审计事件只增不改" : "请先排查审计链，再进行批准/确认") + '</span></div>' +
+      '</div>' +
+      (auditOk ? "" : '<div class="note-line" style="color:#991b1b"><b>注意：</b>审计链校验未通过，说明 audit.jsonl 可能被改动或截断；在修复前不要信任批准/确认记录。</div>') +
+      '<div class="note-line">审计链为追加式 hash 链；批准/拒绝/撤销、标签确认、讨论、成对偏好都会写入审计。最近 80 条事件见「改进 → 历史」。</div>' +
+      '<div class="sys-links"><a class="btn sm" href="/improve">到改进页查看历史 →</a></div>';
+    return '<article class="card" data-kind="review" data-card="sys-review">' +
+      cardHead("review", "评审", "评审与审计链", auditOk ? '<span class="status done"><span class="sd"></span>审计链正常</span>' : '<span class="status rejected"><span class="sd"></span>审计链异常</span>') + body + '</article>';
+  }
+
+  function serviceCard(d) {
+    var sv = d.services || {};
+    var health = d.health || {};
+    var ok = health.ok === true;
+    var web = sv.web != null ? String(sv.web) : "—";
+    var exec = sv.executor != null ? String(sv.executor) : "—";
+    var body = '<div class="kv-grid">' +
+      '<div class="kv"><b>Web 前端（本进程）</b><span class="v">' + esc(web) + '</span></div>' +
+      '<div class="kv"><b>Job 执行器</b><span class="v">' + esc(exec) + '</span></div>' +
+      '<div class="kv"><b>健康检查</b><span class="v">' + (ok ? "正常" : "异常") + '</span></div>' +
+      '<div class="kv"><b>进程边界</b><span class="v">web 与 executor 分进程：重启 web 不打断运行中的 Job</span></div>' +
+      '</div>' +
+      '<div class="note-line">服务状态来自 /api/improve/system 的只读投影；进程启停与日志见 partner_status.sh（本页不启动/停止任何进程）。</div>';
+    return '<article class="card" data-kind="service" data-card="sys-services">' +
+      cardHead("service", "服务", "服务与进程", health.ok === false ? '<span class="status rejected"><span class="sd"></span>健康检查异常</span>' : '<span class="status done"><span class="sd"></span>健康检查正常</span>') + body + '</article>';
+  }
+
+  function jobsCard(d) {
+    var jobs = d.recent_jobs || [];
+    var rows = [];
+    for (var i = 0; i < jobs.length; i++) {
+      var j = jobs[i] || {};
+      rows.push('<div class="sys-row"><span class="rjob">' + esc(j.job_id || "—") + '</span>' +
+        jobPill(j.status) +
+        '<span class="rflow">流程：' + esc(j.flow || "—") + '</span>' +
+        '<span class="rtime">' + esc(formatTs(j.updated_at)) + '</span></div>');
+    }
+    var body = '<div class="note-line" style="margin-top:0">最近任务（按更新时间，最多 10 条）；"当前"任务为仍在运行/排队/等待的条目。任务执行在独立 executor 进程，本页只读。</div>' +
+      (rows.length ? '<div class="sys-list">' + rows.join("") + '</div>' : '<div class="note-line">还没有任务记录（state/application/jobs）。</div>');
+    return '<article class="card" data-kind="job" data-card="sys-jobs">' +
+      cardHead("job", "任务", "当前 / 最近任务", "") + body + '</article>';
+  }
+
+  function renderView() {
+    var d = state.data;
+    if (!d) return state.loadError ? errorView() : loadingView();
+    return '<div class="cards">' +
+      protocolCard(d) + checksCard(d) + reviewCard(d) + serviceCard(d) + jobsCard(d) +
+      '</div>' +
+      '<div class="sys-links" style="margin-top:14px"><a class="btn primary sm" href="/improve">去改进页处理待办 →</a><a class="btn sm" href="/">回到对话页</a><span>系统页只读；所有批准/确认/讨论都在改进页由你本人操作。</span></div>';
+  }
+
+  function renderSidebar() {
+    var d = state.data;
+    var rv = d ? (d.review || {}) : {};
+    var health = d ? (d.health || {}) : {};
+    var setText = function (sel, val) { var el = $(sel); if (el) el.textContent = val; };
+    setText("#protocol-label", "协议 v" + (d && d.protocol_version != null ? d.protocol_version : "-"));
+    setText("#side-proto", d ? "v" + (d.protocol_version != null ? d.protocol_version : "-") : "—");
+    var h = $("#side-health");
+    if (h) { h.textContent = d ? (health.ok === true ? "正常" : "异常") : "—"; h.className = d ? (health.ok === true ? "ok" : "bad") : ""; }
+    var a = $("#side-audit");
+    if (a) { a.textContent = d ? (rv.audit_ok === true ? "正常" : "异常") : "—"; a.className = d ? (rv.audit_ok === true ? "ok" : "bad") : ""; }
+    setText("#side-items", d && rv.items != null ? String(rv.items) : "—");
+    setText("#side-events", d && rv.audit_events != null ? String(rv.audit_events) : "—");
+    var upd = $("#side-updated");
+    if (upd) upd.textContent = "最近更新：" + (state.lastLoadedAt || "—");
+  }
+
+  function renderAll() {
+    var main = $("#main");
+    var top = main ? main.scrollTop : 0;
+    renderSidebar();
+    var root = $("#view-root");
+    if (root) {
+      if (state.authError) root.innerHTML = authView();
+      else root.innerHTML = renderView();
+    }
+    if (main) main.scrollTop = top;
+    syncStatus();
+  }
+
+  /* ---------------- load + poll ---------------- */
+  async function load(soft) {
+    if (state.authError && soft) return;
+    var wasAuth = state.authError;
+    state.loading = true;
+    if (!soft) { state.statusText = state.data ? "刷新中…" : "加载中…"; state.statusErr = false; }
+    syncStatus();
+    try {
+      var d = await api("/api/improve/system");
+      state.loading = false;
+      state.loadError = "";
+      state.authError = false;
+      var sig = JSON.stringify(d);
+      state.lastLoadedAt = clock();
+      state.statusText = "已更新 " + state.lastLoadedAt;
+      state.statusErr = false;
+      if (sig !== state.sig || wasAuth || !state.data) {
+        state.data = d;
+        state.sig = sig;
+        renderAll();
+      } else {
+        renderSidebar();
+        syncStatus();
+      }
+    } catch (e) {
+      state.loading = false;
+      if (e.status === 401) {
+        state.authError = true;
+        state.loadError = "未登录或会话已过期";
+        state.statusText = "未登录";
+        state.statusErr = true;
+        renderAll();
+        return;
+      }
+      if (soft) {
+        setStatus("刷新失败：" + apiErrText(e) + "（保留上次内容）", true);
+      } else {
+        state.authError = false;
+        state.loadError = apiErrText(e);
+        if (!state.data || wasAuth) renderAll();
+        setStatus("加载失败", true);
+        toast("加载失败：" + apiErrText(e), true);
+      }
+    }
+  }
+  async function tick() {
+    if (document.hidden) return;
+    var ae = document.activeElement;
+    if (ae && (ae.tagName === "TEXTAREA" || ae.tagName === "INPUT")) return;
+    if (state.authError) return;
+    await load(true);
+  }
+  function schedule() {
+    if (state.timer) clearInterval(state.timer);
+    state.timer = setInterval(tick, 3000);
+  }
+
+  function init() {
+    if (!$("#view-root")) return;
+    $("#view-root").addEventListener("click", function (ev) {
+      var el = ev.target && ev.target.closest ? ev.target.closest("[data-act]") : null;
+      if (!el) return;
+      if (el.getAttribute("data-act") === "retry-load") {
+        state.loadError = "";
+        load(false);
+      }
+    });
+    $("#reload-btn").addEventListener("click", function () { load(false); });
+    $("#refresh-btn").addEventListener("click", function () { load(false); });
+    document.addEventListener("keydown", function (ev) {
+      if ((ev.key === "r" || ev.key === "R") && !ev.ctrlKey && !ev.metaKey && !ev.altKey) {
+        var ae = document.activeElement;
+        if (ae && /TEXTAREA|INPUT/.test(ae.tagName || "")) return;
+        load(false);
+      }
+    });
+    load(false).then(schedule);
+  }
+
+  init();
+})();
+</script>
+</body>
+</html>
