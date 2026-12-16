@@ -147,6 +147,12 @@ class EventFlowRunner:
         if job_deadline:
             event_timeout = max(1, min(event_timeout, int(max(1, job_deadline - time.time()))))
         if hasattr(ctx, "__dict__"):
+            # Expose the current Event identity to handlers so a slow handler
+            # that finishes after its awaiting task was cancelled can still
+            # persist a durable result receipt (2026-12-16; see cua_run).
+            ctx.event_id = event.event_id
+            ctx.node_id = node.node_id
+            ctx.event_type = node.event_type
             ctx.event_deadline = time.monotonic() + event_timeout
             # (2026-10-24 问题62) 事件超时可取消标志：超时后 runner 置位，
             # handler 内的下一次 call_model 读到即抛 TimeoutError 快速退出线程，

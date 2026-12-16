@@ -435,6 +435,15 @@ class TaskGraphMixin:
         self._scheduler_lease = None
         if lease is None:
             return
+        if getattr(self, "_lease_lost", False):
+            # The DB lease is gone; do not complete/requeue the task graph here.
+            # Leave it to lease-expiry recovery so another worker cannot replay
+            # the same non-idempotent work while the old handler thread drains.
+            logger.warning(
+                "scheduler task %s for job %s left to lease recovery after lease loss",
+                getattr(lease, "task_id", ""), getattr(job, "job_id", ""),
+            )
+            return
         from partner.kernel.tasks import TaskEvidence
         if not job.finished_at:
             from datetime import datetime, timezone

@@ -31,6 +31,64 @@ from partner.runtime.worker_support import (
 logger = logging.getLogger("partner.runtime.event_worker")
 
 
+def read_cua_turn_receipt(root: str | Path, job_id: str, event_id: str) -> dict[str, Any] | None:
+    """Read the durable CUA turn receipt written by a handler thread.
+
+    Returns the output dict only when it belongs to this Event (or carries no
+    event id); a receipt from an older replay is ignored.
+    """
+    job = str(job_id or "").strip()
+    if not job:
+        return None
+    path = Path(root) / "state" / "cua" / "turn_results" / f"{job}.json"
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(payload, dict):
+        return None
+    recorded = str(payload.get("event_id") or "")
+    if recorded and event_id and recorded != event_id:
+        return None
+    output = payload.get("output")
+    return dict(output) if isinstance(output, dict) and output else None
+
+
+def _settle_recovered_output(worker: Any, job: JobRecord, state: Any, definition: Any,
+                             node_id: str, event_id: str, output: dict[str, Any],
+                             *, source: str) -> None:
+    """Mark an interrupted Event terminal from an already-produced output."""
+    ok = bool(output.get("ok", output.get("status") == "completed"))
+    terminal = "completed" if ok else "failed"
+    answer = str(output.get("answer") or output.get("summary") or "").strip()
+    headline = str(output.get("summary") or answer or (
+        "已按已有输出落账（完成）" if ok else "已按已有输出落账（失败）"))[:500]
+    outcome = str(answer or output.get("outcome") or headline)[:2000]
+    refs = [str(x) for x in (output.get("evidence_refs") or []) if str(x)]
+    files = [str(x) for x in (output.get("files") or []) if str(x)]
+    summary = EventSummary(
+        event_id=event_id, status=terminal, headline=headline, outcome=outcome,
+        semantic_output=output, notification_kind="routine", evidence_refs=refs,
+        artifacts=[{"path": x, "kind": "artifact"} for x in files],
+        output_hash=hashlib.sha256(json.dumps(
+            output, ensure_ascii=False, sort_keys=True, default=str).encode()).hexdigest(),
+    )
+    worker.ledger.complete(event_id, summary)
+    projected = dict(output)
+    projected.setdefault("ok", ok)
+    projected.setdefault("status", terminal)
+    projected.setdefault("summary", headline)
+    state.node_outputs[node_id] = projected
+    worker.controller.mark_terminal(
+        state, definition, node_id, event_id=event_id, summary=summary.to_dict())
+    state.current_event_id = ""
+    worker.store.save(state)
+    logger.warning(
+        "recovery: settled interrupted event from %s without replay (job=%s event=%s node=%s status=%s)",
+        source, getattr(job, "job_id", ""), event_id, node_id, terminal,
+    )
+
+
 class CheckpointMixin:
     """EventWorker methods for worker_checkpoint."""
 
@@ -335,9 +393,32 @@ class CheckpointMixin:
                 self.controller.mark_terminal(
                     state, definition, node_id, event_id=event_id, summary=summary)
                 state.current_event_id = ""; self.store.save(state)
+                logger.info(
+                    "recovery: settled interrupted event from ledger summary (job=%s event=%s node=%s status=%s)",
+                    job.job_id, event_id, node_id, summary.get("status"),
+                )
+                return True
+            # (2026-12-16) Output already recorded in Flow state (e.g. result
+            # was persisted before cancellation): settle success instead of
+            # cancelling and replaying a non-idempotent Event.
+            existing = (state.node_outputs or {}).get(node_id) if isinstance(state.node_outputs, dict) else None
+            if node_id in state.ready_node_ids and isinstance(existing, dict) and existing:
+                _settle_recovered_output(self, job, state, definition, node_id, event_id,
+                                         dict(existing), source="flow node_outputs")
                 return True
             if node_id in state.ready_node_ids:
                 node = definition.node(node_id); spec = self.catalog.get(node.event_type)
+                # (2026-12-16) A slow CUA handler thread may finish after its
+                # awaiting task was cancelled; it persists a durable receipt.
+                # Settle the Event from that real result instead of treating it
+                # as interrupted (or replaying desktop actions).
+                if node.event_type == "computer_use.run":
+                    receipt = read_cua_turn_receipt(self.root, job.job_id, event_id)
+                    if receipt is not None:
+                        _settle_recovered_output(self, job, state, definition, node_id,
+                                                 event_id, receipt,
+                                                 source="CUA turn receipt")
+                        return True
                 if spec is not None and not spec.idempotent:
                     blocked = EventSummary(
                         event_id=event_id, status="blocked",
@@ -346,6 +427,11 @@ class CheckpointMixin:
                         failure_class="runtime", mechanism="recovery/non_idempotent_unknown",
                         requires_human=True, notification_kind="blocker",
                     )
+                    logger.warning(
+                        "recovery: non-idempotent event interrupted; marking blocked for human verification "
+                        "(job=%s event=%s node=%s event_type=%s); no automatic replay",
+                        job.job_id, event_id, node_id, node.event_type,
+                    )
                     self.ledger.complete(event_id, blocked)
                     self.controller.mark_terminal(
                         state, definition, node_id, event_id=event_id,
@@ -353,6 +439,11 @@ class CheckpointMixin:
                     state.current_event_id = ""; self.store.save(state)
                     return True
             if event and not summary:
+                logger.warning(
+                    "recovery: cancelling interrupted idempotent event for replay "
+                    "(job=%s event=%s node=%s event_type=%s reason=no terminal summary/receipt)",
+                    job.job_id, event_id, node_id, str(event.get("event_type") or ""),
+                )
                 self.ledger.complete(event_id, EventSummary(
                     event_id=event_id, status="cancelled", headline="进程中断，幂等步骤将重新执行",
                     failure_class="runtime", mechanism="recovery/interrupted_idempotent"))

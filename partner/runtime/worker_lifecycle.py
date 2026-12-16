@@ -26,6 +26,7 @@ from partner.runtime.worker_support import (
     _file_sha256, _has_live_other_lease, _is_placeholder_job, _root,
     _scheduler_mode_enabled,
 )
+from partner.runtime.lease_heartbeat import LeaseDecision, LeaseHeartbeat, LeaseLostError
 
 
 logger = logging.getLogger("partner.runtime.event_worker")
@@ -187,39 +188,106 @@ class LifecycleMixin:
                 return kind
         return None
 
+    def _renew_scheduler_lease(self) -> bool:
+        """Renew the task-graph lease; log diagnostics on rejection/error."""
+        lease = self._scheduler_lease
+        if not self.scheduler_mode or lease is None:
+            return True
+        scheduler = self._task_scheduler()
+        try:
+            ok = scheduler.renew(lease)
+        except Exception as exc:  # noqa: BLE001 - heartbeat retries transient errors
+            logger.warning(
+                "scheduler lease renew raised for job=%s root=%s task=%s worker=%s: %s: %s",
+                getattr(self, "_db_lease_job_id", "") or "", lease.root_job_id,
+                lease.task_id, getattr(lease, "worker_id", ""), type(exc).__name__, exc,
+                exc_info=True,
+            )
+            raise
+        if not ok:
+            owner = ""; expiry = 0.0; task_status = ""
+            try:
+                graph = scheduler.store.load_task_graph(lease.root_job_id)
+                task = graph.get(lease.task_id) if graph is not None else None
+                if task is not None:
+                    owner = str(getattr(task, "lease_owner", "") or "")
+                    expiry = float(getattr(task, "lease_expiry", 0.0) or 0.0)
+                    task_status = str(getattr(task, "status", "") or "")
+            except Exception:  # noqa: BLE001 - diagnostics only
+                pass
+            logger.warning(
+                "scheduler lease renew rejected for job=%s root=%s task=%s "
+                "worker=%s current_owner=%s current_expiry=%.3f now=%.3f status=%s "
+                "(owner mismatch or expired task lease)",
+                getattr(self, "_db_lease_job_id", "") or "", lease.root_job_id,
+                lease.task_id, getattr(lease, "worker_id", ""), owner, expiry,
+                time.time(), task_status,
+            )
+        return bool(ok)
+
     async def _run_with_lease(self, job):
         has_db_lease = bool(getattr(self, '_db_lease_owner', None))
-        needs_heartbeat = has_db_lease or (
-            self.scheduler_mode and self._scheduler_lease is not None
-        )
+        scheduler_lease = self._scheduler_lease if self.scheduler_mode else None
+        needs_heartbeat = has_db_lease or (self.scheduler_mode and scheduler_lease is not None)
         if not needs_heartbeat:
             return await self._run_job_to_terminal(job)
         stop = threading.Event()
         loop = asyncio.get_running_loop()
         task = asyncio.create_task(self._run_job_to_terminal(job))
-        def heartbeat():
-            while not stop.wait(10):
-                valid = True
-                if has_db_lease:
-                    try:
-                        valid = self._renew_lease()
-                    except Exception:
-                        valid = False
-                lease = self._scheduler_lease
-                if valid and self.scheduler_mode and lease is not None:
-                    try:
-                        valid = self._task_scheduler().renew(lease)
-                    except Exception:
-                        valid = False
-                if not valid:
-                    self._lease_lost = True
-                    loop.call_soon_threadsafe(task.cancel)
-                    return
-        thread = threading.Thread(target=heartbeat, daemon=True, name='partner-lease')
+        job_id = str(getattr(self, "_db_lease_job_id", "") or getattr(job, "job_id", "") or "")
+
+        def event_hint() -> str:
+            try:
+                event = str(getattr(job, "current_event_id", "") or "")
+                flow_id = str(getattr(job, "flow_id", "") or "")
+                return f"job={job_id} flow={flow_id} event={event or '?'}"
+            except Exception:  # noqa: BLE001
+                return f"job={job_id}"
+
+        heartbeat = LeaseHeartbeat(
+            db_renew=(self._renew_lease if has_db_lease else None),
+            scheduler_renew=(self._renew_scheduler_lease if scheduler_lease is not None else None),
+            db_extend_seconds=float(getattr(self, "heartbeat_db_extend_seconds", 300.0)),
+            scheduler_lease_seconds=float(getattr(self, "heartbeat_scheduler_lease_seconds", 120.0)),
+            safety_margin_seconds=float(getattr(self, "heartbeat_safety_margin_seconds", 20.0)),
+            interval=float(getattr(self, "heartbeat_interval_seconds", 10.0)),
+            retry_delays=tuple(getattr(self, "heartbeat_retry_delays", (2.0, 5.0, 10.0))),
+        )
+
+        def on_event(decision: LeaseDecision) -> None:
+            if decision.action == "retry":
+                logger.warning(
+                    "lease heartbeat transient failure (%s): %s; retrying without cancelling",
+                    event_hint(), decision.reason,
+                )
+            elif decision.action == "lost":
+                logger.warning(
+                    "lease heartbeat lost (%s): %s; cancelling in-flight work",
+                    event_hint(), decision.reason,
+                )
+
+        def cancel(decision: LeaseDecision) -> None:
+            self._lease_lost = True
+            logger.warning(
+                "lease lost (%s): %s; cancelling current task (slot keeps running for the next job)",
+                event_hint(), decision.reason,
+            )
+            loop.call_soon_threadsafe(task.cancel)
+
+        thread = threading.Thread(
+            target=heartbeat.run, args=(stop, cancel, on_event),
+            daemon=True, name='partner-lease',
+        )
         thread.start()
         try:
             await task
         except asyncio.CancelledError:
+            if self._lease_lost and not self._stopping:
+                # Lease loss cancels this Job only.  The executor slot must stay
+                # alive (the old code killed the whole worker thread here, which
+                # is why a transient renew error removed a slot for good).
+                logger.warning("job %s stopped after lease loss; worker slot continues", job_id)
+                return
             self._lease_lost = True
             self._stopping = True
             raise
