@@ -30,7 +30,7 @@
   --shadow-lg: 0 18px 48px rgba(15, 23, 42, 0.12);
   --sidebar-w: 280px;
   --thread-w: 860px;
-  --topbar-h: 60px;
+  --topbar-h: 44px;
   /* Same text/code stacks as the DeepSeek Harness UI. */
   --font: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
     "Hiragino Sans GB", "Microsoft YaHei", "Helvetica Neue", Helvetica, Arial, sans-serif;
@@ -174,35 +174,84 @@ textarea {
 .app-topbar {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 0;
   height: var(--topbar-h);
-  padding: 0 18px;
-  background: rgba(255, 255, 255, 0.86);
+  padding: 0 12px 0 14px;
+  background: linear-gradient(#fcfcfd, #f3f4f7);
   border-bottom: 1px solid var(--border);
-  backdrop-filter: saturate(180%) blur(10px);
   flex: none;
   z-index: 20;
+  user-select: none;
 }
 
 .topbar-menu {
   display: none;
-  border: 1px solid var(--border);
-  background: var(--surface);
-  border-radius: 8px;
-  width: 34px;
-  height: 34px;
+  border: 1px solid transparent;
+  background: transparent;
+  border-radius: 7px;
+  width: 28px;
+  height: 28px;
   line-height: 1;
-  font-size: calc(16px * var(--font-scale));
+  font-size: calc(15px * var(--font-scale));
   color: var(--text-2);
   flex: none;
+  margin-right: 6px;
+  cursor: pointer;
 }
+.topbar-menu:hover { background: #e9ebef; color: #111827; }
 
+/* DSH-style titlebar: brand + page sub + protocol chip + nav + new chat. */
 .topbar-brand {
   display: flex;
   align-items: center;
-  gap: 10px;
   min-width: 0;
+  margin-right: 10px;
+  white-space: nowrap;
+  text-decoration: none;
+  color: inherit;
 }
+.topbar-brand-img {
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.14);
+  margin-right: 8px;
+  flex: none;
+}
+.topbar-brand-name {
+  font-size: calc(13.5px * var(--font-scale));
+  font-weight: 650;
+  letter-spacing: 0.1px;
+  margin-right: 8px;
+}
+.topbar-brand-sub {
+  font-size: calc(11.5px * var(--font-scale));
+  font-weight: 500;
+  color: var(--muted);
+  padding-left: 8px;
+  border-left: 1px solid var(--border);
+}
+.topbar-protocol {
+  display: inline-flex;
+  align-items: center;
+  font-size: calc(11px * var(--font-scale));
+  color: var(--muted);
+  background: #f7f8fa;
+  border: 1px solid var(--border);
+  padding: 3px 8px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+.topbar-protocol-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #22a06b;
+  display: inline-block;
+  margin-right: 6px;
+  flex: none;
+}
+.topbar-spacer { flex: 1; }
 
 .topbar-brand-copy {
   display: flex;
@@ -221,11 +270,33 @@ textarea {
 }
 
 .topbar-right {
-  margin-left: auto;
+  margin-left: 0;
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   min-width: 0;
+}
+.topbar-nav { display: flex; align-items: center; }
+.topbar-link {
+  display: inline-flex;
+  align-items: center;
+  height: 26px;
+  padding: 0 9px;
+  border-radius: 7px;
+  color: #4b5563;
+  text-decoration: none;
+  font-size: calc(12px * var(--font-scale));
+  font-weight: 560;
+  border: 1px solid transparent;
+  margin-left: 2px;
+  white-space: nowrap;
+}
+.topbar-link:hover { background: #e9ebef; color: #111827; }
+.topbar-link.active {
+  background: #fff;
+  color: var(--accent-strong);
+  border-color: var(--accent-line);
+  box-shadow: 0 1px 2px rgba(16, 24, 40, 0.05);
 }
 
 /* ---------- model select ---------- */
@@ -1516,8 +1587,8 @@ a.artifact-row:hover {
 
 @media (max-width: 760px) {
   .app-topbar {
-    padding: 0 12px;
-    gap: 8px;
+    padding: 0 10px;
+    gap: 0;
   }
 
   .topbar-menu {
@@ -1526,9 +1597,16 @@ a.artifact-row:hover {
     justify-content: center;
   }
 
-  .topbar-brand-copy small {
+  /* 窄屏只留：☰、brand、nav、新对话（隐藏 chip 与主题/字号控件）。 */
+  .topbar-protocol,
+  .topbar-right .accent-control,
+  .topbar-right .font-size-control,
+  .topbar-brand-sub {
     display: none;
   }
+  .topbar-right { gap: 4px; }
+  .topbar-link { padding: 0 7px; margin-left: 0; }
+  .topbar-right .btn-primary { padding: 0 9px; height: 30px; }
 
   .topbar-right .model-select select {
     max-width: 132px;

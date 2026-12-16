@@ -8,8 +8,6 @@ import type { KeyboardEvent } from "react";
 import { AppTopBar } from "../components/AppTopBar";
 import { ModelSelect } from "../components/ModelSelect";
 import type { ModelPickerState } from "../components/ModelSelect";
-import { SystemPanel } from "../components/SystemPanel";
-import { EvolutionPanel } from "../components/EvolutionPanel";
 import { ImageViewer } from "../components/ImageViewer";
 import type { ImageViewerState } from "../components/ImageViewer";
 import { WorkBubble } from "../components/WorkBubble";
@@ -266,8 +264,6 @@ export function Chat({ csrf, backend }: { csrf: string; backend?: BackendInfo })
   const [evolutionPending, setEvolutionPending] = useState(false);
   const [healthOk, setHealthOk] = useState<boolean | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(false);
-  const [systemOpen, setSystemOpen] = useState(false);
-  const [evolutionOpen, setEvolutionOpen] = useState(false);
   const [approvals, setApprovals] = useState<ApprovalRecord[]>([]);
   const [approvalsError, setApprovalsError] = useState("");
   const [deciding, setDeciding] = useState<Record<string, boolean>>({});
@@ -757,8 +753,6 @@ export function Chat({ csrf, backend }: { csrf: string; backend?: BackendInfo })
       <AppTopBar
         onNewChat={newChat}
         onOpenSidebar={() => setSidebarOpen(true)}
-        onOpenSystem={() => setSystemOpen(true)}
-        onOpenEvolution={() => setEvolutionOpen(true)}
       />
       <div className="app-body">
         <aside className={"sidebar" + (sidebarOpen ? " open" : "")}>
@@ -1038,8 +1032,6 @@ export function Chat({ csrf, backend }: { csrf: string; backend?: BackendInfo })
           </div>
         </main>
       </div>
-      <SystemPanel open={systemOpen} onClose={() => setSystemOpen(false)} />
-      <EvolutionPanel open={evolutionOpen} onClose={() => setEvolutionOpen(false)} csrf={csrf} />
       {viewer ? <ImageViewer image={viewer} onClose={() => setViewer(null)} /> : null}
     </div>
   );

@@ -8,7 +8,7 @@ import type { AuthState } from "./components/LoginScreen";
 import { Chat } from "./pages/Chat";
 import { api } from "./lib/api";
 
-const DOC_TITLE = "Partner · 研究工作台";
+const DOC_TITLE = "Partner · 对话";
 
 export function App() {
   const [auth, setAuth] = useState<AuthState | null>(null);
