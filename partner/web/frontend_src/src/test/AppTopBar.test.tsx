@@ -1,12 +1,5 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-
-vi.mock("../lib/api", () => ({
-  api: {
-    improveSystem: vi.fn(async () => ({ protocol_version: 1, approved_rules: ["artifact_policy"] })),
-  },
-}));
-
 import { AppTopBar } from "../components/AppTopBar";
 
 const postMessage = vi.fn();
@@ -23,47 +16,41 @@ afterEach(() => {
   delete window.chrome;
 });
 
-function renderBar() {
-  return render(<AppTopBar onNewChat={vi.fn()} onOpenSidebar={vi.fn()} />);
+function renderBar(onHome = vi.fn(), onOpenSidebar = vi.fn()) {
+  return render(<AppTopBar onHome={onHome} onOpenSidebar={onOpenSidebar} />);
 }
 
-describe("AppTopBar (unified DSH titlebar)", () => {
-  it("shows the shared 对话/改进/系统 nav links and 新对话", async () => {
+describe("AppTopBar (fixed shell topbar)", () => {
+  it("shows brand Partner + theme/font only; no page subtitle, protocol chip, nav or 新对话", () => {
     renderBar();
-    await screen.findByText("协议 v1");
-    expect(screen.getByRole("link", { name: "对话" })).toHaveAttribute("href", "/");
-    expect(screen.getByRole("link", { name: "改进" })).toHaveAttribute("href", "/improve");
-    expect(screen.getByRole("link", { name: "系统" })).toHaveAttribute("href", "/system");
-    expect(screen.getByRole("link", { name: "对话" })).toHaveAttribute("aria-current", "page");
-    expect(screen.getByRole("button", { name: /新对话/ })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Partner 对话" })).toHaveAttribute("href", "/");
-  });
-
-  it("removes the old 进化 / 协议评审 / 系统 buttons", async () => {
-    renderBar();
-    await screen.findByText("协议 v1");
+    expect(screen.getByRole("link", { name: "Partner" })).toHaveAttribute("href", "/");
+    expect(screen.getByRole("link", { name: "Partner" })).toHaveTextContent("Partner");
+    expect(screen.getByRole("group", { name: "界面主题色" })).toBeInTheDocument();
+    expect(screen.getByRole("group", { name: "界面字号" })).toBeInTheDocument();
+    expect(screen.queryByText("协议 v1")).toBeNull();
+    expect(screen.queryByRole("link", { name: "改进" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "系统" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /新对话/ })).toBeNull();
     expect(screen.queryByRole("button", { name: /进化/ })).toBeNull();
     expect(screen.queryByRole("button", { name: /协议评审/ })).toBeNull();
-    expect(screen.queryByRole("button", { name: /系统/ })).toBeNull();
-    expect(screen.queryByText("协议评审")).toBeNull();
-  });
-
-  it("renders the protocol chip from /api/improve/system and has no backend/model selector", async () => {
-    renderBar();
-    expect(await screen.findByText("协议 v1")).toBeInTheDocument();
-    expect(screen.queryByText("CPU-3 · 服务器")).toBeNull();
+    expect(screen.queryByText("对话")).toBeNull();
     expect(screen.queryByRole("combobox")).toBeNull();
-    expect(screen.queryByText(/本机管理员/)).toBeNull();
   });
-});
 
-describe("AppTopBar (PartnerApp native window chrome)", () => {
-  it("shows 最小化/最大化/关闭 controls and posts window actions", async () => {
+  it("calls onHome on brand click and onOpenSidebar on the narrow menu button", () => {
+    const onHome = vi.fn();
+    const onOpenSidebar = vi.fn();
+    renderBar(onHome, onOpenSidebar);
+    fireEvent.click(screen.getByRole("link", { name: "Partner" }));
+    expect(onHome).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole("button", { name: "打开导航" }));
+    expect(onOpenSidebar).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows 最小化/最大化/关闭 controls in PartnerApp and posts window actions", () => {
     window.__PARTNER_APP__ = true;
     window.chrome = { webview: { postMessage } };
     renderBar();
-    await screen.findByText("协议 v1");
-
     expect(screen.getByRole("group", { name: "窗口控制" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "最小化" }));
     expect(postMessage).toHaveBeenLastCalledWith(
@@ -79,11 +66,10 @@ describe("AppTopBar (PartnerApp native window chrome)", () => {
     );
   });
 
-  it("drags from blank titlebar and double-clicks blank titlebar to toggle maximize", async () => {
+  it("drags from blank titlebar and double-clicks blank titlebar to toggle maximize", () => {
     window.__PARTNER_APP__ = true;
     window.chrome = { webview: { postMessage } };
     renderBar();
-    await screen.findByText("协议 v1");
     const bar = screen.getByRole("banner");
     fireEvent.mouseDown(bar, { button: 0 });
     expect(postMessage).toHaveBeenLastCalledWith(
@@ -93,15 +79,13 @@ describe("AppTopBar (PartnerApp native window chrome)", () => {
     expect(postMessage).toHaveBeenLastCalledWith(
       JSON.stringify({ type: "partner-window", action: "maximize" }),
     );
-    // Interactive children must not start a drag.
     postMessage.mockClear();
-    fireEvent.mouseDown(screen.getByRole("link", { name: "改进" }), { button: 0 });
+    fireEvent.mouseDown(screen.getByRole("link", { name: "Partner" }), { button: 0 });
     expect(postMessage).not.toHaveBeenCalled();
   });
 
-  it("hides window controls and drag handlers outside PartnerApp", async () => {
+  it("hides window controls and drag handlers outside PartnerApp", () => {
     renderBar();
-    await screen.findByText("协议 v1");
     expect(screen.queryByRole("button", { name: "最小化" })).toBeNull();
     expect(screen.queryByTestId("win-controls")).toBeNull();
     expect(screen.queryByRole("group", { name: "窗口控制" })).toBeNull();

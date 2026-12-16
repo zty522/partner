@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { LoginScreen } from "./components/LoginScreen";
 import type { AuthState } from "./components/LoginScreen";
-import { Chat } from "./pages/Chat";
+import { Shell } from "./components/Shell";
 import { api } from "./lib/api";
 
 const DOC_TITLE = "Partner · 对话";
@@ -71,7 +71,7 @@ export function App() {
 
   return (
     <ErrorBoundary>
-      <Chat csrf={auth.csrf} backend={auth.backend} />
+      <Shell csrf={auth.csrf} backend={auth.backend} />
     </ErrorBoundary>
   );
 }

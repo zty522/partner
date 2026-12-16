@@ -89,3 +89,14 @@ max_chars: 40000
 3. 体检的文档语料目前含 `docs-local/evidence/**`；后续可收紧到 `docs/rsi/**`；旧 `/api/review/*` 的
    gate 端点已由本 ADR 提及（2026-12-16 导航统一后审计为已文档化），仍缺契约测试。
 4. 提案「修改」当前经讨论/不批准表达（无内联编辑表单）；`ignored` 尚无自动写入点；真实外部抓取未做 live e2e。
+
+## 追加（2026-12-16）：统一壳 / 固定左栏导航
+
+- 决定：三个页面（对话 `/`、改进 `/improve*`、系统 `/system`）共用一个 React 固定壳：44px 固定顶栏（品牌 + 颜色/字体 +
+  PartnerApp 窗口控制）、固定左侧栏（新对话 → 改进六视图 → 对话记录 → 系统 → 状态行）、右侧主区切换；
+  导航不整页刷新，URL 同步 `/`、`/improve/<view>`、`/system`，支持刷新恢复与前进后退。
+- 改进/系统主区采用同源 iframe 嵌入旧静态页的 `embed=1` 模式（`/embed/improve`、`/embed/system`），静态页隐藏自身
+  titlebar/sidebar/window；壳与 iframe 用 `partner-shell` / `partner-improve` postMessage 同步视图、计数、主题和字号。
+- 移除对话页旧顶栏导航/新对话/协议 v1 chip 与旧 `EvolutionPanel`/`SystemPanel` 弹层；`/review`→302 `/improve`、
+  `/review/legacy` 200 与全部 `/api/*` 保持不变。
+- 代价：改进/系统仍以静态页 JS 为运行实现（非 React 组件）；两套样式变量需经壳同步；后续可逐步 React 化。

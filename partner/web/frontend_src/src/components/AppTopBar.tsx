@@ -1,6 +1,5 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import type { MouseEvent as ReactMouseEvent } from "react";
-import { api } from "../lib/api";
 import { FontSizeControl } from "./FontSizeControl";
 import { ThemeControl } from "./ThemeControl";
 
@@ -32,37 +31,17 @@ function isBlankTitlebarTarget(target: EventTarget | null): boolean {
   return !el.closest("a, button, input, select, textarea, .win-controls");
 }
 
-// One DSH-style titlebar shared by 对话 / 改进 / 系统: brand + page sub,
-// protocol chip, page nav and new-chat.  Model selection lives in the composer
-// only — never in two places at once.  Inside the native PartnerApp shell
-// (window.__PARTNER_APP__ === true) the titlebar also owns window controls and
-// dragging; plain browser tabs show nothing extra.
+// One fixed DSH-style topbar shared by the whole shell (对话 / 改进 / 系统):
+// brand + accent/font controls (+ window controls inside PartnerApp).  Page
+// navigation, 新对话 and conversation records live in the fixed left sidebar.
 export function AppTopBar({
-  onNewChat,
   onOpenSidebar,
+  onHome,
 }: {
-  onNewChat: () => void;
   onOpenSidebar: () => void;
+  onHome: () => void;
 }) {
-  const [protocolVersion, setProtocolVersion] = useState<number | null>(null);
   const [isApp] = useState<boolean>(() => isPartnerApp());
-
-  useEffect(() => {
-    let cancelled = false;
-    api
-      .improveSystem()
-      .then((data) => {
-        if (cancelled) return;
-        const version = Number(data?.protocol_version);
-        setProtocolVersion(Number.isFinite(version) ? version : null);
-      })
-      .catch(() => {
-        /* chip falls back to 协议 v—; navigation must never depend on it */
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
 
   function onTitlebarMouseDown(event: ReactMouseEvent<HTMLElement>) {
     if (!isApp || event.button !== 0 || !isBlankTitlebarTarget(event.target)) return;
@@ -84,12 +63,20 @@ export function AppTopBar({
       <button
         type="button"
         className="topbar-menu"
-        aria-label="打开对话列表"
+        aria-label="打开导航"
         onClick={onOpenSidebar}
       >
         ☰
       </button>
-      <a className="topbar-brand" href="/" aria-label="Partner 对话">
+      <a
+        className="topbar-brand"
+        href="/"
+        aria-label="Partner"
+        onClick={(event) => {
+          event.preventDefault();
+          onHome();
+        }}
+      >
         <img
           className="topbar-brand-img"
           src="/static/brand/favicon-crimson.png"
@@ -100,30 +87,11 @@ export function AppTopBar({
           }}
         />
         <span className="topbar-brand-name">Partner</span>
-        <span className="topbar-brand-sub">对话</span>
       </a>
-      <span className="topbar-protocol" title="交互协议版本">
-        <span className="topbar-protocol-dot" aria-hidden="true" />
-        <span>协议 v{protocolVersion == null ? "—" : protocolVersion}</span>
-      </span>
       <span className="topbar-spacer" />
       <div className="topbar-right">
         <ThemeControl />
         <FontSizeControl />
-        <nav className="topbar-nav" aria-label="页面导航">
-          <a className="topbar-link active" href="/" aria-current="page">
-            对话
-          </a>
-          <a className="topbar-link" href="/improve">
-            改进
-          </a>
-          <a className="topbar-link" href="/system">
-            系统
-          </a>
-        </nav>
-        <button type="button" className="btn-primary topbar-new" onClick={onNewChat}>
-          ＋ 新对话
-        </button>
         {isApp ? (
           <div className="win-controls" data-testid="win-controls" role="group" aria-label="窗口控制">
             <button
