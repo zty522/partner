@@ -119,8 +119,11 @@ def test_build_prompt_injects_approved_protocol_rules(tmp_path, monkeypatch):
     prompt = entry_decision.build_prompt("你好", [], workspace=tmp_path)
     assert "用户已批准交互协议 v3" in prompt
     assert "先给结论，再给证据。" in prompt
-    # Default repo rules (all proposed) inject nothing extra.
-    plain = entry_decision.build_prompt("你好", [], workspace=None)
+    # An isolated workspace with no rules injects nothing (repo rules may be
+    # user-approved and must not leak into unrelated workspaces).
+    isolated = tmp_path / "isolated"
+    isolated.mkdir()
+    plain = entry_decision.build_prompt("你好", [], workspace=isolated)
     assert "用户已批准交互协议" not in plain
 
 

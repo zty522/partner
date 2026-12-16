@@ -42,9 +42,16 @@ def rules_dir(workspace: str | Path | None = None) -> Path:
     if override:
         return Path(override).expanduser()
     if workspace is not None:
-        candidate = Path(workspace).expanduser() / "rules"
+        ws = Path(workspace).expanduser()
+        candidate = ws / "rules"
         if candidate.is_dir():
             return candidate
+        # Only the real Partner workspace (or an explicit identity marker) may
+        # fall back to the repository rules; temp/test workspaces must be
+        # isolated so they can never read/write production protocol state.
+        if ws.name == "partner_workspace" or (ws / ".partner_workspace_identity").exists():
+            return Path(__file__).resolve().parents[2] / "rules"
+        return candidate
     return Path(__file__).resolve().parents[2] / "rules"
 
 
