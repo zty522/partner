@@ -49,8 +49,12 @@ def web(tmp_path, monkeypatch):
     return SimpleNamespace(app=app, client=client, workspace=tmp_path)
 
 
-def test_review_page_serves_tabs_and_controls(web):
+def test_review_redirects_to_improve_and_legacy_page_serves_tabs(web):
     r = web.client.get("/review")
+    assert r.status_code == 302 and r.headers["Location"].endswith("/improve")
+    legacy = web.client.get("/review/legacy")
+    assert legacy.status_code == 200
+    r = legacy
     assert r.status_code == 200 and "评审台" in r.get_data(as_text=True)
     html = r.get_data(as_text=True)
     # 2026-12-16 redesign: one card per item, grouped only by completion state;

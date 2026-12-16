@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any
 
 try:
-    from flask import current_app, jsonify, request, session
+    from flask import current_app, jsonify, redirect, request, session
     _HAVE_FLASK = True
 except Exception:  # pragma: no cover
     _HAVE_FLASK = False
@@ -37,12 +37,26 @@ def register_review_routes(app: Any) -> None:
     if not _HAVE_FLASK:
         return
 
-    @app.get("/review")
-    @app.get("/review/<round_id>")
-    def review_page(round_id: str = ""):  # noqa: ANN202
+    def _legacy_review_page():  # noqa: ANN202
         response = app.response_class(_page_html(), mimetype="text/html; charset=utf-8")
         response.headers["Cache-Control"] = "no-store, max-age=0"
         return response
+
+    @app.get("/review")
+    def review_page():  # noqa: ANN202
+        # v2: /review 的可达地址是合并后的「改进」页；旧单卡评审台保留在
+        # /review/legacy（以及 /review?legacy=1）供兼容与对照。
+        if str(request.args.get("legacy") or "") in {"1", "true", "yes"}:
+            return _legacy_review_page()
+        return redirect("/improve", code=302)
+
+    @app.get("/review/legacy")
+    def review_legacy_page():  # noqa: ANN202
+        return _legacy_review_page()
+
+    @app.get("/review/<round_id>")
+    def review_round_page(round_id: str = ""):  # noqa: ANN202
+        return redirect("/improve", code=302)
 
     @app.get("/api/review/overview")
     def review_overview():  # noqa: ANN202

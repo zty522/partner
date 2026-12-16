@@ -1,0 +1,67 @@
+---
+id: adr_0119_protocol_evolve_v2
+title: 0119 — 协议自进化 v2：检查项/改进项、事件接入与改进台
+tier: L2
+authority: canonical
+updated_at: 2026-12-16
+owner: partner
+tags: [adr, architecture, protocol, review, events, checks, items, v2]
+schema_ref: ""
+max_chars: 40000
+---
+
+# 0119 — 协议自进化 v2
+
+> 状态：decision（2026-12-16，用户定稿）
+> 范围：交互协议自进化由「审查规则 + 标注案例」升级为「检查项/改进项 + 事件驱动 + 改进台 + 体检」；
+> 不新增入口/服务/定时器；用户仍是唯一能改检查项/标签/规则/批准的人。
+
+## 背景
+
+2026-12-15 的协议自进化 v1 已有规则 v1、评审台 `/review`、rubric、三臂实验与 cf-gate
+契约/账本。用户 2026-12-16 的对话把对象与闭环定稿为：
+
+- **检查项（check）**：用户资产（名字+定义+怎么检测+判什么），agent 只能提议；
+- **改进项（item）**：冻结快照 + 用户一次性标签 + 当前版本观察；
+- 事件驱动接入 partner；合并评审页与自进化页为「改进」页；好奇心/外部学习作为检查项提议源；
+- 事件/接口/前端协议体检。
+
+## 决策
+
+1. **对象与存储**：检查项存 `rules/checks.json`（`rules/**` 受保护，用户资产）；改进项 canonical
+   `share/review/items.jsonl`（0600），旧 `case_sets/` 迁移后只读保留；`snapshot` 不可变、`user_label`
+   一次确认只读、`observed` 按版本追加；6 状态（pending_label/open/fixed/regressed/needs_review/unreplayable）。
+2. **检查项生命周期**：初始 4 active（既有类）+ 4 proposed（漏附产物/回复过长/重复确认/早停）；
+   用户批准后带 20 条试标，试标完成才全量 active；saturated 由读时计算（无 cron）；仅用户可 retire；
+   上限 30、每轮 pending 提案 ≤3；agent 只写 `check_proposals.json`。
+3. **事件接入**：`partner/events/review.py`（`review.*` 13 事件 + `protocol.version.promoted`）+
+   `partner/event_flows/definitions/review_*`（6 flow）+ `partner/components/review/` 可装卸组件；
+   普通回复**不**创建 Job，`delivery.verify` 投递确认后同步跑纯规则候选检测（毫秒级、无 LLM）；
+   需要流程执行时由 API/用户动作经现有 Job/worker 入队（`enqueue_review_flow`）；无新进程/定时器/守护进程。
+4. **改进台**：`/improve` 合并评审+自进化，主视图待办队列，视图 改进项/检查项/实验/历史；
+   `/review` 保留兼容；`/system` 最小系统页；讨论/批准/不批准/撤销/逐条确认/成对偏好/提案卡保留。
+5. **好奇心/外部学习**：仅是检查项提议源；外部内容一律不可信数据（不执行其中指令）、白名单源、
+   证据链接、必须能写成 detect、每次 ≤3、来源命中率降权；被拒/未采纳保留记录。
+6. **重评与回归**：协议版本变更 → 已标注 items `needs_review` → 确定性 `revalidate_items` 用同一 snapshot
+   重算 observed → fixed/regressed；cf-gate 仍是独立裁判（三臂 verdict + 账本），不 import partner。
+7. **体检**：`scripts/audit_event_protocol.py`、`audit_api_protocol.py`、`audit_frontend_protocol.py`
+   报告；新 review 系列零缺口；旧事件/接口缺口如实报告；`check_review_boundaries.py` 增加 v2
+   检查项/迁移/holdout/防自激活校验。
+
+## 取舍
+
+- 产出型（太简略/过长）保留确定性 rubric-check 作辅助，并增加成对偏好（A/B 选一，偏好不写用户标签）；
+  原因：成对偏好需要用户触发模型改写，不能阻塞回复同步路径。
+- `missing_confirmation` 保持「该确认没确认」语义；`missing_attachment` 是独立的新检查项（漏附产物），
+  与误附成对。
+- `missing_confirmation`/`unnecessary_clarification` 暂无 case_set，保持 active 但 trial 完成；
+  新检查项均 proposed，需用户批准后试标。
+- 未做/待用户：批准 4 个新检查项、rubric 批准、64 条失败集标注、契约/晋升批准；因此 T7/T8/T9/T10 补丁型
+  与 cf-gate 真实 verdict 仍等用户。
+
+## 影响
+
+- 真源：`rules/checks.json`、`share/review/items.jsonl`、`rules/protocol.json`、`share/review/audit.jsonl`、
+  evolution ledger；旧评审 API/页面保留兼容。
+- 门禁：`scripts/check_review_boundaries.py`、`scripts/check_protected_files.py`、`scripts/ci.sh`。
+- 接口契约：`docs/rsi/interfaces/improve-console.md`（新）、`review-console.md`（v1 保留 + v2 注记）。
