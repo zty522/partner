@@ -55,6 +55,8 @@ def builtin_definitions() -> list[EventDefinition]:
     from partner.events.notes import DEFINITIONS as notes
     from partner.events.research.research_explain import DEFINITIONS as research_explain
     from partner.events.research.knowledge import DEFINITIONS as rsi_knowledge
+    # Protocol-evolve v2: review.* + protocol.version.promoted (P2).
+    from partner.events.review import DEFINITIONS as review
     return [*orchestration, *interaction, *entry, *memory, *decision, *presentation, *project,
             *active_learning, *self_evolution, *delivery,
             *figure_assets, *cross_cutting, *evolution_pipeline,
@@ -63,7 +65,7 @@ def builtin_definitions() -> list[EventDefinition]:
             *improvement, *acceptance, *local_learning, *commitment, *core_v1,
             *benchmark, *candidate, *loop_bench, *v4_benchmark, *v5_research,
             *meta_cycle, *system_evolution, *supervision, *notes,
-            *research_explain, *rsi_knowledge,
+            *research_explain, *rsi_knowledge, *review,
             long_run_controller_event, pdf_fact_adjudicator_event,
             corpus_eligibility_event, learning_source_recovery_event,
             evolution_candidate_merger_event, fair_scheduler_event,

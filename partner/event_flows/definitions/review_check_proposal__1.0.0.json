@@ -1,0 +1,48 @@
+{
+  "description": "Agent-only check proposal from curiosity/external sources; proposals stay status=proposed and require user approval (no auto-approval).",
+  "name": "review_check_proposal",
+  "nodes": [
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [],
+      "event_type": "review.curiosity.requested",
+      "node_id": "curiosity_requested",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "curiosity_requested"
+      ],
+      "event_type": "review.external.requested",
+      "node_id": "external_requested",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "external_requested"
+      ],
+      "event_type": "review.check.proposed",
+      "node_id": "check_proposed",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    }
+  ],
+  "soft_orchestrated": false,
+  "version": "1.0.0"
+}

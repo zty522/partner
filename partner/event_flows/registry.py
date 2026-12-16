@@ -9,6 +9,20 @@ import os
 from partner.event_fabric.flows import EventFlowDefinition
 
 
+#: Protocol-evolve v2 flows are data-only (no legacy Python authoring module).
+#: The default registry loads them from ``definitions/index.json``; the helper
+#: below makes sure they stay registered when the legacy
+#: ``PARTNER_FLOWS_FROM_PYTHON=1`` path is selected.
+REVIEW_FLOW_NAMES: tuple[str, ...] = (
+    "review_candidate",
+    "review_label_gate",
+    "review_contract",
+    "review_promote",
+    "review_reval",
+    "review_check_proposal",
+)
+
+
 class EventFlowRegistry:
     def __init__(self, definitions: Iterable[EventFlowDefinition] = ()):
         self._flows: dict[str, EventFlowDefinition] = {}
@@ -104,6 +118,36 @@ def _load_orchestrated(registry: EventFlowRegistry, workspace: str | None) -> No
         pass
 
 
+def _ensure_review_flows(registry: EventFlowRegistry) -> None:
+    """Merge the data-only review flows into a Python-authored registry.
+
+    The default registry already loads every active definition from
+    ``definitions/index.json``; the legacy authoring path only knows its Python
+    definitions, so review.* flows would be missing there.  Loading them from
+    the committed data keeps both modes consistent.  Failures are ignored: a
+    canary ``PARTNER_FLOWS_DIR`` that intentionally omits review flows must not
+    break the registry.
+    """
+
+    try:
+        from .loader import load_flow_definitions
+
+        active, versions = load_flow_definitions()
+    except Exception:  # noqa: BLE001 - registry construction must stay resilient
+        return
+    for name in REVIEW_FLOW_NAMES:
+        definition = active.get(name)
+        if definition is None or name in registry._flows:
+            continue
+        try:
+            registry.register(definition)
+        except Exception:  # noqa: BLE001
+            continue
+    for (name, version), definition in versions.items():
+        if name in REVIEW_FLOW_NAMES:
+            registry._versions.setdefault((name, version), definition)
+
+
 def build_flow_registry(workspace: str | None = None) -> EventFlowRegistry:
     """Build the flow registry.
 
@@ -115,6 +159,7 @@ def build_flow_registry(workspace: str | None = None) -> EventFlowRegistry:
     if os.environ.get("PARTNER_FLOWS_FROM_PYTHON") == "1":
         from .builders import builder_registry
         registry = builder_registry()
+        _ensure_review_flows(registry)
     else:
         registry = _data_registry()
     _load_orchestrated(registry, workspace)

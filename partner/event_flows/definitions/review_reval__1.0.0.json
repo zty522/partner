@@ -1,0 +1,34 @@
+{
+  "description": "Mark labeled items needs_review -> deterministic replay / observed update on the current protocol version (no LLM).",
+  "name": "review_reval",
+  "nodes": [
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [],
+      "event_type": "review.item.reval_requested",
+      "node_id": "reval_requested",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    },
+    {
+      "branch_id": "main",
+      "concurrency_key": "",
+      "continue_on_failure": false,
+      "depends_on": [
+        "reval_requested"
+      ],
+      "event_type": "review.item.reval_done",
+      "node_id": "reval_done",
+      "optional": false,
+      "parameters": {},
+      "when_output": "",
+      "when_route": ""
+    }
+  ],
+  "soft_orchestrated": false,
+  "version": "1.0.0"
+}

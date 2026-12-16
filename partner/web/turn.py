@@ -1021,6 +1021,23 @@ def finalize_work_message(workspace: Path, conversation_id: str,
             "finalized": True,
         },
     )
+    # P2（2026-12-16）协议自进化 v2：气泡终态的兜底候选检测（后台 monitor / 懒终结
+    # 线程，绝不阻塞用户请求）。verify 钩子已命中的同一 turn 会直接跳过；没有
+    # delivery.verify 的旧 Flow（research_explain / project_cycle 等）在这里补上。
+    if status == "completed":
+        try:
+            from partner.events.review import review_after_finalize
+
+            review_after_finalize(
+                workspace, user_msg=str(result.get("request") or ""),
+                reply=str(result.get("summary") or text or ""),
+                artifacts=result.get("artifacts") or [],
+                conversation_id=conversation_id, message_id=message_id,
+                job_id=job_id,
+                recent_messages=_recent_messages(workspace, conversation_id),
+            )
+        except Exception:  # noqa: BLE001 - candidate detection never affects finalization
+            logger.debug("review candidate fallback skipped during finalize", exc_info=True)
     if result.get("cua"):
         _append_cua_action_steps(workspace, conversation_id, message_id,
                                  result.get("cua") or {})
