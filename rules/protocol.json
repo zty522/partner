@@ -1,11 +1,124 @@
 {
-  "protocol_version": 0,
-  "approved_rules": [],
+  "protocol_version": 1,
+  "approved_rules": [
+    "artifact_policy",
+    "reply_shape",
+    "when_to_ask"
+  ],
   "history": [
     {
       "version": 0,
       "note": "baseline before user-approved rules; current code behavior is baseline",
       "created_at": "2026-12-15T15:05:00+08:00"
+    },
+    {
+      "version": 1,
+      "approved_rules": [
+        "artifact_policy",
+        "reply_shape",
+        "when_to_ask"
+      ],
+      "newly_approved": [
+        "artifact_policy",
+        "reply_shape",
+        "when_to_ask"
+      ],
+      "approved_by": "user",
+      "approved_at": "2026-12-16T01:15:57.833573+00:00",
+      "note": "approved via /review page",
+      "rule_hashes": {
+        "artifact_policy": "42fd6c22c6ca2ffabd218e52fa294d59af5554c57841de0e9642d0e29946052a",
+        "reply_shape": "5f995f54bc4f29152721df749b708ebfd745ab8b5d02f766511dfbef0fb15a2b",
+        "when_to_ask": "90de1e797a1fd94398e7f9f88113dac054961f6c418f6e0254843ebaa19ec9db"
+      },
+      "anchor_regression": {
+        "status": "no_user_labels",
+        "regressed": [],
+        "reports": {
+          "misattached_artifact": {
+            "ok": true,
+            "regressed": [],
+            "fixed": [],
+            "open": [
+              "case_misattached_artifact_3751b0ab40",
+              "case_misattached_artifact_06ba8803a4",
+              "case_misattached_artifact_469e07c861",
+              "case_misattached_artifact_c25f32bc6f",
+              "case_misattached_artifact_225cefdedf",
+              "case_misattached_artifact_e59d9e4bf7",
+              "case_misattached_artifact_eac5f26ccf",
+              "case_misattached_artifact_403ba34c24",
+              "case_misattached_artifact_711374c90a",
+              "case_misattached_artifact_2b95c04da4",
+              "case_misattached_artifact_15fa06fa2d",
+              "case_misattached_artifact_239f80bd2a",
+              "case_misattached_artifact_57c8d0fa49",
+              "case_misattached_artifact_ad1e18681f",
+              "case_misattached_artifact_7c62e46f7f",
+              "case_misattached_artifact_cd30585700",
+              "case_misattached_artifact_7a53ee501a",
+              "case_misattached_artifact_2bf4c8c53c",
+              "case_misattached_artifact_61a8950548",
+              "case_misattached_artifact_8759929a98",
+              "case_misattached_artifact_fcc93012f4",
+              "case_misattached_artifact_ec60bbfe77",
+              "case_misattached_artifact_b030722d4d",
+              "case_misattached_artifact_4739a4ab80",
+              "case_misattached_artifact_b88007d425",
+              "case_misattached_artifact_3eb6b9a4bf",
+              "case_misattached_artifact_880355a8fb",
+              "case_misattached_artifact_a1838ddf11",
+              "case_misattached_artifact_606e3b756c",
+              "case_misattached_artifact_0d4b85b723",
+              "case_misattached_artifact_7c6f17c563",
+              "case_misattached_artifact_6412f5c9ee"
+            ],
+            "n": 32,
+            "at": "2026-12-16T01:15:57.822879+00:00"
+          },
+          "too_brief_reply": {
+            "ok": true,
+            "regressed": [],
+            "fixed": [],
+            "open": [
+              "case_too_brief_reply_9551c1e1d3",
+              "case_too_brief_reply_7a53ee501a",
+              "case_too_brief_reply_403ba34c24",
+              "case_too_brief_reply_4739a4ab80",
+              "case_too_brief_reply_2c21f21930",
+              "case_too_brief_reply_e4ad530388",
+              "case_too_brief_reply_f7ad41519f",
+              "case_too_brief_reply_be0c56d99f",
+              "case_too_brief_reply_239f80bd2a",
+              "case_too_brief_reply_fa40a169c2",
+              "case_too_brief_reply_57c8d0fa49",
+              "case_too_brief_reply_ad1e18681f",
+              "case_too_brief_reply_c25f32bc6f",
+              "case_too_brief_reply_2bf4c8c53c",
+              "case_too_brief_reply_0bc83a7146",
+              "case_too_brief_reply_225cefdedf",
+              "case_too_brief_reply_eac5f26ccf",
+              "case_too_brief_reply_fcc93012f4",
+              "case_too_brief_reply_ec60bbfe77",
+              "case_too_brief_reply_80e85280de",
+              "case_too_brief_reply_3eb6b9a4bf",
+              "case_too_brief_reply_711374c90a",
+              "case_too_brief_reply_a1838ddf11",
+              "case_too_brief_reply_7297996c65",
+              "case_too_brief_reply_0d4b85b723",
+              "case_too_brief_reply_7c6f17c563",
+              "case_too_brief_reply_2b95c04da4",
+              "case_too_brief_reply_942d19be6a",
+              "case_too_brief_reply_8189b070cb",
+              "case_too_brief_reply_2886ba6ae9",
+              "case_too_brief_reply_29ef98efc6",
+              "case_too_brief_reply_e75779da28"
+            ],
+            "n": 32,
+            "at": "2026-12-16T01:15:57.826791+00:00"
+          }
+        }
+      }
     }
   ]
 }
