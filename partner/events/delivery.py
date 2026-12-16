@@ -930,6 +930,25 @@ def verify(_ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
         semantic_output["user_visible_delivery"] = delivery_gate["ok"]
         if not delivery_gate["ok"]:
             status = "failed"
+    # P2（2026-12-16）协议自进化 v2：回复已确认交付后，以纯规则、无 LLM 的廉价
+    # 方式做候选检测（review.* 事件挂接点）。检测失败/禁用只记录为元数据，绝不
+    # 改变交付判定，也绝不阻塞本轮返回；普通回复不会因此入队 Job。
+    if accepted and not bool(_get("suppressed")):
+        import time as _review_time
+
+        _review_started = _review_time.perf_counter()
+        try:
+            from partner.events.review import review_after_delivery
+
+            review_candidate = review_after_delivery(_ctx, params, delivered=True)
+        except Exception as exc:  # noqa: BLE001 - candidate detection must not block delivery
+            review_candidate = {
+                "ran": False, "skipped": True, "reason": "hook_failed",
+                "error": f"{type(exc).__name__}: {exc}",
+                "ms": round((_review_time.perf_counter() - _review_started) * 1000.0, 3),
+            }
+        if isinstance(review_candidate, dict):
+            semantic_output["review_candidate"] = review_candidate
     if delivered or web_visible:
         summary = "渠道已确认交付"
     elif prior.get("suppressed"):

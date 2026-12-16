@@ -27,6 +27,10 @@ EVENT_SERIES = {
     "research_explain", "orchestration",
     # Unified computer_use flow events (prepare/plan/run/verify/compose).
     "computer_use",
+    # Protocol-evolve v2 review/protocol events (partner/events/review.py).
+    # `protocol.version.promoted` is emitted in the same review series; its
+    # event_type keeps the protocol prefix while the ledger series is "review".
+    "review",
 }
 TERMINAL_STATUSES = {"completed", "failed", "blocked", "cancelled"}
 

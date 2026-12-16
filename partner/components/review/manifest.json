@@ -1,0 +1,118 @@
+{
+  "name": "review",
+  "version": "1.0.0",
+  "kind": "capability",
+  "summary": "协议自进化 v2 review 事件/Flow 能力组件：提供 review.* 事件与 6 条 review Flow 的探测、状态、候选检测与入队开关。",
+  "api_version": 1,
+  "entrypoint": "component.py:build",
+  "docs": "README.md",
+  "provides": {
+    "review_events": "review.events@1",
+    "review_flows": "review.flows@1"
+  },
+  "requires": {},
+  "inputs": {
+    "type": "object",
+    "description": "run(action, ...) / detect(...) / enqueue_flow(...) 的输入",
+    "properties": {
+      "action": {
+        "type": "string",
+        "enum": ["status", "flow_names", "event_names", "detect", "enqueue_flow"],
+        "description": "组件动作；默认 status"
+      },
+      "flow_name": {
+        "type": "string",
+        "description": "review_* flow 名称（enqueue_flow 必填）"
+      },
+      "payload": {
+        "type": "object",
+        "description": "事件 payload（event_id/correlation_id/actor/version 及事件字段）"
+      },
+      "user_msg": {
+        "type": "string",
+        "description": "detect 的用户消息"
+      },
+      "reply": {
+        "type": "string",
+        "description": "detect 的回复文本"
+      },
+      "conversation_id": {
+        "type": "string"
+      },
+      "message_id": {
+        "type": "string"
+      },
+      "turn_id": {
+        "type": "string"
+      },
+      "actor": {
+        "type": "string",
+        "enum": ["user", "agent", "runner"],
+        "description": "事件 actor；用户专属动作必须是 user"
+      },
+      "event_id": {
+        "type": "string",
+        "description": "幂等事件 id"
+      },
+      "correlation_id": {
+        "type": "string"
+      },
+      "version": {
+        "type": "string"
+      }
+    },
+    "additionalProperties": true
+  },
+  "outputs": {
+    "type": "object",
+    "description": "状态、事件/Flow 列表或检测/入队结果",
+    "properties": {
+      "ok": {
+        "type": "boolean"
+      },
+      "enabled": {
+        "type": "boolean"
+      },
+      "events": {
+        "type": "array"
+      },
+      "flows": {
+        "type": "array"
+      },
+      "created": {
+        "type": "array"
+      },
+      "job_id": {
+        "type": "string"
+      },
+      "flow_id": {
+        "type": "string"
+      }
+    },
+    "additionalProperties": true
+  },
+  "emits": [
+    "review.signal",
+    "review.item.created",
+    "review.item.labeled",
+    "review.item.reval_requested",
+    "review.item.reval_done",
+    "review.contract.requested",
+    "review.verdict.recorded",
+    "review.check.proposed",
+    "review.check.approved",
+    "review.check.saturated",
+    "protocol.version.promoted",
+    "review.curiosity.requested",
+    "review.external.requested"
+  ],
+  "tags": [
+    "review",
+    "protocol-evolve",
+    "events",
+    "flows",
+    "v2"
+  ],
+  "owner": "partner",
+  "enabled": true
+}
