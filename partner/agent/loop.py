@@ -13,7 +13,7 @@ import asyncio
 import time
 import uuid
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional, Sequence
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from partner.kernel import LLMError, LLMProvider, ToolCall
 
@@ -93,6 +93,49 @@ class AgentLoop:
             return list(self.tools.describe())
         except Exception:  # noqa: BLE001
             return []
+
+    async def _final_answer(self, messages: List[Dict[str, Any]], *, model: str,
+                            usage: Dict[str, Any]) -> Tuple[str, str]:
+        """One tool-free call after the step budget is exhausted.
+
+        Returns ``(text, error)``: a non-empty ``text`` is a usable final answer;
+        otherwise ``error`` explains why the forced conclusion failed and the
+        caller keeps the ``max_steps`` result.  Tools are never offered here, so
+        a model that still asks for tools cannot trigger further execution.
+        """
+        messages.append(
+            {
+                "role": "user",
+                "content": (
+                    f"你已达到工具步数上限（{self.max_steps} 步）；不要再调用任何工具。"
+                    "基于上面已经执行的操作与已有输出给出最终答复：完成了什么、结果在哪"
+                    "（路径/大小/内容等，仅写已有输出能确认的）、哪些没做或未确认。"
+                    "不要声称没有验证过的事情。"
+                ),
+            }
+        )
+        try:
+            response = await self.llm.chat(
+                messages,
+                tools=None,
+                max_tokens=self.max_tokens,
+                temperature=self.temperature,
+                timeout=self.timeout,
+                model=model,
+                purpose="agent_turn",
+            )
+        except Exception as exc:  # noqa: BLE001 - a failed conclusion must keep max_steps
+            return "", f"final answer failed: {type(exc).__name__}: {exc}"
+        if response is None:
+            return "", "final answer empty"
+        response_usage = getattr(response, "usage", None) or {}
+        for k, v in response_usage.items():
+            if isinstance(v, (int, float)):
+                usage[k] = usage.get(k, 0) + v
+        content = getattr(response, "content", "") or ""
+        if isinstance(content, str) and content.strip():
+            return content, ""
+        return "", "final answer empty"
 
     # ---- 主循环 -------------------------------------------------------
     async def run_turn(self, user_text: str, *, model: str = "") -> TurnResult:
@@ -204,8 +247,18 @@ class AgentLoop:
                         ],
                     })
             else:
-                status = "max_steps"
-                text = f"已达到工具调用上限（{self.max_steps} 步），先给出当前能确认的结论。"
+                # All max_steps iterations used tools.  Give the model one
+                # tool-free chance to turn what it already observed into the
+                # final answer instead of discarding a completed action.
+                forced_text, forced_error = await self._final_answer(
+                    messages, model=model, usage=usage)
+                if forced_text:
+                    status = "done"
+                    text = forced_text
+                else:
+                    status = "max_steps"
+                    text = f"已达到工具调用上限（{self.max_steps} 步），先给出当前能确认的结论。"
+                    error = forced_error or "final answer empty"
         except LLMError as exc:
             status = "error"
             error = f"{exc.code}: {exc}"
