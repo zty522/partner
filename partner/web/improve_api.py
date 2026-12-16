@@ -399,6 +399,24 @@ def register_improve_routes(app: Any) -> None:
             return jsonify({"error": str(exc)}), 404
         return jsonify({**result, "board": build_board(_workspace())})
 
+    @app.post("/api/improve/items/<item_id>/reval")
+    def improve_item_reval(item_id: str):  # noqa: ANN202
+        _require_session()
+        try:
+            result = review_checks.replay_item(_workspace(), item_id)
+        except KeyError as exc:
+            return jsonify({"error": str(exc)}), 404
+        return jsonify({**result, "board": build_board(_workspace())})
+
+    @app.post("/api/improve/reval")
+    def improve_reval():  # noqa: ANN202
+        _require_session()
+        body = request.get_json(silent=True) or {}
+        check_ids = body.get("check_ids") or ([body.get("check_id")] if body.get("check_id") else None)
+        result = review_checks.revalidate_items(_workspace(), check_ids=check_ids,
+                                                include_unlabeled=bool(body.get("include_unlabeled")))
+        return jsonify({**result, "board": build_board(_workspace())})
+
     @app.post("/api/improve/items/<item_id>/pair")
     def improve_item_pair(item_id: str):  # noqa: ANN202
         _require_session()

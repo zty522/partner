@@ -528,6 +528,71 @@ def refresh_lifecycle(workspace: str | Path, *, directory: str | Path | None = N
     return {"checks": len(checks), "changed": changed, "labels": labels}
 
 
+def replay_item(workspace: str | Path, item_id: str) -> dict[str, Any]:
+    """Re-evaluate one item snapshot against the current version (deterministic, no LLM)."""
+    from partner.evolution import review_items, review_store
+
+    ws = _ws(workspace)
+    item = review_items.get_item(ws, item_id)
+    if item is None:
+        raise KeyError(f"unknown item: {item_id}")
+    check = check_by_id(ws, str(item.get("check_id") or item.get("class_id") or ""))
+    if check is None:
+        raise KeyError(f"unknown check for item {item_id}")
+    if check.get("status") != "active":
+        return {"ok": False, "reason": f"check {check.get('check_id')} is {check.get('status')}; not replayed"}
+    res = detect_for_check(check, user_msg=str(item.get("user_msg") or ""),
+                           reply=str(item.get("reply") or ""),
+                           artifacts=list(item.get("artifacts") or []),
+                           context_ref=str(item.get("context_ref") or ""))
+    pre = res.get("prelabel") or {}
+    value = str(pre.get("label") or "")
+    if not value:
+        return {"ok": False, "reason": "detector produced no value"}
+    info = review_store.current_observed_fingerprint(ws)
+    entry = {
+        "value": value, "protocol_version": int(info["protocol_version"]),
+        "protocol_fingerprint": info["protocol_fingerprint"],
+        "code_fingerprint": info["code_fingerprint"],
+        "policy": str((check.get("detect") or {}).get("rule") or check.get("check_id")),
+        "at": now_iso(),
+    }
+    updated = review_items.apply_observed(ws, item_id, entry)
+    return {"ok": True, "item_id": item_id, "check_id": check.get("check_id"),
+            "value": value, "status": updated.get("status"), "observed": entry}
+
+
+def revalidate_items(workspace: str | Path, *, check_ids: Iterable[str] | None = None,
+                     include_unlabeled: bool = False) -> dict[str, Any]:
+    """Batch deterministic reval for items (user click or P2 review_reval flow)."""
+    from partner.evolution import review_items
+
+    ws = _ws(workspace)
+    rows = review_items.load_items(ws) if review_items.items_exist(ws) else []
+    wanted = {str(c) for c in (check_ids or [])}
+    replayed: list[dict[str, Any]] = []
+    skipped: list[dict[str, Any]] = []
+    for item in rows:
+        cid = str(item.get("check_id") or item.get("class_id") or "")
+        if wanted and cid not in wanted:
+            continue
+        if item.get("user_label") in (None, "") and not include_unlabeled:
+            continue
+        try:
+            res = replay_item(ws, str(item.get("item_id")))
+        except Exception as exc:  # noqa: BLE001
+            res = {"ok": False, "reason": f"{type(exc).__name__}: {exc}"}
+        if res.get("ok"):
+            replayed.append(res)
+        else:
+            skipped.append({"item_id": item.get("item_id"), "reason": res.get("reason")})
+    _audit(ws, "review.reval_run", {"check_ids": sorted(wanted), "replayed": len(replayed),
+                                    "skipped": len(skipped), "actor": "runner",
+                                    "include_unlabeled": bool(include_unlabeled)})
+    return {"ok": True, "replayed": len(replayed), "skipped": len(skipped),
+            "results": replayed, "failures": skipped}
+
+
 def _ts(value: Any) -> float:
     text = str(value or "")
     if not text:
@@ -560,5 +625,6 @@ __all__ = [
     "MAX_CHECKS", "MAX_PROPOSALS_PER_ROUND", "TRIAL_REQUIRED", "CHECK_STATUSES", "SOURCE_VALUES",
     "checks_path", "load_checks", "check_by_id", "validate_check_spec", "list_proposals",
     "propose_check", "approve_check", "reject_check", "retire_check", "detect_for_check",
-    "detect_turn", "active_checks", "refresh_lifecycle", "check_health",
+    "detect_turn", "active_checks", "refresh_lifecycle", "check_health", "replay_item",
+    "revalidate_items",
 ]

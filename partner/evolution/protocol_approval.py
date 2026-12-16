@@ -243,11 +243,35 @@ def approve_rules(workspace: str | Path, rule_ids: Iterable[str], *, approver: s
         "protocol_version": new_version, "rules": changed,
         "approved_by": str(approver or "user"), "rule_hashes": record["rule_hashes"],
         "anchor_regression": anchor_report, "ledger": ledger_event})
+    _mark_items_needs_review(ws, new_version, reason="rules_approved")
     return {"ok": True, "changed": changed, "protocol_version": new_version,
             "approved_rules": new_approved, "rule_hashes": record["rule_hashes"],
             "anchor_regression": anchor_report,
             "ledger": ledger_event, "rule_count": len(rules), "max_rules": MAX_RULES}
 
+
+
+
+def _mark_items_needs_review(workspace: str | Path, version: int, *, reason: str = "protocol_version_changed") -> int:
+    """Version changed: mark labeled items needs_review and audit a reval request (no LLM)."""
+    try:
+        from partner.evolution import review_items
+
+        if not review_items.items_exist(workspace):
+            return 0
+        n = review_items.mark_needs_review(workspace)
+        if n:
+            try:
+                from partner.evolution.review_store import append_audit
+
+                append_audit(workspace, "review.reval_requested", {
+                    "protocol_version": int(version), "items": n, "reason": reason,
+                    "actor": "system"})
+            except Exception:  # noqa: BLE001
+                pass
+        return n
+    except Exception:  # noqa: BLE001
+        return 0
 
 def reject_rules(workspace: str | Path, rule_ids: Iterable[str], *, actor: str = "user",
                  reason: str = "", directory: str | Path | None = None) -> dict[str, Any]:
