@@ -305,6 +305,18 @@ def _self_evolution_view(workspace: Path) -> Dict[str, Any]:
             "instructions": feed, "queue": queue_state, "history": history[:30]}
 
 
+def evolution_runs(workspace: str | Path, *, limit: int = 12) -> Dict[str, Any]:
+    """Read-only run details for the self-evolution panel (steps/progress).
+
+    Thin entry point so callers/tests can reach the projection through the
+    console module; the implementation lives in ``partner.evolution.run_steps``
+    and does not change ``evolution_snapshot`` semantics.
+    """
+    from partner.evolution.run_steps import evolution_runs as _project
+
+    return _project(workspace, limit=limit)
+
+
 def evolution_snapshot(workspace: str | Path, *, repo_root: str | Path | None = None,
                        event_limit: int = 50) -> Dict[str, Any]:
     ws = Path(workspace).expanduser().resolve()
@@ -502,4 +514,4 @@ def timeline(workspace: str | Path, *, since: int = 0, limit: int = 100) -> Dict
             "next_since": start + len(selected)}
 
 
-__all__ = ["ACTION_NAMES", "evolution_snapshot", "run_action", "timeline"]
+__all__ = ["ACTION_NAMES", "evolution_runs", "evolution_snapshot", "run_action", "timeline"]
