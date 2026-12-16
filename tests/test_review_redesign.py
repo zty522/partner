@@ -156,8 +156,39 @@ def test_rule_revoke_approved_bumps_version_and_ledger_and_audit_chain(web):
     state = json.loads((web.workspace / "rules/protocol.json").read_text(encoding="utf-8"))
     assert state["protocol_version"] == 2
     assert state["history"][-1]["revoked_rules"] == ["artifact_policy"]
+    # T11 anchor gate runs on revocation too and records its (non-blocking) status
+    assert state["history"][-1]["anchor_regression"]["status"] == "no_user_labels"
+    assert body["anchor_regression"]["status"] == "no_user_labels"
     from partner.evolution import review_store
     assert review_store.verify_audit_chain(web.workspace)["ok"] is True
+
+
+def test_rule_revoke_runs_anchor_gate_and_blocks_on_regression(web):
+    """Revoking an approved rule must pass the same T11 anchor gate as approving."""
+    approve = web.client.post("/api/review/rules/approve", json={"rule_ids": ["artifact_policy"]})
+    assert approve.status_code == 200, approve.data
+    assert approve.get_json()["anchor_regression"]["status"] == "no_user_labels"
+    # Fabricate a previously-fixed anchor case: user confirmed no_attach, replay observed attach.
+    case_dir = web.workspace / "share/review/case_sets"
+    case_dir.mkdir(parents=True, exist_ok=True)
+    anchor = {
+        "case_id": "case_misattached_artifact_anchor001", "class_id": "misattached_artifact",
+        "user_label": "no_attach", "ever_fixed": True, "status": "fixed",
+        "observed": [{"value": "attach"}],
+    }
+    (case_dir / "misattached_artifact-v1.jsonl").write_text(
+        json.dumps(anchor, ensure_ascii=False) + "\n", encoding="utf-8")
+    revoke = web.client.post("/api/review/rules/reject",
+                             json={"rule_ids": ["artifact_policy"], "reason": "试试撤销"})
+    assert revoke.status_code == 400, revoke.data
+    assert "anchor regression" in revoke.get_json()["error"]
+    state = json.loads((web.workspace / "rules/protocol.json").read_text(encoding="utf-8"))
+    assert state["protocol_version"] == 1 and state["approved_rules"] == ["artifact_policy"]
+    rules = web.client.get("/api/review/rules").get_json()
+    assert next(x for x in rules["rules"] if x["id"] == "artifact_policy")["status"] == "approved"
+    audit = [json.loads(line) for line in
+             (web.workspace / "share/review/audit.jsonl").read_text(encoding="utf-8").splitlines() if line.strip()]
+    assert any(e.get("event") == "protocol.rules_rejection_blocked" for e in audit)
 
 
 def test_rule_reject_unknown_and_empty_are_400(web):

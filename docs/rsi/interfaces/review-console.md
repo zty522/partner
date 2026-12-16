@@ -63,10 +63,12 @@ max_chars: 40000
   - 未批准的规则：front matter `status: rejected`（`rejected_by` / `rejected_at` /
     `reject_reason`），**不改协议版本、不改规则文本**，ledger
     `governance.protocol_rejection`，audit `protocol.rules_rejected`。
-  - 已批准的规则（撤销）：从 `approved_rules` 移除，协议版本 +1，`history` 追加
-    `revoked_rules`，ledger `governance.protocol_revocation`，audit
-    `protocol.rules_rejected`。撤销后规则不再注入 prompt（`load_rules` 只注入
-    `status==approved` 且在 `approved_rules` 里的规则）。
+  - 已批准的规则（撤销）：同样先过 T11 锚定回归（与批准共用 `_anchor_gate`；`regressed`
+    返回 `ValueError` 并写 audit `protocol.rules_rejection_blocked`，撤销不生效）；
+    从 `approved_rules` 移除，协议版本 +1，`history` 追加 `revoked_rules` 与
+    `anchor_regression`，ledger `governance.protocol_revocation`，audit
+    `protocol.rules_rejected`（带 `revoked` 与 `anchor_regression`）。撤销后规则不再注入
+    prompt（`load_rules` 只注入 `status==approved` 且在 `approved_rules` 里的规则）。
   - rubric：`share/review/rubric_approval.json` 写 `status: rejected`，ledger
     `governance.rubric_rejection`（批准为 `governance.rubric_approval`），audit
     `protocol.rubric_rejected`。
@@ -131,6 +133,9 @@ max_chars: 40000
   ledger/audit 写入。
 - `partner/web/review_static.html`：页面（无构建步骤，原生 JS）。
 - 架构检查 `scripts/check_architecture.py` 必须保持 0 upward violations、cycles ≤ 3。
+- `scripts/check_review_boundaries.py`：除 hash 链外，校验每条 protocol 批准/撤销/补丁
+  audit 事件与 `protocol.json` history 一致（版本、规则集合、anchor_regression；草稿/补丁
+  拒绝不得 bump 版本）。
 
 ## 测试
 
@@ -143,6 +148,7 @@ max_chars: 40000
 ## 审计与账本事件
 
 `protocol.rules_approved`、`protocol.rules_rejected`、`protocol.rules_approval_blocked`、
+`protocol.rules_rejection_blocked`、
 `protocol.rubric_approved`、`protocol.rubric_rejected`、`protocol.patch_proposed`、
 `protocol.patch_approved`、`protocol.patch_rejected`、`protocol.patch_approval_blocked`、
 `review.discussion_posted`、`review.discussion_replied`、`review.discussion_reply_failed`；

@@ -137,6 +137,40 @@ def _update_front_matter(text: str, updates: dict[str, str]) -> str:
     return "\n".join(["---", *head, "---", *lines[end + 1:]])
 
 
+def _anchor_gate(workspace: Path, *, blocked_event: str, refused: str,
+                 rules: Iterable[str]) -> dict[str, Any]:
+    """T11 anchor gate: previously-fixed anchor cases must not regress.
+
+    With no user-confirmed anchor labels yet this records an open/no-label
+    status; it never fabricates a pass.  An explicit regression blocks the
+    change; anchor infrastructure errors fail closed.
+    """
+    report: dict[str, Any] = {"status": "no_anchor"}
+    try:
+        from partner.evolution import protocol_experiment
+
+        reports = {}
+        regressed: list[str] = []
+        for cid in ("misattached_artifact", "too_brief_reply"):
+            path = workspace / "share/review/case_sets" / f"{cid}-v1.jsonl"
+            if path.is_file():
+                rep = protocol_experiment.anchor_regression(workspace, path)
+                reports[cid] = rep
+                regressed.extend(rep.get("regressed") or [])
+        if regressed:
+            _audit(workspace, blocked_event, {
+                "reason": "anchor_regression", "regressed": regressed, "rules": list(rules)})
+            raise ValueError(f"anchor regression would break fixed cases: {regressed}; {refused} refused")
+        labeled = sum(int((rep or {}).get("n", 0)) - len((rep or {}).get("open") or []) for rep in reports.values())
+        report = {"status": "ok" if labeled else "no_user_labels", "regressed": [], "reports": reports}
+        return report
+    except ValueError:
+        raise
+    except Exception as exc:  # noqa: BLE001 - anchor infrastructure failure fails closed
+        _audit(workspace, blocked_event, {"reason": "anchor_error", "error": str(exc)})
+        raise RuntimeError(f"anchor regression failed: {type(exc).__name__}: {exc}") from exc
+
+
 def approve_rules(workspace: str | Path, rule_ids: Iterable[str], *, approver: str = "user",
                   note: str = "", directory: str | Path | None = None) -> dict[str, Any]:
     """Approve selected draft rules; bumps protocol version by 1 and writes ledger."""
@@ -158,33 +192,9 @@ def approve_rules(workspace: str | Path, rule_ids: Iterable[str], *, approver: s
     if not changed:
         return {"ok": False, "changed": [], "protocol_version": state["protocol_version"],
                 "reason": "already approved"}
-    # T11 anchor gate: previously-fixed anchor cases must not regress.  With no
-    # user-confirmed anchor labels yet this records an open/no-label status; it
-    # never fabricates a pass.  Any explicit regression blocks the approval.
-    anchor_report: dict[str, Any] = {"status": "no_anchor"}
-    try:
-        from partner.evolution import protocol_experiment
-
-        reports = {}
-        regressed: list[str] = []
-        for cid in ("misattached_artifact", "too_brief_reply"):
-            path = ws / "share/review/case_sets" / f"{cid}-v1.jsonl"
-            if path.is_file():
-                rep = protocol_experiment.anchor_regression(ws, path)
-                reports[cid] = rep
-                regressed.extend(rep.get("regressed") or [])
-        if regressed:
-            _audit(ws, "protocol.rules_approval_blocked", {
-                "reason": "anchor_regression", "regressed": regressed, "rules": changed})
-            raise ValueError(f"anchor regression would break fixed cases: {regressed}; approval refused")
-        labeled = sum(int((rep or {}).get("n", 0)) - len((rep or {}).get("open") or []) for rep in reports.values())
-        anchor_report = {"status": "ok" if labeled else "no_user_labels", "regressed": [],
-                         "reports": reports}
-    except ValueError:
-        raise
-    except Exception as exc:  # noqa: BLE001 - anchor infrastructure failure fails closed
-        _audit(ws, "protocol.rules_approval_blocked", {"reason": "anchor_error", "error": str(exc)})
-        raise RuntimeError(f"anchor regression failed: {type(exc).__name__}: {exc}") from exc
+    # T11 anchor gate: previously-fixed anchor cases must not regress (see _anchor_gate).
+    anchor_report = _anchor_gate(ws, blocked_event="protocol.rules_approval_blocked",
+                                 refused="approval", rules=changed)
     files = _rule_files(root)
     now = _now()
     for rid in changed:
@@ -266,6 +276,12 @@ def reject_rules(workspace: str | Path, rule_ids: Iterable[str], *, actor: str =
                 "protocol_version": state["protocol_version"],
                 "approved_rules": state["approved_rules"], "reason": "already rejected"}
     revoked = [rid for rid in changed if rid in approved]
+    # T11 anchor gate applies to revocations too: removing an approved rule must
+    # not regress previously-fixed anchor cases (same gate as approve_rules).
+    anchor_report: dict[str, Any] = {"status": "not_applicable"}
+    if revoked:
+        anchor_report = _anchor_gate(ws, blocked_event="protocol.rules_rejection_blocked",
+                                     refused="revocation", rules=revoked)
     files = _rule_files(root)
     now = _now()
     reason_text = str(reason or "")[:300]
@@ -284,7 +300,8 @@ def reject_rules(workspace: str | Path, rule_ids: Iterable[str], *, actor: str =
         history.append({"version": new_version, "revoked_rules": revoked,
                         "rejected_rules": [rid for rid in changed if rid not in revoked],
                         "approved_rules": new_approved, "rejected_by": str(actor or "user"),
-                        "rejected_at": now, "reason": reason_text})
+                        "rejected_at": now, "reason": reason_text,
+                        "anchor_regression": anchor_report})
     state_path.write_text(json.dumps({
         "protocol_version": new_version, "approved_rules": new_approved,
         "history": history}, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
@@ -299,6 +316,7 @@ def reject_rules(workspace: str | Path, rule_ids: Iterable[str], *, actor: str =
             actor=str(actor or "user"),
             payload={"protocol_version": new_version, "rejected_rules": changed,
                      "revoked_rules": revoked, "reason": reason_text,
+                     "anchor_regression": anchor_report,
                      "source": "user_rejection"},
             evidence_refs=(str(state_path),))
         ledger_event = {"event_id": event.get("event_id"), "event_hash": event.get("event_hash")}
@@ -306,9 +324,11 @@ def reject_rules(workspace: str | Path, rule_ids: Iterable[str], *, actor: str =
         raise RuntimeError(f"protocol ledger write failed: {type(exc).__name__}: {exc}") from exc
     _audit(ws, "protocol.rules_rejected", {
         "protocol_version": new_version, "rules": changed, "revoked": revoked,
-        "rejected_by": str(actor or "user"), "reason": reason_text, "ledger": ledger_event})
+        "rejected_by": str(actor or "user"), "reason": reason_text,
+        "anchor_regression": anchor_report, "ledger": ledger_event})
     return {"ok": True, "changed": changed, "rejected": changed, "revoked": revoked,
             "protocol_version": new_version, "approved_rules": new_approved,
+            "anchor_regression": anchor_report,
             "ledger": ledger_event, "reason": reason_text}
 
 
