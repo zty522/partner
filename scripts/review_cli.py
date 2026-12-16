@@ -22,6 +22,15 @@ User actions:
   review_cli.py rules-reject RULE_ID [...] [--reason R]   # USER: reject drafts / revoke approved rules
   review_cli.py rubric-reject [--reason R]         # USER: reject or revoke the too-brief rubric
   review_cli.py patch-reject PATCH_ID [--reason R] # USER: reject a proposed patch (never applies it)
+  review_cli.py migrate-items                      # P0: lossless case_sets -> items.jsonl
+  review_cli.py checks                             # P1: list checks + proposals
+  review_cli.py check-approve CHECK_ID|PROPOSAL_ID [--note N]   # USER: activate/approve (trial=20)
+  review_cli.py check-reject CHECK_ID|PROPOSAL_ID [--reason R]  # USER: reject proposal/check
+  review_cli.py check-retire CHECK_ID [--reason R]              # USER: retire active check
+  review_cli.py items [--check ID] [--status S]    # P0: list v2 items
+  review_cli.py item-label ITEM_ID --label LABEL   # USER: one-shot item label
+  review_cli.py pair ITEM_ID                       # user-triggered A/B rewrite (LLM)
+  review_cli.py pair-choose PAIR_ID --choice A|B   # USER: pairwise preference (one-shot)
   review_cli.py discuss ITEM [--message TEXT] [--role user|agent] [--reply|--no-reply]
                                                    # per-item thread: rule:ID / rubric / patch:ID / case:ID
                                                    # (user message auto-replies with the design assistant;
@@ -40,7 +49,8 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from partner.evolution import (protocol_approval, protocol_experiment, protocol_patch,  # noqa: E402
-                                review_discuss, review_loop, review_replay, review_store)
+                                review_checks, review_discuss, review_items, review_loop,
+                                review_pairwise, review_replay, review_store)
 from partner.protocol.reply_rubric import evaluate_cases  # noqa: E402
 
 
@@ -93,6 +103,28 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("patch-reject")
     p.add_argument("patch_id")
     p.add_argument("--reason", default="")
+    sub.add_parser("migrate-items")
+    sub.add_parser("checks")
+    p = sub.add_parser("check-approve")
+    p.add_argument("target_id")
+    p.add_argument("--note", default="")
+    p = sub.add_parser("check-reject")
+    p.add_argument("target_id")
+    p.add_argument("--reason", default="")
+    p = sub.add_parser("check-retire")
+    p.add_argument("target_id")
+    p.add_argument("--reason", default="")
+    p = sub.add_parser("items")
+    p.add_argument("--check", dest="check_id", default="")
+    p.add_argument("--status", default="")
+    p = sub.add_parser("item-label")
+    p.add_argument("item_id")
+    p.add_argument("--label", required=True)
+    p = sub.add_parser("pair")
+    p.add_argument("item_id")
+    p = sub.add_parser("pair-choose")
+    p.add_argument("pair_id")
+    p.add_argument("--choice", required=True)
     p = sub.add_parser("discuss")
     p.add_argument("item")
     p.add_argument("--message", default="")
@@ -183,6 +215,35 @@ def main(argv: list[str] | None = None) -> int:
         elif args.cmd == "patch-reject":
             print(json.dumps(protocol_patch.reject_patch(
                 ws, args.patch_id, actor="user", reason=args.reason), ensure_ascii=False, indent=2))
+        elif args.cmd == "migrate-items":
+            print(json.dumps(review_items.migrate_items(ws), ensure_ascii=False, indent=2))
+        elif args.cmd == "checks":
+            print(json.dumps({"checks": review_checks.load_checks(ws),
+                              "proposals": review_checks.list_proposals(ws),
+                              "health": review_checks.check_health(ws)}, ensure_ascii=False, indent=2))
+        elif args.cmd == "check-approve":
+            print(json.dumps(review_checks.approve_check(ws, args.target_id, approver="user", note=args.note),
+                             ensure_ascii=False, indent=2))
+        elif args.cmd == "check-reject":
+            print(json.dumps(review_checks.reject_check(ws, args.target_id, actor="user", reason=args.reason),
+                             ensure_ascii=False, indent=2))
+        elif args.cmd == "check-retire":
+            print(json.dumps(review_checks.retire_check(ws, args.target_id, approver="user", reason=args.reason),
+                             ensure_ascii=False, indent=2))
+        elif args.cmd == "items":
+            rows = review_items.load_items(ws, class_id=args.check_id or None)
+            if args.status:
+                rows = [r for r in rows if str(r.get("status")) == args.status]
+            print(json.dumps({"count": len(rows), "items": rows}, ensure_ascii=False, indent=2))
+        elif args.cmd == "item-label":
+            print(json.dumps(review_items.label_item_once(ws, args.item_id, args.label, source="user"),
+                             ensure_ascii=False, indent=2))
+        elif args.cmd == "pair":
+            print(json.dumps(review_pairwise.generate_pair(ws, args.item_id, reason="user_ask"),
+                             ensure_ascii=False, indent=2))
+        elif args.cmd == "pair-choose":
+            print(json.dumps(review_pairwise.choose_pair(ws, args.pair_id, args.choice),
+                             ensure_ascii=False, indent=2))
         elif args.cmd == "discuss":
             item = review_discuss.canonical_item(args.item)
             if not args.message:

@@ -28,8 +28,7 @@
         "no_attach"
       ],
       "evidence": [
-        "share/review/case_sets/misattached_artifact-v1.jsonl",
-        "share/review/holdout/misattached_artifact-holdout-v1.jsonl"
+        "share/review/case_sets/misattached_artifact-v1.jsonl"
       ],
       "trial": {
         "required": 0,
@@ -62,8 +61,7 @@
         "adequate"
       ],
       "evidence": [
-        "share/review/case_sets/too_brief_reply-v1.jsonl",
-        "share/review/holdout/too_brief_reply-holdout-v1.jsonl"
+        "share/review/case_sets/too_brief_reply-v1.jsonl"
       ],
       "trial": {
         "required": 0,

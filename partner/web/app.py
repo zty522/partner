@@ -44,6 +44,7 @@ def create_app(*, workspace_root: str | None = None) -> Any:
     from partner.web.evolution_api import register_evolution_routes
     from partner.web.cua_api import register_cua_routes
     from partner.web.review_api import register_protocol_approval_routes, register_review_routes
+    from partner.web.improve_api import register_improve_routes
     install_auth(app)
     register_api_routes(app)
     register_job_views(app)
@@ -57,6 +58,7 @@ def create_app(*, workspace_root: str | None = None) -> Any:
     register_cua_routes(app)
     register_review_routes(app)
     register_protocol_approval_routes(app)
+    register_improve_routes(app)
 
     # Evidence gate main ledger: default record_only; config can switch to
     # enforce or disable.  The poller reads real event/replay files shared with
