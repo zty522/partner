@@ -351,7 +351,15 @@ def register_improve_routes(app: Any) -> None:
             from partner.evolution import review_curiosity
 
             if mode == "external":
-                result = review_curiosity.propose_from_external(_workspace(), reason=reason)
+                ws = _workspace()
+                sources = body.get("sources") if isinstance(body.get("sources"), list) else None
+                has_inline = bool(sources) and all(isinstance(s, dict) and s.get("text") for s in sources)
+                fetcher = None
+                if not has_inline:
+                    from partner.evolution.review_external_fetch import fetch_text
+
+                    fetcher = lambda u: fetch_text(u, workspace=str(ws))  # noqa: E731 - bounded whitelist fetch
+                result = review_curiosity.propose_from_external(ws, reason=reason, sources=sources, fetcher=fetcher)
             else:
                 result = review_curiosity.propose_from_curiosity(_workspace(), reason=reason)
         except Exception as exc:  # noqa: BLE001

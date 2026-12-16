@@ -130,6 +130,25 @@ documents:
   schema_ref: ''
   max_chars: 40000
   chars: 2730
+- id: adr_0119_protocol_evolve_v2
+  path: docs/rsi/adr/0119-protocol-evolve-v2.md
+  title: 0119 — 协议自进化 v2：检查项/改进项、事件接入与改进台
+  tier: L2
+  authority: canonical
+  tags:
+  - adr
+  - architecture
+  - protocol
+  - review
+  - events
+  - checks
+  - items
+  - v2
+  updated_at: '2026-12-16'
+  owner: partner
+  schema_ref: ''
+  max_chars: 40000
+  chars: 2743
 - id: rsi_adr_index
   path: docs/rsi/adr/README.md
   title: 公开 ADR 索引
@@ -142,7 +161,7 @@ documents:
   owner: partner
   schema_ref: ''
   max_chars: 40000
-  chars: 499
+  chars: 562
 - id: rsi_evidence
   path: docs/rsi/evidence/receipts.md
   title: 证据与回执引用规范
@@ -613,6 +632,24 @@ documents:
   schema_ref: ''
   max_chars: 16000
   chars: 2163
+- id: rsi_interface_improve_console
+  path: docs/rsi/interfaces/improve-console.md
+  title: 改进台（/improve）：检查项、改进项、事件协议与体检契约（v2）
+  tier: L2
+  authority: canonical
+  tags:
+  - rsi
+  - interfaces
+  - review
+  - checks
+  - items
+  - events
+  - v2
+  updated_at: '2026-12-16'
+  owner: partner
+  schema_ref: ''
+  max_chars: 40000
+  chars: 6035
 - id: rsi_interface_kernel
   path: docs/rsi/interfaces/kernel_ports.md
   title: Kernel Port 契约（生成视图）
@@ -728,7 +765,7 @@ documents:
   owner: partner
   schema_ref: ''
   max_chars: 40000
-  chars: 7453
+  chars: 7656
 - id: rsi_interface_semantic_routing
   path: docs/rsi/interfaces/semantic-routing.md
   title: 语义 flow 路由（入口决策）

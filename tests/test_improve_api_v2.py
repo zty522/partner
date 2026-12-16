@@ -105,9 +105,87 @@ def test_discuss_item_key_and_proposal_endpoint(web, tmp_path, monkeypatch):
     assert body.get("mode") == "curiosity" and "board" in body
 
 
+def test_external_propose_button_injects_bounded_fetcher(web, monkeypatch):
+    import partner.evolution.review_curiosity as _cur
+
+    captured = {}
+
+    def fake_external(ws, *, reason="internal_exhausted", sources=None, budget=3, provider=None, fetcher=None):
+        captured["fetcher"] = fetcher
+        captured["reason"] = reason
+        return {"ok": True, "proposals": [], "mode": "external"}
+
+    monkeypatch.setattr(_cur, "propose_from_external", fake_external)
+    r = web.post("/api/improve/checks/propose", json={"mode": "external", "reason": "user_ask"})
+    assert r.status_code == 200 and r.get_json()["ok"] is True
+    assert callable(captured["fetcher"]) and captured["reason"] == "user_ask"
+
+
+def test_external_fetcher_rejects_untrusted_before_network():
+    from partner.evolution.review_external_fetch import fetch_text
+
+    try:
+        fetch_text("https://evil.example.invalid/readme")
+        raise AssertionError("expected untrusted URL rejection")
+    except ValueError as exc:
+        assert "untrusted" in str(exc)
+
+
 def test_system_summary(web):
     r = web.get("/api/improve/system")
     assert r.status_code == 200
     d = r.get_json()
     assert d["protocol_version"] == 0 and d["health"]["ok"] is True
     assert d["review"]["audit_ok"] is True
+
+
+def test_discuss_retry_and_reval_routes(web, tmp_path, monkeypatch):
+    import partner.evolution.review_discuss as _rd
+
+    called = {}
+    monkeypatch.setattr(_rd, "spawn_reply", lambda ws, item: called.setdefault("item", item) or True)
+    r = web.post("/api/improve/discuss/retry", json={"item": "item:case_misattached_artifact_0"})
+    assert r.status_code == 200 and r.get_json()["ok"] is True and called["item"].startswith("item:")
+    r = web.post("/api/improve/items/case_misattached_artifact_0/label", json={"label": "no_attach"})
+    assert r.status_code == 200
+    one = web.post("/api/improve/items/case_misattached_artifact_0/reval", json={})
+    assert one.status_code == 200 and one.get_json()["ok"] is True
+    item = one.get_json()["item_id"]
+    assert item == "case_misattached_artifact_0"
+    batch = web.post("/api/improve/reval", json={"check_id": "misattached_artifact"})
+    assert batch.status_code == 200 and batch.get_json()["ok"] is True
+    assert batch.get_json()["replayed"] >= 1
+
+
+def test_pair_generate_and_choose_routes(web, tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from partner.evolution import review_items
+
+    class FakeLLM:
+        async def chat(self, *a, **k):
+            return SimpleNamespace(content="先给结论。这是改进版。因为原版缺少依据，所以补一句依据。")
+
+    import partner.llm.seam as _seam
+
+    monkeypatch.setattr(_seam, "build_provider", lambda *a, **k: FakeLLM())
+    review_items.append_or_update_item(tmp_path, {
+        "item_id": "item_brief_api", "check_id": "too_brief_reply", "class_id": "too_brief_reply",
+        "user_msg": "解释递归", "reply": "就是函数调用自身。", "label_kind": "preference",
+        "user_label": "", "observed": [], "status": "pending_label",
+    })
+    r = web.post("/api/improve/items/item_brief_api/pair", json={"reason": "user_ask"})
+    assert r.status_code == 200, r.data
+    pair = r.get_json()["pair"]
+    assert pair["pair_id"] and pair["b"]["text"].startswith("先给结论")
+    chosen = web.post(f"/api/improve/pairs/{pair['pair_id']}/choose", json={"choice": "B"})
+    assert chosen.status_code == 200 and chosen.get_json()["pair"]["choice"] == "B"
+    again = web.post(f"/api/improve/pairs/{pair['pair_id']}/choose", json={"choice": "A"})
+    assert again.status_code == 409
+
+
+def test_review_redirects_to_improve_and_legacy_alias(web):
+    r = web.get("/review")
+    assert r.status_code == 302 and r.headers["Location"].endswith("/improve")
+    assert web.get("/review/legacy").status_code == 200
+    assert web.get("/review/round_x").status_code == 302
