@@ -3,7 +3,7 @@ id: rsi_interface_web_cua
 title: Computer Use (CUA) 本地桥与审批接口
 tier: L2
 authority: canonical
-updated_at: 2026-12-14
+updated_at: 2026-12-16
 owner: partner
 tags: [rsi, interface, computer-use, cua, approval, bridge]
 schema_ref: ""
@@ -33,7 +33,8 @@ CUA 让 Agent 通过 `computer_use` 工具操作**显式允许的本地应用**�
   "poll_timeout_seconds": 25,
   "max_screenshot_bytes": 5242880,
   "artifact_relative": "state/cua/artifacts",
-  "model_fingerprint": "unknown"
+  "model_fingerprint": "unknown",
+  "max_steps": 16
 }
 ```
 
@@ -168,3 +169,30 @@ Windows 启动/配对/验证细节见本地设计文档。确定性全链路测�
   + `local_capabilities.py` 完成，根目录白名单与 `.ssh/.dsh/keys` 拒绝规则在桥侧配置（`config.json` → `local`）。
 - `cua.json` 的 `allowed_apps` 要含 `local`、`allowed_actions` 要含 4 个 local 动作，模型才会看到并允许它们。
 - 桥侧默认根目录为用户家目录；`local_run` 默认走 `cmd.exe /d /s /c`，命令超时与读写上限可在桥配置里收紧。
+
+## AgentLoop 步数预算与强制结论（2026-12-16）
+
+- **预算**：`AgentLoop` 默认 `max_steps=8` 保持不变（非 CUA 路径不变）。CUA 路径（`partner/cua/chat_runner.py`）
+  传 `max_steps=cua_max_steps(workspace)`：默认 **16**，优先级 `PARTNER_CUA_MAX_STEPS` > `config/cua.json.max_steps` > 16，
+  clamp 到 **[8, 40]**，非法值回退下一来源，不抛异常；CUA 未启用时仍按非 CUA 的 8 步/2048 tokens 运行。
+- **强制结论**：当 `max_steps` 步全部用于工具调用后，`AgentLoop` 追加一条 user 指令（「已达到工具步数上限；不要再调用任何工具；
+  基于已经执行的操作与已有输出给出最终答复：完成了什么、结果在哪、哪些没做/未确认；不要声称未验证的事」），
+  以 `tools=None` 再调用一次 `llm.chat`（同 CUA 4096 max_tokens；不执行任何工具调用）。
+  - 非空文本 → `status="done"`、`text=该文本`、assistant message `done`、`turn/ended.reason=answered`；`entry.cua_run` 的
+    `ok = bool(answer) and status=="done"` 语义无需新状态。
+  - 调用异常或空文本 → 保留 `status="max_steps"` + 原文案「已达到工具调用上限（N 步），先给出当前能确认的结论。」+
+    `error`（`final answer failed: ...` / `final answer empty`），assistant message `error`，流程 failed。
+- **诚实性**：强制结论只基于 messages 中已有工具输出；提示词明确禁止声称未验证的事项；真正失败仍走失败/error。
+- **提示词**：`CUA_SYSTEM_PROMPT` 增加一句「先确认工具/环境再动手，优先用一条命令完成；不要反复探测不存在的解释器。」（减少无效探测步数）。
+
+## CUA 回执与中断恢复（2026-12-16）
+
+- `computer_use.run` 标记为 **非幂等**（`idempotent=False`）：真实桌面写入/命令不可自动重放。
+- `cua_run` 在返回前把结果原子写入 `<workspace>/state/cua/turn_results/<job_id>.json`（含 `event_id`、`output`）；
+  handler 在独立线程执行，即使等待它的 asyncio task 已被取消，线程完成时仍会落盘回执。
+- 恢复顺序（`worker_checkpoint`）：① 已有 ledger terminal summary → 直接结算；② Flow `node_outputs` 已有该节点输出 →
+  按输出结算；③ CUA 回执存在且 `event_id` 匹配 → 按真实结果结算（继续 verify/compose/send，用户仍拿到答复）；
+  ④ 非幂等且无结果 → 标记 `blocked`（`recovery/non_idempotent_unknown`，需人工核验，**不重放**）；
+  ⑤ 幂等且无结果 → 取消并重放（记录日志：job/event/node/event_type/reason）。
+- 取消/恢复路径记录明确日志：心跳丢失（job/flow/event/reason）、恢复结算来源、非幂等 blocked、幂等 cancelled。
+- 详见 `docs/rsi/interfaces/worker-lease-heartbeat.md` 与证据 `docs-local/evidence/20261216-desktop-excel-fix/`。
