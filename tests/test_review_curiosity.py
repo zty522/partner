@@ -295,7 +295,8 @@ def test_residual_signals_read_only_and_summarizes_workspace(ws: Path):
     assert {"unclassified_signal", "class_without_check", "items_without_check"} <= scenario_kinds
     new_ids = {row["id"] for row in summary["new_scenarios"]}
     assert "new_scenario_x" in new_ids and "unmapped_scenario" in new_ids
-    assert summary["checks_summary"]["by_status"]["active"] == 4
+    # 2026-12-16: user approved missing_attachment -> 5 active checks.
+    assert summary["checks_summary"]["by_status"]["active"] == 5
     assert summary["saturation"]["pending_proposals"] == 0
 
 

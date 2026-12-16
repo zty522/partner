@@ -33,7 +33,8 @@ def test_check_v2_passes_clean_and_catches_auto_active(tmp_path):
     errors: list[str] = []
     info: dict = {}
     check_v2(ws, REPO, errors, info)
-    assert errors == [] and info["items_total"] == 1 and info["checks_by_status"]["active"] == 4
+    # 2026-12-16: user approved missing_attachment -> 5 active checks.
+    assert errors == [] and info["items_total"] == 1 and info["checks_by_status"]["active"] == 5
     # simulate an agent marking a proposed check active without user approval
     path = ws / "rules/checks.json"
     data = json.loads(path.read_text(encoding="utf-8"))
