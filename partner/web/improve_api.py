@@ -176,7 +176,7 @@ def build_board(workspace: str | Path) -> dict[str, Any]:
                             "check_id": p.get("check_id"),
                             "evidence": _safe_evidence(p.get("evidence")),
                             "thread": threads.get(f"proposal:{pid}"),
-                            "actions": {"approve": p.get("status") == "proposed",
+                            "actions": {"approve": p.get("status") in {"proposed", "rejected"},
                                         "reject": p.get("status") == "proposed",
                                         "retire": False, "discuss": True}})
     pairs = review_pairwise.load_pairs(ws)
@@ -209,7 +209,10 @@ def build_board(workspace: str | Path) -> dict[str, Any]:
         })
     rules_view = [{"kind": "rule", "card_id": f"rule:{r.get('id')}", "rule_id": r.get("id"),
                    "title": r.get("title"), "status": r.get("status"), "version": r.get("version"),
-                   "body": str(r.get("body") or "").strip(), "thread": threads.get(f"rule:{r.get('id')}"),
+                   "body": str(r.get("body") or "").strip(),
+                   "rejected_by": r.get("rejected_by", ""), "rejected_at": r.get("rejected_at", ""),
+                   "reject_reason": r.get("reject_reason", ""),
+                   "thread": threads.get(f"rule:{r.get('id')}"),
                    "actions": {"approve": r.get("status") != "approved",
                                "reject": r.get("status") != "rejected",
                                "revoke": r.get("status") == "approved", "discuss": True}}
