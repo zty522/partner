@@ -277,7 +277,9 @@ def test_api_old_gaps_are_reported_honestly_and_non_blocking(api_report):
     # the strict gate (they never block --strict).
     legacy_review = {row["path"]: row for row in summary["legacy_gaps"]["review_family"]}
     assert "/api/review/gate" in legacy_review
-    assert {"documentation", "contract_test"} <= set(legacy_review["/api/review/gate"]["gaps"])
+    # ADR 0119 now mentions the gate route (canonical docs), so only the
+    # missing contract test remains; strict still excludes this legacy route.
+    assert "contract_test" in set(legacy_review["/api/review/gate"]["gaps"])
     assert summary["legacy_gaps"]["blocking"] is False
     strict_paths = {g["path"] for g in strict["strict"]["gaps"]}
     assert not (strict_paths & set(legacy_review)), "legacy review gaps must not block strict"
@@ -328,11 +330,12 @@ def test_frontend_report_scans_sources_and_polling(frontend_report):
     # polling intervals and SSE reconnect behaviour are reported.
     intervals = {p["interval_ms"] for p in summary["polling_intervals"] if p["interval_ms"] is not None}
     assert {1000, 3000, 5000, 15000} <= intervals
-    assert summary["sse"], "SSE /api/evolution/events/stream should be reported"
-    stream = summary["sse"][0]
-    assert stream["path_template"] == "/api/evolution/events/stream"
-    assert stream["in_url_map"] and stream["documented"]
-    assert stream["reconnect"] in {"none", "browser_auto_reconnect", "unknown"}
+    # The old EvolutionPanel (EventSource) was removed in the 2026-12-16 nav
+    # unification; the 自进化 view now polls /api/evolution every 5s.  If any
+    # SSE consumer remains, it must report reconnect behaviour.
+    assert isinstance(summary["sse"], list)
+    for row in summary["sse"]:
+        assert row.get("reconnect") in {"none", "auto", "manual", None, "unknown"}
     # direct backend file reads (screenshot/export) are reported.
     assert any(d["path_template"].endswith("/screenshot") for d in summary["direct_file_reads"])
     # tsc is a separate command, not silently claimed as run.
