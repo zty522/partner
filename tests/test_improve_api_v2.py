@@ -231,7 +231,8 @@ def test_embed_resources_keep_migrated_panels(web):
     assert "embed" in imp and "partner-improve" in imp
     # v3: self-evolution runs/steps, history cards, experiments, technical records
     for keyword in ("/api/improve/evolution/runs", "运行步骤", "对照实验", "技术记录", "evo-hist-card",
-                    "data-act=\"evo-toggle\"", "data-act=\"evo-tech\"", "实验运行中", "批准中…"):
+                    "data-act=\"evo-toggle\"", "data-act=\"evo-tech\"", "实验运行中", "批准中…",
+                    "if (!state.board) return;"):
         assert keyword in imp, keyword
     sys = web.get("/embed/system").get_data(as_text=True)
     for keyword in ("架构", "运行架构检查", "组件", "契约", "最近团队"):
