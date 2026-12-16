@@ -44,8 +44,10 @@ def _append_jsonl(path: Path, row: dict[str, Any]) -> None:
 
 
 def _audit(workspace: str | Path, event: str, payload: dict[str, Any]) -> None:
-    _append_jsonl(Path(workspace) / "share/review/audit.jsonl",
-                  {"at": _now(), "event": event, **payload})
+    # Use the hash-chained review audit so protocol approvals stay verifiable.
+    from partner.evolution.review_store import append_audit
+
+    append_audit(workspace, event, payload)
 
 
 def list_rule_drafts(directory: str | Path | None = None) -> dict[str, Any]:

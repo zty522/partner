@@ -51,10 +51,9 @@ def _patch_dir(workspace: str | Path) -> Path:
 
 
 def _audit(workspace: str | Path, event: str, payload: Mapping[str, Any]) -> None:
-    path = Path(workspace).expanduser().resolve() / "share/review/audit.jsonl"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("a", encoding="utf-8") as handle:
-        handle.write(json.dumps({"at": _now(), "event": event, **dict(payload)}, ensure_ascii=False) + "\n")
+    from partner.evolution.review_store import append_audit
+
+    append_audit(workspace, event, dict(payload))
 
 
 def propose_rule_patch(workspace: str | Path, experiment: Mapping[str, Any], *,

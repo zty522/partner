@@ -37,9 +37,11 @@ def test_approve_rules_bumps_version_and_writes_ledger(tmp_path):
     assert again["ok"] is False and again["protocol_version"] == 1
     audit = (ws / "share/review/audit.jsonl").read_text(encoding="utf-8")
     assert "protocol.rules_approved" in audit and "reply_shape" in audit
-    # ledger chain exists and verifies
+    # ledger chain and hash-chained review audit both verify
     from partner.evolution.ledger import verify_chain
+    from partner.evolution.review_store import verify_audit_chain
     assert verify_chain(ws)["ok"] is True
+    assert verify_audit_chain(ws)["ok"] is True
 
 
 def test_approve_rubric_and_rule_count_limit(tmp_path):
