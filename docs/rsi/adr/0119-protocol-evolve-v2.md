@@ -100,3 +100,14 @@ max_chars: 40000
 - 移除对话页旧顶栏导航/新对话/协议 v1 chip 与旧 `EvolutionPanel`/`SystemPanel` 弹层；`/review`→302 `/improve`、
   `/review/legacy` 200 与全部 `/api/*` 保持不变。
 - 代价：改进/系统仍以静态页 JS 为运行实现（非 React 组件）；两套样式变量需经壳同步；后续可逐步 React 化。
+
+## 追加（2026-12-16 晚）：统一壳 v3 — 精简左栏、自进化可观测、检查项反馈
+
+- 用户反馈：分类太多；自进化/历史/实验看不到运行与步骤；按钮点击后无反馈。决定：
+  - 左栏精简为 `新对话 / 待办 / 改进 / 对话记录 / 系统`；`改进` 页内 3 标签 `改进项 / 检查项 / 自进化`；删除 6 并列项与类型筛选 chips。
+  - 新增轻量只读 `GET /api/improve/evolution/runs`，从作业 `events.jsonl` 提取步骤/当前步骤/进度 k/N/阶段与历史结果（不改 board/evolution 语义）；
+    自进化页展示运行中/排队中、可展开历史（要求+步骤+效果）、对照实验（并入自进化）与折叠技术记录（人话摘要）。
+  - 写操作统一：点击即 disabled + 处理中文案 → 成功/失败 toast → 状态/计数即时刷新；后台作业显示运行/排队并自动轮询。
+  - 规则目录改为 `<workspace>/rules/` 优先：首次从仓库 `rules/` 种子复制；用户批准只写 workspace，仓库保持干净；
+    仓库 `rules/checks.json` 纳入用户已批准 `missing_attachment`（5 active / 3 proposed），作为分发基线。
+- 代价：改进/系统仍为静态页 + embed iframe；自进化视图依赖作业事件格式（缺失时优雅降级为无步骤）；实验 verdict 仍由评估循环异步生成。
