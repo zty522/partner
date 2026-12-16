@@ -86,6 +86,6 @@ max_chars: 40000
    旧 `CLASS_BY_ID` 与硬编码集合，覆盖当前 8 项；未来 curiosity/external 新检查项需切换并保留 fallback）。
 2. `review_reval` flow 默认走 `review_replay`（仅误附/太简略可重放）；API `/api/improve/reval` 走确定性
    `review_checks.revalidate_items`（全部 active）；后续统一 flow 映射。
-3. 体检的文档语料目前含 `docs-local/evidence/**`；后续可收紧到 `docs/rsi/**`，并为旧 `/api/review/*` 的
-   gate 端点补契约测试或 canonical 文档。
+3. 体检的文档语料目前含 `docs-local/evidence/**`；后续可收紧到 `docs/rsi/**`；旧 `/api/review/*` 的
+   gate 端点已由本 ADR 提及（2026-12-16 导航统一后审计为已文档化），仍缺契约测试。
 4. 提案「修改」当前经讨论/不批准表达（无内联编辑表单）；`ignored` 尚无自动写入点；真实外部抓取未做 live e2e。
