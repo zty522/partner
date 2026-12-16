@@ -38,6 +38,8 @@ max_chars: 30000
 - 非幂等 CUA 事件在真正中断且无回执时变为「blocked 需人工核验」而非自动重试；避免重复桌面副作用，但需要用户/运维处理。
 - 回执文件为每 job 一个 JSON（最新事件）；不同 event_id 不匹配会被忽略，避免旧结果误用。
 - 安全期基于本地最近成功续期时间；若时钟严重跳变仍可能提前/延后判定，但不会在明确 lost 时继续运行。
+- `computer_use.run` 改为非幂等使 event catalog 版本由 `52cb64c0763f455a` → `5feed1bb8e51c2b2`；
+  `scripts/frozen_contracts.json` 已按 `tools/freeze_contracts.py --write` 重冻结（`tests/test_frozen_contracts.py` 8 passed）。
 - 未改 API、未新增服务/定时器；轮询沿用现有 worker 心跳。
 
 ## 证据
