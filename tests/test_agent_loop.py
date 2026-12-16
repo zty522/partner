@@ -55,8 +55,8 @@ class FakeTools:
         return self.results.get(call.name, FakeResult())
 
 
-def _run(loop, text="你好"):
-    return asyncio.run(loop.run_turn(text))
+def _run(loop, text="你好", **kwargs):
+    return asyncio.run(loop.run_turn(text, **kwargs))
 
 
 def test_simple_answer_writes_session_events():
@@ -113,14 +113,166 @@ def test_max_steps_reports_limit():
     session = FakeSession()
     tool_only = [
         LLMResponse(content="", tool_calls=[ToolCallRequest(call_id=f"c{i}", name="fs_list", arguments={})])
-        for i in range(5)
+        for i in range(2)
     ]
-    llm = FakeLLM(tool_only + [LLMResponse(content="不该到这一步")])
-    loop = AgentLoop(llm, FakeTools(), session, max_steps=2)
+    # The tool-free forced-conclusion call returns nothing (it may still ask
+    # for a tool, which must be ignored) -> keep max_steps.
+    llm = FakeLLM(tool_only + [LLMResponse(
+        content="   ", tool_calls=[ToolCallRequest(call_id="c_forced", name="fs_list", arguments={})])])
+    tools = FakeTools()
+    loop = AgentLoop(llm, tools, session, max_steps=2)
     out = _run(loop)
     assert out.status == "max_steps"
     assert "上限" in out.text
     assert len(out.steps) == 2
+    assert out.error == "final answer empty"
+    assert len(tools.calls) == 2 and len(llm.calls) == 3
+    assistant = [e for e in session.events() if e["type"] == "message/assistant"][-1]
+    assert assistant["data"]["status"] == "error"
+    ended = [e for e in session.events() if e["type"] == "turn/ended"][-1]
+    assert ended["data"]["reason"] == "error"
+
+
+def test_agent_loop_default_max_steps_stays_eight():
+    loop = AgentLoop(FakeLLM([]), FakeTools(), FakeSession())
+    assert loop.max_steps == 8
+
+
+def test_forced_conclusion_after_max_steps_returns_done():
+    session = FakeSession()
+    tool_only = [
+        LLMResponse(content="", tool_calls=[ToolCallRequest(call_id=f"c{i}", name="fs_list", arguments={})],
+                    usage={"prompt_tokens": 5, "completion_tokens": 1})
+        for i in range(3)
+    ]
+    final = LLMResponse(content="已完成：创建了 note.txt（12 字节），尚未验证内容。",
+                        usage={"prompt_tokens": 9, "completion_tokens": 4})
+    llm = FakeLLM(tool_only + [final])
+    tools = FakeTools()
+    loop = AgentLoop(llm, tools, session, max_steps=3)
+    out = _run(loop, model="deepseek-test")
+    assert out.status == "done"
+    assert out.text == final.content
+    assert out.error == ""
+    assert len(out.steps) == 3 and len(tools.calls) == 3
+    assert len(llm.calls) == 4
+    forced = llm.calls[-1]
+    assert forced["tools"] is None
+    assert forced["purpose"] == "agent_turn"
+    assert forced["model"] == "deepseek-test"
+    assert forced["max_tokens"] == loop.max_tokens
+    assert forced["temperature"] == loop.temperature
+    assert forced["timeout"] == loop.timeout
+    assert forced["messages"][-1]["role"] == "user"
+    instruction = forced["messages"][-1]["content"]
+    assert "上限（3 步）" in instruction and "不要再调用任何工具" in instruction
+    assert "仅写已有输出能确认的" in instruction
+    assert out.usage["prompt_tokens"] == 3 * 5 + 9
+    assert out.usage["completion_tokens"] == 3 * 1 + 4
+    assistant = [e for e in session.events() if e["type"] == "message/assistant"][-1]
+    assert assistant["data"]["status"] == "done"
+    assert assistant["data"]["text"] == final.content
+    ended = [e for e in session.events() if e["type"] == "turn/ended"][-1]
+    assert ended["data"]["reason"] == "answered"
+
+
+def test_forced_conclusion_ignores_tool_calls_in_final_response():
+    session = FakeSession()
+    llm = FakeLLM([
+        LLMResponse(content="", tool_calls=[ToolCallRequest(call_id="c1", name="fs_list", arguments={})]),
+        LLMResponse(content="已执行一次列目录；结果为 a.txt。",
+                    tool_calls=[ToolCallRequest(call_id="c_must_not_run", name="fs_list", arguments={})]),
+    ])
+    tools = FakeTools()
+    loop = AgentLoop(llm, tools, session, max_steps=1)
+    out = _run(loop)
+    assert out.status == "done"
+    assert out.text == "已执行一次列目录；结果为 a.txt。"
+    assert len(out.steps) == 1 and len(tools.calls) == 1
+    assert tools.calls[0].call_id == "c1"
+    assert llm.calls[-1]["tools"] is None
+
+
+def test_forced_conclusion_llm_error_keeps_max_steps():
+    session = FakeSession()
+    tool_only = [
+        LLMResponse(content="", tool_calls=[ToolCallRequest(call_id=f"c{i}", name="fs_list", arguments={})])
+        for i in range(2)
+    ]
+    llm = FakeLLM(tool_only + [LLMError("HTTP 503", code="ERR_LLM_HTTP", status=503, retriable=True)])
+    tools = FakeTools()
+    loop = AgentLoop(llm, tools, session, max_steps=2)
+    out = _run(loop)
+    assert out.status == "max_steps"
+    assert "上限" in out.text
+    assert out.error.startswith("final answer failed: LLMError:")
+    assert "HTTP 503" in out.error
+    assert len(out.steps) == 2 and len(tools.calls) == 2
+    assert len(llm.calls) == 3 and llm.calls[-1]["tools"] is None
+    assistant = [e for e in session.events() if e["type"] == "message/assistant"][-1]
+    assert assistant["data"]["status"] == "error"
+    ended = [e for e in session.events() if e["type"] == "turn/ended"][-1]
+    assert ended["data"]["reason"] == "error"
+
+
+def test_forced_conclusion_exception_keeps_max_steps():
+    session = FakeSession()
+    llm = FakeLLM([
+        LLMResponse(content="", tool_calls=[ToolCallRequest(call_id="c1", name="fs_list", arguments={})]),
+        RuntimeError("provider exploded"),
+    ])
+    tools = FakeTools()
+    loop = AgentLoop(llm, tools, session, max_steps=1)
+    out = _run(loop)
+    assert out.status == "max_steps"
+    assert "上限" in out.text
+    assert out.error == "final answer failed: RuntimeError: provider exploded"
+    assert len(tools.calls) == 1
+
+
+def test_forced_conclusion_instruction_follows_tool_results_and_screenshots():
+    session = FakeSession()
+
+    class ImageResult(FakeResult):
+        def __init__(self):
+            super().__init__()
+            self.meta = {"model_images": [{"type": "image_url",
+                                          "image_url": {"url": "data:image/jpeg;base64,AAAA"}}]}
+
+    llm = FakeLLM([
+        LLMResponse(content="", tool_calls=[
+            ToolCallRequest(call_id="c1", name="computer_use", arguments={}),
+            ToolCallRequest(call_id="c2", name="fs_list", arguments={}),
+        ]),
+        LLMResponse(content="最终答复：已完成。"),
+    ])
+    tools = FakeTools({"computer_use": ImageResult(), "fs_list": FakeResult()})
+    loop = AgentLoop(llm, tools, session, max_steps=1)
+    out = _run(loop)
+    assert out.status == "done" and out.text == "最终答复：已完成。"
+    messages = llm.calls[-1]["messages"]
+    last = messages[-1]
+    assert last["role"] == "user" and isinstance(last["content"], str)
+    assert "不要再调用任何工具" in last["content"]
+    # The forced instruction must come after every tool result and after the
+    # screenshot user message inserted for the tool batch.
+    tool_positions = [i for i, m in enumerate(messages) if m.get("role") == "tool"]
+    image_positions = [i for i, m in enumerate(messages)
+                       if m.get("role") == "user" and isinstance(m.get("content"), list)]
+    assert [messages[i]["tool_call_id"] for i in tool_positions] == ["c1", "c2"]
+    assert len(image_positions) == 1
+    assert len(messages) - 1 > max(tool_positions + image_positions)
+
+
+def test_normal_early_answer_does_not_trigger_forced_conclusion():
+    session = FakeSession()
+    llm = FakeLLM([LLMResponse(content="直接回答。")])
+    tools = FakeTools()
+    loop = AgentLoop(llm, tools, session, max_steps=3)
+    out = _run(loop)
+    assert out.status == "done" and out.text == "直接回答。"
+    assert len(llm.calls) == 1 and tools.calls == []
+    assert "tools" in llm.calls[0] and llm.calls[0]["tools"] is not None
 
 
 def test_tool_exception_becomes_failed_step():

@@ -25,6 +25,7 @@ CUA_SYSTEM_PROMPT = (
     "需要读写用户电脑上的本地文件或运行本机命令时，也用 computer_use 工具（app=\"local\"，动作 local_list/local_read/local_write/local_run，参数见工具描述）。"
     "每次动作都会请求用户在网页上审批，批准后由已配对的本地桥执行并返回结果/截图。"
     "只对显式允许的应用、动作和本地根目录发起请求；用户拒绝、超时、桥掉线或能力关闭时如实说明，不要绕过审批重试。"
+    "先确认工具/环境再动手，优先用一条命令完成；不要反复探测不存在的解释器。"
     "拿到截图后可结合画面继续下一步；回答使用中文。"
 )
 
@@ -34,7 +35,7 @@ def run_agent_turn(session: SessionLog, workspace: Path, provider: str,
                    cua_session_id: str = ""):
     """Build the three seams (LLM, tools, session) and run one synchronous turn."""
 
-    from partner.cua.config import cua_enabled
+    from partner.cua.config import cua_enabled, cua_max_steps
 
     llm = build_provider(workspace, str(provider or ""), model=str(model or ""))
     registry = ToolRegistry()
@@ -62,6 +63,9 @@ def run_agent_turn(session: SessionLog, workspace: Path, provider: str,
         session,
         workspace=str(workspace),
         system_prompt=(CUA_SYSTEM_PROMPT if use_cua else DEFAULT_SYSTEM_PROMPT),
+        # The CUA path gets a larger, configurable step budget; non-CUA
+        # callers stay at the AgentLoop default of 8 steps.
+        max_steps=cua_max_steps(workspace) if use_cua else 8,
         max_tokens=4096 if use_cua else 2048,
         timeout=180.0 if use_cua else 180.0,
     )
