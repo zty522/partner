@@ -149,6 +149,24 @@ documents:
   schema_ref: ''
   max_chars: 40000
   chars: 5410
+- id: adr_0120_cua_budget_and_lease_heartbeat
+  path: docs/rsi/adr/0120-cua-budget-and-lease-heartbeat.md
+  title: 0120 — CUA 步数预算/强制结论与租约心跳区分短暂失败
+  tier: L2
+  authority: canonical
+  tags:
+  - adr
+  - architecture
+  - cua
+  - agent-loop
+  - lease
+  - heartbeat
+  - recovery
+  updated_at: '2026-12-16'
+  owner: partner
+  schema_ref: ''
+  max_chars: 30000
+  chars: 1662
 - id: rsi_adr_index
   path: docs/rsi/adr/README.md
   title: 公开 ADR 索引
@@ -858,11 +876,11 @@ documents:
   - cua
   - approval
   - bridge
-  updated_at: '2026-12-14'
+  updated_at: '2026-12-16'
   owner: partner
   schema_ref: ''
   max_chars: 40000
-  chars: 7062
+  chars: 8843
 - id: rsi_interface_web_evolution_console
   path: docs/rsi/interfaces/web-evolution-console.md
   title: 自进化控制台（用户可读记录）
@@ -894,6 +912,24 @@ documents:
   schema_ref: ''
   max_chars: 8000
   chars: 1000
+- id: rsi_interface_worker_lease_heartbeat
+  path: docs/rsi/interfaces/worker-lease-heartbeat.md
+  title: Worker 租约心跳与中断恢复语义
+  tier: L2
+  authority: canonical
+  tags:
+  - rsi
+  - interface
+  - lease
+  - heartbeat
+  - recovery
+  - worker
+  - task-graph
+  updated_at: '2026-12-16'
+  owner: partner
+  schema_ref: ''
+  max_chars: 30000
+  chars: 2468
 - id: rsi_interface_workspace_tasks
   path: docs/rsi/interfaces/workspace-tasks.md
   title: 当前工作区任务模式与文件任务验证
