@@ -8,6 +8,7 @@ Replaces:
 from __future__ import annotations
 
 import json
+import logging
 import os
 import time
 import uuid
@@ -15,6 +16,48 @@ from pathlib import Path
 from typing import Any
 
 from partner.kernel.jobs import JobRecord
+from partner.runtime.lease_heartbeat import LeaseLostError
+
+logger = logging.getLogger("partner.index.worker_patch")
+
+
+def renew_lease_for_worker(worker) -> bool:
+    """Renew the per-Job DB lease for a running worker.
+
+    Returns True on success.  Raises :class:`LeaseLostError` when the lease is
+    explicitly gone (missing fields, owner/fencing mismatch, cancel_requested)
+    and re-raises transient DB/IO errors after logging them so the heartbeat
+    can retry instead of cancelling the in-flight Job (2026-12-16).
+    """
+    job_id = getattr(worker, "_db_lease_job_id", None)
+    token = getattr(worker, "_db_lease_token", None)
+    owner = getattr(worker, "_db_lease_owner", None)
+    if not job_id or not token or not owner:
+        raise LeaseLostError(
+            f"missing lease identity (job_id={job_id!r} token={token!r} owner={bool(owner)})"
+        )
+    try:
+        from partner.index.job_repository import init as _init
+
+        renewed = bool(_init(worker.root).renew_lease(
+            job_id, owner=owner, fencing_token=token, extend_seconds=300.0))
+    except LeaseLostError:
+        raise
+    except Exception as exc:
+        logger.warning(
+            "DB lease renew raised for job=%s owner=%s token=%s: %s: %s",
+            job_id, owner, token, type(exc).__name__, exc,
+            exc_info=True,
+        )
+        raise
+    if not renewed:
+        logger.warning(
+            "DB lease renew rejected for job=%s owner=%s token=%s "
+            "(owner/fencing mismatch or cancel_requested)",
+            job_id, owner, token,
+        )
+        raise LeaseLostError("renew_lease rejected (owner/fencing mismatch or cancel_requested)")
+    return True
 
 
 def _row_to_record(row):
@@ -193,18 +236,7 @@ def _install(worker_module):
         self._db_lease_job_id = None
 
     def _renew_lease(self):
-        job_id = getattr(self, "_db_lease_job_id", None)
-        token = getattr(self, "_db_lease_token", None)
-        owner = getattr(self, "_db_lease_owner", None)
-        if not job_id or not token or not owner:
-            return False
-        try:
-            from partner.index.job_repository import init as _init
-            return _init(self.root).renew_lease(job_id, owner=owner,
-                                                fencing_token=token,
-                                                extend_seconds=300.0)
-        except Exception:
-            return False
+        return renew_lease_for_worker(self)
 
     worker_module.EventWorker._queue_jobs = _queue_jobs
     worker_module.EventWorker._save_job = _save_job

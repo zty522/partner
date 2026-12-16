@@ -11,6 +11,8 @@ from __future__ import annotations
 
 import json
 import logging
+import os
+import time
 from pathlib import Path
 from typing import Any
 
@@ -48,6 +50,38 @@ def entry_reply(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
 def _cua_session_id(contract: dict[str, Any], job_id: str) -> str:
     message_id = str(contract.get("web_message_id") or "").strip()
     return f"cua:{message_id}" if message_id else f"cua:job:{job_id or 'unknown'}"
+
+
+def _write_cua_turn_receipt(workspace: str | Path, job_id: str, event_id: str,
+                            output: dict[str, Any]) -> None:
+    """Persist the finished CUA turn result next to the workspace.
+
+    The CUA handler runs in a worker thread.  If the awaiting asyncio task is
+    cancelled (lease loss / process teardown) while the thread is still running,
+    the thread's return value is normally discarded.  Writing the result here
+    lets recovery settle the Event from the real outcome instead of replaying
+    non-idempotent desktop actions (2026-12-16 desktop-excel incident).
+    """
+    job = str(job_id or "").strip()
+    if not job:
+        return
+    try:
+        folder = Path(workspace) / "state" / "cua" / "turn_results"
+        folder.mkdir(parents=True, exist_ok=True)
+        path = folder / f"{job}.json"
+        tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+        payload = {
+            "schema_version": 1,
+            "job_id": job,
+            "event_id": str(event_id or ""),
+            "node_id": "computer_use",
+            "at": time.time(),
+            "output": output,
+        }
+        tmp.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+        os.replace(tmp, path)
+    except OSError as exc:
+        logger.warning("cannot persist CUA turn receipt for %s: %s", job, exc)
 
 
 def _cua_disabled_notice() -> str:
@@ -157,13 +191,16 @@ def cua_run(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
         shot = action.get("screenshot")
         if isinstance(shot, dict) and shot.get("path"):
             evidence_refs.append(str(shot["path"]))
-    return {"ok": ok, "status": "completed" if ok else "failed",
-            "answer": answer, "summary": answer[:500],
-            "actions": actions, "cua": cua, "session_id": session_id,
-            "chat_session_id": chat_session_id, "provider": provider, "model": model,
-            "error": error, "evidence_refs": evidence_refs,
-            "semantic_output": {"answer": answer, "cua": cua, "model_calls": 1 if ok else 0},
-            "model_calls": 1 if ok else 0}
+    output = {"ok": ok, "status": "completed" if ok else "failed",
+              "answer": answer, "summary": answer[:500],
+              "actions": actions, "cua": cua, "session_id": session_id,
+              "chat_session_id": chat_session_id, "provider": provider, "model": model,
+              "error": error, "evidence_refs": evidence_refs,
+              "semantic_output": {"answer": answer, "cua": cua, "model_calls": 1 if ok else 0},
+              "model_calls": 1 if ok else 0}
+    _write_cua_turn_receipt(workspace, str(getattr(ctx, "job_id", "") or ""),
+                            str(getattr(ctx, "event_id", "") or ""), output)
+    return output
 
 
 def cua_verify(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
@@ -225,7 +262,8 @@ DEFINITIONS = [
                     "CUA 确定性计划（具体动作由 AgentLoop 在审批下规划）", cua_plan),
     EventDefinition("computer_use.run", "computer_use",
                     "在统一 flow 内运行 AgentLoop + computer_use 工具链",
-                    cua_run, external_call=True, permission_class="write"),
+                    cua_run, external_call=True, permission_class="write",
+                    idempotent=False),
     EventDefinition("computer_use.verify", "computer_use",
                     "核验 CUA 动作、审计与结果", cua_verify),
     EventDefinition("computer_use.compose", "computer_use",
