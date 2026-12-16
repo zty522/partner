@@ -2,9 +2,9 @@
 id: when_to_ask
 title: 何时追问 / 何时自己决定 / 何时必须确认
 version: 1
-status: proposed
-approved_by: null
-approved_at: null
+status: approved
+approved_by: user
+approved_at: 2026-12-16T01:15:57.833573+00:00
 updated_at: "2026-12-15"
 scope: [direct_answer, project_iteration, computer_use]
 ---

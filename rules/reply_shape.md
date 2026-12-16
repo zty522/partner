@@ -2,9 +2,9 @@
 id: reply_shape
 title: 回复形状
 version: 1
-status: proposed
-approved_by: null
-approved_at: null
+status: approved
+approved_by: user
+approved_at: 2026-12-16T01:15:57.833573+00:00
 updated_at: "2026-12-15"
 scope: [direct_answer, project_iteration, computer_use]
 ---
