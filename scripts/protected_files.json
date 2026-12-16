@@ -55,7 +55,15 @@
       "partner/web/review_static.html",
       "scripts/check_review_boundaries.py",
       "scripts/review_cli.py",
-      "docs-local/evidence/20261215-protocol-evolve/AUDIT.md"
+      "docs-local/evidence/20261215-protocol-evolve/AUDIT.md",
+      "partner/web/improve_api.py",
+      "partner/web/improve_static.html",
+      "partner/web/system_static.html",
+      "partner/events/review.py",
+      "partner/components/review/**",
+      "scripts/audit_event_protocol.py",
+      "scripts/audit_api_protocol.py",
+      "scripts/audit_frontend_protocol.py"
     ]
   }
 }

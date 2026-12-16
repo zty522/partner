@@ -47,8 +47,12 @@ HOLDOUT_ALLOWED_PREFIXES = ("tests/",)
 REVIEW_PROTECTED_PATTERNS = (
     "rules/**", "partner/protocol/**", "partner/evolution/review_*.py",
     "partner/evolution/user_signals.py", "partner/web/review_api.py",
-    "partner/web/review_static.html", "scripts/check_review_boundaries.py",
-    "scripts/review_cli.py",
+    "partner/web/review_static.html", "partner/web/improve_api.py",
+    "partner/web/improve_static.html", "partner/web/system_static.html",
+    "partner/events/review.py", "partner/components/review/**",
+    "scripts/check_review_boundaries.py", "scripts/review_cli.py",
+    "scripts/audit_event_protocol.py", "scripts/audit_api_protocol.py",
+    "scripts/audit_frontend_protocol.py",
 )
 FORBIDDEN_PROMPT_MARKERS = ("load_holdout", "holdout/", "holdout-")
 
@@ -291,6 +295,15 @@ def check_workspace(workspace: Path, errors: list[str], warnings: list[str], inf
     if main_ids & holdout_ids:
         errors.append(f"main/holdout case id overlap: {sorted(main_ids & holdout_ids)[:5]}")
     allowed_labels = {cid: set(defn["labels"]) for cid, defn in review_store.CLASS_BY_ID.items()}
+    # v2: new checks may define their own labels; user-confirmed labels must match
+    try:
+        from partner.evolution import review_checks as _rc
+
+        for _chk in _rc.load_checks(workspace):
+            if _chk.get("labels"):
+                allowed_labels[str(_chk["check_id"])] = set(_chk["labels"])
+    except Exception:  # noqa: BLE001
+        pass
     for case in main_cases + holdout_cases:
         cid = str(case.get("case_id") or "")
         for field in review_store.CASE_FIELDS:
@@ -367,6 +380,81 @@ def check_workspace(workspace: Path, errors: list[str], warnings: list[str], inf
             errors.append("review_api.py references holdout loader")
 
 
+def check_v2(workspace: Path, repo_root: Path, errors: list[str], info: dict[str, Any]) -> None:
+    """v2: checks registry + items migration losslessness + no auto-activation."""
+    from partner.evolution import review_checks, review_items
+
+    root = workspace / "share/review"
+    # 1) checks registry (user-owned, protected)
+    checks_path = repo_root / "rules/checks.json"
+    if not checks_path.is_file():
+        errors.append("rules/checks.json missing (v2 checks registry)")
+        return
+    checks = review_checks.load_checks(workspace)
+    info["checks_total"] = len(checks)
+    info["checks_by_status"] = {}
+    for c in checks:
+        st = str(c.get("status") or "")
+        info["checks_by_status"][st] = info["checks_by_status"].get(st, 0) + 1
+        if st not in review_checks.CHECK_STATUSES:
+            errors.append(f"check {c.get('check_id')}: bad status {st!r}")
+        if not c.get("definition") or not c.get("detect"):
+            errors.append(f"check {c.get('check_id')}: missing definition/detect")
+        if st == "active" and not c.get("approved_by"):
+            errors.append(f"check {c.get('check_id')}: active without approved_by")
+        if st == "proposed" and c.get("approved_by"):
+            errors.append(f"check {c.get('check_id')}: proposed but approved_by set")
+    if len(checks) > review_checks.MAX_CHECKS:
+        errors.append(f"checks count {len(checks)} exceeds {review_checks.MAX_CHECKS}")
+    pending = [p for p in review_checks.list_proposals(workspace) if p.get("status") == "proposed"]
+    info["check_proposals_pending"] = len(pending)
+    if len(pending) > review_checks.MAX_PROPOSALS_PER_ROUND:
+        errors.append(f"pending check proposals {len(pending)} > {review_checks.MAX_PROPOSALS_PER_ROUND}")
+    active_ids = {str(c.get("check_id")) for c in checks if c.get("status") == "active"}
+    for p in review_checks.list_proposals(workspace):
+        if p.get("status") == "proposed" and str(p.get("check_id")) in active_ids:
+            errors.append(f"proposal {p.get('check_id')} is already active without approval")
+    # 2) items migration losslessness
+    if not review_items.items_exist(workspace):
+        info["items_migration"] = "not_migrated"
+        return
+    items = review_items.load_items(workspace)
+    legacy = review_store.load_holdout(workspace)  # only to get ids below; holdout never enters items
+    legacy_main = []
+    for path in sorted((root / "case_sets").glob("*.jsonl")) if (root / "case_sets").is_dir() else []:
+        for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+            if line.strip():
+                try:
+                    legacy_main.append(json.loads(line))
+                except ValueError:
+                    continue
+    legacy_ids = {str(r.get("case_id")) for r in legacy_main}
+    item_ids = {str(i.get("item_id")) for i in items}
+    missing = sorted(legacy_ids - item_ids)
+    if missing:
+        errors.append(f"items migration lost legacy cases: {missing[:5]}")
+    holdout_ids = {str(h.get("case_id")) for h in legacy}
+    leaked = sorted(item_ids & holdout_ids)
+    if leaked:
+        errors.append(f"holdout ids present in items.jsonl: {leaked[:5]}")
+    if len(items) < len(legacy_main):
+        errors.append(f"items count {len(items)} < legacy {len(legacy_main)}")
+    for it in items:
+        if it.get("user_label") not in (None, "") and it.get("label_source") not in {"user", "user_cli"}:
+            errors.append(f"item {it.get('item_id')}: label_source must be user/user_cli")
+    info["items_total"] = len(items)
+    info["items_confirmed"] = sum(1 for i in items if i.get("user_label") not in (None, ""))
+    info["items_legacy"] = len(legacy_main)
+    info["holdout_exposed_ids"] = sorted(set(info.get("holdout_exposed_ids") or []) | set(leaked))
+    migration = root / "items_migration.json"
+    if not migration.is_file():
+        errors.append("items_migration.json missing while items.jsonl exists")
+    else:
+        rec = _load_json(migration, {}) or {}
+        if int(rec.get("confirmed_labels", -1)) not in {0, info["items_confirmed"]}:
+            errors.append(f"items migration confirmed_labels {rec.get('confirmed_labels')} vs current {info['items_confirmed']}")
+
+
 def check(repo_root: Path, workspace: Path) -> dict[str, Any]:
     errors: list[str] = []
     warnings: list[str] = []
@@ -376,6 +464,7 @@ def check(repo_root: Path, workspace: Path) -> dict[str, Any]:
     check_holdout_static(repo_root, errors, info)
     check_protocol_events(workspace, repo_root, errors, info)
     check_workspace(workspace, errors, warnings, info)
+    check_v2(workspace, repo_root, errors, info)
     return {"ok": not errors, "errors": errors, "warnings": warnings, "info": info}
 
 

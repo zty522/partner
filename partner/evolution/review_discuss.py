@@ -67,14 +67,14 @@ def discussions_root(workspace: str | Path) -> Path:
 
 
 def parse_item(item: str) -> tuple[str, str, str]:
-    """Return ``(kind, ident, key)`` for ``rule:<id>``, ``rubric``, ``patch:<id>``, ``case:<id>``."""
+    """Return ``(kind, ident, key)`` for rule/rubric/patch/case/check/item/proposal."""
     raw = str(item or "").strip()
     if not raw:
         raise ValueError("item is required")
     kind, _, ident = raw.partition(":")
     if kind == "rubric":
         ident = ""
-    elif kind in ("rule", "patch", "case"):
+    elif kind in ("rule", "patch", "case", "check", "item", "proposal"):
         if not ident:
             raise ValueError(f"bad item: {raw}")
     else:
@@ -238,6 +238,75 @@ def item_context(workspace: str | Path, item: str) -> dict[str, Any]:
             "effect": ("确认标签后该案例进入基线（只计入用户确认的标签）；同一案例的 user_label "
                        "只能确认一次，确认后不可更改。"),
         })
+    elif kind == "check":
+        from partner.evolution import review_checks
+
+        check = review_checks.check_by_id(ws, ident)
+        if check is None:
+            raise KeyError(f"unknown check: {ident}")
+        ctx.update({
+            "title": f"检查项 · {check.get('name')}（{ident}）",
+            "status": str(check.get("status") or "proposed"),
+            "body": "\n".join([
+                f"定义：{check.get('definition', '')}",
+                f"检测：{check.get('detect') or {}}",
+                f"类型：{check.get('label_kind')} / {check.get('direction')} / {check.get('granularity')}",
+                f"归因：{check.get('attribution')}；可复现：{check.get('reproducible')}",
+                f"来源：{check.get('source')}；试标：{check.get('trial') or {}}",
+                f"标签：{check.get('labels') or []}",
+                f"证据：{check.get('evidence') or []}",
+        ]),
+            "effect": "检查项是用户资产；批准后进入 20 条试标，试标完成后才全量 active。agent 只能提议，不会自动生效。",
+            "meta": {k: check.get(k) for k in ("check_id", "name", "status", "source", "version", "created_by",
+                                                "approved_by", "approved_at", "trial", "evidence", "detect")},
+        })
+    elif kind == "item":
+        from partner.evolution import review_items
+
+        row = review_items.get_item(ws, ident)
+        if row is None:
+            raise KeyError(f"unknown item: {ident}")
+        prelabel = row.get("agent_prelabel") or {}
+        ctx.update({
+            "title": f"改进项 · {_class_name(str(row.get('check_id') or ''))} · {ident}",
+            "status": str(row.get("status") or ""),
+            "body": "\n".join([
+                f"检查项：{row.get('check_id')}（{_class_name(str(row.get('check_id') or ''))}）",
+                f"用户：{row.get('user_msg', '')}",
+                f"Partner 回复：{row.get('reply', '')}",
+                f"产物：{row.get('artifacts') or '无'}",
+                f"预判：{prelabel.get('label')}（{prelabel.get('confidence')} / {prelabel.get('stratum')}）——仅排序，不是用户标签",
+                f"用户标签：{row.get('user_label') or '未确认'}（一次性只读）",
+                f"observed：{row.get('observed') or []}",
+                f"状态：{row.get('status')}；ever_fixed={row.get('ever_fixed')}",
+            ]),
+            "effect": "snapshot 永不改；label 只有用户能确认一次；observed 随当前版本重算；标签≠observed 为失败；needs_review 不参与统计。",
+            "meta": {k: row.get(k) for k in ("item_id", "check_id", "status", "label_kind", "user_label",
+                                              "user_label_at", "observed", "ever_fixed", "snapshot_hash",
+                                              "snapshot_ref", "agent_prelabel", "evidence_ref", "signal_ids")},
+        })
+    elif kind == "proposal":
+        from partner.evolution import review_checks
+
+        prop = next((p for p in review_checks.list_proposals(ws)
+                     if str(p.get("proposal_id")) == ident or str(p.get("check_id")) == ident), None)
+        if prop is None:
+            raise KeyError(f"unknown proposal: {ident}")
+        ctx.update({
+            "title": f"检查项提案 · {prop.get('name')}（{prop.get('check_id')}）",
+            "status": str(prop.get("status") or "proposed"),
+            "body": "\n".join([
+                f"定义：{prop.get('definition', '')}",
+                f"检测：{prop.get('detect') or {}}",
+                f"来源：{prop.get('source')}；证据：{prop.get('evidence') or []}",
+                f"类型：{prop.get('label_kind')} / {prop.get('direction')} / {prop.get('granularity')}",
+                f"创建：{prop.get('created_by')} @ {prop.get('created_at')}",
+            ]),
+            "effect": "提案只有用户批准后才会加入 rules/checks.json 并进入试标；不批准/未采纳会保留记录。",
+            "meta": {k: prop.get(k) for k in ("proposal_id", "check_id", "name", "status", "source",
+                                               "evidence", "detect", "created_by", "created_at",
+                                               "rejected_by", "rejected_at", "reject_reason")},
+        })
     # Shared background: protocol state, confirmed counts/baselines and recent rounds.
     try:
         from partner.evolution.review_metrics import review_metrics
@@ -359,7 +428,7 @@ def _item_from_key(key: str) -> str:
     if key == "rubric":
         return "rubric"
     kind, sep, ident = key.partition("_")
-    if sep and kind in ("rule", "patch", "case") and ident:
+    if sep and kind in ("rule", "patch", "case", "check", "item", "proposal") and ident:
         return f"{kind}:{ident}"
     return ""
 
