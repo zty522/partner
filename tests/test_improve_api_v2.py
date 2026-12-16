@@ -207,3 +207,25 @@ def test_navigation_pages_contain_migrated_panels(web):
     sys = web.get("/system").get_data(as_text=True)
     for keyword in ("架构", "运行架构检查", "组件", "契约", "最近团队"):
         assert keyword in sys, keyword
+
+
+def test_partner_app_window_chrome_markup_and_bundle(web):
+    """PartnerApp shell support: window controls + drag protocol in all 3 pages."""
+    tokens = ('win-controls', 'data-win="minimize"', 'data-win="maximize"', 'data-win="close"',
+              'partner-window', '__PARTNER_APP__', 'aria-label="最小化"', 'aria-label="最大化"',
+              'aria-label="关闭"')
+    for path in ("/improve", "/system"):
+        html = web.get(path).get_data(as_text=True)
+        for token in tokens:
+            assert token in html, (path, token)
+    # React chat page: controls live in the built bundle referenced by index.html.
+    import re
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1]
+    index = (root / "partner/web/static/index.html").read_text(encoding="utf-8")
+    bundle = re.search(r"assets/index-[A-Za-z0-9_-]+\.js", index)
+    assert bundle, "built chat bundle missing from index.html"
+    js = (root / "partner/web/static" / bundle.group(0)).read_text(encoding="utf-8")
+    for token in ("win-controls", "minimize", "maximize", "close", "partner-window", "__PARTNER_APP__"):
+        assert token in js, token
