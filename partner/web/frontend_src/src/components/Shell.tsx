@@ -138,6 +138,11 @@ export function Shell({ csrf, backend }: { csrf: string; backend?: BackendInfo }
     return () => window.removeEventListener("popstate", onPop);
   }, []);
 
+  // Window title follows the active view (PartnerApp mirrors document.title).
+  useEffect(() => {
+    document.title = view === "improve" ? "Partner · 改进" : view === "system" ? "Partner · 系统" : "Partner · 对话";
+  }, [view]);
+
   // Notify the improve iframe when the shell view changes.
   useEffect(() => {
     const win = improveRef.current?.contentWindow;
