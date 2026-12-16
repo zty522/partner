@@ -41,6 +41,14 @@ export function AppTopBar({
         >
           <span aria-hidden="true">◎</span> 进化
         </button>
+        <a
+          className="ghost topbar-review"
+          href="/review"
+          aria-label="打开交互协议评审与批准"
+          title="交互协议评审：标注失败集 / 批准规则草案与 rubric"
+        >
+          <span aria-hidden="true">☑</span> 协议评审
+        </a>
         <button
           type="button"
           className="ghost topbar-system"
