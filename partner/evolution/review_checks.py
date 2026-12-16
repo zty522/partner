@@ -70,6 +70,16 @@ def _audit(workspace: str | Path, event: str, payload: Mapping[str, Any]) -> dic
     return append_audit(workspace, event, dict(payload))
 
 
+def _record_outcome(workspace: str | Path, proposal_id: str, outcome: str) -> dict[str, Any]:
+    """Best-effort source weighting update (P4); never changes approval state."""
+    try:
+        from partner.evolution import review_curiosity
+
+        return review_curiosity.record_outcome(workspace, proposal_id, outcome)
+    except Exception as exc:  # noqa: BLE001
+        return {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
+
+
 def _ledger(workspace: str | Path, event_type: str, subject_id: str, actor: str,
             payload: Mapping[str, Any], refs: tuple[str, ...]) -> dict[str, Any]:
     try:
@@ -236,7 +246,8 @@ def reject_check(workspace: str | Path, target_id: str, *, actor: str = "user",
         _save_proposals(ws, proposals)
         _audit(ws, "review.check.rejected", {"proposal_id": hit.get("proposal_id"), "check_id": hit.get("check_id"),
                                              "actor": str(actor or "user"), "reason": str(reason or "")[:300]})
-        return {"ok": True, "rejected": hit.get("check_id"), "proposal": hit}
+        outcome = _record_outcome(ws, str(hit.get("proposal_id") or ""), "rejected")
+        return {"ok": True, "rejected": hit.get("check_id"), "proposal": hit, "outcome": outcome}
     checks = load_checks(ws)
     target = next((c for c in checks if str(c.get("check_id")) == str(target_id)), None)
     if target is None:
@@ -294,7 +305,9 @@ def approve_check(workspace: str | Path, target_id: str, *, approver: str = "use
         _audit(ws, "review.check.approved", {"check_id": new_check["check_id"], "proposal_id": prop.get("proposal_id"),
                                              "actor": str(approver or "user"), "trial_required": TRIAL_REQUIRED,
                                              "ledger": ledger})
-        return {"ok": True, "check_id": new_check["check_id"], "check": new_check, "ledger": ledger}
+        outcome = _record_outcome(ws, str(prop.get("proposal_id") or ""), "approved")
+        return {"ok": True, "check_id": new_check["check_id"], "check": new_check, "ledger": ledger,
+                "outcome": outcome}
     target = next((c for c in checks if str(c.get("check_id")) == str(target_id)), None)
     if target is None:
         raise KeyError(f"unknown check/proposal: {target_id}")
