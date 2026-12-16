@@ -695,7 +695,19 @@
   .win-btn:hover { background: #e6e8ec; color: #111827; }
   .win-btn.win-close:hover { background: #e81123; color: #fff; }
   .win-btn svg { width: 12px; height: 12px; display: block; stroke: currentColor; stroke-width: 1.1; fill: none; shape-rendering: crispEdges; }
+
+  /* ---- unified shell embed mode (iframe resource; no titlebar/sidebar/frame) ---- */
+  html.embed, html.embed body { background: var(--window); }
+  html.embed body { padding: 0; display: block; }
+  html.embed .window { width: 100%; height: 100vh; max-width: none; max-height: none; min-height: 0; border: 0; border-radius: 0; box-shadow: none; }
+  html.embed .titlebar, html.embed .sidebar { display: none !important; }
+  html.embed .body { display: block; height: 100%; min-height: 0; }
+  html.embed .main { height: 100%; max-width: none; padding: 14px 20px 28px; }
 </style>
+<script>
+/* Unified shell embed mode: hide the legacy window chrome and fill the iframe. */
+try { if (new URLSearchParams(location.search).get("embed") === "1") document.documentElement.classList.add("embed"); } catch (e) {}
+</script>
 </head>
 <body>
 <div class="window" role="application" aria-label="Partner 改进">
@@ -3079,6 +3091,7 @@
       renderAll(true);
       if (wasEvo) loadBoard(true);   // resume board polling immediately on leave
     }
+    if (isEmbed()) setTimeout(postShellState, 0);
   }
   function autoGrow(ta, max) {
     if (!ta) return;
@@ -3218,8 +3231,45 @@
     renderModal();
   }
 
+
+  /* Unified shell bridge (embed mode): parent switches views; we report view + counts. */
+  function isEmbed() { return document.documentElement.classList.contains("embed"); }
+  function embedCounts() {
+    var b = state.board || {};
+    var c = b.counts || {};
+    var v = b.views || {};
+    var se = state.evolution && state.evolution.self_evolution;
+    var evo = 0;
+    if (state.evoLoaded && se) evo = ((se.queue || {}).pending || []).length + (se.current ? 1 : 0);
+    return {
+      todo: c.todo || 0,
+      items: c.items_total || 0,
+      checks: (v.checks || []).length,
+      experiments: (v.experiments || []).length,
+      history: (v.history || []).length,
+      evolution: evo
+    };
+  }
+  function postShellState() {
+    if (!isEmbed() || window.parent === window) return;
+    try {
+      window.parent.postMessage({ type: "partner-improve", event: "state", view: state.view, counts: embedCounts() }, "*");
+    } catch (e) { /* parent unavailable */ }
+  }
+
   async function init() {
     if (!$("#view-root")) return;
+    if (isEmbed()) {
+      try {
+        var qv = new URLSearchParams(location.search).get("view");
+        if (VIEW_TITLE[qv]) state.view = qv;
+      } catch (e) { /* old query parser */ }
+      window.addEventListener("message", function (ev) {
+        var d = ev.data || {};
+        if (d.type === "partner-shell" && d.action === "view" && VIEW_TITLE[d.view]) setView(d.view);
+      });
+      setInterval(postShellState, 800);
+    }
     $("#view-root").addEventListener("click", onViewClick);
     $("#view-root").addEventListener("input", onViewInput);
     $("#view-root").addEventListener("keydown", onViewKeydown);

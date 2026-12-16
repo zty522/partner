@@ -363,16 +363,33 @@ def system_summary(workspace: str | Path) -> dict[str, Any]:
             "health": {"ok": True}}
 
 
+def _shell_response(app: Any):  # noqa: ANN202
+    """One SPA shell for /, /improve*, /system; direct refresh restores the view."""
+    resp = app.send_static_file("index.html")
+    resp.headers["Cache-Control"] = "no-store, max-age=0"
+    return resp
+
+
 def register_improve_routes(app: Any) -> None:
+    # 2026-12-16 unified shell: /improve* and /system serve the same React SPA
+    # shell as /; the old static pages are embed-only resources.
     @app.get("/improve")
     @app.get("/improve/<path:sub>")
     def improve_page(sub: str = ""):  # noqa: ANN202
+        return _shell_response(app)
+
+    @app.get("/system")
+    def system_page():  # noqa: ANN202
+        return _shell_response(app)
+
+    @app.get("/embed/improve")
+    def improve_embed():  # noqa: ANN202
         resp = app.response_class(_page("improve_static.html"), mimetype="text/html; charset=utf-8")
         resp.headers["Cache-Control"] = "no-store, max-age=0"
         return resp
 
-    @app.get("/system")
-    def system_page():  # noqa: ANN202
+    @app.get("/embed/system")
+    def system_embed():  # noqa: ANN202
         resp = app.response_class(_page("system_static.html"), mimetype="text/html; charset=utf-8")
         resp.headers["Cache-Control"] = "no-store, max-age=0"
         return resp

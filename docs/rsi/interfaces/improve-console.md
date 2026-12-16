@@ -17,43 +17,52 @@ max_chars: 40000
 架构/组件/契约/运行时/团队/任务图）；旧 `/review` 链接仍可达（评审 API 全部保留）。cf-gate 仍是独立裁判
 （`~/cf-gate` 不 import partner）。
 
-## 0. 三页统一导航（2026-12-16）
+## 0. 统一壳与导航（2026-12-16，取代旧三页标题栏导航）
 
-- 对话 `/`、改进 `/improve`、系统 `/system` 共用同一 DSH 风标题栏（44px、`linear-gradient(#fcfcfd,#f3f4f7)`、
-  左侧品牌图标 + `Partner` + 页名（对话/改进/系统）+ `协议 vN` chip、右侧 主题/字号 + 对话/改进/系统 导航 +
-  `＋ 新对话`（对话页）或 `⟳`（改进/系统））。
-- 对话页旧「进化/协议评审/系统」按钮与两个旧 modal 已移除；旧内容迁入：
-  - 「自进化」视图：`GET /api/evolution`（`self_evolution.status/current/queue.pending/history`）、
-    输入框 `给自进化的要求` → `POST /api/evolution/actions {action:"instruct",text}`（CSRF）、
-    5s 轮询（仅该视图激活时）/手动刷新；
-  - `/system` 区块：概览（`GET /api/arch`：backend/components/schemas/flows/tools）、架构（`layers/layer_defs/
-    budget_rows/baseline` + 「运行架构检查」按需 `GET /api/arch/check`，最长约 60s）、组件、契约（`frozen`/
-    `allowed_routes`/`web_delivery_channels`/`schemas`）、运行时（`counts/tools` + `GET /api/agent/teams?limit=20`）、
-    任务图（`GET /api/tasks?limit=20`，展开 `GET /api/tasks/<root_job_id>`）；全部只读 GET，打开拉一次 + ⟳ 刷新，
-    不 3s 轮询重型 `/api/arch`。
-- `/review` → 302 `/improve`；`/review/legacy` 保留 2026-12-16 上午单卡评审台；旧 `/api/review/*` 保留。
+桌面端与浏览器共用一个 **DSH 式固定壳**（React SPA；`/`、`/improve*`、`/system` 返回同一 `index.html`）：
+
+- **固定顶栏（44px）**：左 = 品牌 favicon + `Partner`（无页名副标题、无协议 v1 chip、无顶部 nav、无新对话）；
+  右 = 颜色（ThemeControl）+ 字体（FontSizeControl）+（`window.__PARTNER_APP__` 时）— □ ✕ 窗口控制。
+  PartnerApp 下顶栏空白处可拖动、双击最大化；非 app 模式无控制/无拖动。
+- **固定左侧栏**（不随视图重建、滚动位置保持），自上而下：
+  1. `＋ 新对话`（整行）→ 切到对话并开新会话；
+  2. 改进视图 nav：**待办、改进项、检查项、实验、历史、自进化**（图标/计数 badge；当前项高亮）；
+  3. **对话记录** + 总数；会话列表（标题/时间/运行中/重命名/加载更多；点会话切到对话并打开；当前会话高亮）；
+  4. 底部 **系统** nav + 最底状态行（后端在线 · CPU-3 · 服务器，来自 `/api/session` + `/healthz`）。
+  旧 improve 侧栏的待办进度、类型筛选保留在改进主区（待办视图头部）；导出/最近评审/协议版本在改进/系统主区。
+- **主区只切换右侧**：对话（Chat 始终挂载，非当前视图 `display:none`，发送/流式/滚动状态不丢；去掉自身顶栏/侧栏）、
+  改进 6 视图、系统；不整页刷新、无白屏。URL 同步：`/`（对话）、`/improve` 或 `/improve/<view>`
+  （`todo|items|checks|experiments|history|evolution`，也接受 `?view=`）、`/system`；刷新/直达恢复视图，前进后退可用
+  （`history.pushState` + `popstate`）。服务端 `/improve*`、`/system` 均 SPA fallback 到同一壳。
+- **改进/系统主区 = 同源 iframe 嵌入旧静态页的 embed 模式**：
+  - 资源路由 `GET /embed/improve?embed=1&view=<view>`、`GET /embed/system?embed=1`；旧静态页在 `embed=1` 时
+    `html.embed` 隐藏自身 `.titlebar` / `.sidebar` / `.window` 外框，主区填满 iframe，无双重框/双滚动条。
+  - 壳 → iframe：`postMessage({type:"partner-shell", action:"view", view})` 切换改进视图（iframe 不重载）；
+    iframe → 壳：`postMessage({type:"partner-improve", event:"state", view, counts:{todo,items,checks,experiments,history,evolution}})`
+    更新侧栏 badge（约 0.8s 节流）；iframe 通过 URL `view` 恢复直达视图。
+  - 主题/字体：壳把当前 `--accent*` 变量与字号（`zoom = font-size/16`）同步进 iframe 文档；主题/字号切换即时生效并持久化。
+  - 旧直接访问 `/improve`、`/system` 的静态页不再对用户可见；只保留 `/embed/*` 嵌入资源。`/review`→302 `/improve`；
+    `/review/legacy` 旧评审页保留 200；API 全部不变。
+- **测试**：`src/test/Shell.test.tsx`（侧栏顺序、只切主区/不重建、URL 同步、直达恢复、popstate、新对话/会话/重命名/加载更多、抽屉）；
+  `src/test/AppTopBar.test.tsx`（无 nav/新对话/协议 chip；品牌/主题/字体；app 窗口控制/拖动）；`tests/test_improve_api_v2.py`
+  （SPA 路由同壳、embed 资源、shell bundle token）。
+- 证据：`docs-local/evidence/20261216-unified-shell/`。
 
 ## 0.1 PartnerApp 窗口外壳 / 标题栏窗口控制（2026-12-16）
 
 桌面端由 WinForms + WebView2 的原生窗口外壳 `PartnerApp.exe` 承载（本地 `partner-win`，无浏览器标题栏/框），
 加载 `http://127.0.0.1:8765/...`；窗口标题跟随 `document.title`，宿主在文档创建时注入
-`window.__PARTNER_APP__ = true`（并提供 `window.chrome.webview.postMessage`）。
+`window.__PARTNER_APP__ = true`（并提供 `window.chrome.webview.postMessage`）。统一壳下窗口控制仍在固定顶栏最右端，
+三视图共用同一顶栏，因此最小化/最大化/关闭/拖动在对话、改进、系统全部可用。
 
-- **仅在 `window.__PARTNER_APP__ === true` 且 `window.chrome.webview.postMessage` 可用时**：
-  - 三个页面（`/`、`/improve`、`/system`）标题栏最右端（nav/刷新/新对话之后）显示窗口控制
-    `class="win-controls"`：`data-win="minimize"`（—，aria-label 最小化）、`data-win="maximize"`（□，最大化/还原，
-    aria-label 最大化）、`data-win="close"`（✕，aria-label 关闭）；每钮 46px×44px，hover 浅灰、关闭 hover
-    `#e81123` 白字；app 模式标题栏 `padding-right` 归零，控件贴右。
-  - 点击按钮 / 标题栏空白处（排除 `a, button, input, select, textarea, .win-controls`）左键 `mousedown` /
-    空白处 `dblclick` → `window.chrome.webview.postMessage(JSON.stringify({type:"partner-window",
-    action:"minimize"|"maximize"|"close"|"drag"}))`；宿主执行最小化/最大化切换/关闭/拖动（`maximize` 为切换）。
-  - `html.partner-app`（静态页）/ `.app-topbar.partner-app`（React）标记 app 模式；协议 chip、导航、刷新、
-    主题/字号等保持原样。
-- **普通浏览器标签页**：不显示窗口控制、不注册拖动/双击处理（`AppTopBar` 仅在 app 模式渲染 controls；
-  静态页 controls 默认 `hidden` 且无 `partner-app` 类）——行为与 v2 完全一致。
-- 测试：`AppTopBar.test.tsx` 6 项（含 app 模式三按钮/点击消息/空白拖动/双击最大化/交互元素不触发拖动/非 app 隐藏）；
-  `tests/test_improve_api_v2.py::test_partner_app_window_chrome_markup_and_bundle`（三页标记 + bundle 关键字）。
-- 不在本仓库：`PartnerApp.exe`/`start.ps1` 在本地 `partner-win` 由 lead 维护；页面只发协议消息。
+- 启用条件：`window.__PARTNER_APP__ === true` 且 `window.chrome.webview.postMessage` 为函数。
+- 顶栏最右端（主题/字号之后）显示 `class="win-controls"`：`data-win="minimize"`（—，aria-label 最小化）、
+  `data-win="maximize"`（□，最大化/还原，aria-label 最大化）、`data-win="close"`（✕，aria-label 关闭）；
+  每钮 46px×44px，hover 浅灰、关闭 hover `#e81123` 白字；app 模式顶栏 `padding-right` 归零。
+- 点击按钮 / 顶栏空白处（排除 `a, button, input, select, textarea, .win-controls`）：`mousedown` → `drag`，
+  `dblclick` → `maximize`；消息为 `window.chrome.webview.postMessage(JSON.stringify({type:"partner-window",
+  action:"minimize"|"maximize"|"close"|"drag"}))`；宿主执行最小化/最大化切换/关闭/拖动。
+- 普通浏览器标签页：不显示窗口控制、不注册拖动/双击（`AppTopBar` 仅 app 模式渲染 controls），行为不变。
 
 ## 1. 两个对象
 

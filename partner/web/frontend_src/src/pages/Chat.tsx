@@ -5,7 +5,6 @@
 // place, and work bubbles keep their own expand state across polls.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent } from "react";
-import { AppTopBar } from "../components/AppTopBar";
 import { ModelSelect } from "../components/ModelSelect";
 import type { ModelPickerState } from "../components/ModelSelect";
 import { ImageViewer } from "../components/ImageViewer";
@@ -13,8 +12,8 @@ import type { ImageViewerState } from "../components/ImageViewer";
 import { WorkBubble } from "../components/WorkBubble";
 import type { CuaRuntime } from "../components/WorkBubble";
 import { api } from "../lib/api";
-import type { ApprovalRecord, BackendInfo, ConversationSummary, CuaAction, CuaEvent, RawConversation } from "../lib/api";
-import { fmtClock, fmtStamp } from "../lib/labels";
+import type { ApprovalRecord, ConversationSummary, CuaAction, CuaEvent, RawConversation } from "../lib/api";
+import { fmtClock } from "../lib/labels";
 import { useModelCatalog } from "../lib/model";
 import {
   applyLiveCua,
@@ -25,6 +24,7 @@ import {
   TERMINAL_WORK,
 } from "../lib/turn";
 import type { ChatItem } from "../lib/turn";
+import { useShellBridge } from "../lib/chatBridge";
 
 function errText(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
@@ -242,7 +242,7 @@ function EmptyState() {
   );
 }
 
-export function Chat({ csrf, backend }: { csrf: string; backend?: BackendInfo }) {
+export function Chat({ csrf }: { csrf: string }) {
   const [conversations, setConversations] = useState<ConversationSummary[]>([]);
   const [conversationTotal, setConversationTotal] = useState(0);
   const [conversationsHasMore, setConversationsHasMore] = useState(false);
@@ -262,9 +262,8 @@ export function Chat({ csrf, backend }: { csrf: string; backend?: BackendInfo })
   const [pendingText, setPendingText] = useState("");
   const [expectReply, setExpectReply] = useState(false);
   const [evolutionPending, setEvolutionPending] = useState(false);
-  const [healthOk, setHealthOk] = useState<boolean | null>(null);
-  const [sidebarOpen, setSidebarOpen] = useState(false);
   const [approvals, setApprovals] = useState<ApprovalRecord[]>([]);
+  const shellBridge = useShellBridge();
   const [approvalsError, setApprovalsError] = useState("");
   const [deciding, setDeciding] = useState<Record<string, boolean>>({});
   const [cuaApprovals, setCuaApprovals] = useState<CuaAction[]>([]);
@@ -279,7 +278,6 @@ export function Chat({ csrf, backend }: { csrf: string; backend?: BackendInfo })
   const { models, selected, defaultModel, loading: modelsLoading, error: modelsError, setSelected } =
     useModelCatalog();
   const threadRef = useRef<HTMLDivElement | null>(null);
-  const convScrollRef = useRef<HTMLDivElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const composeRef = useRef(false);
   const stickToBottom = useRef(true);
@@ -340,14 +338,6 @@ export function Chat({ csrf, backend }: { csrf: string; backend?: BackendInfo })
       setLoadingMoreConversations(false);
     }
   }, [conversations.length, conversationsHasMore, loadingMoreConversations]);
-
-  const handleConversationScroll = useCallback(() => {
-    const node = convScrollRef.current;
-    if (!node || loadingMoreConversations || !conversationsHasMore) return;
-    if (node.scrollHeight - node.scrollTop - node.clientHeight < 80) {
-      void loadMoreConversations();
-    }
-  }, [conversationsHasMore, loadMoreConversations, loadingMoreConversations]);
 
   // Pending tool-call approvals.  GET /api/agent/turn blocks server-side while
   // one is pending, so this poll is independent of the conversation poll below.
@@ -500,7 +490,6 @@ export function Chat({ csrf, backend }: { csrf: string; backend?: BackendInfo })
   );
 
   const newChat = useCallback(() => {
-    setSidebarOpen(false);
     setActiveId("");
     setTitle("");
     setMessages([]);
@@ -517,7 +506,6 @@ export function Chat({ csrf, backend }: { csrf: string; backend?: BackendInfo })
 
   const openConversation = useCallback(
     async (conversationId: string) => {
-      setSidebarOpen(false);
       setActiveId(conversationId);
       setSendError("");
       setFailedText("");
@@ -536,6 +524,50 @@ export function Chat({ csrf, backend }: { csrf: string; backend?: BackendInfo })
     },
     [refreshConversation],
   );
+
+  // Publish sidebar snapshot + actions for the fixed shell sidebar.  Chat keeps
+  // owning all conversation state; the shell only renders and calls back.
+  useEffect(() => {
+    if (!shellBridge) return;
+    shellBridge.register(
+      {
+        conversations,
+        total: conversationTotal,
+        hasMore: conversationsHasMore,
+        loadingMore: loadingMoreConversations,
+        error: conversationsError,
+        activeId,
+      },
+      {
+        newChat,
+        open: (conversationId: string) => {
+          void openConversation(conversationId);
+        },
+        rename: (item: ConversationSummary) => {
+          void renameConversation(item);
+        },
+        loadMore: () => {
+          void loadMoreConversations();
+        },
+        retry: () => {
+          void loadConversations(true);
+        },
+      },
+    );
+  }, [
+    shellBridge,
+    conversations,
+    conversationTotal,
+    conversationsHasMore,
+    loadingMoreConversations,
+    conversationsError,
+    activeId,
+    newChat,
+    openConversation,
+    renameConversation,
+    loadMoreConversations,
+    loadConversations,
+  ]);
 
   const submit = useCallback(
     async (raw: string, fromComposer: boolean) => {
@@ -600,17 +632,7 @@ export function Chat({ csrf, backend }: { csrf: string; backend?: BackendInfo })
     const refreshSidebar = window.setInterval(() => {
       if (document.visibilityState === "visible") void loadConversations();
     }, 15000);
-    let cancelled = false;
-    api
-      .healthz()
-      .then((value) => {
-        if (!cancelled) setHealthOk(!!value.ok);
-      })
-      .catch(() => {
-        if (!cancelled) setHealthOk(false);
-      });
     return () => {
-      cancelled = true;
       window.clearInterval(refreshSidebar);
     };
   }, [loadConversations]);
@@ -749,104 +771,8 @@ export function Chat({ csrf, backend }: { csrf: string; backend?: BackendInfo })
   const pendingBubble = useMemo(() => makePendingBubble(pendingText), [pendingText]);
 
   return (
-    <div className="app-shell">
-      <AppTopBar
-        onNewChat={newChat}
-        onOpenSidebar={() => setSidebarOpen(true)}
-      />
-      <div className="app-body">
-        <aside className={"sidebar" + (sidebarOpen ? " open" : "")}>
-          <div className="sidebar-head">
-            <span className="sidebar-title">最近对话</span>
-            <span className="sidebar-count">{conversationTotal || conversations.length}</span>
-          </div>
-          <div className="conv-scroll" ref={convScrollRef} onScroll={handleConversationScroll}>
-            {conversationsError ? (
-              <div className="conv-error">
-                <p>对话列表读取失败：{conversationsError}</p>
-                <button type="button" className="ghost" onClick={() => void loadConversations(true)}>
-                  重试
-                </button>
-              </div>
-            ) : conversations.length === 0 ? (
-              <div className="conv-empty">还没有对话。发一条消息就会自动出现。</div>
-            ) : (
-              <>
-              {conversations.map((item) => (
-                <div
-                  className={
-                    "conv-item-row" + (item.conversation_id === activeId ? " active" : "")
-                  }
-                  key={item.conversation_id}
-                >
-                  <button
-                    type="button"
-                    className="conv-item"
-                    onClick={() => void openConversation(item.conversation_id)}
-                  >
-                    <span className="conv-row-copy">
-                      <span className="conv-row-title">{item.title || "新对话"}</span>
-                      <span className="conv-row-meta">
-                        <time className="conv-row-time" dateTime={String(item.last_activity_at || item.updated_at || "")}>
-                        {fmtStamp(item.last_activity_at || item.updated_at)}
-                        </time>
-                        {item.status === "running" && <span className="conv-running-label">运行中</span>}
-                      </span>
-                    </span>
-                  </button>
-                  <button
-                    type="button"
-                    className="conv-rename"
-                    aria-label="重命名对话"
-                    title="重命名对话"
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      void renameConversation(item);
-                    }}
-                  >
-                    ✎
-                  </button>
-                </div>
-              ))}
-              {conversationsHasMore ? (
-                <button
-                  type="button"
-                  className="ghost conv-load-more"
-                  disabled={loadingMoreConversations}
-                  onClick={() => void loadMoreConversations()}
-                >
-                  {loadingMoreConversations
-                    ? "加载中…"
-                    : `加载更多（剩余 ${Math.max(0, conversationTotal - conversations.length)}）`}
-                </button>
-              ) : null}
-              </>
-            )}
-          </div>
-          <div
-            className="sidebar-foot"
-            title={
-              backend
-                ? `后端：${backend.label} · ${backend.hostname} · ${backend.os} · ${backend.address}`
-                : "后端位置由 /api/session 实时返回"
-            }
-          >
-            <span className={"status-dot" + (healthOk === false ? " off" : "")} />
-            <span>{healthOk === null ? "连接中…" : healthOk ? "后端在线" : "后端离线"}</span>
-            {backend ? <span className="sidebar-backend">{backend.label}</span> : null}
-          </div>
-        </aside>
-
-        {sidebarOpen ? (
-          <button
-            type="button"
-            className="drawer-backdrop"
-            aria-label="关闭对话列表"
-            onClick={() => setSidebarOpen(false)}
-          />
-        ) : null}
-
-        <main className="chat-main">
+    <>
+      <main className="chat-main">
           <div className="conversation-bar">
             <div className="conversation-title">
               <h1>{title || (activeId ? "对话" : "新对话")}</h1>
@@ -1030,10 +956,9 @@ export function Chat({ csrf, backend }: { csrf: string; backend?: BackendInfo })
               </div>
             </div>
           </div>
-        </main>
-      </div>
+      </main>
       {viewer ? <ImageViewer image={viewer} onClose={() => setViewer(null)} /> : null}
-    </div>
+    </>
   );
 }
 

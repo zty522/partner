@@ -191,41 +191,51 @@ def test_review_redirects_to_improve_and_legacy_alias(web):
     assert web.get("/review/round_x").status_code == 302
 
 
-def test_improve_system_pages_serve(web):
-    r = web.get("/improve")
-    assert r.status_code == 200 and "现在要你做什么" in r.get_data(as_text=True)
-    sub = web.get("/improve/checks")
-    assert sub.status_code == 200 and "现在要你做什么" in sub.get_data(as_text=True)
-    s = web.get("/system")
-    assert s.status_code == 200 and ("系统" in s.get_data(as_text=True) or "协议" in s.get_data(as_text=True))
-
-
-def test_navigation_pages_contain_migrated_panels(web):
-    """Unified nav 2026-12-16: old chat panels moved into /improve and /system."""
-    imp = web.get("/improve").get_data(as_text=True)
-    assert "自进化" in imp and "给自进化的要求" in imp
-    sys = web.get("/system").get_data(as_text=True)
-    for keyword in ("架构", "运行架构检查", "组件", "契约", "最近团队"):
-        assert keyword in sys, keyword
-
-
-def test_partner_app_window_chrome_markup_and_bundle(web):
-    """PartnerApp shell support: window controls + drag protocol in all 3 pages."""
-    tokens = ('win-controls', 'data-win="minimize"', 'data-win="maximize"', 'data-win="close"',
-              'partner-window', '__PARTNER_APP__', 'aria-label="最小化"', 'aria-label="最大化"',
-              'aria-label="关闭"')
-    for path in ("/improve", "/system"):
-        html = web.get(path).get_data(as_text=True)
-        for token in tokens:
-            assert token in html, (path, token)
-    # React chat page: controls live in the built bundle referenced by index.html.
+def _shell(web):
     import re
     from pathlib import Path
 
     root = Path(__file__).resolve().parents[1]
     index = (root / "partner/web/static/index.html").read_text(encoding="utf-8")
-    bundle = re.search(r"assets/index-[A-Za-z0-9_-]+\.js", index)
-    assert bundle, "built chat bundle missing from index.html"
-    js = (root / "partner/web/static" / bundle.group(0)).read_text(encoding="utf-8")
+    match = re.search(r"assets/index-[A-Za-z0-9_-]+\.js", index)
+    assert match, "built shell bundle missing from index.html"
+    return index, (root / "partner/web/static" / match.group(0)).read_text(encoding="utf-8")
+
+
+def test_spa_shell_serves_all_navigation_routes(web):
+    """/, /improve*, /system all return the same React shell; views restore from URL."""
+    index, js = _shell(web)
+    root_html = web.get("/").get_data(as_text=True)
+    for path in ("/", "/improve", "/improve/todo", "/improve/items", "/improve/checks",
+                 "/improve/experiments", "/improve/history", "/improve/evolution",
+                 "/improve?view=checks", "/system"):
+        r = web.get(path)
+        assert r.status_code == 200, path
+        assert r.get_data(as_text=True) == root_html, path
+    assert "assets/index-" in root_html
+    for token in ("新对话", "对话记录", "待办", "改进项", "检查项", "实验", "历史", "自进化", "系统"):
+        assert token in js, token
+
+
+def test_embed_resources_keep_migrated_panels(web):
+    """Old static panels are now embed resources (inside the fixed shell)."""
+    imp = web.get("/embed/improve").get_data(as_text=True)
+    assert "现在要你做什么" in imp and "自进化" in imp and "给自进化的要求" in imp
+    assert "embed" in imp and "partner-improve" in imp
+    sys = web.get("/embed/system").get_data(as_text=True)
+    for keyword in ("架构", "运行架构检查", "组件", "契约", "最近团队"):
+        assert keyword in sys, keyword
+    assert "embed" in sys
+
+
+def test_partner_app_window_chrome_markup_and_bundle(web):
+    """PartnerApp shell support: controls/drag in the shell bundle + embed pages."""
+    markup = ('win-controls', 'data-win="minimize"', 'data-win="maximize"', 'data-win="close"',
+              '__PARTNER_APP__', 'aria-label="最小化"', 'aria-label="最大化"', 'aria-label="关闭"')
+    for path in ("/embed/improve", "/embed/system"):
+        html = web.get(path).get_data(as_text=True)
+        for token in markup:
+            assert token in html, (path, token)
+    _index, js = _shell(web)
     for token in ("win-controls", "minimize", "maximize", "close", "partner-window", "__PARTNER_APP__"):
         assert token in js, token
