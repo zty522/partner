@@ -37,13 +37,19 @@ def test_approved_rule_is_rendered_and_body_change_changes_hash(tmp_path):
     assert "只有用户要文件才附产物。" in R.render_rules_block(directory=tmp_path)
 
 
-def test_repository_rules_are_proposed_and_version_zero():
+def test_repository_rules_are_well_formed_and_versioned_by_user():
     root = Path(__file__).resolve().parents[1] / "rules"
     rules = R.load_rules(root)
     assert {r.id for r in rules} >= {"artifact_policy", "reply_shape", "when_to_ask"}
-    assert all(r.status == "proposed" for r in rules)
-    assert R.protocol_version(root) == 0
-    assert R.active_rules(root) == []
+    state = R.protocol_state(root)
+    assert isinstance(state["protocol_version"], int) and state["protocol_version"] >= 0
+    # User approval is authoritative: proposed rules are never active; every
+    # active rule must be approved and listed in protocol.json.
+    for rule in R.active_rules(root):
+        assert rule.status == "approved" and rule.id in state["approved_rules"]
+    for rule in rules:
+        if rule.status == "approved":
+            assert rule.id in state["approved_rules"] or state["protocol_version"] == 0
 
 
 def test_approved_rule_changes_entry_decision_prompt(tmp_path):

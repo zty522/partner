@@ -63,10 +63,7 @@ def list_rule_drafts(directory: str | Path | None = None) -> dict[str, Any]:
 
 def _rules_root(workspace: str | Path) -> Path:
     ws = Path(workspace).expanduser().resolve()
-    candidate = ws / "rules"
-    if candidate.is_dir():
-        return candidate
-    return rules_dir()
+    return rules_dir(ws)
 
 
 def _rule_files(root: Path) -> dict[str, Path]:
