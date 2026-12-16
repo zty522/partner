@@ -404,6 +404,14 @@ export interface ArchSchema {
   path: string;
 }
 
+export interface ImproveSystemInfo {
+  protocol_version?: number;
+  approved_rules?: string[];
+  review?: { items?: number; audit_events?: number; audit_ok?: boolean };
+  health?: { ok?: boolean };
+  [key: string]: unknown;
+}
+
 export interface ArchSnapshot {
   layers: ArchLayers;
   layer_defs?: ArchLayerDef[];
@@ -759,6 +767,10 @@ export const api = {
       headers: { "X-CSRF": csrf },
       body: JSON.stringify({ action, ...payload }),
     });
+  },
+  // Lightweight improve/system header info (protocol version, counts).
+  improveSystem(): Promise<ImproveSystemInfo> {
+    return request("/api/improve/system");
   },
   // System panel: architecture snapshot, on-demand check, recent teams.
   arch(): Promise<ArchSnapshot> {

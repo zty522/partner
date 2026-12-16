@@ -18,5 +18,8 @@ export default defineConfig({
   build: {
     outDir: "../static",
     sourcemap: true,
+    // Keep the built console runnable on the older Chromium/Edge shells still
+    // present on the operator desktop (optional chaining / nullish need Chrome 80+).
+    target: "es2019",
   },
 });

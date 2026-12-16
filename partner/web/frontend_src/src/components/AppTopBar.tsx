@@ -1,19 +1,37 @@
+import { useEffect, useState } from "react";
+import { api } from "../lib/api";
 import { FontSizeControl } from "./FontSizeControl";
 import { ThemeControl } from "./ThemeControl";
 
-// The one and only top bar: product identity, backend status entry, new chat.
-// Model selection lives in the composer only — never in two places at once.
+// One DSH-style titlebar shared by 对话 / 改进 / 系统: brand + page sub,
+// protocol chip, page nav and new-chat.  Model selection lives in the composer
+// only — never in two places at once.
 export function AppTopBar({
   onNewChat,
   onOpenSidebar,
-  onOpenSystem,
-  onOpenEvolution,
 }: {
   onNewChat: () => void;
   onOpenSidebar: () => void;
-  onOpenSystem: () => void;
-  onOpenEvolution: () => void;
 }) {
+  const [protocolVersion, setProtocolVersion] = useState<number | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    api
+      .improveSystem()
+      .then((data) => {
+        if (cancelled) return;
+        const version = Number(data?.protocol_version);
+        setProtocolVersion(Number.isFinite(version) ? version : null);
+      })
+      .catch(() => {
+        /* chip falls back to 协议 v—; navigation must never depend on it */
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   return (
     <header className="app-topbar">
       <button
@@ -24,41 +42,39 @@ export function AppTopBar({
       >
         ☰
       </button>
-      <div className="topbar-brand">
-        <span className="brand-mark" aria-hidden="true">
-          <span className="brand-logo" role="img" aria-label="Partner" />
-        </span>
-      </div>
+      <a className="topbar-brand" href="/" aria-label="Partner 对话">
+        <img
+          className="topbar-brand-img"
+          src="/static/brand/favicon-crimson.png"
+          alt=""
+          aria-hidden="true"
+          onError={(event) => {
+            (event.currentTarget as HTMLImageElement).style.display = "none";
+          }}
+        />
+        <span className="topbar-brand-name">Partner</span>
+        <span className="topbar-brand-sub">对话</span>
+      </a>
+      <span className="topbar-protocol" title="交互协议版本">
+        <span className="topbar-protocol-dot" aria-hidden="true" />
+        <span>协议 v{protocolVersion == null ? "—" : protocolVersion}</span>
+      </span>
+      <span className="topbar-spacer" />
       <div className="topbar-right">
         <ThemeControl />
         <FontSizeControl />
-        <button
-          type="button"
-          className="ghost topbar-evolution"
-          onClick={onOpenEvolution}
-          aria-label="打开进化控制台"
-          title="进化控制台：后台自进化状态 / 候选 / 已应用变更 / 知识"
-        >
-          <span aria-hidden="true">◎</span> 进化
-        </button>
-        <a
-          className="ghost topbar-review"
-          href="/review"
-          aria-label="打开交互协议评审与批准"
-          title="交互协议评审：标注失败集 / 批准规则草案与 rubric"
-        >
-          <span aria-hidden="true">☑</span> 协议评审
-        </a>
-        <button
-          type="button"
-          className="ghost topbar-system"
-          onClick={onOpenSystem}
-          aria-label="打开系统与运行详情"
-          title="系统与运行详情：架构 / 组件 / 契约 / 任务图"
-        >
-          <span aria-hidden="true">⚙</span> 系统
-        </button>
-        <button type="button" className="btn-primary" onClick={onNewChat}>
+        <nav className="topbar-nav" aria-label="页面导航">
+          <a className="topbar-link active" href="/" aria-current="page">
+            对话
+          </a>
+          <a className="topbar-link" href="/improve">
+            改进
+          </a>
+          <a className="topbar-link" href="/system">
+            系统
+          </a>
+        </nav>
+        <button type="button" className="btn-primary topbar-new" onClick={onNewChat}>
           ＋ 新对话
         </button>
       </div>
