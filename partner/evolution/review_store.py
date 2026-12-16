@@ -377,7 +377,10 @@ def _case_paths(workspace: str | Path, class_id: str | None = None) -> list[Path
 
 def load_cases(workspace: str | Path, *, class_id: str | None = None) -> list[dict[str, Any]]:
     """Load main case sets only.  Holdout is deliberately never included here."""
+    from partner.evolution import review_items
 
+    if review_items.items_exist(workspace):
+        return review_items.load_items(workspace, class_id=class_id)
     rows: list[dict[str, Any]] = []
     for path in _case_paths(workspace, class_id):
         try:
@@ -421,6 +424,11 @@ def load_holdout(workspace: str | Path, *, class_id: str | None = None) -> list[
 def _write_cases(workspace: str | Path, class_id: str, rows: Iterable[Mapping[str, Any]],
                  *, holdout: bool = False) -> Path:
     root = review_root(workspace)
+    if not holdout:
+        from partner.evolution import review_items
+
+        if review_items.items_exist(workspace):
+            return review_items.replace_class_items(workspace, class_id, rows)
     folder = root / ("holdout" if holdout else "case_sets")
     name = f"{class_id}-holdout-v1.jsonl" if holdout else f"{class_id}-v1.jsonl"
     path = folder / name
@@ -505,6 +513,12 @@ def label_case(workspace: str | Path, case_id: str, label: str, *,
         _write_cases(workspace, cid, [row for row in rows if str(row.get("class_id") or "") == cid])
     append_audit(workspace, "label_confirmed", {"case_id": case_id, "label": label,
                                                 "source": source, "class_id": class_id})
+    from partner.evolution import review_items
+
+    if review_items.items_exist(workspace):
+        append_audit(workspace, "review.item.labeled", {
+            "item_id": target.get("item_id") or case_id, "check_id": class_id,
+            "label": str(label), "actor": str(source), "source": str(source)})
     write_labels_manifest(workspace)
     return target
 
@@ -546,6 +560,14 @@ def apply_replay_result(workspace: str | Path, case_id: str, observed_entry: Map
                                                 "unreplayable": bool(unreplayable),
                                                 "value": None if unreplayable else observed_entry.get("value"),
                                                 "protocol_version": None if unreplayable else observed_entry.get("protocol_version")})
+    from partner.evolution import review_items
+
+    if review_items.items_exist(workspace):
+        append_audit(workspace, "review.item.reval_done", {
+            "item_id": target.get("item_id") or case_id, "check_id": class_id,
+            "value": None if unreplayable else observed_entry.get("value"),
+            "protocol_version": None if unreplayable else observed_entry.get("protocol_version"),
+            "unreplayable": bool(unreplayable)})
     return target
 
 

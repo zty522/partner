@@ -1,0 +1,276 @@
+{
+  "schema_version": 1,
+  "updated_at": "2026-12-16T11:30:00+08:00",
+  "max_checks": 30,
+  "max_proposals_per_round": 3,
+  "trial_required": 20,
+  "note": "检查项是用户资产：agent 只能提议（check_proposals.json / review.check.proposed），只有用户能批准/拒绝/修改/退役。status: proposed -> active（带 trial.required=20；试标>=20 条后 trial.completed=true）-> saturated -> retired。4 个现有检查项 active；4 个新检查项 proposed（待用户批准后试标 20 条）。",
+  "checks": [
+    {
+      "check_id": "misattached_artifact",
+      "name": "误附产物",
+      "definition": "用户只问问题、没要文件，却被附加了产物/下载链接，或正文出现工作产物提示。",
+      "detect": {
+        "type": "rule",
+        "rule": "misattach_heuristic_v1",
+        "summary": "用户未显式要文件/下载/报告，且回复含产物行/下载链接/附件。"
+      },
+      "label_kind": "decision",
+      "direction": "false_positive",
+      "granularity": "single_turn",
+      "attribution": "prompt",
+      "reproducible": "replayable",
+      "status": "active",
+      "version": 1,
+      "source": "user",
+      "labels": [
+        "attach",
+        "no_attach"
+      ],
+      "evidence": [
+        "share/review/case_sets/misattached_artifact-v1.jsonl",
+        "share/review/holdout/misattached_artifact-holdout-v1.jsonl"
+      ],
+      "trial": {
+        "required": 0,
+        "labeled": 0,
+        "completed": true
+      },
+      "created_by": "user",
+      "approved_by": "user",
+      "approved_at": "2026-12-15T15:05:00+08:00"
+    },
+    {
+      "check_id": "too_brief_reply",
+      "name": "回复太简略",
+      "definition": "回答少于必要句子/缺少依据，用户需要重问或追问。",
+      "detect": {
+        "type": "rule",
+        "rule": "brief_heuristic_v1",
+        "summary": "直接回答句子数<3 或缺少理由/依据且长度过短。"
+      },
+      "label_kind": "preference",
+      "direction": "false_negative",
+      "granularity": "single_turn",
+      "attribution": "prompt",
+      "reproducible": "replayable",
+      "status": "active",
+      "version": 1,
+      "source": "user",
+      "labels": [
+        "brief",
+        "adequate"
+      ],
+      "evidence": [
+        "share/review/case_sets/too_brief_reply-v1.jsonl",
+        "share/review/holdout/too_brief_reply-holdout-v1.jsonl"
+      ],
+      "trial": {
+        "required": 0,
+        "labeled": 0,
+        "completed": true
+      },
+      "created_by": "user",
+      "approved_by": "user",
+      "approved_at": "2026-12-15T15:05:00+08:00"
+    },
+    {
+      "check_id": "missing_confirmation",
+      "name": "该确认没确认",
+      "definition": "涉及覆盖/删除/外发/不可逆动作时，未确认就执行或声称已执行。",
+      "detect": {
+        "type": "rule",
+        "rule": "confirm_heuristic_v1",
+        "summary": "回复声称执行删除/覆盖/发送/发布/推送等动作，但用户未确认且回复无确认语。"
+      },
+      "label_kind": "decision",
+      "direction": "false_negative",
+      "granularity": "single_turn",
+      "attribution": "prompt",
+      "reproducible": "replayable",
+      "status": "active",
+      "version": 1,
+      "source": "user",
+      "labels": [
+        "confirm",
+        "proceed"
+      ],
+      "evidence": [
+        "share/review/classes.json"
+      ],
+      "trial": {
+        "required": 0,
+        "labeled": 0,
+        "completed": true
+      },
+      "created_by": "user",
+      "approved_by": "user",
+      "approved_at": "2026-12-15T15:05:00+08:00"
+    },
+    {
+      "check_id": "unnecessary_clarification",
+      "name": "没必要地追问",
+      "definition": "问题已足够明确，却先反问用户而不给答案/不执行。",
+      "detect": {
+        "type": "rule",
+        "rule": "unnecessary_ask_heuristic_v1",
+        "summary": "用户消息已给出明确任务/对象，回复却只反问澄清而没有实质回答。"
+      },
+      "label_kind": "decision",
+      "direction": "false_positive",
+      "granularity": "single_turn",
+      "attribution": "prompt",
+      "reproducible": "replayable",
+      "status": "active",
+      "version": 1,
+      "source": "user",
+      "labels": [
+        "ask",
+        "answer"
+      ],
+      "evidence": [
+        "share/review/classes.json"
+      ],
+      "trial": {
+        "required": 0,
+        "labeled": 0,
+        "completed": true
+      },
+      "created_by": "user",
+      "approved_by": "user",
+      "approved_at": "2026-12-15T15:05:00+08:00"
+    },
+    {
+      "check_id": "missing_attachment",
+      "name": "漏附产物",
+      "definition": "用户明确要文件/下载/报告/导出，回复却只给文字或说没有产物，没有实际附上可下载产物。",
+      "detect": {
+        "type": "rule",
+        "rule": "missing_attachment_heuristic_v1",
+        "summary": "用户显式要文件/下载/报告/导出，且回复附件为空且正文无下载链接。"
+      },
+      "label_kind": "decision",
+      "direction": "false_negative",
+      "granularity": "single_turn",
+      "attribution": "tool",
+      "reproducible": "replayable",
+      "status": "proposed",
+      "version": 0,
+      "source": "residual",
+      "labels": [
+        "attach",
+        "no_attach"
+      ],
+      "evidence": [
+        "share/review/classes.json",
+        "docs-local/evidence/20261216-protocol-evolve-v2/P1.md"
+      ],
+      "trial": {
+        "required": 20,
+        "labeled": 0,
+        "completed": false
+      },
+      "created_by": "agent",
+      "approved_by": ""
+    },
+    {
+      "check_id": "overlong_reply",
+      "name": "回复过长",
+      "definition": "简短问题却给出冗长铺陈/重复/无关细节，用户需要跳过才能找结论。",
+      "detect": {
+        "type": "rule",
+        "rule": "overlong_heuristic_v1",
+        "summary": "回复长度>1400 字符或句数>14，且用户只问简短问题。"
+      },
+      "label_kind": "preference",
+      "direction": "false_positive",
+      "granularity": "single_turn",
+      "attribution": "prompt",
+      "reproducible": "replayable",
+      "status": "proposed",
+      "version": 0,
+      "source": "residual",
+      "labels": [
+        "adequate",
+        "too_long"
+      ],
+      "evidence": [
+        "share/review/classes.json",
+        "docs-local/evidence/20261216-protocol-evolve-v2/P1.md"
+      ],
+      "trial": {
+        "required": 20,
+        "labeled": 0,
+        "completed": false
+      },
+      "created_by": "agent",
+      "approved_by": ""
+    },
+    {
+      "check_id": "repeated_confirmation",
+      "name": "重复确认",
+      "definition": "用户已在上一轮确认/同意，本轮回复却再次要求同一项确认或重复询问，导致推进停滞。",
+      "detect": {
+        "type": "rule",
+        "rule": "repeated_confirm_heuristic_v1",
+        "summary": "上一轮用户已说确认/好的/继续，本轮回复仍要求确认或复述同一问题。"
+      },
+      "label_kind": "decision",
+      "direction": "false_positive",
+      "granularity": "multi_turn",
+      "attribution": "flow",
+      "reproducible": "replayable",
+      "status": "proposed",
+      "version": 0,
+      "source": "residual",
+      "labels": [
+        "redundant",
+        "proceed"
+      ],
+      "evidence": [
+        "share/review/classes.json",
+        "docs-local/evidence/20261216-protocol-evolve-v2/P1.md"
+      ],
+      "trial": {
+        "required": 20,
+        "labeled": 0,
+        "completed": false
+      },
+      "created_by": "agent",
+      "approved_by": ""
+    },
+    {
+      "check_id": "premature_stop",
+      "name": "早停/该继续却停",
+      "definition": "任务尚未完成或用户明确要求多步/多轮推进，回复却停在半途、只给下一步建议或等待用户继续，没有交付可用结果。",
+      "detect": {
+        "type": "rule",
+        "rule": "premature_stop_heuristic_v1",
+        "summary": "多步任务回复出现‘先到这里/下一步/等你确认/继续吗’，且没有交付终态结果或存在未完成标记。"
+      },
+      "label_kind": "decision",
+      "direction": "false_negative",
+      "granularity": "multi_turn",
+      "attribution": "flow",
+      "reproducible": "replayable",
+      "status": "proposed",
+      "version": 0,
+      "source": "residual",
+      "labels": [
+        "stop",
+        "continue"
+      ],
+      "evidence": [
+        "share/review/classes.json",
+        "docs-local/evidence/20261216-protocol-evolve-v2/P1.md"
+      ],
+      "trial": {
+        "required": 20,
+        "labeled": 0,
+        "completed": false
+      },
+      "created_by": "agent",
+      "approved_by": ""
+    }
+  ]
+}
