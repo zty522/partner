@@ -1,5 +1,5 @@
 version: 1
-updated_at: '2026-12-15'
+updated_at: '2026-12-16'
 authority_order:
 - canonical
 - current
@@ -711,6 +711,24 @@ documents:
   schema_ref: ''
   max_chars: 14000
   chars: 2213
+- id: rsi_interface_review_console
+  path: docs/rsi/interfaces/review-console.md
+  title: 评审台（/review）交互协议接口：批准、不批准、撤销与讨论
+  tier: L2
+  authority: canonical
+  tags:
+  - rsi
+  - interface
+  - protocol
+  - review
+  - console
+  - approval
+  - discussion
+  updated_at: '2026-12-16'
+  owner: partner
+  schema_ref: ''
+  max_chars: 40000
+  chars: 7077
 - id: rsi_interface_semantic_routing
   path: docs/rsi/interfaces/semantic-routing.md
   title: 语义 flow 路由（入口决策）

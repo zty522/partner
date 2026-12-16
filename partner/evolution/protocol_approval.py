@@ -50,17 +50,50 @@ def _audit(workspace: str | Path, event: str, payload: dict[str, Any]) -> None:
     append_audit(workspace, event, payload)
 
 
-def list_rule_drafts(directory: str | Path | None = None) -> dict[str, Any]:
+def list_rule_drafts(directory: str | Path | None = None,
+                     workspace: str | Path | None = None) -> dict[str, Any]:
+    """List rule drafts, approved/rejected state and the rubric state.
+
+    ``directory`` overrides the rules folder (defaults to the repository
+    ``rules/``); ``workspace`` tells where the review state (rubric, ledger)
+    lives, so a temp/test workspace never reads the production rubric.
+    """
     root = Path(directory) if directory else rules_dir()
     state = protocol_state(root)
     rules = []
     for rule in load_rules(root):
-        rules.append({**rule.as_dict(), "body": rule.body})
-    rubric = _rubric_state(Path(root).parent if root.name == "rules" else root)
+        entry = {**rule.as_dict(), "body": rule.body}
+        try:
+            front = _front_matter_dict(Path(rule.path).read_text(encoding="utf-8"))
+        except OSError:
+            front = {}
+        entry["rejected_by"] = front.get("rejected_by", "")
+        entry["rejected_at"] = front.get("rejected_at", "")
+        entry["reject_reason"] = front.get("reject_reason", "")
+        rules.append(entry)
+    if workspace is not None:
+        rubric_ws = Path(workspace)
+    else:
+        rubric_ws = Path(root).parent if root.name == "rules" else Path(root)
+    rubric = _rubric_state(rubric_ws)
     return {"protocol_version": state["protocol_version"],
             "approved_rules": state["approved_rules"], "rules": rules,
             "rule_count": len(rules), "max_rules": MAX_RULES,
             "rubric": rubric}
+
+
+def _front_matter_dict(text: str) -> dict[str, str]:
+    """Read simple ``key: value`` pairs from a rule's front matter."""
+    out: dict[str, str] = {}
+    if not str(text or "").startswith("---"):
+        return out
+    for line in str(text).splitlines()[1:]:
+        if line.strip() == "---":
+            break
+        if ":" in line:
+            key, value = line.split(":", 1)
+            out[key.strip()] = value.strip()
+    return out
 
 
 def _rules_root(workspace: str | Path) -> Path:
@@ -161,7 +194,8 @@ def approve_rules(workspace: str | Path, rule_ids: Iterable[str], *, approver: s
         text = path.read_text(encoding="utf-8")
         path.write_text(_update_front_matter(text, {
             "status": "approved", "approved_by": str(approver or "user"),
-            "approved_at": now}), encoding="utf-8")
+            "approved_at": now, "rejected_by": "", "rejected_at": "",
+            "reject_reason": ""}), encoding="utf-8")
         approved.add(rid)
     new_version = int(state["protocol_version"]) + 1
     new_approved = sorted(approved)
@@ -203,6 +237,79 @@ def approve_rules(workspace: str | Path, rule_ids: Iterable[str], *, approver: s
             "approved_rules": new_approved, "rule_hashes": record["rule_hashes"],
             "anchor_regression": anchor_report,
             "ledger": ledger_event, "rule_count": len(rules), "max_rules": MAX_RULES}
+
+
+def reject_rules(workspace: str | Path, rule_ids: Iterable[str], *, actor: str = "user",
+                 reason: str = "", directory: str | Path | None = None) -> dict[str, Any]:
+    """User-only: reject rule drafts, or revoke already-approved rules.
+
+    Rejected rules keep their text (never deleted) and stay out of
+    ``protocol.json``'s approved list.  Revoking an approved rule bumps the
+    protocol version by 1, records the revocation in the protocol history and
+    writes the ledger + hash-chained review audit.
+    """
+    ws = Path(workspace).expanduser().resolve()
+    root = Path(directory) if directory else _rules_root(ws)
+    state_path = root / "protocol.json"
+    state = protocol_state(root)
+    approved = set(state["approved_rules"])
+    wanted = [str(item).strip() for item in rule_ids if str(item).strip()]
+    if not wanted:
+        raise ValueError("rule_ids is required")
+    rules = {rule.id: rule for rule in load_rules(root)}
+    unknown = [rid for rid in wanted if rid not in rules]
+    if unknown:
+        raise ValueError(f"unknown rule ids: {unknown}")
+    changed = [rid for rid in wanted if rules[rid].status != "rejected" or rid in approved]
+    if not changed:
+        return {"ok": False, "changed": [], "rejected": [], "revoked": [],
+                "protocol_version": state["protocol_version"],
+                "approved_rules": state["approved_rules"], "reason": "already rejected"}
+    revoked = [rid for rid in changed if rid in approved]
+    files = _rule_files(root)
+    now = _now()
+    reason_text = str(reason or "")[:300]
+    for rid in changed:
+        path = files.get(rid)
+        if path is None:
+            raise ValueError(f"rule file missing for {rid}")
+        text = path.read_text(encoding="utf-8")
+        path.write_text(_update_front_matter(text, {
+            "status": "rejected", "rejected_by": str(actor or "user"),
+            "rejected_at": now, "reject_reason": reason_text}), encoding="utf-8")
+    new_version = int(state["protocol_version"]) + (1 if revoked else 0)
+    new_approved = sorted(approved - set(revoked))
+    history = list((state.get("raw") or {}).get("history") or [])
+    if revoked:
+        history.append({"version": new_version, "revoked_rules": revoked,
+                        "rejected_rules": [rid for rid in changed if rid not in revoked],
+                        "approved_rules": new_approved, "rejected_by": str(actor or "user"),
+                        "rejected_at": now, "reason": reason_text})
+    state_path.write_text(json.dumps({
+        "protocol_version": new_version, "approved_rules": new_approved,
+        "history": history}, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    ledger_event: dict[str, Any] = {}
+    try:
+        from partner.evolution.ledger import append_event
+
+        event = append_event(
+            ws,
+            event_type=("governance.protocol_revocation" if revoked else "governance.protocol_rejection"),
+            subject_id=f"protocol:v{new_version}", project_id="partner",
+            actor=str(actor or "user"),
+            payload={"protocol_version": new_version, "rejected_rules": changed,
+                     "revoked_rules": revoked, "reason": reason_text,
+                     "source": "user_rejection"},
+            evidence_refs=(str(state_path),))
+        ledger_event = {"event_id": event.get("event_id"), "event_hash": event.get("event_hash")}
+    except Exception as exc:  # noqa: BLE001 - ledger failure must not silently reject
+        raise RuntimeError(f"protocol ledger write failed: {type(exc).__name__}: {exc}") from exc
+    _audit(ws, "protocol.rules_rejected", {
+        "protocol_version": new_version, "rules": changed, "revoked": revoked,
+        "rejected_by": str(actor or "user"), "reason": reason_text, "ledger": ledger_event})
+    return {"ok": True, "changed": changed, "rejected": changed, "revoked": revoked,
+            "protocol_version": new_version, "approved_rules": new_approved,
+            "ledger": ledger_event, "reason": reason_text}
 
 
 def _rubric_paths(workspace: str | Path) -> tuple[Path, Path]:
@@ -266,5 +373,35 @@ def approve_rubric(workspace: str | Path, *, approver: str = "user",
     return {"ok": True, "rubric": record, "ledger": ledger_event}
 
 
+def reject_rubric(workspace: str | Path, *, actor: str = "user", reason: str = "") -> dict[str, Any]:
+    """User-only: reject the rubric, or revoke an approved rubric."""
+    ws = Path(workspace).expanduser().resolve()
+    state = ensure_rubric(ws)
+    if state.get("status") == "rejected":
+        return {"ok": False, "reason": "already rejected", "rubric": state}
+    md, approval = _rubric_paths(ws)
+    now = _now()
+    record = {"status": "rejected", "rejected_by": str(actor or "user"),
+              "rejected_at": now, "reason": str(reason or "")[:300],
+              "sha256": _sha(md.read_text(encoding="utf-8")), "path": str(md)}
+    approval.write_text(json.dumps(record, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    ledger_event: dict[str, Any] = {}
+    try:
+        from partner.evolution.ledger import append_event
+
+        event = append_event(ws, event_type="governance.rubric_rejection",
+                             subject_id="rubric:too_brief_reply", project_id="partner",
+                             actor=str(actor or "user"),
+                             payload={"sha256": record["sha256"], "reason": record["reason"]},
+                             evidence_refs=(str(md),))
+        ledger_event = {"event_id": event.get("event_id"), "event_hash": event.get("event_hash")}
+    except Exception as exc:  # noqa: BLE001
+        raise RuntimeError(f"rubric ledger write failed: {type(exc).__name__}: {exc}") from exc
+    _audit(ws, "protocol.rubric_rejected", {"rejected_by": str(actor or "user"),
+                                            "sha256": record["sha256"], "reason": record["reason"],
+                                            "ledger": ledger_event})
+    return {"ok": True, "rubric": record, "ledger": ledger_event}
+
+
 __all__ = ["approve_rules", "approve_rubric", "ensure_rubric", "list_rule_drafts",
-           "MAX_RULES", "RUBRIC_DRAFT"]
+           "reject_rubric", "reject_rules", "MAX_RULES", "RUBRIC_DRAFT"]

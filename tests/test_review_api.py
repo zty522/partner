@@ -11,6 +11,17 @@ import pytest
 def web(tmp_path, monkeypatch):
     monkeypatch.setenv("PARTNER_WEB_LOCAL_AUTOLOGIN", "1")
     monkeypatch.setenv("PARTNER_WORKSPACE", str(tmp_path))
+    # Keep protocol rules isolated from the production repo rules: seed a temp
+    # rules folder and point PARTNER_RULES_DIR at it.
+    rules = tmp_path / "rules"
+    rules.mkdir()
+    for rid in ("artifact_policy", "reply_shape", "when_to_ask"):
+        (rules / f"{rid}.md").write_text(
+            f"---\nid: {rid}\ntitle: {rid}\nversion: 1\nstatus: proposed\n"
+            f"approved_by: null\napproved_at: null\nscope: [direct_answer]\n---\n\n正文 {rid}\n",
+            encoding="utf-8")
+    (rules / "protocol.json").write_text(json.dumps({"protocol_version": 0, "approved_rules": []}))
+    monkeypatch.setenv("PARTNER_RULES_DIR", str(rules))
     # seed before boot so recover/startup sees nothing unusual
     conv = tmp_path / "conversations"
     conv.mkdir(parents=True)
@@ -40,9 +51,12 @@ def web(tmp_path, monkeypatch):
 
 def test_review_page_serves_tabs_and_controls(web):
     r = web.client.get("/review")
-    assert r.status_code == 200 and "交互协议评审" in r.get_data(as_text=True)
+    assert r.status_code == 200 and "评审台" in r.get_data(as_text=True)
     html = r.get_data(as_text=True)
-    for token in ("待确认", "需重评", "观察中", "已修复", "回归", "全部历史", "扫描历史", "提交本次确认"):
+    # 2026-12-16 redesign: one card per item, grouped only by completion state;
+    # per-item approve/reject/discuss actions live on the card itself.
+    for token in ("未完成", "已完成", "已不批准", "讨论", "不批准", "确认本条",
+                  "/api/review/board", "/api/review/discuss"):
         assert token in html
 
 
@@ -123,9 +137,6 @@ def test_review_page_only_local_route_no_new_service(web):
 
 
 def test_review_rules_approval_panel_and_metrics(web):
-    page = web.client.get("/review")
-    html = page.get_data(as_text=True)
-    assert "批准协议规则草案" in html and "批准所选规则" in html and "批准 rubric" in html
     rules = web.client.get("/api/review/rules")
     assert rules.status_code == 200
     payload = rules.get_json()
@@ -139,7 +150,5 @@ def test_review_rules_approval_panel_and_metrics(web):
 
 
 def test_review_patches_endpoint_and_panel(web):
-    html = web.client.get("/review").get_data(as_text=True)
-    assert "patches-list" in html and "批准补丁" in html
     r = web.client.get("/api/review/patches")
     assert r.status_code == 200 and "patches" in r.get_json()

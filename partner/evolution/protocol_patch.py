@@ -161,7 +161,8 @@ def approve_patch(workspace: str | Path, patch_id: str, *, approver: str = "user
         "protocol_version": new_version, "approved_rules": state["approved_rules"],
         "history": history}, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     meta.update({"status": "approved", "approved_by": str(approver or "user"),
-                 "approved_at": _now(), "protocol_version": new_version, "note": str(note or "")})
+                 "approved_at": _now(), "protocol_version": new_version, "note": str(note or ""),
+                 "rejected_by": None, "rejected_at": None, "reject_reason": ""})
     meta_path.write_text(json.dumps(meta, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     ledger_event: dict[str, Any] = {}
     try:
@@ -183,4 +184,49 @@ def approve_patch(workspace: str | Path, patch_id: str, *, approver: str = "user
             "target": meta.get("target"), "ledger": ledger_event, "patch": meta}
 
 
-__all__ = ["propose_rule_patch", "list_patches", "approve_patch", "CLAIM_TARGETS", "CLAIM_TEXT"]
+def reject_patch(workspace: str | Path, patch_id: str, *, actor: str = "user",
+                 reason: str = "") -> dict[str, Any]:
+    """User-only: reject a proposed patch (never applies it; nothing changes).
+
+    Rejecting a proposed patch is a pure decision record: the rule target is not
+    touched, the protocol version does not change, and the proposal stays on
+    disk.  An already-applied (approved) patch cannot be rejected this way: the
+    rule text is already live, so the user should reject/revoke the rule or
+    propose a new patch instead.
+    """
+    ws = Path(workspace).expanduser().resolve()
+    path = _patch_dir(ws) / str(patch_id)
+    meta_path = path / "meta.json"
+    if not meta_path.is_file():
+        raise ValueError(f"unknown patch: {patch_id}")
+    meta = json.loads(meta_path.read_text(encoding="utf-8"))
+    if meta.get("status") == "approved":
+        raise ValueError("patch already approved and applied; reject/revoke the rule or propose a new patch instead")
+    if meta.get("status") == "rejected":
+        return {"ok": False, "reason": "already rejected", "patch": meta}
+    now = _now()
+    reason_text = str(reason or "")[:300]
+    meta.update({"status": "rejected", "rejected_by": str(actor or "user"),
+                 "rejected_at": now, "reject_reason": reason_text})
+    meta_path.write_text(json.dumps(meta, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    ledger_event: dict[str, Any] = {}
+    try:
+        from partner.evolution.ledger import append_event
+
+        event = append_event(ws, event_type="governance.protocol_patch_rejection",
+                             subject_id=f"patch:{patch_id}", project_id="partner",
+                             actor=str(actor or "user"),
+                             payload={"patch_id": patch_id, "claim_id": meta.get("claim_id"),
+                                      "target": meta.get("target"), "reason": reason_text},
+                             evidence_refs=(str(path / "patch.diff"),))
+        ledger_event = {"event_id": event.get("event_id"), "event_hash": event.get("event_hash")}
+    except Exception as exc:  # noqa: BLE001
+        raise RuntimeError(f"protocol ledger write failed: {type(exc).__name__}: {exc}") from exc
+    _audit(ws, "protocol.patch_rejected", {"patch_id": patch_id, "rejected_by": str(actor or "user"),
+                                           "reason": reason_text, "ledger": ledger_event})
+    return {"ok": True, "patch_id": patch_id, "status": "rejected", "patch": meta,
+            "ledger": ledger_event, "reason": reason_text}
+
+
+__all__ = ["propose_rule_patch", "list_patches", "approve_patch", "reject_patch",
+           "CLAIM_TARGETS", "CLAIM_TEXT"]
