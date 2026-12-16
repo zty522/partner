@@ -18,6 +18,14 @@ User actions:
   review_cli.py rubric-check                       # deterministic too-brief judge on case set
   review_cli.py patches                            # list proposed rule patches
   review_cli.py patch-approve PATCH_ID [--note N]  # USER approval: apply patch + version+1
+  review_cli.py board                              # unified card-board summary (todo/done/rejected)
+  review_cli.py rules-reject RULE_ID [...] [--reason R]   # USER: reject drafts / revoke approved rules
+  review_cli.py rubric-reject [--reason R]         # USER: reject or revoke the too-brief rubric
+  review_cli.py patch-reject PATCH_ID [--reason R] # USER: reject a proposed patch (never applies it)
+  review_cli.py discuss ITEM [--message TEXT] [--role user|agent] [--reply|--no-reply]
+                                                   # per-item thread: rule:ID / rubric / patch:ID / case:ID
+                                                   # (user message auto-replies with the design assistant;
+                                                   #  agent messages can append context/answers)
 """
 from __future__ import annotations
 
@@ -32,7 +40,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from partner.evolution import (protocol_approval, protocol_experiment, protocol_patch,  # noqa: E402
-                                review_loop, review_replay, review_store)
+                                review_discuss, review_loop, review_replay, review_store)
 from partner.protocol.reply_rubric import evaluate_cases  # noqa: E402
 
 
@@ -76,6 +84,21 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("patch-approve")
     p.add_argument("patch_id")
     p.add_argument("--note", default="")
+    sub.add_parser("board")
+    p = sub.add_parser("rules-reject")
+    p.add_argument("rule_ids", nargs="+")
+    p.add_argument("--reason", default="")
+    p = sub.add_parser("rubric-reject")
+    p.add_argument("--reason", default="")
+    p = sub.add_parser("patch-reject")
+    p.add_argument("patch_id")
+    p.add_argument("--reason", default="")
+    p = sub.add_parser("discuss")
+    p.add_argument("item")
+    p.add_argument("--message", default="")
+    p.add_argument("--role", choices=["user", "agent"], default="user")
+    p.add_argument("--reply", action="store_true")
+    p.add_argument("--no-reply", action="store_true")
     args = parser.parse_args(argv)
     ws = _workspace(args)
     try:
@@ -141,6 +164,41 @@ def main(argv: list[str] | None = None) -> int:
                               "rows": [{"case_id": r["case_id"], "rubric": r["rubric"]["label"],
                                         "sentences": r["rubric"]["sentences"], "user_label": r["user_label"]}
                                        for r in result["rows"]]}, ensure_ascii=False, indent=2))
+        elif args.cmd == "board":
+            from partner.web.review_api import review_board
+
+            board = review_board(ws)
+            print(json.dumps({"protocol_version": board["protocol_version"],
+                              "counts": board["counts"],
+                              "todo": [(i["key"], i["status"], i["title"]) for i in board["groups"]["todo"]],
+                              "done": [(i["key"], i["status"], i["title"]) for i in board["groups"]["done"]],
+                              "rejected": [(i["key"], i["status"], i["title"]) for i in board["groups"]["rejected"]]},
+                             ensure_ascii=False, indent=2))
+        elif args.cmd == "rules-reject":
+            print(json.dumps(protocol_approval.reject_rules(
+                ws, args.rule_ids, actor="user", reason=args.reason), ensure_ascii=False, indent=2))
+        elif args.cmd == "rubric-reject":
+            print(json.dumps(protocol_approval.reject_rubric(
+                ws, actor="user", reason=args.reason), ensure_ascii=False, indent=2))
+        elif args.cmd == "patch-reject":
+            print(json.dumps(protocol_patch.reject_patch(
+                ws, args.patch_id, actor="user", reason=args.reason), ensure_ascii=False, indent=2))
+        elif args.cmd == "discuss":
+            item = review_discuss.canonical_item(args.item)
+            if not args.message:
+                print(json.dumps({"item": item, "messages": review_discuss.load_thread(ws, item),
+                                  "pending": review_discuss.pending_reply(ws, item)},
+                                 ensure_ascii=False, indent=2))
+            else:
+                if args.role == "agent":
+                    msg = review_discuss.post_message(ws, item, args.message, kind="reply",
+                                                      author="protocol-agent", role="agent")
+                else:
+                    msg = review_discuss.post_message(ws, item, args.message, author="user", role="user")
+                out: dict = {"item": item, "message": msg}
+                if (args.role == "user" and not args.no_reply) or args.reply:
+                    out["assistant"] = review_discuss.generate_reply(ws, item)
+                print(json.dumps(out, ensure_ascii=False, indent=2))
     except Exception as exc:  # noqa: BLE001
         print(f"error: {type(exc).__name__}: {exc}", file=sys.stderr)
         return 1

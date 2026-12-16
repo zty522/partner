@@ -3,316 +3,1028 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>交互协议评审 · Partner</title>
+<title>Partner · 评审台</title>
+<link rel="icon" href="/static/brand/favicon-crimson.png">
 <style>
-  :root { --bg:#f6f7f9; --card:#fff; --ink:#1f2937; --muted:#6b7280; --line:#e5e7eb; --accent:#2563eb; --ok:#047857; --warn:#b45309; --bad:#b91c1c; }
-  * { box-sizing:border-box; }
-  body { margin:0; font:14px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif; background:var(--bg); color:var(--ink); }
-  header { position:sticky; top:0; z-index:5; background:#fff; border-bottom:1px solid var(--line); padding:12px 20px; display:flex; gap:12px; align-items:center; flex-wrap:wrap; }
-  header h1 { font-size:17px; margin:0 12px 0 0; }
-  .pill { display:inline-block; padding:2px 8px; border-radius:999px; background:#eef2ff; color:#3730a3; font-size:12px; }
-  .pill.warn { background:#fef3c7; color:#92400e; }
-  .pill.ok { background:#d1fae5; color:#065f46; }
-  .pill.bad { background:#fee2e2; color:#991b1b; }
-  .spacer { flex:1; }
-  button { border:1px solid var(--line); background:#fff; color:var(--ink); border-radius:8px; padding:6px 12px; cursor:pointer; font-size:13px; }
-  button.primary { background:var(--accent); color:#fff; border-color:var(--accent); }
-  button:disabled { opacity:.5; cursor:default; }
-  main { max-width:1180px; margin:0 auto; padding:16px 20px 80px; }
-  .notice { background:#fffbeb; border:1px solid #fde68a; color:#92400e; border-radius:8px; padding:8px 12px; margin:10px 0; font-size:12.5px; }
-  .meta { color:var(--muted); font-size:12.5px; margin:4px 0 10px; }
-  .tabs { display:flex; gap:6px; flex-wrap:wrap; margin:12px 0; }
-  .tab { border:1px solid var(--line); background:#fff; border-radius:999px; padding:5px 11px; cursor:pointer; font-size:13px; }
-  .tab.active { background:var(--ink); color:#fff; border-color:var(--ink); }
-  .toolbar { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin:8px 0 12px; }
-  select, input[type=text] { border:1px solid var(--line); border-radius:8px; padding:6px 8px; font-size:13px; background:#fff; }
-  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:12px 14px; margin:10px 0; }
-  .row-head { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
-  .case-id { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:12px; color:var(--muted); }
-  .row-title { font-weight:600; }
-  .prelabel { font-size:12px; color:var(--muted); }
-  .labels { display:flex; gap:14px; flex-wrap:wrap; margin:8px 0 4px; }
-  .labels label { display:flex; gap:4px; align-items:center; font-size:13px; cursor:pointer; }
-  .snippet { background:#f9fafb; border:1px solid var(--line); border-radius:8px; padding:8px 10px; margin:6px 0; white-space:pre-wrap; word-break:break-word; }
-  .snippet b { color:var(--muted); font-weight:600; }
-  details summary { cursor:pointer; color:var(--accent); font-size:12.5px; }
-  .empty { color:var(--muted); padding:26px; text-align:center; border:1px dashed var(--line); border-radius:10px; background:#fff; }
-  footer { position:fixed; bottom:0; left:0; right:0; background:#fff; border-top:1px solid var(--line); padding:10px 20px; display:flex; gap:10px; align-items:center; z-index:5; }
-  #status { color:var(--muted); font-size:12.5px; }
-  .err { color:var(--bad); }
-  .ok { color:var(--ok); }
-  .mono { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:12px; }
-  .badge { font-size:11px; padding:1px 6px; border-radius:6px; background:#f3f4f6; color:#374151; }
+  :root {
+    --bg: #e9ecf1;
+    --window: #ffffff;
+    --side: #f5f6f8;
+    --card: #ffffff;
+    --line: #e4e7ec;
+    --line-soft: #eef0f3;
+    --text: #1c2127;
+    --muted: #6b7380;
+    --faint: #98a1ad;
+    --accent: #a61b33;
+    --accent-strong: #7f1526;
+    --accent-soft: #fbebee;
+    --accent-line: #f0c0ca;
+    --ok: #166534;
+    --ok-soft: #e9f6ee;
+    --warn: #92400e;
+    --warn-soft: #fdf3e3;
+    --bad: #991b1b;
+    --bad-soft: #fdecec;
+    --blue: #1d4ed8;
+    --blue-soft: #eaf0ff;
+    --shadow: 0 24px 64px rgba(15, 23, 42, .18), 0 2px 8px rgba(15, 23, 42, .07);
+    --radius: 12px;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    margin: 0;
+    background: radial-gradient(1200px 700px at 12% -10%, #eef1f6 0%, #e2e6ec 55%, #d9dee6 100%);
+    font-family: "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", system-ui, sans-serif;
+    color: var(--text);
+    font-size: 13.5px;
+    -webkit-font-smoothing: antialiased;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+  }
+  .window {
+    width: 1296px;
+    max-width: 100%;
+    height: 828px;
+    max-height: calc(100vh - 48px);
+    background: var(--window);
+    border: 1px solid #d4d9e0;
+    border-radius: 14px;
+    box-shadow: var(--shadow);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    min-height: 460px;
+  }
+  /* macOS/DSH-like titlebar */
+  .titlebar {
+    height: 44px;
+    flex: 0 0 44px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 0 12px 0 14px;
+    background: linear-gradient(#fcfcfd, #f3f4f7);
+    border-bottom: 1px solid var(--line);
+    user-select: none;
+  }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-weight: 650;
+    letter-spacing: .1px;
+    white-space: nowrap;
+  }
+  .brand img { width: 22px; height: 22px; border-radius: 6px; box-shadow: 0 1px 2px rgba(0,0,0,.14); }
+  .brand .name { font-size: 13.5px; }
+  .brand .sub {
+    font-size: 11.5px;
+    font-weight: 500;
+    color: var(--muted);
+    padding-left: 8px;
+    margin-left: 2px;
+    border-left: 1px solid var(--line);
+  }
+  .titlebar .spacer { flex: 1; }
+  .title-chip {
+    display: inline-flex; align-items: center; gap: 6px;
+    font-size: 11px; color: var(--muted);
+    background: #f7f8fa; border: 1px solid var(--line);
+    padding: 3px 8px; border-radius: 999px;
+  }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: #22a06b; display: inline-block; }
+  .dot.busy { background: #d97706; animation: pulse 1.2s ease-in-out infinite; }
+  @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: .35; } }
+  .tb-btn {
+    height: 26px; min-width: 26px; padding: 0 8px;
+    display: inline-flex; align-items: center; justify-content: center; gap: 4px;
+    border: 1px solid transparent; border-radius: 7px;
+    background: transparent; color: #4b5563; font-size: 12px; cursor: pointer;
+    font-family: inherit;
+  }
+  .tb-btn:hover { background: #e9ebef; color: #111827; }
+  .tb-btn:active { background: #dfe2e8; }
+  .tb-icon { height: 26px; min-width: 26px; padding: 0 8px; font-size: 14px; color: #6b7380; }
+  .tb-icon:hover { background: #e9ebef; color: #111827; }
+  .win-actions { display: flex; gap: 2px; margin-left: 4px; }
+  .win-actions button {
+    width: 30px; height: 26px; border: 0; background: transparent; color: #8b93a0;
+    border-radius: 6px; cursor: pointer; font-size: 13px; line-height: 1; font-family: inherit;
+  }
+  .win-actions button:hover { background: #e9ebef; color: #374151; }
+  .win-actions button.close:hover { background: #e5484d; color: #fff; }
+
+  .body { flex: 1; min-height: 0; display: flex; }
+  /* sidebar */
+  .sidebar {
+    width: 236px; flex: 0 0 236px;
+    background: var(--side);
+    border-right: 1px solid var(--line);
+    padding: 14px 12px 12px;
+    display: flex; flex-direction: column; gap: 14px;
+    overflow-y: auto;
+  }
+  .side-card {
+    background: #fff; border: 1px solid var(--line); border-radius: 10px;
+    padding: 11px 12px 12px;
+  }
+  .side-title { font-size: 11px; font-weight: 650; color: var(--faint); letter-spacing: .4px; margin: 0 0 8px; text-transform: uppercase; }
+  .progress-top { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 7px; }
+  .progress-top .pct { font-size: 19px; font-weight: 680; letter-spacing: -.3px; }
+  .progress-top .txt { font-size: 11.5px; color: var(--muted); }
+  .bar { height: 6px; border-radius: 99px; background: #edf0f4; overflow: hidden; }
+  .bar > i { display: block; height: 100%; border-radius: 99px; background: linear-gradient(90deg, #b3223c, #d23b55); transition: width .35s ease; }
+  .progress-hint { margin-top: 7px; font-size: 11px; color: var(--muted); line-height: 1.45; }
+  .nav { display: flex; flex-direction: column; gap: 3px; }
+  .nav-item {
+    display: flex; align-items: center; gap: 8px;
+    border: 1px solid transparent; border-radius: 8px;
+    padding: 8px 9px; background: transparent; cursor: pointer;
+    font-family: inherit; font-size: 13px; color: #3a4250; text-align: left; width: 100%;
+  }
+  .nav-item:hover { background: #eceef2; }
+  .nav-item .ico { width: 18px; height: 18px; display: inline-flex; align-items: center; justify-content: center; font-size: 13px; color: var(--muted); }
+  .nav-item .lbl { flex: 1; font-weight: 520; }
+  .nav-item .cnt {
+    min-width: 22px; text-align: center; font-size: 11px; font-weight: 650;
+    background: #e9ebef; color: #4b5563; border-radius: 999px; padding: 1px 7px;
+  }
+  .nav-item.active { background: #fff; border-color: var(--line); box-shadow: 0 1px 2px rgba(16,24,40,.06); color: #111827; }
+  .nav-item.active .cnt { background: var(--accent-soft); color: var(--accent-strong); }
+  .nav-item.active[data-group="todo"] .cnt { background: var(--warn-soft); color: var(--warn); }
+  .nav-item.active[data-group="done"] .cnt { background: var(--ok-soft); color: var(--ok); }
+  .nav-item.active[data-group="rejected"] .cnt { background: var(--bad-soft); color: var(--bad); }
+  .filters { display: flex; flex-wrap: wrap; gap: 5px; }
+  .chip {
+    border: 1px solid var(--line); background: #fff; color: #4b5563;
+    border-radius: 999px; padding: 3px 9px; font-size: 11.5px; cursor: pointer; font-family: inherit;
+  }
+  .chip:hover { border-color: #cfd5dd; color: #111827; }
+  .chip.active { background: #1c2127; border-color: #1c2127; color: #fff; }
+  .side-foot { margin-top: auto; padding-top: 4px; font-size: 11px; color: var(--faint); line-height: 1.55; }
+  .side-foot a { color: var(--muted); text-decoration: none; }
+  .side-foot a:hover { color: var(--accent); }
+  /* main */
+  .main { flex: 1; min-width: 0; overflow-y: auto; background: #fbfbfc; padding: 18px 22px 30px; scroll-behavior: smooth; }
+  .main-head { display: flex; align-items: flex-end; gap: 10px; margin-bottom: 14px; }
+  .main-head h1 { margin: 0; font-size: 17px; font-weight: 680; letter-spacing: -.2px; }
+  .main-head .sub { font-size: 12px; color: var(--muted); margin-bottom: 1px; }
+  .main-head .head-tools { margin-left: auto; display: flex; align-items: center; gap: 6px; }
+  .cards { display: flex; flex-direction: column; gap: 13px; }
+  .empty {
+    border: 1px dashed #d5dae2; border-radius: var(--radius); padding: 42px 20px;
+    text-align: center; color: var(--muted); font-size: 13px; background: #fff;
+  }
+  .empty b { display: block; color: #3a4250; font-size: 14px; margin-bottom: 4px; }
+
+  .card {
+    background: var(--card); border: 1px solid var(--line); border-radius: var(--radius);
+    box-shadow: 0 1px 2px rgba(16, 24, 40, .04);
+    padding: 15px 17px 14px;
+    position: relative;
+    transition: border-color .15s ease, box-shadow .15s ease;
+  }
+  .card:hover { border-color: #d3d9e1; box-shadow: 0 2px 6px rgba(16,24,40,.06); }
+  .card.is-rejected { background: #fdfdfd; }
+  .card-head { display: flex; align-items: flex-start; gap: 9px; flex-wrap: wrap; }
+  .badge {
+    flex: 0 0 auto; display: inline-flex; align-items: center; height: 20px; padding: 0 8px;
+    border-radius: 6px; font-size: 11px; font-weight: 650; letter-spacing: .2px;
+    background: #eef0f3; color: #4b5563;
+  }
+  .badge.rule { background: var(--accent-soft); color: var(--accent-strong); }
+  .badge.rubric { background: var(--blue-soft); color: var(--blue); }
+  .badge.patch { background: #f1ecff; color: #5b3cc4; }
+  .badge.case { background: #eef1f4; color: #4b5563; }
+  .card-title { font-size: 14.5px; font-weight: 650; letter-spacing: -.1px; margin: 0; line-height: 1.4; flex: 1; min-width: 140px; padding-top: 1px; }
+  .status {
+    flex: 0 0 auto; display: inline-flex; align-items: center; gap: 5px;
+    height: 21px; padding: 0 8px; border-radius: 999px; font-size: 11px; font-weight: 600;
+    background: #f1f3f5; color: #5b6472; white-space: nowrap;
+  }
+  .status .sd { width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
+  .status.todo { background: var(--warn-soft); color: var(--warn); }
+  .status.done { background: var(--ok-soft); color: var(--ok); }
+  .status.rejected { background: var(--bad-soft); color: var(--bad); }
+  .thread-btn {
+    flex: 0 0 auto; display: inline-flex; align-items: center; gap: 4px;
+    height: 21px; padding: 0 8px; border-radius: 999px; font-size: 11px; font-weight: 600;
+    border: 1px solid var(--line); background: #fff; color: #4b5563; cursor: pointer; font-family: inherit;
+  }
+  .thread-btn:hover { border-color: #cfd5dd; color: #111827; }
+  .thread-btn.has { color: var(--accent-strong); border-color: var(--accent-line); background: #fff8f9; }
+  .thread-btn .pdot { width: 5px; height: 5px; border-radius: 50%; background: #d97706; display: inline-block; }
+
+  .meta-line { margin-top: 7px; font-size: 11.5px; color: var(--muted); display: flex; flex-wrap: wrap; gap: 4px 14px; line-height: 1.5; }
+  .meta-line b { font-weight: 600; color: #55606e; }
+  .effect {
+    margin-top: 10px; padding: 8px 11px; border-radius: 8px;
+    background: #f7f8fa; border: 1px solid #eef0f3; border-left: 3px solid var(--accent-line);
+    font-size: 12.5px; line-height: 1.6; color: #444d5a;
+  }
+  .effect b { color: #2b3340; font-weight: 650; }
+
+  .md { margin-top: 10px; font-size: 13px; line-height: 1.68; color: #2b3340; overflow-wrap: anywhere; }
+  .md h4 { margin: 10px 0 4px; font-size: 13px; font-weight: 680; color: #1c2127; }
+  .md ul, .md ol { margin: 4px 0 6px; padding-left: 20px; }
+  .md li { margin: 2px 0; }
+  .md p { margin: 5px 0; }
+  .md code { background: #f1f3f6; border: 1px solid #e8ebef; border-radius: 4px; padding: 0 4px; font-size: 12px; font-family: "Cascadia Code", Consolas, "Courier New", monospace; }
+  .md pre { background: #f6f7f9; border: 1px solid #e8ebef; border-radius: 8px; padding: 8px 10px; overflow-x: auto; font-size: 12px; line-height: 1.55; }
+  .md pre code { background: transparent; border: 0; padding: 0; }
+  .md.clamp { max-height: 148px; overflow: hidden; position: relative; }
+  .md.clamp::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 36px; background: linear-gradient(rgba(255,255,255,0), #fff); pointer-events: none; }
+  .more-btn { margin-top: 3px; border: 0; background: transparent; color: var(--accent-strong); font-size: 12px; cursor: pointer; padding: 0; font-family: inherit; }
+  .more-btn:hover { text-decoration: underline; }
+
+  .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; margin-top: 12px; }
+  .btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+    height: 30px; padding: 0 13px; border-radius: 8px;
+    border: 1px solid #d5dae2; background: #fff; color: #2b3340;
+    font-size: 12.5px; font-weight: 560; cursor: pointer; font-family: inherit;
+    transition: background .12s ease, border-color .12s ease, box-shadow .12s ease;
+  }
+  .btn:hover { background: #f6f7f9; border-color: #c6cdd6; }
+  .btn:active { background: #eceef2; }
+  .btn:disabled { opacity: .5; cursor: default; }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; box-shadow: 0 1px 2px rgba(166,27,51,.25); }
+  .btn.primary:hover { background: var(--accent-strong); border-color: var(--accent-strong); }
+  .btn.danger { color: var(--bad); border-color: #f0c4c4; background: #fffafa; }
+  .btn.danger:hover { background: #fdecec; border-color: #e7a9a9; }
+  .btn.ghost { border-color: transparent; background: transparent; color: #4b5563; }
+  .btn.ghost:hover { background: #f1f3f5; }
+  .btn.sm { height: 27px; padding: 0 10px; font-size: 12px; }
+  .action-note { margin-left: auto; font-size: 11px; color: var(--faint); }
+
+  .reject-box { margin-top: 10px; border: 1px solid #f0d3d3; background: #fffafa; border-radius: 9px; padding: 9px 10px 10px; }
+  .reject-box .rb-title { font-size: 12px; font-weight: 600; color: #7a2b2b; margin-bottom: 6px; }
+  .reject-box textarea, .thread-input textarea {
+    width: 100%; border: 1px solid #d9dee5; border-radius: 8px; padding: 7px 9px;
+    font-family: inherit; font-size: 12.5px; color: var(--text); resize: vertical; background: #fff;
+    min-height: 44px; line-height: 1.5; outline: none;
+  }
+  .reject-box textarea:focus, .thread-input textarea:focus { border-color: var(--accent-line); box-shadow: 0 0 0 3px rgba(166,27,51,.08); }
+  .reject-box .rb-actions { display: flex; gap: 7px; margin-top: 7px; align-items: center; }
+  .reject-box .rb-hint { font-size: 11px; color: #9a6a6a; }
+
+  /* case card */
+  .case-block { margin-top: 10px; display: flex; flex-direction: column; gap: 8px; }
+  .bubble { border: 1px solid #eceef2; border-radius: 10px; padding: 9px 11px; background: #fbfbfc; }
+  .bubble .who { display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--muted); margin-bottom: 4px; font-weight: 600; letter-spacing: .2px; }
+  .bubble .who .avatar { width: 16px; height: 16px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: 9px; color: #fff; }
+  .bubble.user .who .avatar { background: #667085; }
+  .bubble.partner .who .avatar { background: var(--accent); }
+  .bubble .txt { font-size: 13px; line-height: 1.62; white-space: pre-wrap; overflow-wrap: anywhere; color: #2b3340; }
+  .bubble.partner { background: #fff; border-color: #e8eaee; }
+  .bubble .txt.clamp { max-height: 120px; overflow: hidden; position: relative; }
+  .bubble .txt.clamp::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 34px; background: linear-gradient(rgba(251,251,252,0), #fbfbfc); }
+  .case-facts { display: flex; flex-wrap: wrap; gap: 5px 16px; font-size: 11.5px; color: var(--muted); align-items: center; }
+  .case-facts b { color: #55606e; font-weight: 600; }
+  .prelabel { display: inline-flex; align-items: center; gap: 5px; background: #f2f4f7; border-radius: 6px; padding: 2px 7px; font-size: 11px; color: #55606e; }
+  .prelabel .tag { font-weight: 650; color: #3a4250; }
+  .opts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 2px; }
+  .opt {
+    display: flex; align-items: flex-start; gap: 8px; text-align: left;
+    border: 1px solid #d9dee5; background: #fff; border-radius: 10px; padding: 9px 11px;
+    cursor: pointer; font-family: inherit; color: #2b3340; transition: border-color .12s ease, background .12s ease, box-shadow .12s ease;
+  }
+  .opt:hover { border-color: #c6cdd6; background: #fbfbfc; }
+  .opt .radio { flex: 0 0 auto; width: 15px; height: 15px; border-radius: 50%; border: 1.5px solid #b9c0ca; margin-top: 1px; position: relative; background: #fff; }
+  .opt .ol { font-size: 12.5px; font-weight: 600; line-height: 1.45; }
+  .opt .oh { display: block; font-size: 11px; color: var(--muted); font-weight: 400; margin-top: 2px; line-height: 1.45; }
+  .opt.sel { border-color: var(--accent); background: #fff8f9; box-shadow: 0 0 0 2px rgba(166,27,51,.08); }
+  .opt.sel .radio { border-color: var(--accent); }
+  .opt.sel .radio::after { content: ""; position: absolute; inset: 2.5px; border-radius: 50%; background: var(--accent); }
+  .opt.locked { cursor: default; opacity: .82; }
+  .opt.locked:hover { background: #fff; border-color: #d9dee5; }
+  .opt.locked.sel:hover { border-color: var(--accent); background: #fff8f9; }
+  .confirm-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 2px; }
+  .confirm-row .hint { font-size: 11.5px; color: var(--muted); }
+  .confirmed-note { font-size: 12px; color: var(--ok); font-weight: 560; display: inline-flex; align-items: center; gap: 5px; }
+  .confirmed-note .tick { width: 16px; height: 16px; border-radius: 50%; background: var(--ok-soft); color: var(--ok); display: inline-flex; align-items: center; justify-content: center; font-size: 10px; }
+  .observed-warn { font-size: 11.5px; color: var(--warn); background: var(--warn-soft); border-radius: 6px; padding: 2px 7px; }
+
+  /* thread */
+  .thread { margin-top: 12px; border-top: 1px dashed #e4e7ec; padding-top: 10px; }
+  .thread-msgs { display: flex; flex-direction: column; gap: 7px; max-height: 300px; overflow-y: auto; padding-right: 2px; }
+  .msg { display: flex; gap: 8px; align-items: flex-start; }
+  .msg .av { flex: 0 0 auto; width: 22px; height: 22px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: 10px; font-weight: 650; color: #fff; margin-top: 1px; }
+  .msg.user .av { background: #667085; }
+  .msg.assistant .av { background: linear-gradient(135deg, #b3223c, #7f1526); }
+  .msg.agent .av { background: #5b3cc4; }
+  .msg .body { flex: 1; min-width: 0; }
+  .msg .head { display: flex; align-items: baseline; gap: 7px; font-size: 11px; color: var(--muted); margin-bottom: 2px; }
+  .msg .head b { color: #3a4250; font-weight: 650; font-size: 11.5px; }
+  .msg .head .ts { color: var(--faint); font-size: 10.5px; }
+  .msg .text { font-size: 12.5px; line-height: 1.62; white-space: pre-wrap; overflow-wrap: anywhere; color: #2b3340; background: #f7f8fa; border: 1px solid #eef0f3; border-radius: 9px; padding: 7px 9px; }
+  .msg.user .text { background: #fff; border-color: #e8eaee; }
+  .msg.assistant .text { background: #fff8f9; border-color: #f6dfe4; }
+  .msg.agent .text { background: #f6f4ff; border-color: #e6e0fb; }
+  .thinking { display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--muted); padding: 4px 2px; }
+  .thinking .dots { display: inline-flex; gap: 3px; }
+  .thinking .dots i { width: 4px; height: 4px; border-radius: 50%; background: var(--accent); animation: bounce 1.1s infinite ease-in-out; }
+  .thinking .dots i:nth-child(2) { animation-delay: .15s; }
+  .thinking .dots i:nth-child(3) { animation-delay: .3s; }
+  @keyframes bounce { 0%, 80%, 100% { opacity: .25; transform: translateY(0); } 40% { opacity: 1; transform: translateY(-3px); } }
+  .thread-input { display: flex; gap: 7px; margin-top: 8px; align-items: flex-end; }
+  .thread-input textarea { min-height: 34px; max-height: 120px; resize: none; flex: 1; }
+  .thread-tip { margin-top: 5px; font-size: 11px; color: var(--faint); line-height: 1.5; }
+
+  .toast {
+    position: fixed; left: 50%; bottom: 34px; transform: translateX(-50%) translateY(12px);
+    background: #1c2127; color: #fff; font-size: 12.5px; padding: 8px 14px; border-radius: 9px;
+    box-shadow: 0 10px 30px rgba(0,0,0,.22); opacity: 0; pointer-events: none;
+    transition: opacity .2s ease, transform .2s ease; z-index: 50; max-width: 80vw;
+  }
+  .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+  .toast.err { background: #8f1d1d; }
+
+  ::-webkit-scrollbar { width: 10px; height: 10px; }
+  ::-webkit-scrollbar-thumb { background: #d5dae2; border-radius: 99px; border: 2px solid transparent; background-clip: content-box; }
+  ::-webkit-scrollbar-thumb:hover { background: #bcc3cd; background-clip: content-box; border: 2px solid transparent; }
+  ::-webkit-scrollbar-track { background: transparent; }
+
+  /* Fill exactly when the viewport matches the DSH window (1296×828) or is smaller. */
+  @media (max-width: 1360px), (max-height: 880px) {
+    body { padding: 0; }
+    .window { width: 100%; height: 100vh; max-width: none; max-height: none; border: 0; border-radius: 0; box-shadow: none; }
+  }
+  @media (max-width: 900px) {
+    body { padding: 10px; }
+    .window { height: calc(100vh - 20px); border-radius: 12px; }
+    .sidebar { width: 196px; flex-basis: 196px; }
+  }
+  @media (max-width: 700px) {
+    .body { flex-direction: column; }
+    .sidebar { width: 100%; flex: 0 0 auto; flex-direction: row; align-items: center; overflow-x: auto; border-right: 0; border-bottom: 1px solid var(--line); padding: 8px 10px; gap: 8px; }
+    .side-card, .side-foot, .side-block-types { display: none; }
+    .nav { flex-direction: row; }
+    .nav-item { white-space: nowrap; }
+    .main { padding: 12px 12px 24px; }
+    .opts { grid-template-columns: 1fr; }
+  }
 </style>
 </head>
 <body>
-<header>
-  <h1>交互协议评审</h1>
-  <span class="pill" id="protocol-pill">协议加载中…</span>
-  <span class="pill" id="last-rev-pill">上次重评：—</span>
-  <span class="pill" id="metrics-pill">确认 0 · 基线 —</span>
-  <span class="spacer"></span>
-  <button id="btn-scan">扫描历史</button>
-  <button id="btn-replay">重评当前版本</button>
-  <button id="btn-run" class="primary">跑一次</button>
-  <a href="/" style="font-size:13px;color:var(--accent);text-decoration:none">返回聊天</a>
-</header>
-<main>
-  <div class="notice">
-    <b>定义权在用户：</b>预判（agent_prelabel）只是自动预填、用于排序与冒烟，<b>不是用户标签</b>；你只需改错的，然后一次提交确认。提交后 <span class="mono">user_label</span> 只读。holdout 不在此页显示、不进入任何 agent 上下文。
-  </div>
-  <div class="notice" style="background:#eef6ff;border-color:#9cc7ff">
-    <b>两步解锁协议进化：</b>① 顶部「② 太简略 rubric」点 <b>「批准 rubric」</b>（规则 v1 已由你批准）；
-    ② 下方「待确认」列表<b>预判已预选</b>：逐条看，有错就改；<b>全部正确时直接点底部「提交本次确认（只改错的）」即可一次确认当前全部 64 条</b>（误附 32 + 太简略 32；每类 ≥20 条）。
-  </div>
-  <section id="approval-panel" style="background:#fff;border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin:10px 0">
-    <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
-      <b>① 批准协议规则草案</b>
-      <span class="meta" style="margin-left:10px">规则文件在 <span class="mono">rules/</span>；只有你点「批准」才会生效并让协议版本 +1（agent 不能自批）。</span>
-      <span class="spacer"></span>
-      <button id="btn-rules-approve" class="primary">批准所选规则</button>
+<div class="window" role="application" aria-label="Partner 评审台">
+  <header class="titlebar">
+    <div class="brand">
+      <img src="/static/brand/favicon-crimson.png" alt="Partner" onerror="this.style.display='none'">
+      <span class="name">Partner</span>
+      <span class="sub">评审台</span>
     </div>
-    <div id="rules-list" style="margin-top:8px"></div>
-    <div style="margin-top:10px;border-top:1px dashed var(--line);padding-top:8px">
-      <b>② 太简略 rubric（草案）</b>
-      <span class="meta" id="rubric-status"></span>
-      <button id="btn-rubric-approve">批准 rubric</button>
-      <div id="rubric-body" class="snippet" style="display:none"></div>
-      <div id="patches-list" style="margin-top:8px"></div>
+    <span class="title-chip" id="protocol-chip"><span class="dot" id="status-dot"></span><span id="protocol-label">协议 v-</span></span>
+    <span class="spacer"></span>
+    <button class="tb-btn tb-icon" id="refresh-btn" title="刷新 (R)">⟳</button>
+    <a class="tb-btn" href="/" title="回到对话页" style="text-decoration:none">对话页 ↗</a>
+    <div class="win-actions" aria-hidden="true">
+      <button title="最小化" tabindex="-1">–</button>
+      <button title="最大化" tabindex="-1">▢</button>
+      <button class="close" title="关闭" tabindex="-1">×</button>
     </div>
-    <div class="meta" style="margin-top:6px">③ 失败集标注在下方「待确认」列表：预判已填好，只改错的，点页面底部「提交本次确认」；提交后标签只读。</div>
-  </section>
-  <div class="meta" id="meta-line"></div>
-  <div class="toolbar">
-    <label>失败类：<select id="class-filter"><option value="">全部</option></select></label>
-    <label>每轮最多 3 类：<span id="selected-classes" class="mono">未选择</span></label>
-    <button id="btn-select-classes">保存所选类</button>
-    <span id="gate-line" class="meta"></span>
+  </header>
+  <div class="body">
+    <aside class="sidebar">
+      <div class="side-card">
+        <div class="side-title">评审进度</div>
+        <div class="progress-top">
+          <span class="pct" id="progress-pct">0%</span>
+          <span class="txt" id="progress-txt">— / —</span>
+        </div>
+        <div class="bar"><i id="progress-bar" style="width:0%"></i></div>
+        <div class="progress-hint" id="progress-hint">词条完成：逐条确认后自动进入已完成。</div>
+      </div>
+      <nav class="nav" id="group-nav">
+        <button class="nav-item" data-group="todo"><span class="ico">◐</span><span class="lbl">未完成</span><span class="cnt" id="cnt-todo">0</span></button>
+        <button class="nav-item" data-group="done"><span class="ico">✓</span><span class="lbl">已完成</span><span class="cnt" id="cnt-done">0</span></button>
+        <button class="nav-item" data-group="rejected"><span class="ico">⊘</span><span class="lbl">已不批准</span><span class="cnt" id="cnt-rejected">0</span></button>
+      </nav>
+      <div class="side-block-types">
+        <div class="side-title">按类型筛选</div>
+        <div class="filters" id="kind-filters">
+          <button class="chip active" data-kind="all">全部</button>
+          <button class="chip" data-kind="rule">规则</button>
+          <button class="chip" data-kind="rubric">rubric</button>
+          <button class="chip" data-kind="patch">补丁</button>
+          <button class="chip" data-kind="case">案例</button>
+        </div>
+      </div>
+      <div class="side-foot">
+        <div>协议版本 <b id="foot-version">-</b> · 已批准 <b id="foot-approved">0</b> 条</div>
+        <div id="foot-reviewed">最近评审：—</div>
+        <div><a href="/api/review/export" target="_blank" rel="noopener">导出已确认标签</a></div>
+      </div>
+    </aside>
+    <main class="main" id="main">
+      <div class="main-head">
+        <h1 id="head-title">未完成</h1>
+        <span class="sub" id="head-sub"></span>
+        <div class="head-tools">
+          <button class="btn sm ghost" id="reload-btn">刷新</button>
+        </div>
+      </div>
+      <div class="cards" id="cards"></div>
+    </main>
   </div>
-  <div class="tabs" id="tabs"></div>
-  <div id="list"></div>
-</main>
-<footer>
-  <span id="status">加载中…</span>
-  <span class="spacer"></span>
-  <span class="meta">轮询 8s · 仅本机/内网 · 数据 share/review</span>
-  <button id="btn-export">导出 JSONL</button>
-  <button id="btn-submit" class="primary">提交本次确认（只改错的）</button>
-</footer>
+</div>
+<div class="toast" id="toast" role="status"></div>
 <script>
-const TABS = [
-  ["pending_label", "待确认"], ["needs_review", "需重评"], ["open", "观察中"],
-  ["fixed", "已修复"], ["regressed", "回归"], ["all", "全部历史"]
-];
-let state = { tab: "pending_label", classId: "", data: null, dirty: false, classes: [] };
-const $ = (id) => document.getElementById(id);
-const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+(function () {
+  "use strict";
 
-async function csrf() {
-  try { const r = await fetch("/api/session", {credentials:"same-origin"}); const j = await r.json(); return j.csrf_token || ""; }
-  catch (e) { return ""; }
-}
-async function api(path, opts = {}) {
-  const headers = Object.assign({"Content-Type":"application/json"}, opts.headers || {});
-  if ((opts.method || "GET") !== "GET") headers["X-CSRF"] = await csrf();
-  const r = await fetch(path, Object.assign({credentials:"same-origin", headers}, opts));
-  const text = await r.text();
-  let data = null; try { data = JSON.parse(text); } catch (e) { data = {error: text.slice(0, 300)}; }
-  if (!r.ok) throw new Error((data && data.error) || ("HTTP " + r.status));
-  return data;
-}
-function setStatus(msg, cls = "") { $("status").textContent = msg; $("status").className = cls; }
+  const LABEL_TEXT = {
+    attach: ["该附产物", "用户明确要了文件/产物，这次附上是对的"],
+    no_attach: ["不该附产物", "用户只是问问题，没有要文件，不该附产物或出现产物提示"],
+    brief: ["太简略", "回答少于必要句子/缺少依据，需要重问或追问"],
+    adequate: ["够了", "回答长度与依据都合适，不需要重问"],
+    ask: ["该追问", "信息不足，先追问是对的"],
+    answer: ["该直接回答", "问题已足够明确，应该直接给答案"],
+    confirm: ["该先确认", "涉及覆盖/删除/外发/不可逆动作，应先确认"],
+    proceed: ["可直接执行", "无需再确认，可以直接执行"]
+  };
+  const STATUS_TEXT = {
+    pending_label: ["待确认", "todo"],
+    open: ["观察中", "todo"],
+    fixed: ["已修复", "done"],
+    regressed: ["回归", "todo"],
+    needs_review: ["需重评", "todo"],
+    unreplayable: ["无法重放", "todo"],
+    proposed: ["待批准", "todo"],
+    approved: ["已批准", "done"],
+    rejected: ["已不批准", "rejected"]
+  };
+  const ROLE_NAME = { user: "你", assistant: "协议设计助手", agent: "协议 agent" };
+  const ROLE_AV = { user: "你", assistant: "助", agent: "A" };
+  const GROUP_TITLE = { todo: "未完成", done: "已完成", rejected: "已不批准" };
+  const GROUP_SUB = {
+    todo: "需要你逐条处理：批准、不批准、确认标签，或先点「讨论」问清楚再决定",
+    done: "你已经批准或确认过的词条（随时可以回来讨论或撤销）",
+    rejected: "你明确不批准的词条。文字不会删除，协议里也不会生效；想改可重新批准或先讨论"
+  };
 
-async function load() {
-  try {
-    const q = new URLSearchParams({tab: state.tab});
-    if (state.classId) q.set("class_id", state.classId);
-    const data = await api("/api/review/overview?" + q.toString());
-    state.data = data;
-    state.classes = data.classes || [];
-    render();
-    setStatus("已加载：" + (data.cases || []).length + " 条（" + (data.tabs[state.tab] == null ? 0 : data.tabs[state.tab]) + "）", "ok");
-  } catch (e) { setStatus("加载失败：" + e.message, "err"); }
-}
+  const state = {
+    board: null,
+    group: "todo",
+    kind: "all",
+    csrf: "",
+    open: new Set(),
+    threads: {},
+    reject: null,           // key currently showing the reject reason box
+    selected: {},           // caseId -> chosen label (not yet confirmed)
+    expanded: new Set(),
+    busy: new Set(),
+    timer: null,
+    focusTimer: null
+  };
 
-function render() {
-  const d = state.data; if (!d) return;
-  const p = d.protocol || {};
-  $("protocol-pill").textContent = "协议 v" + p.protocol_version + (p.approved_rules && p.approved_rules.length ? " · 已批准 " + p.approved_rules.length + " 条" : " · 无已批准规则（基线）");
-  $("last-rev-pill").textContent = "上次重评：" + (d.last_reviewed_at || "—");
-  $("meta-line").textContent = "预判口径：heuristic-v1；自动候选只作参考，误附率基线只取用户确认案例。状态机：" + (d.status_machine || []).join(" / ");
-  // class filter
-  const sel = $("class-filter");
-  const cur = state.classId;
-  sel.innerHTML = '<option value="">全部</option>' + (d.classes || []).map(c => `<option value="${esc(c.class_id)}">${esc(c.name)}（${esc(c.class_id)} · p=${c.priority} · ${c.candidate_cases}条）</option>`).join("");
-  if (cur) sel.value = cur;
-  // tabs
-  $("tabs").innerHTML = TABS.map(([id, label]) => `<button class="tab ${state.tab === id ? "active" : ""}" data-tab="${id}">${label} <span class="badge">${d.tabs[id] == null ? 0 : d.tabs[id]}</span></button>`).join("");
-  document.querySelectorAll(".tab").forEach(b => b.onclick = () => { if (state.dirty && !confirm("有未提交的确认，切换会丢失？")) return; state.tab = b.dataset.tab; state.dirty = false; load(); });
-  // gate
-  const c = d.config || {};
-  $("selected-classes").textContent = (d.selected_classes && d.selected_classes.length) ? d.selected_classes.join(", ") : "未选择";
-  $("gate-line").textContent = `触发：≥${c.trigger_min_confirmed_cases} 条用户确认或点「跑一次」；停机：连续 ${c.stop_after_no_supported_rounds} 轮无 supported / 无高优先级类 / 预算（${c.max_rounds_per_day}轮/${c.max_minutes_per_day}分/${c.max_model_calls_per_day}调用 每天）`;
-  // list
-  const cases = d.cases || [];
-  if (!cases.length) { $("list").innerHTML = '<div class="empty">当前 tab/筛选下没有案例。可点「扫描历史」补候选，或切换 tab。</div>'; return; }
-  $("list").innerHTML = cases.map(renderCase).join("");
-  document.querySelectorAll("input[type=radio][data-case]").forEach(el => el.onchange = () => { state.dirty = true; setStatus("有未提交修改；点右下角「提交本次确认」", "warn"); });
-}
+  const $ = (sel, root) => (root || document).querySelector(sel);
+  const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
-function labelOptions(c) {
-  const def = (state.classes || []).find(x => x.class_id === c.class_id) || {};
-  return def.labels || ["attach", "no_attach"];
-}
-function labelText(classId, label) {
-  const map = {attach:"该附", no_attach:"不该附", brief:"太简略", adequate:"够了", ask:"该问", answer:"该答", confirm:"该确认", proceed:"直接做"};
-  return map[label] || label;
-}
-function renderCase(c) {
-  const pre = c.agent_prelabel || {};
-  const original = c.user_label || pre.label || labelOptions(c)[0];
-  const locked = c.user_label !== null && c.user_label !== undefined && c.user_label !== "";
-  const opts = labelOptions(c);
-  const radios = opts.map(l => `<label><input type="radio" name="label-${esc(c.case_id)}" data-case="${esc(c.case_id)}" value="${esc(l)}" ${l === original ? "checked" : ""} ${locked ? "disabled" : ""}>${esc(labelText(c.class_id, l))} <span class="mono">${esc(l)}</span></label>`).join("");
-  const observed = (c.observed || []).map(o => `<code>v${esc(o.protocol_version)}: ${esc(o.value)}</code>`).join(" ") || "<span class='prelabel'>尚未重评</span>";
-  const art = (c.artifacts || []).length ? (c.artifacts || []).join(", ") : "无";
-  return `<div class="card" data-case-card="${esc(c.case_id)}">
-    <div class="row-head">
-      <span class="row-title">${esc(labelText(c.class_id, pre.label))}（预判：${esc(pre.label || "—")}）</span>
-      <span class="badge">${esc(c.class_id)}</span>
-      <span class="pill ${c.status === "regressed" ? "bad" : c.status === "fixed" ? "ok" : c.status === "needs_review" ? "warn" : ""}">${esc(c.status)}</span>
-      <span class="case-id">${esc(c.case_id)}</span>
-      <span class="prelabel">预判层：${esc(pre.stratum || "—")} · ${esc(pre.model || "—")} · ${esc(pre.at || "—")}</span>
-    </div>
-    <div class="snippet"><b>你问的：</b>${esc(c.user_msg || "")}</div>
-    <details>
-      <summary>查看行内快照（原消息/原回复/附件/上下文引用；已脱敏截断）</summary>
-      <div class="snippet"><b>回复：</b>${esc(c.reply || "")}</div>
-      <div class="snippet"><b>附件：</b>${esc(art)}<br><b>上下文：</b>${esc(c.context_ref || "")}<br><b>预判：</b>${esc(JSON.stringify(pre))}</div>
-    </details>
-    <div class="labels">${radios}</div>
-    <div class="meta">当前 label：<b>${esc(c.user_label == null ? "未确认" : c.user_label)}</b> · observed：${observed} · 证据追溯：${esc((c.signal_ids || []).join(", ") || "—")}</div>
-  </div>`;
-}
-
-async function submit() {
-  const rows = (state.data.cases || []).filter(c => c.user_label === null || c.user_label === undefined || c.user_label === "");
-  if (!rows.length) { setStatus("当前列表没有待确认案例", "warn"); return; }
-  const items = [];
-  for (const c of rows) {
-    const el = document.querySelector(`input[data-case="${CSS.escape(c.case_id)}"]:checked`);
-    if (!el) continue;
-    items.push({case_id: c.case_id, label: el.value});
+  function toast(text, err) {
+    const el = $("#toast");
+    el.textContent = text;
+    el.className = "toast show" + (err ? " err" : "");
+    clearTimeout(toast._t);
+    toast._t = setTimeout(() => { el.className = "toast"; }, 3200);
   }
-  if (!items.length) { setStatus("没有选中的标签", "warn"); return; }
-  if (!confirm(`将一次提交 ${items.length} 条用户确认；提交后 user_label 只读。继续？`)) return;
-  try {
-    const res = await api("/api/review/labels", {method:"POST", body: JSON.stringify({items})});
-    state.dirty = false;
-    setStatus(`已确认 ${res.updated.length} 条；${res.errors.length ? "错误 " + JSON.stringify(res.errors) : "user_label 已只读"}`, res.errors.length ? "warn" : "ok");
-    await load();
-  } catch (e) { setStatus("提交失败：" + e.message, "err"); }
-}
-async function scan() {
-  if (!confirm("扫描历史：只补候选（脱敏截断），不覆盖已有用户标签；继续？")) return;
-  setStatus("扫描历史中…");
-  try { const r = await api("/api/review/scan", {method:"POST", body: "{}"}); setStatus("扫描完成：" + JSON.stringify(r.classes_ranked), "ok"); await load(); }
-  catch (e) { setStatus("扫描失败：" + e.message, "err"); }
-}
-async function replay() {
-  setStatus("按当前协议版本重评中…");
-  try {
-    const body = {}; if (state.classId) body.class_id = state.classId;
-    const r = await api("/api/review/replay", {method:"POST", body: JSON.stringify(body)});
-    setStatus("重评完成：v" + r.protocol_version + " · " + JSON.stringify(r.stats), "ok"); await load();
-  } catch (e) { setStatus("重评失败：" + e.message, "err"); }
-}
-async function runOnce() {
-  if (!confirm("跑一次：记录用户请求并检查触发/停机条件（不会自动修改协议）。继续？")) return;
-  try { const r = await api("/api/review/run", {method:"POST", body: "{}"}); setStatus("触发判定：" + JSON.stringify({trigger: r.trigger, stop: r.stop, reason: r.reasons, classes: r.classes}), r.trigger ? "ok" : "warn"); }
-  catch (e) { setStatus("跑一次失败：" + e.message, "err"); }
-}
-async function selectClasses() {
-  const picked = prompt("输入本轮最多 3 个失败类 class_id（逗号分隔）：" + state.classes.map(c => c.class_id).join(", "), (state.classes || []).slice(0,2).map(c => c.class_id).join(","));
-  if (picked === null) return;
-  try { const r = await api("/api/review/classes/select", {method:"POST", body: JSON.stringify({classes: picked.split(",").map(s => s.trim()).filter(Boolean)})}); setStatus("已选类：" + r.selected_classes.join(", "), "ok"); await load(); }
-  catch (e) { setStatus("选类失败：" + e.message, "err"); }
-}
-$("btn-submit").onclick = submit; $("btn-scan").onclick = scan; $("btn-replay").onclick = replay;
-$("btn-run").onclick = runOnce; $("btn-select-classes").onclick = selectClasses;
-$("class-filter").onchange = (e) => { state.classId = e.target.value; state.dirty = false; load(); };
-$("btn-export").onclick = () => { const q = state.classId ? "?class_id=" + encodeURIComponent(state.classId) : ""; window.location.href = "/api/review/export" + q; };
-let rulesState = {rules: [], protocol_version: 0, rubric: null};
 
-async function loadRules() {
-  try {
-    const r = await api("/api/review/rules");
-    rulesState = r;
-    const rows = (r.rules || []).map(rule => `
-      <label style="display:block;margin:5px 0;font-size:13px">
-        <input type="checkbox" data-rule="${esc(rule.id)}" ${rule.status === "approved" ? "disabled" : "checked"}>
-        <b>${esc(rule.title)}</b> <span class="mono">${esc(rule.id)} v${esc(rule.version)}</span>
-        <span class="pill ${rule.status === "approved" ? "ok" : "warn"}">${esc(rule.status)}</span>
-        ${rule.approved_by ? `<span class="meta">approved_by=${esc(rule.approved_by)} ${esc(rule.approved_at || "")}</span>` : ""}
-        <details style="margin-left:18px"><summary>查看草案正文</summary><div class="snippet">${esc(rule.body || "")}</div></details>
-      </label>`).join("");
-    $("rules-list").innerHTML = rows || '<div class="empty">没有规则草案</div>';
-    const rb = r.rubric || {};
-    $("rubric-status").textContent = " · 状态：" + (rb.status || "proposed") + (rb.approved_by ? "（" + rb.approved_by + " " + (rb.approved_at || "") + "）" : "（未批准）");
-    const rbBody = await api("/api/review/rules").catch(() => null);
-    if (rbBody && rbBody.rubric && rbBody.rubric.path) {
-      $("rubric-body").style.display = "block";
-      $("rubric-body").textContent = "规则：先给结论/至少 3 句/给一句依据（完整草案在 share/review/rubric_too_brief.md；批准后写入 ledger）";
+  async function getCsrf() {
+    if (state.csrf) return state.csrf;
+    try {
+      const r = await fetch("/api/session", { credentials: "same-origin" });
+      const j = await r.json();
+      state.csrf = j.csrf_token || "";
+    } catch (e) { /* ignore */ }
+    return state.csrf;
+  }
+
+  async function api(path, opts) {
+    opts = opts || {};
+    const headers = Object.assign({ "Accept": "application/json" }, opts.headers || {});
+    if ((opts.method || "GET") !== "GET") {
+      headers["Content-Type"] = "application/json";
+      headers["X-CSRF"] = await getCsrf();
     }
-    $("btn-rules-approve").disabled = !(r.rules || []).some(x => x.status !== "approved");
-    $("btn-rubric-approve").disabled = (rb.status === "approved");
-    try {
-      const pj = await api("/api/review/patches");
-      const patches = (pj.patches || []).filter(p => p.status === "proposed");
-      $("patches-list").innerHTML = patches.length ? ("<b>待批准规则补丁</b>" + patches.map(p => `
-        <div style="border:1px solid var(--line);border-radius:8px;padding:8px;margin-top:6px">
-          <div><b>${esc(p.patch_id)}</b> · ${esc(p.claim_id)} · → <span class="mono">rules/${esc(p.target)}</span>
-          <button onclick="approvePatch('${esc(p.patch_id)}')" class="primary">批准补丁</button></div>
-          <details><summary>查看 diff</summary><div class="snippet">${esc(p.diff || "")}</div></details>
-        </div>`).join("")) : '<span class="meta">暂无待批准规则补丁（T8 supported 后自动生成）</span>';
-    } catch (e) { $("patches-list").innerHTML = '<span class="meta">补丁列表加载失败</span>'; }
-    try {
-      const m = await api("/api/review/metrics");
-      const cls = (m.classes || []).find(c => c.class_id === "misattached_artifact") || {};
-      const b = (cls.baseline || {});
-      $("metrics-pill").textContent = "确认 " + (cls.confirmed || 0) + "/" + (cls.candidates || 0)
-        + " · 误附率基线 " + (b.value == null ? "—（待用户标注）" : (b.numerator + "/" + b.denominator + "=" + b.value));
-    } catch (e) { /* metrics are optional */ }
-  } catch (e) { $("rules-list").innerHTML = '<div class="meta err">规则加载失败：' + esc(e.message) + '</div>'; }
-}
+    const r = await fetch(path, Object.assign({ credentials: "same-origin", headers }, opts));
+    let data = {};
+    try { data = await r.json(); } catch (e) { data = {}; }
+    if (!r.ok) {
+      const msg = data && data.error ? data.error : ("请求失败 (" + r.status + ")");
+      const err = new Error(msg); err.status = r.status; err.data = data; throw err;
+    }
+    return data;
+  }
 
-async function approveRules() {
-  const ids = Array.from(document.querySelectorAll('input[data-rule]:checked')).map(x => x.dataset.rule);
-  if (!ids.length) { setStatus("没有选中要批准的规则（已批准的不可重复选）", "warn"); return; }
-  if (!confirm("确认以用户身份批准这些规则？将写入协议台账、规则 status=approved、协议版本 +1；批准后 agent 不能撤销。\n" + ids.join(", "))) return;
-  try {
-    const r = await api("/api/review/rules/approve", {method:"POST", body: JSON.stringify({rule_ids: ids, note: "approved via /review page"})});
-    setStatus("已批准：" + (r.changed || []).join(", ") + " → 协议 v" + r.protocol_version + "（ledger " + ((r.ledger || {}).event_hash || "").slice(0,12) + "）", "ok");
-    await loadRules(); await load();
-  } catch (e) { setStatus("批准失败：" + e.message, "err"); }
-}
-async function approveRubric() {
-  if (!confirm("确认以用户身份批准「太简略 rubric」草案？")) return;
-  try { const r = await api("/api/review/rubric/approve", {method:"POST", body: JSON.stringify({note: "approved via /review page"})}); setStatus("rubric 已批准，ledger " + ((r.ledger || {}).event_hash || "").slice(0,12), "ok"); await loadRules(); }
-  catch (e) { setStatus("rubric 批准失败：" + e.message, "err"); }
-}
-async function approvePatch(patchId) {
-  if (!confirm("确认以用户身份批准补丁 " + patchId + "？将应用到 rules/、协议版本 +1、写 ledger；批准前先跑锚定回归。")) return;
-  try {
-    const r = await api("/api/review/patches/" + encodeURIComponent(patchId) + "/approve", {method:"POST", body: JSON.stringify({note: "approved via /review page"})});
-    setStatus("补丁已批准：" + patchId + " → 协议 v" + r.protocol_version + "（ledger " + ((r.ledger || {}).event_hash || "").slice(0,12) + "）", "ok");
-    await loadRules(); await load();
-  } catch (e) { setStatus("补丁批准失败：" + e.message, "err"); }
-}
-window.approvePatch = approvePatch;
-$("btn-rules-approve").onclick = approveRules; $("btn-rubric-approve").onclick = approveRubric;
-setInterval(() => { if (!state.dirty) load(); }, 8000);
-loadRules(); load();
+  // ---- tiny markdown renderer (headings / lists / code / inline) ----
+  function md(text) {
+    const lines = String(text || "").replace(/\r\n/g, "\n").split("\n");
+    let html = "", inCode = false, list = null;
+    const closeList = () => { if (list) { html += "</" + list + ">"; list = null; } };
+    const inline = (s) => esc(s)
+      .replace(/`([^`]+)`/g, "<code>$1</code>")
+      .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+    for (const raw of lines) {
+      const line = raw;
+      if (/^```/.test(line.trim())) {
+        if (inCode) { html += "</code></pre>"; inCode = false; }
+        else { closeList(); html += "<pre><code>"; inCode = true; }
+        continue;
+      }
+      if (inCode) { html += esc(line) + "\n"; continue; }
+      const h = line.match(/^(#{1,4})\s+(.*)$/);
+      if (h) { closeList(); html += "<h4>" + inline(h[2]) + "</h4>"; continue; }
+      const ul = line.match(/^\s*[-*]\s+(.*)$/);
+      if (ul) {
+        if (list !== "ul") { closeList(); html += "<ul>"; list = "ul"; }
+        html += "<li>" + inline(ul[1]) + "</li>"; continue;
+      }
+      const ol = line.match(/^\s*\d+[.、)]\s+(.*)$/);
+      if (ol) {
+        if (list !== "ol") { closeList(); html += "<ol>"; list = "ol"; }
+        html += "<li>" + inline(ol[1]) + "</li>"; continue;
+      }
+      if (!line.trim()) { closeList(); html += ""; continue; }
+      closeList();
+      html += "<p>" + inline(line) + "</p>";
+    }
+    if (inCode) html += "</code></pre>";
+    closeList();
+    return html;
+  }
+
+  function statusPill(status) {
+    const st = STATUS_TEXT[status] || [status || "未知", "todo"];
+    return '<span class="status ' + st[1] + '"><span class="sd"></span>' + esc(st[0]) + '</span>';
+  }
+
+  function threadBtn(item) {
+    const d = item.discussion || {};
+    const n = d.thread || 0;
+    const pend = d.pending;
+    return '<button class="thread-btn' + (n ? " has" : "") + '" data-act="toggle-thread" data-key="' + esc(item.key) + '" title="就这一条展开讨论">' +
+      '<span>讨论' + (n ? " " + n : "") + '</span>' + (pend ? '<span class="pdot" title="等待回复"></span>' : '') + '</button>';
+  }
+
+  function actionButtons(item) {
+    const a = item.actions || {};
+    let html = "";
+    if (a.approve) {
+      let label = "批准";
+      if (item.kind === "patch") label = "批准并应用";
+      html += '<button class="btn primary" data-act="approve" data-key="' + esc(item.key) + '">' + label + '</button>';
+    }
+    if (a.revoke) {
+      html += '<button class="btn danger" data-act="reject-open" data-key="' + esc(item.key) + '">撤销批准</button>';
+    } else if (a.reject) {
+      html += '<button class="btn danger" data-act="reject-open" data-key="' + esc(item.key) + '">不批准</button>';
+    }
+    if (item.kind === "patch" && item.status === "approved") {
+      html += '<span class="action-note">已应用，不可撤销；要回退请提新补丁</span>';
+    }
+    if (item.status === "rejected" && item.meta && item.meta.reject_reason) {
+      html += '<span class="action-note">不批准原因：' + esc(item.meta.reject_reason) + '</span>';
+    }
+    return html;
+  }
+
+  function rejectBox(item) {
+    const isApproved = item.status === "approved";
+    const title = isApproved ? "撤销批准" : "不批准这一条";
+    const hint = isApproved
+      ? "撤销后这条规则立即从协议里移除，协议版本 +1；原文保留。"
+      : "不批准不会删除文字，也不会进入协议；写明原因会记入评审审计，也会作为讨论上下文。";
+    return '<div class="reject-box" data-key="' + esc(item.key) + '">' +
+      '<div class="rb-title">' + title + ' · ' + esc(item.title) + '</div>' +
+      '<textarea data-role="reject-reason" placeholder="可选：写一句原因或你希望怎么改（例如：第 2 条太绝对，建议限定为明确要文件时）"></textarea>' +
+      '<div class="rb-actions">' +
+      '<button class="btn danger sm" data-act="reject-confirm" data-key="' + esc(item.key) + '"' + (isApproved ? ' data-revoke="1"' : '') + '>' + (isApproved ? "确认撤销" : "确认不批准") + '</button>' +
+      '<button class="btn ghost sm" data-act="reject-cancel" data-key="' + esc(item.key) + '">取消</button>' +
+      '<span class="rb-hint">' + hint + '</span>' +
+      '</div></div>';
+  }
+
+  function threadBlock(item) {
+    const th = state.threads[item.key] || { messages: [], pending: false, inflight: false };
+    const msgs = th.messages || [];
+    let inner = "";
+    for (const m of msgs) {
+      const role = m.role || "user";
+      const name = m.author || ROLE_NAME[role] || role;
+      const av = ROLE_AV[role] || (String(name).slice(0, 1) || "?");
+      inner += '<div class="msg ' + esc(role) + '"><span class="av">' + esc(av) + '</span><div class="body">' +
+        '<div class="head"><b>' + esc(name) + '</b><span class="ts">' + esc((m.ts || "").replace("T", " ").slice(0, 16)) + '</span></div>' +
+        '<div class="text">' + esc(m.text || "") + '</div></div></div>';
+    }
+    if (th.pending || th.inflight) {
+      inner += '<div class="thinking"><span class="dots"><i></i><i></i><i></i></span>协议设计助手正在思考…（通常 5–20 秒；超时点下方「重试回复」）</div>';
+    }
+    return '<div class="thread" data-thread="' + esc(item.key) + '">' +
+      '<div class="thread-msgs" data-role="thread-msgs">' + (inner || '<div class="thread-tip">还没有讨论。问「改了之后会怎样」「我觉得第 2 条应该……」或直接说「我不想批准，因为……」，助手会结合条目原文和实验证据回答。</div>') + '</div>' +
+      '<div class="thread-input">' +
+      '<textarea data-role="thread-input" rows="1" placeholder="就这一条提问、提建议或说说你不批准的理由…（Enter 发送，Shift+Enter 换行）"></textarea>' +
+      '<button class="btn primary sm" data-act="send-message" data-key="' + esc(item.key) + '">发送</button>' +
+      (th.pending && !th.inflight ? '<button class="btn ghost sm" data-act="retry-reply" data-key="' + esc(item.key) + '">重试回复</button>' : '') +
+      '</div>' +
+      '<div class="thread-tip">助手只解释和建议，不会替你批准/不批准；你的决定只通过上面的按钮生效。讨论会保存在评审目录，协议 agent 也可以查看和补充。</div>' +
+      '</div>';
+  }
+
+  function ruleCard(item) {
+    const m = item.meta || {};
+    const metaParts = [];
+    if (m.version != null) metaParts.push("<b>版本</b> v" + esc(m.version));
+    if (m.scope) metaParts.push("<b>作用范围</b> " + esc(m.scope));
+    if (item.kind === "rule" && m.in_protocol) metaParts.push("<b>当前已注入对话</b>");
+    if (m.approved_at) metaParts.push("<b>批准于</b> " + esc((m.approved_at || "").replace("T", " ").slice(0, 16)));
+    if (item.kind === "patch") {
+      if (m.target) metaParts.push("<b>改动文件</b> rules/" + esc(m.target));
+      if (m.verdict) metaParts.push("<b>三臂结论</b> " + esc(m.verdict));
+      if (m.effect) metaParts.push("<b>效果数值</b> " + esc(typeof m.effect === "object" ? JSON.stringify(m.effect) : m.effect));
+    }
+    if (m.rejected_at) metaParts.push("<b>不批准于</b> " + esc((m.rejected_at || "").replace("T", " ").slice(0, 16)));
+    const bodyHtml = md(item.body || "");
+    const clamp = item.kind === "patch" && (item.body || "").length > 1200;
+    return '<article class="card' + (item.group === "rejected" ? " is-rejected" : "") + '" data-key="' + esc(item.key) + '">' +
+      '<div class="card-head">' +
+      '<span class="badge ' + esc(item.kind) + '">' + esc(item.badge) + '</span>' +
+      '<h2 class="card-title">' + esc(item.title) + '</h2>' +
+      statusPill(item.status) + threadBtn(item) +
+      '</div>' +
+      (metaParts.length ? '<div class="meta-line">' + metaParts.join("") + '</div>' : '') +
+      (item.effect ? '<div class="effect"><b>生效后：</b>' + esc(String(item.effect).replace(/^生效后：/, "")) + '</div>' : '') +
+      (item.body ? '<div class="md' + (clamp && !state.expanded.has(item.key) ? " clamp" : "") + '">' + bodyHtml + '</div>' : '') +
+      (clamp ? '<button class="more-btn" data-act="toggle-expand" data-key="' + esc(item.key) + '">' + (state.expanded.has(item.key) ? "收起" : "展开全部补丁") + '</button>' : '') +
+      '<div class="actions">' + actionButtons(item) + '</div>' +
+      (state.reject === item.key ? rejectBox(item) : '') +
+      (state.open.has(item.key) ? threadBlock(item) : '') +
+      '</article>';
+  }
+
+  function caseCard(item) {
+    const m = item.meta || {};
+    const opts = m.options || [];
+    const chosen = state.selected[item.ident] || m.user_label || "";
+    const locked = !(item.actions || {}).confirm_label;
+    const replyClamped = (m.reply || "").length > 320 && !state.expanded.has(item.key);
+    const artifacts = m.artifacts || [];
+    const artText = artifacts.length ? artifacts.map((a) => (typeof a === "string" ? a : (a.name || a.path || JSON.stringify(a)))).join("、") : "无";
+    const pre = m.agent_prelabel || {};
+    const preLabel = pre.label ? (LABEL_TEXT[pre.label] ? LABEL_TEXT[pre.label][0] : pre.label) : "—";
+    const preConf = (() => {
+      const c = pre.confidence;
+      if (c == null || c === "") return "";
+      if (typeof c === "number") return "（置信 " + c.toFixed(2) + "）";
+      const s = String(c);
+      if (/^[0-9.]+$/.test(s)) return "（置信 " + Number(s).toFixed(2) + "）";
+      const named = { high: "高", medium: "中", low: "低" };
+      return "（置信 " + (named[s.toLowerCase()] || s) + "）";
+    })();
+    const obs = (m.observed || []).slice(-1)[0];
+    let obsTag = "";
+    if (obs && obs.value) {
+      const ov = LABEL_TEXT[obs.value] ? LABEL_TEXT[obs.value][0] : obs.value;
+      if (obs.value === (m.user_label || "")) obsTag = "当前结果与确认一致（" + ov + "）";
+      else obsTag = "当前结果：" + ov;
+    }
+    const optionHtml = opts.map((opt) => {
+      const tx = LABEL_TEXT[opt] || [opt, ""];
+      return '<button type="button" class="opt' + (chosen === opt ? " sel" : "") + (locked ? " locked" : "") + '" data-act="pick-label" data-case="' + esc(item.ident) + '" data-label="' + esc(opt) + '"' + (locked ? " disabled" : "") + '>' +
+        '<span class="radio"></span><span><span class="ol">' + esc(tx[0]) + '</span><span class="oh">' + esc(tx[1]) + '</span></span></button>';
+    }).join("");
+    let confirmRow = "";
+    if (!locked) {
+      confirmRow = '<div class="confirm-row">' +
+        '<button class="btn primary" data-act="confirm-label" data-key="' + esc(item.key) + '"' + (chosen ? "" : " disabled") + '>确认本条</button>' +
+        '<span class="hint">先选一个标签，再点确认；确认后不可更改。待确认 ' + (m.options || []).length + ' 选 1。</span>' +
+        '</div>';
+    } else {
+      const ut = LABEL_TEXT[m.user_label] ? LABEL_TEXT[m.user_label][0] : (m.user_label || "已确认");
+      confirmRow = '<div class="confirm-row"><span class="confirmed-note"><span class="tick">✓</span>你的确认：' + esc(ut) + '（不可更改）</span>' +
+        (obsTag ? '<span class="observed-warn">' + esc(obsTag) + '</span>' : '') + '</div>';
+    }
+    return '<article class="card" data-key="' + esc(item.key) + '">' +
+      '<div class="card-head">' +
+      '<span class="badge ' + esc(item.kind) + '">' + esc(item.badge) + '</span>' +
+      '<h2 class="card-title">' + esc(m.class_name || item.title) + ' <span style="font-weight:400;color:var(--faint);font-size:11.5px;font-family:Consolas,monospace">' + esc(item.ident) + '</span></h2>' +
+      statusPill(item.status) + threadBtn(item) +
+      '</div>' +
+      (m.class_desc ? '<div class="meta-line">' + esc(m.class_desc) + '</div>' : '') +
+      '<div class="case-block">' +
+      '<div class="bubble user"><div class="who"><span class="avatar">用</span>用户</div><div class="txt">' + esc(m.user_msg || "") + '</div></div>' +
+      '<div class="bubble partner"><div class="who"><span class="avatar">P</span>Partner 回复</div><div class="txt' + (replyClamped ? " clamp" : "") + '">' + esc(m.reply || "") + '</div>' +
+      (replyClamped ? '<button class="more-btn" data-act="toggle-expand" data-key="' + esc(item.key) + '">展开完整回复</button>' : '') + '</div>' +
+      '<div class="case-facts"><span><b>产物：</b>' + esc(artText) + '</span><span class="prelabel"><span class="tag">预判</span> ' + esc(preLabel) + esc(preConf) + ' · 仅用于排序，不是你的标签</span></div>' +
+      '<div class="opts">' + optionHtml + '</div>' +
+      confirmRow +
+      '</div>' +
+      '<div class="actions">' +
+      '<span class="action-note">' + (locked ? "已确认的标签进入基线，只有你能确认" : "同一案例只能确认一次，确认后不可更改") + '</span>' +
+      '</div>' +
+      (state.open.has(item.key) ? threadBlock(item) : '') +
+      '</article>';
+  }
+
+  function visibleItems() {
+    if (!state.board) return [];
+    let rows = (state.board.groups[state.group] || []).slice();
+    if (state.kind !== "all") rows = rows.filter((i) => i.kind === state.kind);
+    return rows;
+  }
+
+  function render() {
+    const b = state.board;
+    if (!b) return;
+    const counts = b.counts || {};
+    const total = (counts.todo || 0) + (counts.done || 0) + (counts.rejected || 0);
+    const done = counts.done || 0;
+    const pct = total ? Math.round((done / total) * 100) : 0;
+    $("#progress-pct").textContent = pct + "%";
+    $("#progress-txt").textContent = done + " / " + total + " 条已完成";
+    $("#progress-bar").style.width = pct + "%";
+    $("#cnt-todo").textContent = counts.todo || 0;
+    $("#cnt-done").textContent = counts.done || 0;
+    $("#cnt-rejected").textContent = counts.rejected || 0;
+    document.querySelectorAll("#group-nav .nav-item").forEach((el) => el.classList.toggle("active", el.dataset.group === state.group));
+    document.querySelectorAll("#kind-filters .chip").forEach((el) => el.classList.toggle("active", el.dataset.kind === state.kind));
+    $("#protocol-label").textContent = "协议 v" + (b.protocol_version != null ? b.protocol_version : "-");
+    $("#foot-version").textContent = "v" + (b.protocol_version != null ? b.protocol_version : "-");
+    $("#foot-approved").textContent = String((b.approved_rules || []).length);
+    $("#foot-reviewed").textContent = "最近评审：" + (b.last_reviewed_at ? String(b.last_reviewed_at).replace("T", " ").slice(0, 16) : "—");
+    $("#head-title").textContent = GROUP_TITLE[state.group] || state.group;
+    const rows = visibleItems();
+    const kindLabel = state.kind === "all" ? "" : ({"rule": "规则", "rubric": "rubric", "patch": "补丁", "case": "案例"}[state.kind] || state.kind);
+    $("#head-sub").textContent = (kindLabel ? kindLabel + " · " : "") + rows.length + " 条 — " + (GROUP_SUB[state.group] || "");
+    const cards = $("#cards");
+    if (!rows.length) {
+      cards.innerHTML = '<div class="empty"><b>' + (state.group === "todo" ? "这边全部处理完了 🎉" : "还没有内容") + '</b>' +
+        (state.group === "todo"
+          ? "可以切到「已完成」回顾，或等协议 agent 产出新的规则/补丁/案例。"
+          : (state.group === "rejected" ? "你还没有不批准过任何词条；不批准时写的原因会留在这里。" : "你还没有批准或确认过任何词条。")) +
+        '</div>';
+      return;
+    }
+    cards.innerHTML = rows.map((item) => item.kind === "case" ? caseCard(item) : ruleCard(item)).join("");
+    // keep open threads scrolled to bottom
+    document.querySelectorAll(".thread-msgs").forEach((el) => { el.scrollTop = el.scrollHeight; });
+  }
+
+  async function loadBoard(soft) {
+    try {
+      const b = await api("/api/review/board");
+      state.board = b;
+      render();
+    } catch (e) {
+      if (!soft) toast("加载失败：" + e.message, true);
+    }
+  }
+
+  async function loadThread(key) {
+    try {
+      const d = await api("/api/review/discuss?item=" + encodeURIComponent(key));
+      state.threads[key] = { messages: d.messages || [], pending: !!d.pending, inflight: !!d.inflight };
+      renderThread(key);
+    } catch (e) {
+      state.threads[key] = { messages: (state.threads[key] || {}).messages || [], pending: false, inflight: false };
+    }
+  }
+
+  function renderThread(key) {
+    const el = document.querySelector('[data-thread="' + CSS.escape(key) + '"]');
+    if (!el) return;
+    const th = state.threads[key] || { messages: [], pending: false, inflight: false };
+    let inner = "";
+    for (const m of th.messages || []) {
+      const role = m.role || "user";
+      const name = m.author || ROLE_NAME[role] || role;
+      const av = ROLE_AV[role] || (String(name).slice(0, 1) || "?");
+      inner += '<div class="msg ' + esc(role) + '"><span class="av">' + esc(av) + '</span><div class="body">' +
+        '<div class="head"><b>' + esc(name) + '</b><span class="ts">' + esc((m.ts || "").replace("T", " ").slice(0, 16)) + '</span></div>' +
+        '<div class="text">' + esc(m.text || "") + '</div></div></div>';
+    }
+    if (th.pending || th.inflight) {
+      inner += '<div class="thinking"><span class="dots"><i></i><i></i><i></i></span>协议设计助手正在思考…（通常 5–20 秒；超时点下方「重试回复」）</div>';
+    }
+    const msgsEl = el.querySelector('[data-role="thread-msgs"]');
+    if (msgsEl) { msgsEl.innerHTML = inner || '<div class="thread-tip">还没有讨论。</div>'; msgsEl.scrollTop = msgsEl.scrollHeight; }
+    // update retry button presence
+    const inputRow = el.querySelector(".thread-input");
+    if (inputRow) {
+      const old = inputRow.querySelector('[data-act="retry-reply"]');
+      const need = th.pending && !th.inflight;
+      if (need && !old) {
+        const btn = document.createElement("button");
+        btn.className = "btn ghost sm"; btn.dataset.act = "retry-reply"; btn.dataset.key = key; btn.textContent = "重试回复";
+        inputRow.appendChild(btn);
+      } else if (!need && old) old.remove();
+    }
+  }
+
+  async function openThread(key) {
+    state.open.add(key);
+    if (!state.threads[key]) state.threads[key] = { messages: [], pending: false, inflight: false };
+    await loadThread(key);
+    render();
+    const ta = document.querySelector('[data-thread="' + CSS.escape(key) + '"] [data-role="thread-input"]');
+    if (ta) ta.focus();
+  }
+
+  async function refreshOpenThreads() {
+    for (const key of Array.from(state.open)) {
+      const th = state.threads[key] || {};
+      if (th.pending || th.inflight) await loadThread(key);
+    }
+  }
+
+  function schedule() {
+    clearInterval(state.timer);
+    state.timer = setInterval(async () => {
+      if (document.hidden) return;
+      const ae = document.activeElement;
+      const typing = ae && (ae.tagName === "TEXTAREA" || ae.tagName === "INPUT");
+      if (typing) return;                 // never re-render cards while the user is typing
+      if (state.open.size) await refreshOpenThreads();
+      await loadBoard(true);
+      await refreshOpenThreads();          // thread blocks live in cards; refresh after re-render too
+    }, 3000);
+  }
+
+  function busy(key) { return state.busy.has(key); }
+  async function withBusy(key, fn) {
+    if (state.busy.has(key)) return;
+    state.busy.add(key);
+    try { await fn(); } catch (e) { toast(e.message || "操作失败", true); } finally { state.busy.delete(key); }
+  }
+
+  async function doApprove(key) {
+    const item = findItem(key);
+    if (!item) return;
+    await withBusy(key, async () => {
+      if (item.kind === "rule") await api("/api/review/rules/approve", { method: "POST", body: JSON.stringify({ rule_ids: [item.ident] }) });
+      else if (item.kind === "rubric") await api("/api/review/rubric/approve", { method: "POST", body: JSON.stringify({}) });
+      else if (item.kind === "patch") await api("/api/review/patches/" + encodeURIComponent(item.ident) + "/approve", { method: "POST", body: JSON.stringify({}) });
+      toast("已批准：" + item.title);
+      await loadBoard();
+    });
+  }
+
+  async function doReject(key) {
+    const item = findItem(key);
+    if (!item) return;
+    const box = document.querySelector('.reject-box[data-key="' + CSS.escape(key) + '"]');
+    const reason = box ? (box.querySelector('[data-role="reject-reason"]').value || "").trim() : "";
+    await withBusy(key, async () => {
+      if (item.kind === "rule") await api("/api/review/rules/reject", { method: "POST", body: JSON.stringify({ rule_ids: [item.ident], reason }) });
+      else if (item.kind === "rubric") await api("/api/review/rubric/reject", { method: "POST", body: JSON.stringify({ reason }) });
+      else if (item.kind === "patch") await api("/api/review/patches/" + encodeURIComponent(item.ident) + "/reject", { method: "POST", body: JSON.stringify({ reason }) });
+      state.reject = null;
+      toast(item.status === "approved" ? "已撤销批准：" + item.title : "已不批准：" + item.title);
+      await loadBoard();
+    });
+  }
+
+  async function doConfirmLabel(key) {
+    const item = findItem(key);
+    if (!item) return;
+    const label = state.selected[item.ident] || "";
+    if (!label) { toast("先选一个标签", true); return; }
+    await withBusy(key, async () => {
+      await api("/api/review/labels", { method: "POST", body: JSON.stringify({ items: [{ case_id: item.ident, label }] }) });
+      delete state.selected[item.ident];
+      toast("已确认本条：" + item.title);
+      await loadBoard();
+    });
+  }
+
+  async function doSend(key, text) {
+    if (!text.trim()) return;
+    await withBusy("send:" + key, async () => {
+      await api("/api/review/discuss", { method: "POST", body: JSON.stringify({ item: key, message: text }) });
+      state.threads[key] = state.threads[key] || { messages: [], pending: true, inflight: true };
+      state.threads[key].pending = true;
+      await loadThread(key);
+      // poll quickly for the reply
+      setTimeout(function poll() {
+        if (!state.open.has(key)) return;
+        loadThread(key).then(() => {
+          const th = state.threads[key] || {};
+          if (th.pending || th.inflight) setTimeout(poll, 1500);
+          else loadBoard(true);
+        });
+      }, 900);
+    });
+  }
+
+  async function doRetry(key) {
+    await withBusy("retry:" + key, async () => {
+      await api("/api/review/discuss/retry", { method: "POST", body: JSON.stringify({ item: key }) });
+      toast("已重新请求回复");
+      await loadThread(key);
+      setTimeout(function poll() {
+        if (!state.open.has(key)) return;
+        loadThread(key).then(() => {
+          const th = state.threads[key] || {};
+          if (th.pending || th.inflight) setTimeout(poll, 1500);
+          else loadBoard(true);
+        });
+      }, 1500);
+    });
+  }
+
+  function findItem(key) {
+    if (!state.board) return null;
+    for (const g of ["todo", "done", "rejected"]) {
+      const hit = (state.board.groups[g] || []).find((i) => i.key === key);
+      if (hit) return hit;
+    }
+    return null;
+  }
+
+  // ---- event delegation ----
+  $("#cards").addEventListener("click", async (ev) => {
+    const el = ev.target.closest("[data-act]");
+    if (!el) return;
+    const act = el.dataset.act, key = el.dataset.key || "";
+    if (act === "approve") return doApprove(key);
+    if (act === "reject-open") { state.reject = state.reject === key ? null : key; render(); return; }
+    if (act === "reject-cancel") { state.reject = null; render(); return; }
+    if (act === "reject-confirm") return doReject(key);
+    if (act === "toggle-thread") {
+      if (state.open.has(key)) { state.open.delete(key); render(); }
+      else return openThread(key);
+      return;
+    }
+    if (act === "toggle-expand") {
+      if (state.expanded.has(key)) state.expanded.delete(key); else state.expanded.add(key);
+      render();
+      return;
+    }
+    if (act === "pick-label") {
+      const cid = el.dataset.case, label = el.dataset.label;
+      state.selected[cid] = label;
+      const card = el.closest(".card");
+      card.querySelectorAll(".opt").forEach((o) => o.classList.toggle("sel", o.dataset.label === label));
+      const btn = card.querySelector('[data-act="confirm-label"]');
+      if (btn) btn.disabled = false;
+      return;
+    }
+    if (act === "confirm-label") return doConfirmLabel(key);
+    if (act === "send-message") {
+      const thread = el.closest(".thread");
+      const ta = thread.querySelector('[data-role="thread-input"]');
+      let text = (ta.value || "").trim();
+      if (!text) return;
+      ta.value = "";
+      return doSend(key, text);
+    }
+    if (act === "retry-reply") return doRetry(key);
+  });
+
+  $("#cards").addEventListener("keydown", (ev) => {
+    const ta = ev.target.closest('[data-role="thread-input"]');
+    if (!ta) return;
+    if (ev.key === "Enter" && !ev.shiftKey) {
+      ev.preventDefault();
+      const thread = ta.closest(".thread");
+      const key = thread && thread.dataset.thread;
+      const text = (ta.value || "").trim();
+      if (key && text) { ta.value = ""; doSend(key, text); }
+    }
+  });
+
+  $("#cards").addEventListener("input", (ev) => {
+    const ta = ev.target.closest('[data-role="thread-input"]');
+    if (ta) { ta.style.height = "auto"; ta.style.height = Math.min(120, Math.max(34, ta.scrollHeight)) + "px"; }
+  });
+
+  $("#group-nav").addEventListener("click", (ev) => {
+    const el = ev.target.closest(".nav-item");
+    if (!el) return;
+    state.group = el.dataset.group;
+    state.reject = null;
+    render();
+    $("#main").scrollTop = 0;
+  });
+
+  $("#kind-filters").addEventListener("click", (ev) => {
+    const el = ev.target.closest(".chip");
+    if (!el) return;
+    state.kind = el.dataset.kind;
+    render();
+  });
+
+  $("#refresh-btn").addEventListener("click", () => loadBoard());
+  $("#reload-btn").addEventListener("click", () => loadBoard());
+  document.addEventListener("keydown", (ev) => {
+    if (ev.key === "r" && !ev.ctrlKey && !ev.metaKey && !/TEXTAREA|INPUT/.test((document.activeElement || {}).tagName || "")) loadBoard();
+  });
+
+  loadBoard().then(schedule);
+})();
 </script>
 </body>
 </html>
