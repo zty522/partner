@@ -12,7 +12,8 @@ max_chars: 40000
 
 > **2026-12-16 v2 更新**：评审页已合并进「改进台」`/improve`（检查项/改进项/待办队列/实验/历史），
 > 新契约见 `docs/rsi/interfaces/improve-console.md`；本文件记录 2026-12-16 上午的单卡评审台（`/review`）
-> 及批准/不批准/撤销/讨论 API，全部保留兼容。`/review` 链接仍可达复评台。
+> 及批准/不批准/撤销/讨论 API，全部保留兼容。`/review` 链接 302 到 `/improve`；旧单卡台保留在 `/review/legacy`。
+> 2026-12-16 导航统一：对话/改进/系统共用 DSH 标题栏；旧对话页「进化」面板内容迁到 `/improve` 的「自进化」视图，旧「系统」面板内容迁到 `/system` 页（见 `improve-console.md` §0）。
 >
 
 

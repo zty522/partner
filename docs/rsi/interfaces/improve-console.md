@@ -13,8 +13,25 @@ max_chars: 40000
 # 改进台（/improve）— 协议自进化 v2 接口契约
 
 `/improve` 合并原「评审页」与「自进化页」：主视图是**待办队列**（现在要你做什么），
-下方按 **改进项 / 检查项 / 实验 / 历史** 切换；`/system` 为最小系统页；旧 `/review`
-链接仍可达（评审 API 全部保留）。cf-gate 仍是独立裁判（`~/cf-gate` 不 import partner）。
+下方按 **改进项 / 检查项 / 实验 / 历史 / 自进化** 切换；`/system` 为系统页（协议/检查项/审计/服务/
+架构/组件/契约/运行时/团队/任务图）；旧 `/review` 链接仍可达（评审 API 全部保留）。cf-gate 仍是独立裁判
+（`~/cf-gate` 不 import partner）。
+
+## 0. 三页统一导航（2026-12-16）
+
+- 对话 `/`、改进 `/improve`、系统 `/system` 共用同一 DSH 风标题栏（44px、`linear-gradient(#fcfcfd,#f3f4f7)`、
+  左侧品牌图标 + `Partner` + 页名（对话/改进/系统）+ `协议 vN` chip、右侧 主题/字号 + 对话/改进/系统 导航 +
+  `＋ 新对话`（对话页）或 `⟳`（改进/系统））。
+- 对话页旧「进化/协议评审/系统」按钮与两个旧 modal 已移除；旧内容迁入：
+  - 「自进化」视图：`GET /api/evolution`（`self_evolution.status/current/queue.pending/history`）、
+    输入框 `给自进化的要求` → `POST /api/evolution/actions {action:"instruct",text}`（CSRF）、
+    5s 轮询（仅该视图激活时）/手动刷新；
+  - `/system` 区块：概览（`GET /api/arch`：backend/components/schemas/flows/tools）、架构（`layers/layer_defs/
+    budget_rows/baseline` + 「运行架构检查」按需 `GET /api/arch/check`，最长约 60s）、组件、契约（`frozen`/
+    `allowed_routes`/`web_delivery_channels`/`schemas`）、运行时（`counts/tools` + `GET /api/agent/teams?limit=20`）、
+    任务图（`GET /api/tasks?limit=20`，展开 `GET /api/tasks/<root_job_id>`）；全部只读 GET，打开拉一次 + ⟳ 刷新，
+    不 3s 轮询重型 `/api/arch`。
+- `/review` → 302 `/improve`；`/review/legacy` 保留 2026-12-16 上午单卡评审台；旧 `/api/review/*` 保留。
 
 ## 1. 两个对象
 

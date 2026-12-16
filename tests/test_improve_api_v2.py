@@ -198,3 +198,12 @@ def test_improve_system_pages_serve(web):
     assert sub.status_code == 200 and "现在要你做什么" in sub.get_data(as_text=True)
     s = web.get("/system")
     assert s.status_code == 200 and ("系统" in s.get_data(as_text=True) or "协议" in s.get_data(as_text=True))
+
+
+def test_navigation_pages_contain_migrated_panels(web):
+    """Unified nav 2026-12-16: old chat panels moved into /improve and /system."""
+    imp = web.get("/improve").get_data(as_text=True)
+    assert "自进化" in imp and "给自进化的要求" in imp
+    sys = web.get("/system").get_data(as_text=True)
+    for keyword in ("架构", "运行架构检查", "组件", "契约", "最近团队"):
+        assert keyword in sys, keyword

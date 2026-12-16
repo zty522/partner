@@ -163,6 +163,7 @@
   .nav-item.active[data-view="checks"] .cnt { background: var(--amber-soft); color: var(--amber); }
   .nav-item.active[data-view="items"] .cnt { background: var(--blue-soft); color: var(--blue); }
   .nav-item.active[data-view="experiments"] .cnt { background: var(--teal-soft); color: var(--teal); }
+  .nav-item.active[data-view="evolution"] .cnt { background: var(--violet-soft); color: var(--violet); }
   .proto-row { display: flex; justify-content: space-between; align-items: baseline; font-size: 11.5px; color: var(--muted); padding: 2.5px 0; }
   .proto-row b { color: #3a4250; font-weight: 620; margin-left: 8px; text-align: right; }
   .side-foot { margin-top: auto; padding-top: 4px; font-size: 11px; color: var(--faint); line-height: 1.55; }
@@ -587,6 +588,46 @@
   .audit-sum { font-size: 11.5px; color: #4b5563; line-height: 1.6; overflow-wrap: break-word; word-break: break-word; }
   .audit-row .json-details { margin-top: 2px; }
 
+  /* self-evolution view */
+  .evo-head { background: #fff; border: 1px solid var(--line); border-left: 3px solid var(--accent); border-radius: 10px; padding: 13px 15px; margin-bottom: 13px; box-shadow: 0 1px 2px rgba(16, 24, 40, .04); }
+  .evo-status-row { display: flex; align-items: center; flex-wrap: wrap; }
+  .evo-status-row > * { margin: 0 9px 4px 0; }
+  .evo-title { font-size: 17px; font-weight: 680; letter-spacing: -.2px; color: #1c2127; }
+  .evo-meta { font-size: 11.5px; color: var(--muted); line-height: 1.5; }
+  .evo-current { margin-top: 6px; background: #f7f8fa; border: 1px solid var(--line-soft); border-radius: 8px; padding: 8px 10px; font-size: 12.5px; line-height: 1.65; color: #3a4250; overflow-wrap: break-word; word-break: break-word; white-space: pre-wrap; }
+  .evo-current b { color: #2b3340; }
+  .evo-form { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; margin-bottom: 13px; }
+  .evo-form-label { font-size: 12.5px; font-weight: 650; color: #2b3340; margin-bottom: 6px; display: flex; align-items: baseline; flex-wrap: wrap; }
+  .evo-form-label .subhint { margin-left: 8px; }
+  .evo-input-row { display: flex; align-items: flex-end; }
+  .evo-input-row textarea { flex: 1; min-height: 66px; max-height: 180px; resize: vertical; border: 1px solid #d9dee5; border-radius: 8px; padding: 8px 10px; font-family: inherit; font-size: 13px; line-height: 1.6; color: var(--text); outline: none; margin-right: 8px; background: #fff; }
+  .evo-input-row textarea:focus { border-color: var(--accent-line); box-shadow: 0 0 0 3px rgba(166, 27, 51, .08); }
+  .evo-input-row textarea:disabled { background: #f7f8fa; color: var(--muted); }
+  .evo-input-row .btn { flex: 0 0 auto; }
+  .evo-form-hint { margin-top: 6px; font-size: 11px; color: var(--faint); line-height: 1.55; }
+  .evo-form-hint code, .arch-sub code, .note-line code, .evo-head code { font-family: "Cascadia Code", Consolas, monospace; font-size: 10.5px; background: #f1f3f6; border: 1px solid #e8ebef; border-radius: 4px; padding: 0 4px; color: #4b5563; }
+  .evo-result { margin-top: 8px; border-radius: 8px; border: 1px solid; padding: 8px 10px; font-size: 12.5px; line-height: 1.6; overflow-wrap: break-word; }
+  .evo-result.ok { background: var(--ok-soft); border-color: #b7dfc5; color: #14532d; }
+  .evo-result.warn { background: var(--warn-soft); border-color: #f3d9ae; color: #7c2d12; }
+  .evo-result.err { background: var(--bad-soft); border-color: #f0c4c4; color: #7f1d1d; }
+  .evo-queue-list { display: flex; flex-direction: column; }
+  .evo-queue-row { display: flex; align-items: flex-start; background: #fff; border: 1px solid var(--line); border-radius: 9px; padding: 8px 10px; margin-bottom: 7px; }
+  .evo-queue-row:last-child { margin-bottom: 0; }
+  .evo-idx { flex: 0 0 24px; height: 22px; border-radius: 6px; background: #f2f4f7; color: #55606e; font-size: 11px; font-weight: 650; display: inline-flex; align-items: center; justify-content: center; margin-right: 8px; margin-top: 1px; }
+  .evo-queue-text { flex: 1; min-width: 0; font-size: 12.5px; line-height: 1.6; color: #2b3340; white-space: pre-wrap; overflow-wrap: break-word; word-break: break-word; }
+  .evo-queue-meta { font-size: 10.5px; color: var(--faint); margin-left: 8px; white-space: nowrap; }
+  .evo-hist { background: #fff; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+  .evo-hist-row { padding: 10px 12px; border-bottom: 1px solid var(--line-soft); }
+  .evo-hist-row:last-child { border-bottom: 0; }
+  .evo-hist-top { display: flex; align-items: center; flex-wrap: wrap; margin-bottom: 4px; }
+  .evo-hist-top > * { margin: 0 7px 3px 0; }
+  .evo-src { display: inline-flex; align-items: center; height: 20px; padding: 0 7px; border-radius: 6px; font-size: 10.5px; font-weight: 600; background: #f2f4f7; color: #55606e; white-space: nowrap; }
+  .evo-when { font-size: 11px; color: var(--faint); font-family: "Cascadia Code", Consolas, monospace; }
+  .evo-req { font-size: 12.5px; line-height: 1.62; color: #2b3340; white-space: pre-wrap; overflow-wrap: break-word; word-break: break-word; }
+  .evo-req b, .evo-sum b { color: #55606e; font-weight: 600; }
+  .evo-sum { margin-top: 3px; font-size: 12px; color: var(--muted); line-height: 1.62; white-space: pre-wrap; overflow-wrap: break-word; word-break: break-word; }
+  .arch-sub { margin-top: 10px; font-size: 12px; font-weight: 650; color: #3a4250; }
+
   /* toast + modal */
   .toast {
     position: fixed; left: 50%; bottom: 34px; transform: translateX(-50%) translateY(12px);
@@ -676,6 +717,7 @@
         <button type="button" class="nav-item" data-view="checks"><span class="ico">◈</span><span class="lbl">检查项</span><span class="cnt" id="nav-checks-cnt">—</span></button>
         <button type="button" class="nav-item" data-view="experiments"><span class="ico">△</span><span class="lbl">实验</span><span class="cnt" id="nav-exp-cnt">—</span></button>
         <button type="button" class="nav-item" data-view="history"><span class="ico">◷</span><span class="lbl">历史</span><span class="cnt" id="nav-hist-cnt">—</span></button>
+        <button type="button" class="nav-item" data-view="evolution"><span class="ico">◎</span><span class="lbl">自进化</span><span class="cnt" id="nav-evo-cnt">—</span></button>
       </nav>
       <div class="side-card">
         <div class="side-title">协议状态</div>
@@ -778,14 +820,16 @@
     items: "改进项",
     checks: "检查项",
     experiments: "实验",
-    history: "历史"
+    history: "历史",
+    evolution: "自进化"
   };
   var VIEW_SUB = {
     todo: "待办队列：你批准/确认的条目才会生效；agent 只能提议，不能自批、自标。",
     items: "全部改进项：每条只能确认一次，确认后只读；预判只用于排序，不是你的标签。",
     checks: "用户资产：agent 只能提议；你批准后先试标 20 条；被拒/未采纳保留记录。",
     experiments: "轮次结论、规则补丁与成对偏好；契约在 ≥20 条已确认标签或点「跑一次」后生成。",
-    history: "协议版本、已批准规则与最近审计事件（新→旧，最多 80 条）。"
+    history: "协议版本、已批准规则与最近审计事件（新→旧，最多 80 条）。",
+    evolution: "给自进化的要求：提交后会开始或排队一次自进化；当前状态、队列与历史来自 /api/evolution（每 5 秒刷新）。"
   };
 
   var state = {
@@ -816,7 +860,18 @@
     statusText: "加载中…",
     statusErr: false,
     loading: false,
-    timer: null
+    timer: null,
+    // 自进化 view (GET /api/evolution every 5s only while this view is active)
+    evolution: null,
+    evoSig: "",
+    evoLoaded: false,
+    evoError: "",
+    evoLoading: false,
+    evoTimer: null,
+    evoStale: false,
+    evoDraft: "",
+    evoSending: false,
+    evoResult: null
   };
 
   function $(sel, root) { return (root || document).querySelector(sel); }
@@ -2178,11 +2233,230 @@
     return proto + sectionHtml(st("审计事件"), history.length, esc("最近 80 条（新→旧）；完整链校验见「系统」页（audit_ok）。"), auditBody, "");
   }
 
+  /* =====================================================================
+   * 自进化 view
+   * - 状态/队列/历史：GET /api/evolution -> self_evolution
+   * - 要求：POST /api/evolution/actions {action:"instruct", text} + X-CSRF
+   * - 只在该视图激活时每 5s 轮询；其它视图的 3s board 轮询暂停，离开即恢复
+   * - 轮询不重绘输入中的 textarea；输入草稿保存在 state.evoDraft
+   * ===================================================================== */
+  function evoOutcomeClass(outcome) {
+    var t = String(outcome || "");
+    if (/已完成|回放通过/.test(t)) return "done";
+    if (/正在|排队/.test(t)) return "todo";
+    return "muted";
+  }
+  function renderEvolutionView() {
+    var d = state.evolution;
+    var se = d && d.self_evolution ? d.self_evolution : null;
+    var errBanner = "";
+    if (state.evoError) {
+      errBanner = '<div class="evo-result err" role="status"><b>自进化状态刷新失败：</b>' + esc(state.evoError) + (se ? '（下面保留上次成功加载的内容）' : '') +
+        ' <button type="button" class="btn ghost sm" data-act="evo-retry">重试</button></div>';
+    }
+    if (!se) {
+      if (state.evoError) {
+        return '<div class="empty"><b>自进化状态加载失败</b>' + esc(state.evoError) + '<div class="empty-actions"><button type="button" class="btn primary" data-act="evo-retry">重试</button></div></div>';
+      }
+      return '<div class="empty"><b>正在加载自进化状态…</b>读取 /api/evolution。</div>';
+    }
+    var running = se.status === "running" || !!se.current;
+    var cur = se.current || null;
+    var q = se.queue || {};
+    var pending = q.pending || [];
+    var hist = (se.history || []).slice(0, 20);
+    var draft = state.evoDraft || "";
+    var sending = !!state.evoSending;
+    var res = state.evoResult;
+
+    var html = errBanner;
+    html += '<div class="evo-head"><div class="evo-status-row">' +
+      '<span class="evo-title">' + (running ? "正在自进化" : "当前空闲") + '</span>' +
+      '<span class="status ' + (running ? "todo" : "done") + '"><span class="sd"></span>' + (running ? "运行中" : "空闲") + '</span>' +
+      '<span class="evo-meta">' + (running ? "当前有自进化任务在运行" : "没有正在运行的自进化任务") + ' · 排队 ' + pending.length + ' 个 · 历史 ' + hist.length + ' 条（最多展示 20）</span>' +
+      '</div>' +
+      (cur ? '<div class="evo-current"><b>当前进展：</b>' + esc(cur.summary || cur.phase || "正在自进化…") + (cur.when ? ' <span class="evo-when">· ' + esc(formatTs(cur.when)) + '</span>' : '') + '</div>' : '') +
+      '<div class="evo-form-hint">状态来自 <code>GET /api/evolution</code> 的 <code>self_evolution</code>；只在本视图激活时每 5 秒刷新，其它视图的看板轮询暂停、离开后恢复。</div>' +
+      '</div>';
+
+    html += '<div class="evo-form">' +
+      '<div class="evo-form-label"><label for="evo-input">给自进化的要求</label><span class="subhint">写下你想让 Partner 自我改进的方向；提交后会开始一次自进化，已有任务在跑时进入队列。</span></div>' +
+      '<div class="evo-input-row">' +
+        '<textarea id="evo-input" data-role="evo-input" aria-label="给自进化的要求" rows="3" placeholder="例如：优化工作台气泡的代码块呈现；或：梳理并修复某个反复出现的问题…"' + (sending ? " disabled" : "") + '>' + esc(draft) + '</textarea>' +
+        '<button type="button" class="btn primary" data-act="evo-send" aria-label="发送给自进化的要求"' + (sending ? " disabled" : "") + '>' + (sending ? "提交中…" : "发送要求") + '</button>' +
+      '</div>' +
+      '<div class="evo-form-hint">提交调用 <code>POST /api/evolution/actions</code>（<code>{action:"instruct", text}</code>，带 <code>X-CSRF</code>）；只开始/排队自进化，不会自动批准任何规则、检查项或标签。' + (sending ? ' 正在提交，请稍候…' : '') + '</div>' +
+      (res ? '<div class="evo-result ' + (res.ok ? "ok" : "err") + '" role="status">' + esc(res.text) + '</div>' : '') +
+      '</div>';
+
+    var queueBody;
+    if (pending.length) {
+      queueBody = '<div class="evo-queue-list">' + pending.map(function (row, idx) {
+        var text = typeof row === "string" ? row : String((row && (row.text || row.request)) || "");
+        var at = row && row.at ? formatTs(row.at) : "";
+        return '<div class="evo-queue-row"><span class="evo-idx">' + (idx + 1) + '</span><span class="evo-queue-text">' + esc(text) + '</span>' + (at ? '<span class="evo-queue-meta">' + esc(at) + '</span>' : '') + '</div>';
+      }).join("") + '</div>';
+    } else {
+      queueBody = '<div class="empty sm">队列为空：没有排队中的自进化任务。</div>';
+    }
+    html += sectionHtml(st("排队中的要求"), pending.length, esc("按提交顺序执行；提交结果会告诉你前面还有几个任务。"), queueBody, "");
+
+    var histBody;
+    if (hist.length) {
+      histBody = '<div class="evo-hist">' + hist.map(function (h) {
+        var outcome = String((h && h.outcome) || "—");
+        var landed = !!(h && h.production_effective);
+        var src = String((h && (h.source_label || h.source)) || "—");
+        return '<div class="evo-hist-row"><div class="evo-hist-top">' +
+          '<span class="evo-src">' + esc(src) + '</span>' +
+          '<span class="status ' + evoOutcomeClass(outcome) + '"><span class="sd"></span>' + esc(outcome) + '</span>' +
+          (landed ? '<span class="status done" title="production_effective=true"><span class="sd"></span>已落地</span>' : '') +
+          '<span class="evo-when">' + esc(formatTs(h && h.when)) + '</span>' +
+          '</div>' +
+          (h && h.request ? '<div class="evo-req"><b>要求：</b>' + esc(h.request) + '</div>' : '') +
+          (h && h.summary ? '<div class="evo-sum"><b>总结：</b>' + esc(h.summary) + '</div>' : '') +
+          '</div>';
+      }).join("") + '</div>';
+    } else {
+      histBody = '<div class="empty sm">还没有自进化记录。</div>';
+    }
+    html += sectionHtml(st("自进化历史"), hist.length, esc("最多 20 条（新→旧）；「已落地」只在 production_effective=true 时显示（以执行回执为准，不采信模型自述）。"), histBody, "");
+    return html;
+  }
+
+  async function loadEvolution(soft, force) {
+    if (state.evoLoading) return;
+    state.evoLoading = true;
+    if (!state.evoLoaded && state.view === "evolution") {
+      state.statusText = "加载自进化状态…";
+      state.statusErr = false;
+      syncStatus();
+    }
+    try {
+      var d = await api("/api/evolution");
+      state.evoLoading = false;
+      state.evoError = "";
+      state.authError = false;
+      var se = d && d.self_evolution ? d.self_evolution : null;
+      var sig = JSON.stringify(se || {});
+      var prevSig = state.evoSig;
+      var changed = !state.evoLoaded || sig !== prevSig || !!force;
+      state.evolution = d;
+      state.evoLoaded = true;
+      state.evoSig = sig;
+      state.lastLoadedAt = clock();
+      if (state.view === "evolution") {
+        state.statusText = "已更新 " + state.lastLoadedAt;
+        state.statusErr = false;
+        if (changed || state.evoStale) {
+          var ae = document.activeElement;
+          var typing = ae && ae.getAttribute && ae.getAttribute("data-role") === "evo-input";
+          if (typing) {
+            state.evoStale = true;
+          } else {
+            state.evoStale = false;
+            renderAll();
+          }
+        }
+        syncStatus();
+        var upd = $("#side-updated");
+        if (upd) upd.textContent = "最近更新：" + state.lastLoadedAt;
+      } else {
+        renderSidebar();
+        syncStatus();
+      }
+    } catch (e) {
+      state.evoLoading = false;
+      if (e.status === 401) {
+        state.authError = true;
+        state.loadError = "未登录或会话已过期";
+        state.statusText = "未登录";
+        state.statusErr = true;
+        if (state.view === "evolution") renderAll();
+        else syncStatus();
+        return;
+      }
+      state.evoError = apiErrText(e);
+      if (state.view === "evolution") {
+        state.statusText = "自进化状态刷新失败：" + state.evoError + (state.evolution ? "（保留上次内容）" : "");
+        state.statusErr = true;
+        renderAll();
+      } else {
+        syncStatus();
+      }
+    }
+  }
+  async function evolutionTick() {
+    if (document.hidden) return;
+    if (state.view !== "evolution") return;
+    if (state.authError) return;
+    if (state.evoLoading) return;
+    await loadEvolution(true, false);
+  }
+  async function doInstruct() {
+    if (state.evoSending) return;
+    var ta = document.querySelector('[data-role="evo-input"]');
+    var text = ta ? String(ta.value || "").trim() : String(state.evoDraft || "").trim();
+    if (!text) {
+      state.evoResult = { ok: false, text: "没有成功：请先写下给自进化的要求。" };
+      renderAll();
+      var ta0 = document.querySelector('[data-role="evo-input"]');
+      if (ta0) { try { ta0.focus(); } catch (e) { /* ignore */ } }
+      return;
+    }
+    state.evoDraft = text;
+    state.evoSending = true;
+    state.evoResult = null;
+    renderAll();
+    var ok = false;
+    var msg = "";
+    try {
+      var r = await post("/api/evolution/actions", { action: "instruct", text: text });
+      if (r && r.error) {
+        msg = "没有成功：" + r.error;
+      } else if (r && r.started) {
+        ok = true;
+        msg = "已开始自进化。";
+      } else if (r && r.queued) {
+        ok = true;
+        var pos = Number(r.position || 0);
+        // backend position = len(queued entries) including this new entry; the
+        // user-facing "ahead" count is therefore position - 1.
+        var ahead = Math.max(0, pos - 1);
+        msg = pos > 0 ? (ahead > 0 ? ("已排队，前面还有 " + ahead + " 个任务。") : "已排队。") : "已排队。";
+      } else if (r && r.ok === false) {
+        msg = "没有成功：" + (r.error || r.reason || "后端未开始或排队");
+      } else {
+        msg = "没有成功：接口未返回开始或排队状态。";
+      }
+    } catch (e) {
+      if (e.status === 401) state.authError = true;
+      msg = "没有成功：" + apiErrText(e);
+    }
+    state.evoResult = { ok: ok, text: msg };
+    if (ok) {
+      state.evoDraft = "";
+      var ta2 = document.querySelector('[data-role="evo-input"]');
+      if (ta2) ta2.value = "";
+    }
+    state.evoSending = false;
+    renderAll();
+    toast(msg, !ok);
+    if (!state.authError && state.view === "evolution") {
+      try { await loadEvolution(true, true); } catch (e) { /* handled in loadEvolution */ }
+    }
+  }
+  function refreshCurrent() {
+    if (state.view === "evolution") loadEvolution(false, true);
+    else loadBoard(false);
+  }
+
   function renderView() {
     if (state.view === "items") return renderItemsView();
     if (state.view === "checks") return renderChecksView();
     if (state.view === "experiments") return renderExperimentsView();
     if (state.view === "history") return renderHistoryView();
+    if (state.view === "evolution") return renderEvolutionView();
     return renderTodoView();
   }
 
@@ -2213,6 +2487,13 @@
     setText("#nav-checks-cnt", b ? String((v.checks || []).length) : "—");
     setText("#nav-exp-cnt", b ? String((v.experiments || []).length) : "—");
     setText("#nav-hist-cnt", b ? String((v.history || []).length) : "—");
+    var evoCnt = "—";
+    var se = state.evolution && state.evolution.self_evolution;
+    if (state.evoLoaded && se) {
+      var evoPending = ((se.queue || {}).pending || []).length;
+      evoCnt = String(evoPending + (se.current ? 1 : 0));
+    }
+    setText("#nav-evo-cnt", evoCnt);
     setText("#protocol-label", "协议 v" + (b && b.protocol_version != null ? b.protocol_version : "-"));
     setText("#side-proto-v", b ? "v" + (b.protocol_version != null ? b.protocol_version : "-") : "—");
     setText("#side-rules", b ? (c.rules_approved || 0) + " 条" : "—");
@@ -2283,6 +2564,7 @@
     var root = $("#view-root");
     if (root) {
       if (state.authError) root.innerHTML = authView();
+      else if (state.view === "evolution") root.innerHTML = renderEvolutionView();
       else if (!state.board) root.innerHTML = state.loadError ? errorView() : loadingView();
       else root.innerHTML = renderView();
     }
@@ -2305,6 +2587,7 @@
   }
   async function loadBoard(soft) {
     if (state.authError && soft) return;
+    if (soft && state.view === "evolution") return;   // evolution view polls /api/evolution; board polling paused
     var wasAuth = state.authError;
     state.loading = true;
     if (!soft) {
@@ -2319,12 +2602,19 @@
       state.authError = false;
       var sig = JSON.stringify(b);
       state.lastLoadedAt = clock();
-      state.statusText = "已更新 " + state.lastLoadedAt;
-      state.statusErr = false;
+      if (state.view !== "evolution") {
+        state.statusText = "已更新 " + state.lastLoadedAt;
+        state.statusErr = false;
+      }
       if (sig !== state.boardSig || wasAuth || !state.board) {
         state.board = b;
         state.boardSig = sig;
-        renderAll();
+        if (state.view === "evolution" && !wasAuth) {
+          renderSidebar();
+          syncStatus();
+        } else {
+          renderAll();
+        }
       } else {
         renderSidebar();
         syncStatus();
@@ -2352,6 +2642,7 @@
   }
   async function tick() {
     if (document.hidden) return;
+    if (state.view === "evolution") return;   // 自进化 view uses its own 5s poll; do not stomp it
     await refreshPendingThreads();
     var ae = document.activeElement;
     var typing = ae && (ae.tagName === "TEXTAREA" || ae.tagName === "INPUT");
@@ -2752,11 +3043,21 @@
   }
   function setView(view) {
     if (!VIEW_TITLE[view]) return;
+    var wasEvo = state.view === "evolution";
     state.view = view;
     state.reject = "";
     state.confirm = null;
     renderModal();
-    renderAll(true);
+    if (view === "evolution") {
+      if (!state.evoTimer) state.evoTimer = setInterval(evolutionTick, 5000);
+      renderAll(true);
+      loadEvolution(state.evoLoaded, false);
+    } else {
+      if (state.evoTimer) { clearInterval(state.evoTimer); state.evoTimer = null; }
+      state.evoStale = false;
+      renderAll(true);
+      if (wasEvo) loadBoard(true);   // resume board polling immediately on leave
+    }
   }
   function autoGrow(ta, max) {
     if (!ta) return;
@@ -2840,9 +3141,11 @@
       return;
     }
     if (act === "goto-view") { setView(el.getAttribute("data-view")); return; }
+    if (act === "evo-send") { doInstruct(); return; }
+    if (act === "evo-retry") { state.evoError = ""; loadEvolution(false, true); return; }
     if (act === "retry-load") {
       state.loadError = "";
-      loadBoard(false);
+      refreshCurrent();
       return;
     }
   }
@@ -2865,6 +3168,9 @@
     } else if (role === "pair-note") {
       state.pairNotes[t.getAttribute("data-item")] = t.value;
       autoGrow(t, 100);
+    } else if (role === "evo-input") {
+      state.evoDraft = t.value;
+      autoGrow(t, 180);
     }
   }
   function onViewKeydown(ev) {
@@ -2901,8 +3207,8 @@
       if (!el) return;
       setView(el.getAttribute("data-view"));
     });
-    $("#reload-btn").addEventListener("click", function () { loadBoard(false); });
-    $("#refresh-btn").addEventListener("click", function () { loadBoard(false); });
+    $("#reload-btn").addEventListener("click", function () { refreshCurrent(); });
+    $("#refresh-btn").addEventListener("click", function () { refreshCurrent(); });
     $("#modal-confirm").addEventListener("click", onModalConfirm);
     $("#modal-cancel").addEventListener("click", closeModal);
     $("#modal-backdrop").addEventListener("click", closeModal);
@@ -2916,7 +3222,7 @@
         if (ae && /TEXTAREA|INPUT/.test(ae.tagName || "")) return;
         var modal = $("#modal");
         if (modal && !modal.hasAttribute("hidden")) return;
-        loadBoard(false);
+        refreshCurrent();
       }
     });
     await loadBoard(false);

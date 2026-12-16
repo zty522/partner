@@ -649,7 +649,7 @@ documents:
   owner: partner
   schema_ref: ''
   max_chars: 40000
-  chars: 6035
+  chars: 7040
 - id: rsi_interface_kernel
   path: docs/rsi/interfaces/kernel_ports.md
   title: Kernel Port 契约（生成视图）
@@ -765,7 +765,7 @@ documents:
   owner: partner
   schema_ref: ''
   max_chars: 40000
-  chars: 7656
+  chars: 7816
 - id: rsi_interface_semantic_routing
   path: docs/rsi/interfaces/semantic-routing.md
   title: 语义 flow 路由（入口决策）
