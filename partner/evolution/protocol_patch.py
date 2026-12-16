@@ -180,6 +180,17 @@ def approve_patch(workspace: str | Path, patch_id: str, *, approver: str = "user
         raise RuntimeError(f"protocol ledger write failed: {type(exc).__name__}: {exc}") from exc
     _audit(ws, "protocol.patch_approved", {"patch_id": patch_id, "protocol_version": new_version,
                                            "approved_by": str(approver or "user"), "ledger": ledger_event})
+    try:
+        from partner.evolution import review_items
+
+        if review_items.items_exist(ws) and review_items.mark_needs_review(ws):
+            from partner.evolution.review_store import append_audit
+
+            append_audit(ws, "review.reval_requested", {
+                "protocol_version": int(new_version), "items": len(review_items.load_items(ws)),
+                "reason": "rule_patch_approved", "actor": "system"})
+    except Exception:  # noqa: BLE001
+        pass
     return {"ok": True, "patch_id": patch_id, "protocol_version": new_version,
             "target": meta.get("target"), "ledger": ledger_event, "patch": meta}
 
