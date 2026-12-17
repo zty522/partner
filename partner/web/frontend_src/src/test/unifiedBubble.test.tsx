@@ -66,6 +66,7 @@ describe("Chat MessageRow renders every flow through one Bubble", () => {
   it("merges live CUA approvals/actions into the pending bubble and sends allow/deny", async () => {
     const user = userEvent.setup();
     const onDecide = vi.fn();
+    const onOpenImage = vi.fn();
     const pendingItem = { ...item(7), cua: null, images: [], flow_type: "direct" as const, title: "对话" };
     const approval = {
       action_id: "act_pending_1",
@@ -90,13 +91,30 @@ describe("Chat MessageRow renders every flow through one Bubble", () => {
       <MessageRow
         item={pendingItem}
         onRetry={vi.fn()}
-        cua={cuaContext({ actions: [doneAction], approvals: [approval], onDecide })}
+        cua={cuaContext({ actions: [doneAction], approvals: [approval], onDecide, onOpenImage })}
       />,
     );
+    // approval card is outside the fold and always visible/operable
     expect(screen.getByText(/电脑操作待审批/)).toBeInTheDocument();
     expect(screen.getByText("记事本")).toBeInTheDocument();
+    const approvalBox = screen.getByTestId("cua-approvals");
+    expect(approvalBox.closest(".work-trace")).toBeNull();
+    // CUA screenshots are not repeated in the body grid; action rows start folded
+    expect(screen.queryByRole("img", { name: "桌面 截图" })).toBeNull();
+    expect(document.querySelector(".bubble-image-grid")).toBeNull();
+    const actionHead = document.querySelector<HTMLButtonElement>(".cua-action-head")!;
+    expect(actionHead).toHaveAttribute("aria-expanded", "false");
+    expect(document.querySelector(".cua-action-detail")).toBeNull();
+    // expand the action row to reveal the screenshot, then open the viewer
+    await user.click(actionHead);
     const img = screen.getByRole("img", { name: "桌面 截图" });
     expect(img.getAttribute("src")).toContain("/api/cua/actions/act_done_1/screenshot");
+    await user.click(screen.getByRole("button", { name: "点开查看 桌面 截图" }));
+    expect(onOpenImage).toHaveBeenCalledWith(
+      expect.stringContaining("/api/cua/actions/act_done_1/screenshot"),
+      "桌面 截图",
+      "桌面 截图",
+    );
     await user.type(screen.getByLabelText("审批理由"), "ok");
     await user.click(screen.getByRole("button", { name: "允许" }));
     expect(onDecide).toHaveBeenCalledWith("act_pending_1", true, "ok");
