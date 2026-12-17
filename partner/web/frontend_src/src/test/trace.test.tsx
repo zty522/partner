@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { bubbleFrom, normalizeMessage } from "../lib/turn";
 import type { BubbleTraceFlowItem, BubbleView } from "../lib/turn";
@@ -368,5 +370,22 @@ describe("turn.ts normalization — trace fields preserved, legacy fields intact
     expect(from.future_top_field).toBe("keep-top");
     expect(from.plan).toEqual([]);
     expect(from.trace).toEqual([]);
+  });
+});
+
+describe("flow trace CSS regression: long event lists must not compress rows", () => {
+  it("keeps event rows non-shrinkable inside the scrollable flex-column list and guards CUA action rows", () => {
+    const css = readFileSync(resolve(process.cwd(), "src/styles.css"), "utf8");
+    // .flow-event-row (and direct child rows) must opt out of flex shrinking.
+    expect(css).toMatch(/\.flow-event-list\s*>\s*\.flow-event-row[\s\S]*?flex:\s*0\s+0\s+auto/);
+    expect(css).toMatch(/\.flow-event-row\s*\{[^}]*flex:\s*0\s+0\s+auto/);
+    // list itself stays the scroller (max-height + overflow-y), not a row-shrinker.
+    expect(css).toMatch(/\.flow-event-list\s*\{[^}]*max-height:\s*420px/);
+    expect(css).toMatch(/\.flow-event-list\s*\{[^}]*overflow-y:\s*auto/);
+    // nested CUA actions get the same non-shrink guard.
+    expect(css).toMatch(/\.cua-trace-actions\s*>\s*\.cua-action-row[\s\S]*?flex:\s*0\s+0\s+auto/);
+    // regression repro guard: row min-height protects against 10px bars even if
+    // another rule changes flex behaviour later.
+    expect(css).toMatch(/\.flow-event-row\s*\{[^}]*min-height:\s*32px/);
   });
 });
