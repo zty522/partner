@@ -230,18 +230,24 @@ def cua_run(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
                 include_budget=False, approval_mode=approval_mode, auto_apps=auto_apps,
             )
             extra_post_hooks = list(safety_hooks.get("post") or [])
-            if approval_mode == "manual":
-                # 2026-12-17: manual CUA gets the unified safety policy +
-                # approval gate (deny/audit; ask delegates to the existing CUA
-                # approval provider).  Auto mode keeps the user-selected CUA
-                # auto path because the default safety auto policy is stricter
-                # (read-only actions only); reconciling that is a documented gap.
+            # 2026-12-17: manual CUA gets the unified safety policy + approval
+            # gate (deny/audit; ask delegates to the existing CUA approval
+            # provider).  Auto mode gets the same gate only when the workspace
+            # opts in with cua.auto_approve_config_actions=true (reconciles the
+            # strict default auto policy with user-selected auto mode); the
+            # gate then delegates to the CUA provider so the real CUA action row
+            # is created (auto-approved) and records a safety approval.
+            auto_gate = bool((safety.config.get("cua") or {}).get("auto_approve_config_actions"))
+            if approval_mode == "manual" or auto_gate:
                 extra_pre_hooks = list(safety_hooks.get("pre") or [])
-                def approval_wrapper(fallback, _safety=safety, _principal=main_principal):  # noqa: ANN001
+                gate_mode = approval_mode
+                delegate_on_allow = bool(approval_mode == "auto")
+                def approval_wrapper(fallback, _safety=safety, _principal=main_principal,  # noqa: ANN001
+                                     _mode=gate_mode, _delegate=delegate_on_allow):
                     return _safety.approval_gate(
-                        fallback=fallback, principal=_principal, approval_mode="manual",
+                        fallback=fallback, principal=_principal, approval_mode=_mode,
                         auto_apps=auto_apps, job_id=str(getattr(ctx, "job_id", "") or ""),
-                        tree_id="main")
+                        tree_id="main", delegate_on_allow=_delegate)
             stop = safety.check_kill(scope_id=job_scope)
             if stop.get("stopped"):
                 error = f"kill_switch: {stop.get('reason') or 'stopped'}"

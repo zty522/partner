@@ -171,3 +171,84 @@ def test_entry_cua_kill_switch_fails_closed_before_runner(tmp_path, monkeypatch)
         assert "安全急停" in out.get("answer", "")
     finally:
         reset_safety_services()
+
+
+def _cua_ws(tmp_path, *, auto_config: bool):
+    import json
+    ws = _ws(tmp_path)
+    (ws / "config").mkdir(parents=True, exist_ok=True)
+    (ws / "config" / "cua.json").write_text(json.dumps({
+        "enabled": True, "allowed_apps": ["excel", "desktop"],
+        "allowed_actions": ["open", "screenshot", "click", "local_run", "wait"],
+    }), encoding="utf-8")
+    if auto_config:
+        (ws / "config" / "safety.json").write_text(json.dumps({
+            "version": 1, "cua": {"auto_approve_config_actions": True},
+        }), encoding="utf-8")
+    reset_safety_services()
+    return ws
+
+
+def test_cua_auto_gate_is_opt_in_and_delegates_to_cua_provider(tmp_path, monkeypatch):
+    import asyncio
+    from partner.cua import chat_runner
+    from partner.events import entry
+    from partner.safety.service import get_safety_service
+
+    ws = _cua_ws(tmp_path, auto_config=True)
+    safety = get_safety_service(ws)
+    main = safety.main_principal("main")
+    try:
+        # opt-in policy: action already in CUA allowlist may be auto-approved; unknown app still denied
+        allow = safety.policy.decide(main, "cua", "excel", {"action": "local_run", "approval_mode": "auto"})
+        assert allow.effect == "allow" and allow.rule == "cua_auto_config_allowed"
+        denied = safety.policy.decide(main, "cua", "word", {"action": "open", "approval_mode": "auto"})
+        assert denied.denied
+
+        calls = []
+
+        class _Fallback:
+            async def request(self, call, descriptor=None):
+                calls.append(call)
+                return True
+
+        gate = safety.approval_gate(fallback=_Fallback(), principal=main, approval_mode="auto",
+                                    delegate_on_allow=True)
+        call = SimpleNamespace(name="computer_use", call_id="call_auto_1", turn_id="t1",
+                               arguments={"app": "excel", "action": "local_run", "params": {"cmd": "x"}})
+        assert asyncio.run(gate.request(call)) is True
+        assert len(calls) == 1  # CUA provider still creates the real action
+        events = safety.audit.read(limit=20)
+        approvals = [e for e in events if e.get("event_type") == "safety.approval"]
+        assert approvals and approvals[-1]["payload"]["decision"] == "approved"
+
+        # entry auto mode now gets prehooks + gate (because workspace opted in)
+        entry_calls = []
+        monkeypatch.setattr(chat_runner, "run_cua_turn", lambda **kw: entry_calls.append(kw) or {
+            "text": "ok", "status": "done", "session_id": "sess_safety_wire"})
+        out = entry.cua_run(SimpleNamespace(workspace=str(ws), job_id="job_auto_gate"), _entry_params("auto"))
+        assert out["ok"] is True
+        auto_kwargs = entry_calls[-1]
+        assert auto_kwargs["extra_pre_hooks"], "opt-in auto must get policy prehooks"
+        auto_gate = auto_kwargs["approval_wrapper"](None)
+        assert auto_gate.delegate_on_allow is True and auto_gate.approval_mode == "auto"
+    finally:
+        reset_safety_services()
+
+
+def test_cua_auto_gate_default_off_keeps_previous_auto_path(tmp_path, monkeypatch):
+    from partner.cua import chat_runner
+    from partner.events import entry
+
+    ws = _cua_ws(tmp_path, auto_config=False)
+    calls = []
+    monkeypatch.setattr(chat_runner, "run_cua_turn", lambda **kw: calls.append(kw) or {
+        "text": "ok", "status": "done", "session_id": "sess_safety_wire"})
+    try:
+        out = entry.cua_run(SimpleNamespace(workspace=str(ws), job_id="job_auto_strict"), _entry_params("auto"))
+        assert out["ok"] is True
+        kw = calls[-1]
+        assert kw["extra_pre_hooks"] == [] and kw["approval_wrapper"] is None
+        assert kw["extra_post_hooks"]
+    finally:
+        reset_safety_services()
