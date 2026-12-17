@@ -1086,6 +1086,31 @@ try { if (new URLSearchParams(location.search).get("embed") === "1") document.do
     if (upd) upd.textContent = "最近更新：" + (state.lastLoadedAt || "—");
   }
 
+  /* User-visible system copy must not expose "协议"/"rubric" either: component
+   * manifests and contract summaries are data, so map them at render time only
+   * (stored data/API stay untouched). */
+  function sysText(value) {
+    return String(value == null ? "" : value)
+      .replace(/协议自进化/g, "规则自进化")
+      .replace(/组件协议/g, "组件规范")
+      .replace(/协议版本/g, "规则版本")
+      .replace(/协议\s*v(\d+)/gi, "规则 v$1")
+      .replace(/协议/g, "规则")
+      .replace(/rubric-check/gi, "判定标准检查")
+      .replace(/rubric/gi, "判定标准");
+  }
+  function sanitizeRoot(root) {
+    if (!root || !document.createTreeWalker) return;
+    var walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, null, false);
+    var nodes = [];
+    while (walker.nextNode()) nodes.push(walker.currentNode);
+    for (var i = 0; i < nodes.length; i++) {
+      var node = nodes[i];
+      var before = node.nodeValue || "";
+      var after = sysText(before);
+      if (after !== before) node.nodeValue = after;
+    }
+  }
   function renderAll() {
     var main = $("#main");
     var top = main ? main.scrollTop : 0;
@@ -1094,6 +1119,7 @@ try { if (new URLSearchParams(location.search).get("embed") === "1") document.do
     if (root) {
       if (state.authError) root.innerHTML = authView();
       else root.innerHTML = renderView();
+      sanitizeRoot(root);
     }
     if (main) main.scrollTop = top;
     syncStatus();

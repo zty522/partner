@@ -458,6 +458,32 @@
     rejected: ["已不批准", "rejected"]
   };
   const ROLE_NAME = { user: "你", assistant: "规则设计助手", agent: "规则助手" };
+  /* Display-only mapping for legacy server copy/history; stored data unchanged. */
+  function legacyText(value) {
+    return String(value == null ? "" : value)
+      .replace(/太简略\s*rubric/gi, "太简略判定标准")
+      .replace(/这份\s*rubric/gi, "这份判定标准")
+      .replace(/rubric-check/gi, "判定标准检查")
+      .replace(/rubric/gi, "判定标准")
+      .replace(/协议设计助手/g, "规则设计助手")
+      .replace(/协议 agent/g, "规则助手")
+      .replace(/协议版本/g, "规则版本")
+      .replace(/协议\s*v(\d+)/gi, "规则 v$1")
+      .replace(/协议/g, "规则")
+      .replace(/agent_prelabel/g, "预判")
+      .replace(/user_label/g, "标签");
+  }
+  function sanitizeNode(root) {
+    if (!root || !document.createTreeWalker) return;
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, null, false);
+    const nodes = [];
+    while (walker.nextNode()) nodes.push(walker.currentNode);
+    for (const node of nodes) {
+      const before = node.nodeValue || "";
+      const after = legacyText(before);
+      if (after !== before) node.nodeValue = after;
+    }
+  }
   const ROLE_AV = { user: "你", assistant: "助", agent: "A" };
   const GROUP_TITLE = { todo: "未完成", done: "已完成", rejected: "已不批准" };
   const GROUP_SUB = {
@@ -766,6 +792,7 @@
       return;
     }
     cards.innerHTML = rows.map((item) => item.kind === "case" ? caseCard(item) : ruleCard(item)).join("");
+    sanitizeNode(cards);
     // keep open threads scrolled to bottom
     document.querySelectorAll(".thread-msgs").forEach((el) => { el.scrollTop = el.scrollHeight; });
   }
@@ -807,7 +834,7 @@
       inner += '<div class="thinking"><span class="dots"><i></i><i></i><i></i></span>规则设计助手正在思考…（通常 5–20 秒；超时点下方「重试回复」）</div>';
     }
     const msgsEl = el.querySelector('[data-role="thread-msgs"]');
-    if (msgsEl) { msgsEl.innerHTML = inner || '<div class="thread-tip">还没有讨论。</div>'; msgsEl.scrollTop = msgsEl.scrollHeight; }
+    if (msgsEl) { msgsEl.innerHTML = inner || '<div class="thread-tip">还没有讨论。</div>'; sanitizeNode(msgsEl); msgsEl.scrollTop = msgsEl.scrollHeight; }
     // update retry button presence
     const inputRow = el.querySelector(".thread-input");
     if (inputRow) {

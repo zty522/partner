@@ -267,9 +267,14 @@ def test_improve_page_round3_tokens_and_check_examples_api(web):
         assert banned not in imp, banned
     # 协议版本/协议 v may exist only inside the JS display-mapping helper, never
     # as static visible copy (visible-text guard: tests/test_improve_page_v3.py).
+    import html as _html_lib
+    import re as _re
     for path in ("/embed/system", "/review/legacy"):
         raw = web.get(path).get_data(as_text=True)
-        assert "协议 v" not in raw and "协议版本" not in raw, path
+        visible = _re.sub(r"<script\b[^>]*>.*?</script>|<style\b[^>]*>.*?</style>", " ", raw, flags=_re.S | _re.I)
+        visible = _html_lib.unescape(_re.sub(r"<[^>]+>", " ", visible))
+        for banned in ("协议 v", "协议版本", "协议", "rubric"):
+            assert banned.lower() not in visible.lower(), (path, banned)
     r = web.get("/api/improve/check-examples")
     assert r.status_code == 200, r.data
     data = r.get_json()
