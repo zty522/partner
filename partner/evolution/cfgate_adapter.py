@@ -4,56 +4,398 @@ The verdict logic lives in the standalone cf-gate package (``cf/verdict.py``),
 never in partner.  This module only locates it, maps partner receipts into
 arm receipts, and writes counterfactual labels into partner's existing ledger
 and negative-knowledge stores.
+
+Location precedence (first valid wins; never inlined):
+
+1. ``PARTNER_CFGATE_ROOT`` — partner-specific explicit root; **strict** (a bad
+   value is reported as unavailable instead of silently falling back);
+2. ``CFGATE_ROOT`` — legacy explicit root (skipped with a diagnostic if invalid);
+3. config ``root``/``cf_root``/``path``: ``PARTNER_CFGATE_CONFIG`` file (strict),
+   else ``<workspace>/config/cfgate.json`` (``PARTNER_WORKSPACE`` or
+   ``~/partner_workspace``);
+4. installed package: ``import cf`` in this interpreter;
+5. installed CLI: ``cf`` on ``PATH`` (or ``PARTNER_CFGATE_CLI``) whose sibling
+   interpreter can import ``cf``;
+6. legacy development fallbacks: ``~/cf-gate``, ``<repo>/cf-gate``,
+   ``<repo>/release/cf-gate``.
+
+A missing/broken package never silently succeeds: ``cf_available()`` is false,
+``evaluate_verdict()`` returns ``inconclusive`` with an explicit reason, and
+``validate_contract()`` raises ``cf-gate package unavailable``.
 """
 from __future__ import annotations
 
 import hashlib
+import importlib
 import json
 import os
+import shutil
+import subprocess
 import sys
 import time
 from pathlib import Path
 from typing import Any, Mapping
 
 CFGATE_ROOT_ENV = "CFGATE_ROOT"
+PARTNER_CFGATE_ROOT_ENV = "PARTNER_CFGATE_ROOT"
+PARTNER_CFGATE_CONFIG_ENV = "PARTNER_CFGATE_CONFIG"
+PARTNER_CFGATE_CLI_ENV = "PARTNER_CFGATE_CLI"
+CFGATE_CONFIG_RELPATH = "config/cfgate.json"
+UNAVAILABLE_PREFIX = "cf-gate package unavailable"
 
 
-def find_cf_root() -> Path | None:
-    candidates: list[Path] = []
-    raw = os.environ.get(CFGATE_ROOT_ENV, "").strip()
+def _home_dir() -> Path:
+    return Path.home()
+
+
+def _repo_root() -> Path:
+    return Path(__file__).resolve().parents[2]
+
+
+def _default_workspace() -> Path | None:
+    raw = os.environ.get("PARTNER_WORKSPACE", "").strip()
     if raw:
-        candidates.append(Path(raw).expanduser())
-    candidates.append(Path.home() / "cf-gate")
-    repo = Path(__file__).resolve().parents[2]
-    candidates.extend([repo / "cf-gate", repo / "release" / "cf-gate"])
-    for candidate in candidates:
-        if (candidate / "cf" / "verdict.py").is_file():
-            return candidate
-    return None
+        return Path(raw).expanduser()
+    candidate = _home_dir() / "partner_workspace"
+    return candidate if candidate.is_dir() else None
 
 
-def _load_verdict_module():
-    root = find_cf_root()
+def _valid_root(candidate: str | Path) -> Path | None:
+    try:
+        resolved = Path(candidate).expanduser().resolve()
+    except OSError:
+        return None
+    return resolved if (resolved / "cf" / "verdict.py").is_file() else None
+
+
+def _read_cf_version(root: Path) -> str:
+    try:
+        text = (root / "cf" / "__init__.py").read_text(encoding="utf-8")
+    except OSError:
+        return ""
+    for line in text.splitlines():
+        if line.startswith("__version__") and "=" in line:
+            return line.split("=", 1)[1].strip().strip('"').strip("'")
+    return ""
+
+
+# Roots this process injected into sys.path for cf-gate.  They are not
+# "installed packages"; when resolving from a different source we must ignore
+# them so a previously selected temporary/dev root cannot masquerade as an
+# installed package (2026-12-17: fake-root tests + config reload).
+_INJECTED_ROOTS: list[str] = []
+# Roots that were resolved as a genuine installed package ("installed" source).
+# They must stay visible to the installed probe so a second resolution in the
+# same process does not lose them (the env/config/fake roots are hidden).
+_INSTALLED_ROOTS: list[str] = []
+
+
+def _probe_importable_cf() -> dict[str, Any] | None:
+    """Return the root of an already-importable ``cf`` package (installed)."""
+
+    # Hide roots this adapter injected earlier in the process; a real installed
+    # package (site-packages) is unaffected.
+    for injected in list(_INJECTED_ROOTS):
+        if injected in _INSTALLED_ROOTS:
+            continue
+        while injected in sys.path:
+            sys.path.remove(injected)
+        existing = sys.modules.get("cf")
+        module_file = getattr(existing, "__file__", None) if existing is not None else None
+        if module_file:
+            try:
+                loaded_root = str(Path(module_file).resolve().parents[1])
+            except OSError:
+                loaded_root = ""
+            if loaded_root == injected:
+                for name in [n for n in list(sys.modules) if n == "cf" or n.startswith("cf.")]:
+                    sys.modules.pop(name, None)
+    try:
+        import cf as cf_package  # type: ignore
+        import cf.verdict  # noqa: F401
+    except Exception:  # noqa: BLE001 - missing/broken package is data
+        return None
+    file = getattr(cf_package, "__file__", None)
+    if not file:
+        return None
+    root = _valid_root(Path(file).resolve().parents[1])
     if root is None:
         return None
+    return {"root": root, "version": str(getattr(cf_package, "__version__", "") or "")}
+
+
+def find_cf_cli() -> Path | None:
+    """Locate the ``cf`` console script (``PARTNER_CFGATE_CLI`` overrides PATH)."""
+
+    raw = os.environ.get(PARTNER_CFGATE_CLI_ENV, "").strip()
+    if raw:
+        direct = Path(raw).expanduser()
+        if direct.is_file():
+            return direct.resolve()
+        found = shutil.which(raw)
+        return Path(found).resolve() if found else None
+    found = shutil.which("cf")
+    return Path(found).resolve() if found else None
+
+
+def _probe_cli_package(cli: Path) -> dict[str, Any] | None:
+    """Ask the CLI's sibling interpreter for the importable ``cf`` package root."""
+
+    python = cli.parent / ("python.exe" if os.name == "nt" else "python")
+    if not python.is_file():
+        return None
+    env = dict(os.environ)
+    env.pop("PYTHONPATH", None)
+    env.pop("PYTHONHOME", None)
+    code = (
+        "import cf, pathlib; "
+        "print(getattr(cf, '__version__', '') or ''); "
+        "print(pathlib.Path(cf.__file__).resolve().parents[1])"
+    )
+    try:
+        proc = subprocess.run(
+            [str(python), "-c", code], cwd=str(cli.parent), env=env,
+            capture_output=True, text=True, timeout=10,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if proc.returncode != 0:
+        return None
+    lines = [line.strip() for line in proc.stdout.splitlines() if line.strip()]
+    if len(lines) < 2:
+        return None
+    root = _valid_root(lines[-1])
+    if root is None:
+        return None
+    return {"root": root, "version": lines[-2]}
+
+
+def _config_root(workspace: str | Path | None) -> tuple[Path | None, str, str | None, bool]:
+    """Read a configured root.  Returns ``(root, source, error, strict)``."""
+
+    explicit = os.environ.get(PARTNER_CFGATE_CONFIG_ENV, "").strip()
+    paths: list[tuple[Path, bool]] = []
+    if explicit:
+        paths.append((Path(explicit).expanduser(), True))
+    else:
+        ws = Path(workspace).expanduser() if workspace else _default_workspace()
+        if ws is not None:
+            paths.append((ws / CFGATE_CONFIG_RELPATH, False))
+    for path, strict in paths:
+        label = f"config:{path}"
+        if not path.is_file():
+            if strict:
+                return None, label, f"config file not found: {path}", True
+            continue
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            if strict:
+                return None, label, f"invalid config {path}: {exc}", True
+            continue
+        raw = ""
+        if isinstance(data, Mapping):
+            raw = str(data.get("root") or data.get("cf_root") or data.get("path") or "").strip()
+        if not raw:
+            if strict:
+                return None, label, f"config {path} has no root/cf_root/path", True
+            continue
+        candidate = Path(raw).expanduser()
+        if not candidate.is_absolute():
+            candidate = path.parent / candidate
+        root = _valid_root(candidate)
+        if root is None:
+            if strict:
+                return None, label, f"config root {candidate} has no cf/verdict.py", True
+            continue
+        return root, label, None, strict
+    return None, "", None, False
+
+
+def _source_row(label: str, root: Path, version: str = "", *, ok: bool = True, detail: str = "") -> dict[str, Any]:
+    return {"source": label, "root": str(root), "version": version, "ok": bool(ok), "detail": detail}
+
+
+def resolve_cf_source(workspace: str | Path | None = None) -> dict[str, Any]:
+    """Resolve where partner should load ``cf`` from and record why.
+
+    Returns a diagnostics dict with ``available``, ``source``, ``root``,
+    ``version``, ``cli``, ``candidates`` and ``reason``.  Never raises for a
+    missing/broken package.
+    """
+
+    candidates: list[dict[str, Any]] = []
+    diagnostics: list[str] = []
+
+    def _available(label: str, root: Path, version: str = "", cli: Path | None = None) -> dict[str, Any]:
+        return {
+            "available": True,
+            "source": label,
+            "root": str(root),
+            "version": version or _read_cf_version(root),
+            "module_file": str(root / "cf" / "verdict.py"),
+            "cli": str(cli) if cli else "",
+            "candidates": candidates,
+            "diagnostics": diagnostics,
+            "reason": "",
+        }
+
+    def _unavailable(reason: str, cli: Path | None = None) -> dict[str, Any]:
+        return {
+            "available": False,
+            "source": "unavailable",
+            "root": "",
+            "version": "",
+            "module_file": "",
+            "cli": str(cli) if cli else "",
+            "candidates": candidates,
+            "diagnostics": diagnostics,
+            "reason": reason,
+        }
+
+    # 1) PARTNER_CFGATE_ROOT: explicit partner override, strict.
+    raw = os.environ.get(PARTNER_CFGATE_ROOT_ENV, "").strip()
+    if raw:
+        root = _valid_root(raw)
+        if root is not None:
+            candidates.append(_source_row(f"env:{PARTNER_CFGATE_ROOT_ENV}", root))
+            return _available(f"env:{PARTNER_CFGATE_ROOT_ENV}", root)
+        candidates.append(_source_row(f"env:{PARTNER_CFGATE_ROOT_ENV}", Path(raw), ok=False,
+                                      detail="no cf/verdict.py"))
+        diagnostics.append(f"{PARTNER_CFGATE_ROOT_ENV}={raw} has no cf/verdict.py")
+        return _unavailable("; ".join(diagnostics) + " (strict explicit override; no fallback)")
+
+    # 2) CFGATE_ROOT: legacy explicit override; invalid value falls through with a diagnostic.
+    raw = os.environ.get(CFGATE_ROOT_ENV, "").strip()
+    if raw:
+        root = _valid_root(raw)
+        if root is not None:
+            candidates.append(_source_row(f"env:{CFGATE_ROOT_ENV}", root))
+            return _available(f"env:{CFGATE_ROOT_ENV}", root)
+        candidates.append(_source_row(f"env:{CFGATE_ROOT_ENV}", Path(raw), ok=False,
+                                      detail="no cf/verdict.py"))
+        diagnostics.append(f"{CFGATE_ROOT_ENV}={raw} has no cf/verdict.py (ignored)")
+
+    # 3) Config file (explicit env config is strict; workspace config is optional).
+    configured, label, error, strict = _config_root(workspace)
+    if configured is not None:
+        candidates.append(_source_row(label, configured))
+        return _available(label, configured)
+    if error:
+        diagnostics.append(error)
+        if strict:
+            return _unavailable("; ".join(diagnostics) + " (strict explicit config; no fallback)")
+
+    # 4) Installed package importable by this interpreter.
+    installed = _probe_importable_cf()
+    if installed is not None:
+        root = installed["root"]
+        candidates.append(_source_row("installed", root, installed.get("version", "")))
+        return _available("installed", root, installed.get("version", ""))
+
+    # 5) Installed `cf` CLI on PATH (or PARTNER_CFGATE_CLI) with a sibling interpreter.
+    cli = find_cf_cli()
+    if cli is not None:
+        probed = _probe_cli_package(cli)
+        if probed is not None:
+            root = probed["root"]
+            candidates.append(_source_row("installed-cli", root, probed.get("version", "")))
+            return _available("installed-cli", root, probed.get("version", ""), cli=cli)
+        candidates.append(_source_row("installed-cli", cli.parent, ok=False,
+                                      detail="cf CLI found but sibling python cannot import cf"))
+        diagnostics.append(f"cf CLI at {cli} could not resolve an importable cf package")
+
+    # 6) Legacy development fallbacks (last resort; never preferred over installed/configured).
+    repo = _repo_root()
+    for label, candidate in (
+        ("legacy-home", _home_dir() / "cf-gate"),
+        ("repo:cf-gate", repo / "cf-gate"),
+        ("repo:release/cf-gate", repo / "release" / "cf-gate"),
+    ):
+        root = _valid_root(candidate)
+        if root is not None:
+            candidates.append(_source_row(label, root))
+            return _available(label, root)
+        candidates.append(_source_row(label, candidate, ok=False, detail="not present"))
+        diagnostics.append(f"{label} {candidate} not found")
+
+    reason = (
+        "no importable cf-gate package or configured root (install cf-gate into this interpreter, "
+        "set PARTNER_CFGATE_ROOT/CFGATE_ROOT, or configure " + CFGATE_CONFIG_RELPATH + "); tried: "
+        + "; ".join(diagnostics)
+    )
+    return _unavailable(reason, cli=cli)
+
+
+def find_cf_root(workspace: str | Path | None = None) -> Path | None:
+    """Return the resolved cf-gate root (path only; see :func:`resolve_cf_source`)."""
+
+    source = resolve_cf_source(workspace)
+    return Path(source["root"]) if source.get("available") and source.get("root") else None
+
+
+def cf_source(workspace: str | Path | None = None) -> dict[str, Any]:
+    """Public diagnostics: where cf-gate would be loaded from and why."""
+
+    return resolve_cf_source(workspace)
+
+
+def _ensure_cf_package(root: Path, *, installed: bool = False) -> Any:
+    """Import ``cf`` from ``root`` even if a test/previous root left a stale module.
+
+    In-process roots can change (tests, config reload).  A stale ``cf`` package
+    from another root would otherwise shadow the resolved root and make
+    ``cf.contract``/``cf.verdict`` appear missing; evict it before importing.
+    """
     text = str(root)
     if text not in sys.path:
         sys.path.insert(0, text)
+    if text not in _INJECTED_ROOTS:
+        _INJECTED_ROOTS.append(text)
+    if installed and text not in _INSTALLED_ROOTS:
+        _INSTALLED_ROOTS.append(text)
+    existing = sys.modules.get("cf")
+    module_file = getattr(existing, "__file__", None) if existing is not None else None
+    loaded_root = Path(module_file).resolve().parents[1] if module_file else None
+    if existing is not None and loaded_root != root.resolve():
+        for name in [n for n in list(sys.modules) if n == "cf" or n.startswith("cf.")]:
+            sys.modules.pop(name, None)
+    # Ensure the resolved root is the first path entry so a stale path entry
+    # from an earlier source cannot win the import.
     try:
-        from cf import verdict as module  # type: ignore
+        if sys.path and sys.path[0] != text:
+            if text in sys.path:
+                sys.path.remove(text)
+            sys.path.insert(0, text)
+    except ValueError:
+        pass
+    return importlib.import_module("cf")
+
+
+def _load_verdict_module(workspace: str | Path | None = None, source: Mapping[str, Any] | None = None):
+    resolved = dict(source) if isinstance(source, Mapping) else resolve_cf_source(workspace)
+    if not resolved.get("available") or not resolved.get("root"):
+        return None
+    root = Path(str(resolved["root"]))
+    try:
+        _ensure_cf_package(root, installed=str(resolved.get("source") or "").startswith("installed"))
+        return importlib.import_module("cf.verdict")
     except Exception:  # noqa: BLE001 - missing/broken external package is data
         return None
-    return module
 
 
-def cf_available() -> bool:
-    return _load_verdict_module() is not None
+def cf_available(workspace: str | Path | None = None) -> bool:
+    return _load_verdict_module(workspace) is not None
 
 
 def evaluate_verdict(contract: Mapping[str, Any], arm_results: Mapping[str, Any]) -> dict[str, Any]:
-    module = _load_verdict_module()
+    source = resolve_cf_source()
+    module = _load_verdict_module(source=source)
     if module is None:
-        return {"verdict": "inconclusive", "reason": "cf-gate package unavailable", "effect": {},
+        reason = UNAVAILABLE_PREFIX
+        if not source.get("available") and source.get("reason"):
+            reason = f"{UNAVAILABLE_PREFIX}: {source['reason']}"
+        return {"verdict": "inconclusive", "reason": reason, "effect": {},
                 "dirty_arm": False, "dirty_arms": {}, "checks": {}}
     try:
         return dict(module.evaluate(contract, arm_results))
@@ -74,13 +416,19 @@ def dirty_arm_details(contract: Mapping[str, Any], arm_results: Mapping[str, Any
 
 def validate_contract(contract: Mapping[str, Any]) -> dict[str, Any]:
     """Validate via the independent cf-gate schema; fail closed when unavailable."""
-    module = _load_verdict_module()
+    source = resolve_cf_source()
+    if not source.get("available"):
+        raise RuntimeError(f"{UNAVAILABLE_PREFIX}: {source.get('reason') or 'cf-gate package unavailable'}")
+    module = _load_verdict_module(source=source)
     if module is None:
-        raise RuntimeError("cf-gate package unavailable")
-    root = find_cf_root()
-    if str(root) not in sys.path:
-        sys.path.insert(0, str(root))
-    from cf.contract import require_valid  # type: ignore
+        raise RuntimeError(f"{UNAVAILABLE_PREFIX}: cf.verdict could not be imported")
+    root = Path(str(source["root"]))
+    try:
+        _ensure_cf_package(root, installed=str(source.get("source") or "").startswith("installed"))
+        contract_module = importlib.import_module("cf.contract")
+        require_valid = getattr(contract_module, "require_valid")
+    except Exception as exc:  # noqa: BLE001
+        raise RuntimeError(f"{UNAVAILABLE_PREFIX}: cf.contract import failed: {type(exc).__name__}: {exc}") from exc
     return require_valid(contract)
 
 
@@ -299,7 +647,9 @@ def export_labels_jsonl(workspace: str | Path, out: str | Path) -> int:
 
 
 __all__ = [
-    "CFGATE_ROOT_ENV", "find_cf_root", "cf_available", "evaluate_verdict",
+    "CFGATE_ROOT_ENV", "PARTNER_CFGATE_ROOT_ENV", "PARTNER_CFGATE_CONFIG_ENV",
+    "PARTNER_CFGATE_CLI_ENV", "UNAVAILABLE_PREFIX", "find_cf_root", "resolve_cf_source",
+    "cf_source", "find_cf_cli", "cf_available", "evaluate_verdict",
     "dirty_arm_details", "contract_sha256", "build_intervention_contract",
     "arm_result_from_receipt", "counterfactual_label", "record_counterfactual", "validate_contract",
     "export_labels_jsonl",

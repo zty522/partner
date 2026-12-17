@@ -40,7 +40,13 @@ def run_contract(workspace: str | Path, contract: Mapping[str, Any], *,
     if not trace_tests or not regression_tests:
         raise ValueError("trace_tests and regression_tests are required")
     if not cf_available():
-        raise RuntimeError("cf-gate package unavailable (set CFGATE_ROOT or clone ~/cf-gate)")
+        from partner.evolution.cfgate_adapter import cf_source
+
+        reason = str((cf_source() or {}).get("reason") or "")
+        raise RuntimeError(
+            "cf-gate package unavailable (install cf-gate into this interpreter, set "
+            f"PARTNER_CFGATE_ROOT/CFGATE_ROOT, or clone ~/cf-gate): {reason}"
+        )
     cf_validate_contract(contract)  # F1: never run a contract cf-gate itself rejects
     candidate = {
         "unified_diff": claim_patch,
