@@ -2268,7 +2268,7 @@ try { if (new URLSearchParams(location.search).get("embed") === "1") document.do
     }
     return trigger +
       prefHtml +
-      sectionHtml(st("实验轮次"), rounds.length, esc("每轮的 verdict 与理由（来自 share/review/rounds）；verdict 由 cf-gate 纯函数给出。"), roundsBody, "") +
+      sectionHtml(st("实验轮次"), rounds.length, esc("每轮的 verdict 与理由（来自 share/review/rounds）。"), roundsBody, "") +
       sectionHtml(st("规则补丁"), patches.length, esc("补丁由实验轮次产出；批准后应用到 target 并更新规则版本；不批准不改 target。"), patchBody, "");
   }
 

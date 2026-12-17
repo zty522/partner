@@ -10,7 +10,7 @@
 本组件是 P2 协议自进化事件集成的**可安装/可移除外壳与开关**；它不拥有任何
 review 状态，所有写操作都委托给 product 层的命令函数（`review_items` /
 `review_checks` / `review_curiosity` / `review_replay` / `review_loop` /
-`cfgate_adapter` / `protocol_approval` / `protocol_patch`）。组件位于 capability
+`evidence_gate_adapter` / `protocol_approval` / `protocol_patch`）。组件位于 capability
 层，因此对 product 模块采用运行时惰性解析（或由 `ctx.services["review_events"]`
 注入），不在模块级向上 import。
 
@@ -24,7 +24,7 @@ review 状态，所有写操作都委托给 product 层的命令函数（`review
 | `review.item.reval_requested` | 标记 item/check 为 `needs_review` | 否 |
 | `review.item.reval_done` | 记录 observed 或运行确定性 replay | 否 |
 | `review.contract.requested` | 预注册/校验实验契约（不启动实验） | 否 |
-| `review.verdict.recorded` | 记录 cf-gate verdict 与轮次预算（不自动 promote） | 否 |
+| `review.verdict.recorded` | 记录证据门 verdict 与轮次预算（不自动 promote） | 否 |
 | `review.check.proposed` | 代理提案（`propose_check`）或确认上游提案；不批准 | 否（仅 agent/runner） |
 | `review.check.approved` | 用户批准提案/检查项（trial=20） | **是** |
 | `review.check.saturated` | 读时生命周期刷新 / 饱和确认（无定时器） | 否 |

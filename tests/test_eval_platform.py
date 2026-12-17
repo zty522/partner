@@ -1,4 +1,4 @@
-"""Evaluation base tests: registry, deterministic runner, replay, compare, gate, cf-gate boundary."""
+"""Evaluation base tests: registry, deterministic runner, replay, compare, gate, evidence-gate adapter boundary."""
 from __future__ import annotations
 
 import json
@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from partner.eval_platform import cfgate
+from partner.eval_platform import gate_adapter
 from partner.eval_platform.compare import compare_runs
 from partner.eval_platform.gate import build_evidence, evaluate_gate
 from partner.eval_platform.judge import JudgeResult
@@ -350,9 +350,10 @@ def test_gate_pass_fail_thresholds_and_evidence(platform):
     assert evidence["run"]["run_id"] == run["run_id"]
     assert evidence["run"]["checks_digest"] == run["checks_digest"]
     assert len(evidence["checks"]) == 7
-    assert evidence["cf_gate"]["rules_inlined"] is False
-    assert evidence["cf_gate"]["delegates_to"] == "cf.verdict.evaluate"
-    assert evidence["cf_gate"]["adapter"] == "cf-gate"
+    assert evidence["gate_adapter"]["rules_inlined"] is False
+    assert evidence["gate_adapter"]["delegates_to"] == ""
+    assert evidence["gate_adapter"]["adapter"] == ""
+    assert evidence["gate_adapter"]["available"] is False
     evidence_path = Path(passed["evidence_paths"]["json"])
     assert evidence_path.is_file()
     saved = json.loads(evidence_path.read_text())
@@ -416,7 +417,7 @@ def test_gate_fails_closed_on_empty_or_malformed_run():
     # Evidence can still be built for a gate failure (never silently empty).
     evidence = build_evidence(empty, decision)
     assert evidence["gate"]["exit_code"] == EXIT_GATE_ERROR
-    assert evidence["cf_gate"]["rules_inlined"] is False
+    assert evidence["gate_adapter"]["rules_inlined"] is False
 
 
 # ---------------------------------------------------------------------------
@@ -453,11 +454,13 @@ def test_report_generation_json_and_markdown(platform, tmp_path):
     assert "Suite version diff" in cmp_md
 
     decision = platform.gate(run["run_id"])["decision"]
-    gate_md = render_gate_markdown(decision, {"cf_gate": cfgate.evidence_boundary(),
+    gate_md = render_gate_markdown(decision, {"gate_adapter": gate_adapter.evidence_boundary(),
                                               "evidence_id": "ev_demo"})
     assert "Eval gate" in gate_md
-    assert "cf-gate evidence-gate adapter boundary" in gate_md
+    assert "evidence-gate adapter boundary" in gate_md
     assert "rules inlined in eval_platform: `False`" in gate_md
+    assert "available: `False`" in gate_md
+    assert "本版未接入外部证据门适配器" in gate_md
     assert "PASS" in gate_md
     assert "PASS" in render_run_markdown(run)
 
@@ -466,92 +469,63 @@ def test_report_generation_json_and_markdown(platform, tmp_path):
 
 
 # ---------------------------------------------------------------------------
-# cf-gate adapter boundary
+# evidence-gate adapter boundary
 # ---------------------------------------------------------------------------
 
 
-def test_cf_gate_adapter_unavailable_is_inconclusive(monkeypatch, tmp_path):
-    # Strict partner override pointing at a directory with no cf/verdict.py:
-    # no fallback to the installed/legacy cf-gate, so the adapter fails closed.
-    monkeypatch.setenv("PARTNER_CFGATE_ROOT", str(tmp_path / "no_cf_gate_here"))
-    monkeypatch.delenv("CFGATE_ROOT", raising=False)
-    monkeypatch.delenv("PARTNER_CFGATE_CONFIG", raising=False)
-    monkeypatch.delenv("PARTNER_CFGATE_CLI", raising=False)
-    adapter = cfgate.CFGateEvidenceAdapter()
+def test_gate_adapter_slot_is_empty_and_fails_closed():
+    # The external evidence-gate adapter slot is left empty in this version;
+    # no package or path is wired, so the adapter fails closed.
+    adapter = gate_adapter.EvidenceGateAdapter()
     info = adapter.boundary_info()
     assert info["available"] is False
     assert info["rules_inlined"] is False
-    assert info["adapter"] == "cf-gate"
-    assert info["delegates_to"] == "cf.verdict.evaluate"
-    assert "inconclusive" in info["reason"]
+    assert info["adapter"] == ""
+    assert info["delegates_to"] == ""
+    assert info["adapter_module"] == ""
+    assert info["adapter_source"] == ""
+    assert info["adapter_root"] == ""
+    assert info["root_configured_via_env"] is False
+    assert info["root_configured_via_config"] is False
+    assert info["reason"] == gate_adapter.UNAVAILABLE_REASON
 
     result = adapter.evaluate({"claim_id": "c"}, {"A": {}, "B": {}, "C": {}})
     assert result["available"] is False
     assert result["delegated"] is False
     assert result["verdict"] == "inconclusive"
-    assert "not computed by eval_platform" in result["reason"]
+    assert result["reason"] == gate_adapter.UNAVAILABLE_REASON
     assert result["effect"] == {}
+    assert result["dirty_arm"] is False and result["dirty_arms"] == {}
+    assert result["checks"] == {}
+    assert result["adapter"] == ""
 
 
-def test_cf_gate_adapter_delegates_to_external_package(monkeypatch, tmp_path):
-    """A fake cf-gate package proves eval_platform delegates instead of inlining rules."""
-    fake_root = tmp_path / "fake_cf_gate"
-    (fake_root / "cf").mkdir(parents=True)
-    (fake_root / "cf" / "__init__.py").write_text("__version__ = '0.0.fake'\n", encoding="utf-8")
-    (fake_root / "cf" / "verdict.py").write_text(
-        "def evaluate(contract, arm_results):\n"
-        "    return {'verdict': 'refuted', 'reason': 'fake external cf rule',\n"
-        "            'effect': {'delta': -0.5}, 'dirty_arm': False, 'dirty_arms': {},\n"
-        "            'checks': {'external': True}}\n",
-        encoding="utf-8",
-    )
-    monkeypatch.setenv("PARTNER_CFGATE_ROOT", str(fake_root))
-    monkeypatch.delenv("CFGATE_ROOT", raising=False)
-    monkeypatch.delenv("PARTNER_CFGATE_CONFIG", raising=False)
-    monkeypatch.delenv("PARTNER_CFGATE_CLI", raising=False)
-    for name in ("cf", "cf.verdict"):
-        sys.modules.pop(name, None)
-    try:
-        adapter = cfgate.CFGateEvidenceAdapter()
-        info = adapter.boundary_info()
-        assert info["available"] is True
-        assert info["rules_inlined"] is False
-        assert info["cf_gate_source"] == "env:PARTNER_CFGATE_ROOT"
-        result = adapter.evaluate({"claim_id": "c"}, {"A": {}, "B": {}, "C": {}})
-        assert result["available"] is True
-        assert result["delegated"] is True
-        assert result["verdict"] == "refuted"
-        assert result["reason"] == "fake external cf rule"
-        assert result["checks"] == {"external": True}
-        assert result["effect"] == {"delta": -0.5}
-    finally:
-        for name in ("cf", "cf.verdict"):
-            sys.modules.pop(name, None)
-
-    # Evidence built while cf-gate is unavailable records the boundary honestly.
-    monkeypatch.setenv("PARTNER_CFGATE_ROOT", str(tmp_path / "no_cf_gate_here"))
+def test_gate_adapter_evidence_boundary_records_empty_slot():
+    # Evidence built with the empty slot records the boundary honestly.
     evidence = build_evidence(
         {"run_id": "r", "suite_id": "s", "summary": {"ok": True, "total": 1, "passed": 1,
                                                      "failed": 0, "pass_rate": 1.0}},
         {"verdict": GATE_PASS, "exit_code": EXIT_GATE_PASS},
     )
-    assert evidence["cf_gate"]["available"] is False
-    assert evidence["cf_gate"]["rules_inlined"] is False
-    assert "rules_inlined" in evidence["cf_gate"]
+    assert evidence["gate_adapter"]["available"] is False
+    assert evidence["gate_adapter"]["rules_inlined"] is False
+    assert evidence["gate_adapter"]["reason"] == gate_adapter.UNAVAILABLE_REASON
+    assert "rules_inlined" in evidence["gate_adapter"]
 
 
-def test_cfgate_module_contains_no_verdict_rule_implementation():
-    """Boundary regression: the adapter shell must not inline cf-gate rules."""
-    source = Path(cfgate.__file__).read_text(encoding="utf-8")
+def test_gate_adapter_module_contains_no_verdict_rule_implementation():
+    """Boundary regression: the adapter shell must not inline verdict rules."""
+    source = Path(gate_adapter.__file__).read_text(encoding="utf-8")
     # No direct import of the external `cf` package and no local verdict rules.
+    assert "partner.evolution" not in source
+    assert "os.environ" not in source
     assert "from cf import" not in source
     assert "import cf as" not in source
     assert "import cf.verdict" not in source
     assert "def evaluate_verdict" not in source
     assert "def evaluate(" in source  # adapter method only delegates
-    assert "evaluate_verdict" in source
-    assert "partner.evolution.cfgate_adapter" in source
-    assert "resolve_cf_source" in source  # uses host diagnostics, never rules
+    assert "def available(" in source
+    assert "def boundary_info(" in source
 
 
 # ---------------------------------------------------------------------------

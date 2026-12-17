@@ -6,7 +6,7 @@ import re
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 
-from .cfgate import CFGateEvidenceAdapter
+from .gate_adapter import EvidenceGateAdapter
 from .compare import compare_runs
 from .gate import build_evidence, evaluate_gate
 from .models import (
@@ -201,7 +201,7 @@ class EvalPlatform:
         base_run_id: str | None = None,
         thresholds: Mapping[str, Any] | None = None,
         save_evidence: bool = True,
-        cf_adapter: CFGateEvidenceAdapter | None = None,
+        gate_adapter: EvidenceGateAdapter | None = None,
     ) -> dict[str, Any]:
         run = self.get_run(run_id)
         if run is None:
@@ -223,7 +223,7 @@ class EvalPlatform:
             run, suite=suite, base_run=base_run, thresholds=thresholds, comparison=comparison
         )
         evidence = build_evidence(
-            run, decision, suite=suite, comparison=comparison, cf_adapter=cf_adapter
+            run, decision, suite=suite, comparison=comparison, gate_adapter=gate_adapter
         )
         paths: dict[str, str] = {}
         if save_evidence:

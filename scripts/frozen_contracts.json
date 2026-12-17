@@ -10,7 +10,7 @@
     "SELF_EVOLUTION": "continue",
     "WAITING": "complete"
   },
-  "event_catalog_version": "0b922de80f5844bb",
+  "event_catalog_version": "f8ffe8d6ff2a6041",
   "event_names": [
     "acceptance.echo",
     "active_learning.adoption_candidate",
@@ -370,7 +370,7 @@
     "v4_benchmark_suite",
     "v5_research_study"
   ],
-  "flow_registry_version": "e035bdb652e57b5c",
+  "flow_registry_version": "138354e8cb85364b",
   "job_record_fields": [
     "assigned_instance",
     "attachments",

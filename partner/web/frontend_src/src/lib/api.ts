@@ -35,6 +35,31 @@ export interface ModelCatalog {
   default: string;
 }
 
+// API 设置（<workspace>/config/api.json）的读写契约：
+// GET 只回 api_key_configured，密钥永不回显；POST 里 api_key 留空 = 保留原值。
+export interface ApiProviderConfig {
+  name: string;
+  base_url: string;
+  model: string;
+  api_key_configured: boolean;
+}
+
+export interface ApiConfigState {
+  default_provider: string;
+  providers: ApiProviderConfig[];
+}
+
+export interface ApiProviderDraft {
+  base_url: string;
+  model: string;
+  api_key?: string;
+}
+
+export interface ApiConfigPayload {
+  default_provider: string;
+  apis: Record<string, ApiProviderDraft>;
+}
+
 export interface ConversationPage {
   conversations: ConversationSummary[];
   total: number;
@@ -737,6 +762,17 @@ export const api = {
   },
   models(): Promise<ModelCatalog> {
     return request("/api/models");
+  },
+  // API 设置：读取时不含密钥；保存时 api_key 省略/留空表示保留原值。
+  apiConfig(): Promise<ApiConfigState> {
+    return request("/api/config/api");
+  },
+  saveApiConfig(payload: ApiConfigPayload, csrf: string): Promise<ApiConfigState> {
+    return request("/api/config/api", {
+      method: "POST",
+      headers: { "X-CSRF": csrf },
+      body: JSON.stringify(payload),
+    });
   },
   postTurn(
     body: {

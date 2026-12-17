@@ -5,7 +5,8 @@
   may only be used with ``smoke=True`` and are written under ``smoke/`` with a
   loud non-final marker (never to the production ledger);
 - arm C = current observed value; A = claim policy; B = rival policy; the
-  verdict comes from the independent cf-gate pure function.
+  verdict comes from the evidence-gate adapter (empty slot in this version;
+  it reports ``inconclusive`` and never computes local rules).
 """
 from __future__ import annotations
 
@@ -111,7 +112,7 @@ def build_contract(cases: list[dict[str, Any]], *, claim_id: str = "misattached-
 
 
 def _evaluate(contract: Mapping[str, Any], arm_results: Mapping[str, Any]) -> dict[str, Any]:
-    from partner.evolution.cfgate_adapter import evaluate_verdict
+    from partner.evolution.evidence_gate_adapter import evaluate_verdict
 
     return evaluate_verdict(contract, arm_results)
 
@@ -171,7 +172,7 @@ def run_attachment_experiment(workspace: str | Path, *, smoke: bool = False,
     (target / "label.json").write_text(json.dumps(label, ensure_ascii=False, indent=2), encoding="utf-8")
     ledger_event: dict[str, Any] = {}
     if final and ledger:
-        from partner.evolution.cfgate_adapter import record_counterfactual
+        from partner.evolution.evidence_gate_adapter import record_counterfactual
 
         try:
             ledger_event = dict(record_counterfactual(

@@ -42,3 +42,19 @@ def pytest_ignore_collect(collection_path, config):
         return False
     parts = path.replace(os.sep, "/").split("/")
     return "benchmark" in parts or "docs" in parts
+
+
+@pytest.fixture(autouse=True)
+def _release_thread_sqlite_connections():
+    """Release per-thread SQLite connections after each test.
+
+    ``partner.index.sqlite_base`` caches one connection per (thread, db path)
+    for the lifetime of the thread.  The suite opens hundreds of temporary
+    workspaces (subagents + runtime index databases), so without releasing
+    them the pytest process eventually exhausts ``ulimit -n`` and later tests
+    fail with Errno 24 cascades.
+    """
+    yield
+    from partner.index.sqlite_base import close_thread_connections
+
+    close_thread_connections()

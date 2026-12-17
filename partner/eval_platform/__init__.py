@@ -1,7 +1,7 @@
 """Partner evaluation base: versioned suites, deterministic runner, compare/gate.
 
-``cf-gate`` is reachable only through :mod:`partner.eval_platform.cfgate`, a
-thin adapter boundary; no cf-gate verdict rules live in this package.
+The evidence-gate adapter slot is left empty in this version; no external
+verdict package is wired and no verdict rules live in this package.
 """
 from __future__ import annotations
 

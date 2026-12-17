@@ -2,7 +2,7 @@
 
 The real product decision still lives in ``partner.web.turn._bubble_artifacts``;
 this module exposes the same rule as a pure, replayable policy plus explicit
-counterfactual variants so cf-gate arms A/B/C can be evaluated on frozen case
+counterfactual variants so evidence-gate arms A/B/C can be evaluated on frozen case
 snapshots without calling a model.
 
 Variants (pre-registered per experiment):

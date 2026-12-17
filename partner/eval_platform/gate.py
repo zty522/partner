@@ -9,9 +9,9 @@ A gate decision is mechanical and fail-closed:
   :func:`partner.eval_platform.compare.compare_runs` and must stay within
   ``max_regressions`` (default 0).
 
-Evidence JSON is separate from the decision and always records the cf-gate
-adapter boundary (delegated vs unavailable), so a reader can tell which
-verdicts came from deterministic eval-platform checks.
+Evidence JSON is separate from the decision and always records the
+evidence-gate adapter boundary (empty slot in this version), so a reader can
+tell which verdicts came from deterministic eval-platform checks.
 """
 from __future__ import annotations
 
@@ -20,7 +20,7 @@ import time
 import uuid
 from typing import Any, Mapping
 
-from .cfgate import CFGateEvidenceAdapter
+from .gate_adapter import EvidenceGateAdapter
 from .compare import compare_runs
 from .models import (
     EVAL_SCHEMA_VERSION,
@@ -183,10 +183,10 @@ def build_evidence(
     *,
     suite: Mapping[str, Any] | None = None,
     comparison: Mapping[str, Any] | None = None,
-    cf_adapter: CFGateEvidenceAdapter | None = None,
+    gate_adapter: EvidenceGateAdapter | None = None,
 ) -> dict[str, Any]:
     """Build a self-contained evidence JSON for one gate decision."""
-    adapter = cf_adapter or CFGateEvidenceAdapter()
+    adapter = gate_adapter or EvidenceGateAdapter()
     evidence_id = f"ev_gate_{time.strftime('%Y%m%dT%H%M%S', time.gmtime())}_{uuid.uuid4().hex[:6]}"
     checks = [
         {k: c.get(k) for k in (
@@ -222,7 +222,7 @@ def build_evidence(
             "digest": (suite or {}).get("_digest") or run.get("suite_digest"),
             "checks_digest": (suite or {}).get("_checks_digest") or "",
         } if suite else None,
-        "cf_gate": adapter.boundary_info(),
+        "gate_adapter": adapter.boundary_info(),
         "environment": {
             "eval_platform_schema": EVAL_SCHEMA_VERSION,
             "python": _platform.python_version(),

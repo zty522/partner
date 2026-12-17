@@ -50,6 +50,7 @@ def create_app(*, workspace_root: str | None = None) -> Any:
     from partner.web.desktop_api import register_desktop_routes
     from partner.web.data_api import register_data_routes
     from partner.web.eval_api import register_eval_routes
+    from partner.web.config_api import register_config_api_routes
     install_auth(app)
     register_api_routes(app)
     register_job_views(app)
@@ -69,6 +70,7 @@ def create_app(*, workspace_root: str | None = None) -> Any:
     register_desktop_routes(app)
     register_data_routes(app)
     register_eval_routes(app)
+    register_config_api_routes(app)
     try:
         from partner.web.subagent_api import get_subagent_manager
         get_subagent_manager(workspace)

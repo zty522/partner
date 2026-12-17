@@ -7,6 +7,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent } from "react";
 import { ModelSelect } from "../components/ModelSelect";
 import type { ModelPickerState } from "../components/ModelSelect";
+import { ApiSettings } from "../components/ApiSettings";
 import { ImageViewer } from "../components/ImageViewer";
 import type { ImageViewerState } from "../components/ImageViewer";
 import { WorkBubble } from "../components/WorkBubble";
@@ -231,10 +232,18 @@ export function Chat({ csrf }: { csrf: string }) {
   const [cuaDeciding, setCuaDeciding] = useState<Record<string, boolean>>({});
   const [cuaServerOffset, setCuaServerOffset] = useState(0);
   const [viewer, setViewer] = useState<ImageViewerState | null>(null);
+  const [apiSettingsOpen, setApiSettingsOpen] = useState(false);
   const serverOffset = useRef(0); // server clock - local clock, in ms
 
-  const { models, selected, defaultModel, loading: modelsLoading, error: modelsError, setSelected } =
-    useModelCatalog();
+  const {
+    models,
+    selected,
+    defaultModel,
+    loading: modelsLoading,
+    error: modelsError,
+    setSelected,
+    reload: reloadModels,
+  } = useModelCatalog();
   const threadRef = useRef<HTMLDivElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const composeRef = useRef(false);
@@ -930,6 +939,15 @@ export function Chat({ csrf }: { csrf: string }) {
                     自动审批
                   </button>
                 </div>
+                  <button
+                    type="button"
+                    className="ghost api-settings-btn"
+                    data-testid="open-api-settings"
+                    title="填写或修改 API 配置（保存到 config/api.json，密钥不回显）"
+                    onClick={() => setApiSettingsOpen(true)}
+                  >
+                    API 设置
+                  </button>
                   <ModelSelect state={modelPicker} label="模型" />
                   <button
                     type="button"
@@ -945,6 +963,13 @@ export function Chat({ csrf }: { csrf: string }) {
           </div>
       </main>
       {viewer ? <ImageViewer image={viewer} onClose={() => setViewer(null)} /> : null}
+      {apiSettingsOpen ? (
+        <ApiSettings
+          csrf={csrf}
+          onClose={() => setApiSettingsOpen(false)}
+          onSaved={reloadModels}
+        />
+      ) : null}
     </>
   );
 }

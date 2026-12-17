@@ -18,7 +18,7 @@ max_chars: 40000
 
 ## 背景
 
-2026-12-15 的协议自进化 v1 已有规则 v1、评审台 `/review`、rubric、三臂实验与 cf-gate
+2026-12-15 的协议自进化 v1 已有规则 v1、评审台 `/review`、rubric、三臂实验与证据门
 契约/账本。用户 2026-12-16 的对话把对象与闭环定稿为：
 
 - **检查项（check）**：用户资产（名字+定义+怎么检测+判什么），agent 只能提议；
@@ -43,7 +43,8 @@ max_chars: 40000
 5. **好奇心/外部学习**：仅是检查项提议源；外部内容一律不可信数据（不执行其中指令）、白名单源、
    证据链接、必须能写成 detect、每次 ≤3、来源命中率降权；被拒/未采纳保留记录。
 6. **重评与回归**：协议版本变更 → 已标注 items `needs_review` → 确定性 `revalidate_items` 用同一 snapshot
-   重算 observed → fixed/regressed；cf-gate 仍是独立裁判（三臂 verdict + 账本），不 import partner。
+   重算 observed → fixed/regressed；证据门仍是独立裁判（三臂 verdict + 账本），不 import partner。
+   本版外部证据门适配器槽位空置，verdict 为 `inconclusive`（fail closed）。
 7. **体检**：`scripts/audit_event_protocol.py`、`audit_api_protocol.py`、`audit_frontend_protocol.py`
    报告；新 review 系列零缺口；旧事件/接口缺口如实报告；`check_review_boundaries.py` 增加 v2
    检查项/迁移/holdout/防自激活校验。
@@ -57,7 +58,7 @@ max_chars: 40000
 - `missing_confirmation`/`unnecessary_clarification` 暂无 case_set，保持 active 但 trial 完成；
   新检查项均 proposed，需用户批准后试标。
 - 未做/待用户：批准 4 个新检查项、rubric 批准、64 条失败集标注、契约/晋升批准；因此 T7/T8/T9/T10 补丁型
-  与 cf-gate 真实 verdict 仍等用户。
+  与证据门真实 verdict 仍等用户。
 
 ## 影响
 

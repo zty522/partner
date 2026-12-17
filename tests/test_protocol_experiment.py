@@ -37,15 +37,17 @@ def test_real_requires_twenty_user_labels(tmp_path):
         assert "user-confirmed" in str(exc)
 
 
-def test_real_run_produces_cf_verdict(tmp_path):
+def test_real_run_produces_gate_verdict(tmp_path):
     _cases(tmp_path, user=True)
     r = pe.run_attachment_experiment(tmp_path, smoke=False, out_dir=tmp_path / "out")
     assert r["final"] is True and r["label_source"] == "user"
     # C: 4/20 misattach; A (explicit only): 0; B (reply declaration only): 0? reply has no output -> 0
     assert r["arms"]["C"]["metrics"]["misattach_rate"] == 0.2
     assert r["arms"]["A"]["metrics"]["misattach_rate"] == 0.0
-    # rival B attaches only when reply declares output -> 0 => confounded with A; assert verdict is one of the four
-    assert r["verdict"]["verdict"] in {"supported", "confounded", "refuted", "inconclusive"}
+    # The evidence-gate adapter slot is empty in this version: it fails closed
+    # with an explicit inconclusive verdict instead of computing local rules.
+    assert r["verdict"]["verdict"] == "inconclusive"
+    assert "本版未接入外部证据门适配器" in r["verdict"]["reason"]
     assert "AGENT PRELABEL" not in r["label"]["warning"]
 
 

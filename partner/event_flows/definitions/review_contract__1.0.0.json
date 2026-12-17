@@ -1,5 +1,5 @@
 {
-  "description": "Pre-register a review experiment contract -> record the cf-gate verdict and round accounting (no auto-promotion, no LLM).",
+  "description": "Pre-register a review experiment contract -> record the evidence-gate verdict and round accounting (no auto-promotion, no LLM).",
   "name": "review_contract",
   "nodes": [
     {

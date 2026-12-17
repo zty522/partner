@@ -1,4 +1,4 @@
-"""cf-gate T7 claim A: don't append a contradictory no-artifact notice."""
+"""T7 claim A: don't append a contradictory no-artifact notice."""
 from __future__ import annotations
 
 from partner.web.turn import compose_work_text

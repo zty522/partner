@@ -5,7 +5,7 @@ tier: L1
 authority: canonical
 updated_at: 2026-12-17
 owner: partner
-tags: [rsi, interface, evaluation, benchmark, replay, regression, gate, cf-gate]
+tags: [rsi, interface, evaluation, benchmark, replay, regression, gate, evidence-gate-adapter]
 schema_ref: ""
 max_chars: 9000
 ---
@@ -13,7 +13,7 @@ max_chars: 9000
 # 评测底座（`partner/eval_platform/`）
 
 把“Agent 行为是否回归”变成可版本化、可复现、可门禁的工程资产；**确定性检查/回放/统计优先**，LLM judge 只是默认关闭的可选补充。
-cf-gate 仅作为其中一个**证据门适配器**（`eval_platform/cfgate.py` 委托），不内联 cf-gate verdict/audit 规则，也不替代本评测体系。
+证据门适配器槽位（`eval_platform/gate_adapter.py`）在本版**空置**：不接外部证据门包或路径、不内联 verdict/audit 规则，也不替代本评测体系。
 
 ## 模型
 
@@ -25,7 +25,7 @@ cf-gate 仅作为其中一个**证据门适配器**（`eval_platform/cfgate.py` 
 - **Run**：`run_id`、suite/version、seed/config、逐 check `status/passed/expected/actual/evidence`、trace（fixture 输入/输出摘要）、`pass_rate`、`duration_ms`、`cost_usd`（确定性测试为 0）、`model_calls`、`verdict`、`run_ok`；结果持久化在 `<workspace>/state/eval/`。
 - **Replay**：按 run 的 suite/version/fixture 重放，比较 `checks_digest`/逐 check 结果（确定性；LLM judge 关闭）。
 - **Compare**：`base_run_id` 与 `candidate_run_id` → `verdict`（`improved`/`regression`/`same`/`incomparable`）、逐 check 变化、`regressions`/`improvements`、`added/removed`；回归时退出/门禁失败。
-- **Gate**：`gate(run_id, base_run_id, thresholds)` → `decision.verdict=pass|fail|inconclusive` + `reasons`（`run_ok`/`min_pass_rate`/`max_failures`/`required_checks`/`max_regressions` 等）；`run_and_gate` 一步完成；`evidence` 持久化 JSON/MD（含 cf-gate 适配器边界信息：`rules_inlined=false`、`available`）。
+- **Gate**：`gate(run_id, base_run_id, thresholds)` → `decision.verdict=pass|fail|inconclusive` + `reasons`（`run_ok`/`min_pass_rate`/`max_failures`/`required_checks`/`max_regressions` 等）；`run_and_gate` 一步完成；`evidence` 持久化 JSON/MD（含证据门适配器边界信息：`gate_adapter`、`rules_inlined=false`、`available=false`、`reason`）。
 - **LLM judge**：`judge.py` 可注入 seam，默认 disabled；不计入确定性 gate 结论。
 
 ## CLI（`python -m partner.eval_platform -w <ws> ...`）
@@ -40,9 +40,9 @@ UI：侧边栏「底座」→ 评测（suite 列表、运行并门禁、最近 r
 
 ## 真实样例与测试
 
-- `tests/test_eval_platform.py`（14）、`tests/test_eval_platform_api.py`（3）→ 17 passed；`agent_contract` v1 6/6、v2 7/7、`data_safety` v1 4/4；v1 replay `checks_digest` 匹配；v1→v2 `improved` 0 回归；v2 gate pass（exit 0）；回归探针 v2 失败 → `regression`、gate fail（exit 1，reasons 全列）；cf-gate 适配器边界：可用/不可用两态均不改变确定性 gate 结论。
+- `tests/test_eval_platform.py`、`tests/test_eval_platform_api.py`、`tests/test_evidence_gate_adapter.py`；`agent_contract` v1 6/6、v2 7/7、`data_safety` v1 4/4；v1 replay `checks_digest` 匹配；v1→v2 `improved` 0 回归；v2 gate pass（exit 0）；回归探针 v2 失败 → `regression`、gate fail（exit 1，reasons 全列）；证据门适配器边界：本版空槽 `available=false`、verdict 为 `inconclusive`，不改变确定性 gate 结论。
 - 样例：`docs-local/evidence/20261217-desktop-harness/data-eval/samples/eval/`（runs/traces/reports/replay/evidence）。
-- cf-gate 边界：`eval_platform/cfgate.py` 委托 `partner/evolution/cfgate_adapter`（包/配置路径优先，实现见 `partner/evolution/cfgate_adapter.py`）。
+- 证据门边界：`eval_platform/gate_adapter.py` 记录空槽边界（`adapter=""`、`available=false`、中文 `reason`），不导入 `partner.evolution`、不读外部路径；`partner/evolution/evidence_gate_adapter.py` 同样不接外部包，`evaluate_verdict()` 返回 `inconclusive`。
 
 ## 边界与 gap
 

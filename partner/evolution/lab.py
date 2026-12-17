@@ -211,7 +211,11 @@ def start_lab(workspace: str | Path, *, reason: str = "manual lab run",
     if not str(patch or "").strip() and str(patch_file or "").strip():
         patch = Path(str(patch_file)).expanduser().read_text(encoding="utf-8")
     if contract is not None:
-        from partner.evolution.cfgate_experiment import run_contract
+        from partner.evolution.evidence_gate_adapter import UNAVAILABLE_PREFIX, gate_available
+        if not gate_available():
+            return {"started": False, "reason": "gate_adapter_unavailable",
+                    "detail": UNAVAILABLE_PREFIX, "mode": "evidence_contract"}
+        from partner.evolution.evidence_gate_experiment import run_contract
         contract_doc = dict(contract)
         arms_spec = contract_doc.get("arms") if isinstance(contract_doc.get("arms"), dict) else {}
         claim_patch = str(patch or (arms_spec.get("A") or {}).get("diff") or "")
@@ -228,12 +232,11 @@ def start_lab(workspace: str | Path, *, reason: str = "manual lab run",
                     "detail": "pass --reproducer-test and --regression-test"}
         if arms and not {"A", "B", "C"}.issubset({str(a).upper() for a in arms}):
             return {"started": False, "reason": "contract_requires_all_three_arms",
-                    "detail": "A/B/C are mandatory for cf-gate; partial arms cannot yield a verdict"}
-        import os as _os
+                    "detail": "A/B/C are mandatory for the evidence gate; partial arms cannot yield a verdict"}
         result = run_contract(ws, contract_doc, claim_patch=claim_patch, rival_patch=rival,
                               trace_tests=traces, regression_tests=regressions,
-                              repo=_os.environ.get("CFGATE_REPO") or None)
-        return {"started": True, "mode": "cf_contract", "claim_id": result.get("claim_id"),
+                              repo=None)
+        return {"started": True, "mode": "evidence_contract", "claim_id": result.get("claim_id"),
                 "verdict": result.get("verdict"), "effect": result.get("effect"),
                 "evidence_dir": result.get("evidence_dir"), "experiment_id": result.get("experiment_id"),
                 "control": bool(control), "arms": ["A", "B", "C"]}

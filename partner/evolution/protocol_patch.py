@@ -1,4 +1,4 @@
-"""T10 rule-patch proposal + user approval for supported cf-gate experiments.
+"""T10 rule-patch proposal + user approval for supported evidence-gate experiments.
 
 Agent code may propose a patch (diff) when a T8/T9 verdict is ``supported``; only
 the authenticated `/api/review/patches/<id>/approve` route or
@@ -25,10 +25,10 @@ CLAIM_TARGETS = {
 CLAIM_TEXT = {
     "misattached-artifact-v1": (
         "\n6. 仅在用户明确要求文件/下载/报告时才附产物；外部检索/调研本身不自动附产物"
-        "（由 cf-gate 三臂实验 misattached-artifact-v1 supported 支持）。\n"),
+        "（由证据门三臂实验 misattached-artifact-v1 supported 支持）。\n"),
     "too-brief-reply-v1": (
         "\n6. 普通解释/方案类回答至少 3 句，先结论、再给一句依据/限制"
-        "（由 cf-gate 三臂实验 too-brief-reply-v1 supported 支持）。\n"),
+        "（由证据门三臂实验 too-brief-reply-v1 supported 支持）。\n"),
 }
 
 
