@@ -55,3 +55,10 @@ max_chars: 40000
   CUA 截图从 body 网格移入动作详情；轮询按 `event_id`/`action_id` 保持展开状态。
 - 代价：详情按需渲染（默认不进入 DOM）；CUA 截图需展开动作才能看到（待审批卡不受影响）；`work-head` 收束状态为组件本地状态
   （切换会话后按默认重新初始化）。
+
+## 追加（2026-12-17 晚）：过程区改为「计划 + Flow 框 + 事件」
+
+- 用户要求气泡内每条对应一个 event、每个 Event Flow 一个框、初始 plan 与中间下一轮选择要显示、直接回复/电脑操作也是 flow、头部不再区分工作/直接回复/电脑操作。
+- 决定：`BubbleView` additive 新增 `trace_version=1`、`plan`、`flows`、`trace`、`internal_flows`（保留 `schema_version=1` 与全部旧字段）；由 run_log（started/finished）+ flow 文件（node_summaries/selected_route）+ flow_plan/intent_contract + round_plan/route_next 投影；`lifecycle_notification` 默认不渲染；`computer_use.run` 的 detail 承载 CUA 动作/审批/截图；旧 steps/cua 合成 legacy flow 回退。
+- 前端 `WorkBubble` 以 `trace` 顺序渲染计划块 + flow 框（名/耗时/状态/事件数，可整框收束）+ 事件行（中文名+event_type+二级具体执行），头部统一去类型标签；审批卡仍收束区外；展开状态按 flow_id/event_id/action_id 轮询保持。
+- 取舍：单 flow 迭代的「下一轮」选择（`core.route_next`）显示在该 flow 框之后（真实任务通常只执行一个 flow；多 flow 任务则插在 flow 之间）；初始 entry plan 对 direct/cua 无真实 plan 步骤时只列 flow 名与目标，不编造步骤；`lifecycle_notification` 仅进 `internal_flows` 调试不展示；仅 lifecycle 的终态气泡 trace 为空（正常显示正文），仅 `steps`/`cua` 的旧记录合成 legacy flow 回退；真实数据验证：direct_answer 3 事件、computer_use 7 事件（`computer_use.run` 携带 CUA 动作/截图）、project_iteration 29 事件 + route 块，旧多 flow 任务（self_improvement_cycle/autonomous_evolution）亦正常分框。
