@@ -202,9 +202,13 @@ def _resolve_flow(job: Mapping[str, Any] | None, flow_state: Any,
         return dict(flow_state), False
     flow_id = _text((job or {}).get("flow_id")).strip()
     if flow_id and workspace:
-        path = Path(workspace) / "state" / "event_flows" / f"{flow_id}.json"
-        loaded = _load_json(path)
-        if loaded is not None:
+        from partner.web import bubble_flows
+
+        # Compact, cached projection of the flow file: enough for the legacy
+        # steps/status/title fallbacks and shared with the trace builder (avoids
+        # parsing a multi-MB flow JSON twice per bubble).
+        loaded = bubble_flows.load_flow_enrichment(workspace, flow_id)
+        if loaded:
             return loaded, False
     return None, False
 
@@ -389,8 +393,8 @@ def _normalise_steps(raw: Any, *, default_kind: str = "step") -> list[dict[str, 
     return steps
 
 
-def _run_log_events(record: Mapping[str, Any], extra: Mapping[str, Any],
-                    job: Mapping[str, Any] | None, workspace: str | Path | None) -> list[dict[str, Any]]:
+def _inline_run_log_rows(record: Mapping[str, Any], extra: Mapping[str, Any],
+                         job: Mapping[str, Any] | None) -> list[dict[str, Any]]:
     raw = _first(record.get("run_log"), extra.get("run_log"))
     if isinstance(raw, Mapping):
         raw = _first(raw.get("events"), raw.get("rows"), raw.get("items"))
@@ -403,24 +407,19 @@ def _run_log_events(record: Mapping[str, Any], extra: Mapping[str, Any],
                 value = _first(value.get("events"), value.get("rows"), value.get("items"))
             if isinstance(value, list) and value:
                 return [item for item in value if isinstance(item, Mapping)]
+    return []
+
+
+def _run_log_events(record: Mapping[str, Any], extra: Mapping[str, Any],
+                    job: Mapping[str, Any] | None, workspace: str | Path | None) -> list[dict[str, Any]]:
+    inline = _inline_run_log_rows(record, extra, job)
+    if inline:
+        return inline
     job_id = _text(_first(extra.get("job_id"), record.get("job_id"), (job or {}).get("job_id"))).strip()
     if job_id and workspace:
-        path = Path(workspace) / "state" / "run_logs" / job_id / "events.jsonl"
-        try:
-            lines = path.read_text(encoding="utf-8", errors="replace").splitlines()[-600:]
-        except OSError:
-            lines = []
-        events: list[dict[str, Any]] = []
-        for line in lines:
-            if not line.strip():
-                continue
-            try:
-                row = json.loads(line)
-            except ValueError:
-                continue
-            if isinstance(row, Mapping):
-                events.append(row)
-        return events
+        from partner.web import bubble_flows
+
+        return bubble_flows.load_run_log_data(workspace, job_id).get("event_rows") or []
     return []
 
 
@@ -642,11 +641,17 @@ def project_bubble(record: Mapping[str, Any], *, job: Any = None, flow_state: An
     # Steps: explicit record/extra steps win; otherwise run_log, then flow nodes.
     explicit_steps = _first(record.get("steps"), extra.get("steps"))
     steps = _normalise_steps(explicit_steps, default_kind="step") if isinstance(explicit_steps, list) else []
+    steps_source = "explicit" if steps else "none"
+    inline_run_log = _inline_run_log_rows(record, extra, job_record)
     if not steps:
         events = _run_log_events(record, extra, job_record, workspace)
         steps = _steps_from_run_log(events)
+        if steps:
+            steps_source = "run_log"
     if not steps:
         steps = _steps_from_flow(flow)
+        if steps:
+            steps_source = "flow"
     steps = steps[:MAX_STEPS]
 
     # Artifacts: explicit first, then presentation fallback, then job metadata.
@@ -711,6 +716,20 @@ def project_bubble(record: Mapping[str, Any], *, job: Any = None, flow_state: An
     if job_missing:
         extra["job_missing"] = True
 
+    # Additive structured trace: plan blocks + flow boxes + events (legacy
+    # fields above stay intact for compatibility).  ``bubble_flows`` projects
+    # run_log/event_flows first and falls back to steps/cua for old bubbles.
+    from partner.web import bubble_flows
+
+    trace = bubble_flows.build_bubble_trace(
+        record=record, extra=raw_extra, job=job_record, job_id=job_id_value,
+        workspace=workspace, flow_state=flow, inline_run_log=inline_run_log,
+        cua=cua, steps=steps, steps_source=steps_source,
+        legacy_flow_type=flow_type, bubble_status=status, raw_status=raw_status,
+        elapsed=elapsed, ts=_text(_first(record.get("ts"), record.get("created_at"))).strip(),
+        normalise_action=_normalise_cua_action,
+    )
+
     # Keep the original extra under bubble.extra, including unknown top-level keys.
     view: dict[str, Any] = {
         "schema_version": BUBBLE_SCHEMA_VERSION,
@@ -734,6 +753,12 @@ def project_bubble(record: Mapping[str, Any], *, job: Any = None, flow_state: An
         "job_id": job_id_value,
         "kind": _text(_first(record.get("kind"), raw_extra.get("kind"))).strip(),
         "extra": extra,
+        # Additive unified trace (2026-12-17); legacy fields above are unchanged.
+        "trace_version": trace["trace_version"],
+        "plan": trace["plan"],
+        "flows": trace["flows"],
+        "trace": trace["trace"],
+        "internal_flows": trace["internal_flows"],
     }
     return view
 
