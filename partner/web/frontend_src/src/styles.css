@@ -4367,3 +4367,13 @@ a.artifact-row:hover {
 .flow-event-status.is-retry_scheduled .flow-event-dot,
 .flow-event-status.is-suspended .flow-event-dot,
 .flow-event-status.is-suspended_waiting .flow-event-dot { background: var(--warn, #b45309); }
+
+/* ---------- 2026-12-17 polish: plan wording / event summary separator ---------- */
+.flow-plan-decision { font-size: 12.5px; color: #1f2937; margin: 4px 0 2px; }
+.flow-plan-decision b { color: #111827; font-weight: 650; }
+.flow-plan-row .flow-plan-key { white-space: nowrap; color: #6b7280; font-weight: 600; }
+.flow-plan-goal { overflow-wrap: anywhere; }
+.flow-plan-reason { color: #374151; overflow-wrap: anywhere; }
+.flow-plan-reason-raw { display: inline-block; margin-left: 4px; color: #9ca3af; font-size: 11px; overflow-wrap: anywhere; }
+.flow-event-sep { flex: none; color: #9ca3af; margin: 0 2px; }
+.flow-event-summary { margin-left: 2px; min-width: 0; }

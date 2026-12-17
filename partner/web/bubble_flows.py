@@ -1523,42 +1523,39 @@ def _join_flows(flows: Iterable[str]) -> str:
     return ", ".join([flow for flow in flows if flow])
 
 
+_SHORT_USER_FLOWS = {"direct_answer", "computer_use", "quick_action"}
+
+
 def _plan_text(kind: str, flows: list[str], goal: str, steps: list[str]) -> str:
+    """Plan headline (single source for entry/round).
+
+    Steps are rendered as a list by the UI, so they are not repeated in text.
+    For direct_answer / computer_use / quick_action the goal simply echoes the
+    user's request (already shown in the user bubble), so a step-less entry
+    plan only says which flow is called; iteration plans keep the real goal.
+    """
     if kind == "entry":
         base = f"本轮计划：调用 flow {_join_flows(flows)}" if flows else "本轮计划"
     else:
         base = f"下一轮计划：调用 flow {_join_flows(flows)}" if flows else "下一轮计划"
     parts = [base]
-    if goal:
+    short_user_flow = bool(flows) and all(f in _SHORT_USER_FLOWS for f in flows)
+    if goal and not (kind == "entry" and not steps and short_user_flow):
         parts.append(f"目标：{goal}")
-    if steps:
-        parts.append("步骤：" + "；".join(steps[:5]))
-    text = "；".join(parts)
-    return text[:1200]
+    return "；".join(parts)[:1200]
 
 
 def _route_text(route: str, current_name: str, flows: list[str], reason: str,
                 next_goals: list[str]) -> str:
+    """Decision headline only; reason/goals/flows are structured fields shown by the UI."""
     lowered = route.strip().lower()
     if lowered == "continue":
-        target = flows[0] if flows else current_name
-        text = f"下一轮：继续 flow {target}" if target else "下一轮：继续"
-        if next_goals:
-            text += "；下一步目标：" + "；".join(goal[:200] for goal in next_goals[:3])
-        elif reason:
-            text += "；" + reason
-        return text[:1200]
+        return "决定：继续（continue）"
     if lowered == "complete":
-        text = "本轮结束：route=complete"
-    elif route:
-        text = f"下一步决策：route={route}"
-    else:
-        text = "下一步决策"
-    if reason:
-        text += "；" + reason
-    if next_goals:
-        text += "；后续目标：" + "；".join(goal[:200] for goal in next_goals[:3])
-    return text[:1200]
+        return "决定：完成（complete）"
+    if route:
+        return f"决定：{route}"
+    return "决定：下一步"
 
 
 def _plan_block(*, at: str, kind: str, title: str, text: str, steps: list[str],
@@ -1698,10 +1695,9 @@ def _route_block_for(*, merged: list[dict[str, Any]], enrichment: Mapping[str, A
     following = bool(next_name)
     if lowered == "continue":
         flows = [next_name] if following else ([box.get("name")] if box.get("name") else [])
-        title = "下一轮计划"
     else:
         flows = [next_name] if following else []
-        title = "下一步决策"
+    title = "下一步决策"
     at = _iso_time((route_event or {}).get("started_at")) or _iso_time(box.get("finished_at")) or _iso_time(box.get("started_at"))
     if route_event is not None:
         at = _iso_time(route_event.get("finished_at")) or at

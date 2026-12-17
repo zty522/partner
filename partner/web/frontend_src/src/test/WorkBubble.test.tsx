@@ -371,21 +371,101 @@ describe("iteration trace — plan blocks before/between/after flow boxes + even
       "规划本轮 flow 组合",
       "执行并汇总交付",
     ]);
-    expect(entry.textContent).toContain("完成本轮项目任务并给出可验证结论");
+    // goal shown once (as a 目标 row; not repeated in text); entry reason shown once
+    const goalText = "完成本轮项目任务并给出可验证结论";
+    expect(entry.textContent).toContain(goalText);
+    expect(entry.textContent.split(goalText).length - 1).toBe(1);
     expect(entry.textContent).toContain("先完成主流程，再按路由决定是否追加一轮");
     expect(entry.querySelector(".flow-plan-time")!.textContent).toBe(fmtClock("2026-12-17T18:59:58+08:00"));
 
     expect(round.getAttribute("data-plan-kind")).toBe("round");
     expect(within(round).getByText("下一轮计划")).toBeInTheDocument();
     expect(Array.from(round.querySelectorAll(".flow-plan-chip")).map((n) => n.textContent)).toEqual(["quick_action"]);
-    expect(round.querySelector(".flow-plan-route")!.textContent).toBe("continue");
+    // round plan uses the same decision wording (no raw 路由 / route= duplication)
+    expect(round.textContent).toContain("决定：");
+    expect(round.textContent).toContain("继续（continue）");
+    expect(round.textContent).not.toContain("路由");
     expect(round.textContent).toContain("仍有 2 项验证未完成");
 
     expect(route.getAttribute("data-plan-kind")).toBe("route");
     expect(within(route).getByText("下一步决策")).toBeInTheDocument();
-    expect(route.querySelector(".flow-plan-route")!.textContent).toBe("complete");
+    expect(route.querySelector(".flow-plan-decision")!.textContent).toContain("完成（complete）");
+    expect(route.textContent).toContain("原因：");
     expect(route.textContent).toContain("验证全部通过，交付已完成");
+    expect(route.textContent).not.toContain("route=");
+    expect(route.textContent).not.toContain("路由");
     expect(route.querySelector(".flow-plan-time")!.textContent).toBe(fmtClock("2026-12-17T19:01:46+08:00"));
+  });
+
+  it("route continue plan: 下一步决策 + 决定/下一轮目标/下一步/原因 with localized common reason and raw original", async () => {
+    const user = userEvent.setup();
+    const base = bubbles[1];
+    const bubble: BubbleView = {
+      ...base,
+      trace: [
+        {
+          type: "plan",
+          plan: {
+            at: "2026-12-17T19:00:00+08:00",
+            kind: "route",
+            title: "下一步决策",
+            text: "决定：继续（continue）",
+            steps: ["扩检更多独立工作，并查找生产级漂移监测实证基准。"],
+            flows: ["self_evolution"],
+            route: "continue",
+            reason: "objective looks complete but a critical gap remains; continue with a concrete next step",
+            goal: "扩检更多独立工作，并查找生产级漂移监测实证基准。",
+            next_goals: ["扩检更多独立工作，并查找生产级漂移监测实证基准。"],
+          },
+        },
+      ],
+      plan: [],
+      flows: [],
+    };
+    const { container } = render(<WorkBubble bubble={bubble} />);
+    await user.click(headOf(container));
+    const plan = container.querySelector(".flow-plan") as HTMLElement;
+    expect(within(plan).getByText("下一步决策")).toBeInTheDocument();
+    expect(plan.querySelector(".flow-plan-decision")!.textContent).toContain("继续（continue）");
+    expect(plan.textContent).toContain("下一轮目标：");
+    expect(plan.textContent).toContain("扩检更多独立工作，并查找生产级漂移监测实证基准。");
+    expect(plan.textContent).toContain("下一步：");
+    expect(plan.textContent).toContain("继续 flow self_evolution");
+    expect(plan.textContent).toContain("原因：");
+    expect(plan.textContent).toContain("大目标看似完成但仍有关键缺口，继续下一步");
+    expect(plan.querySelector(".flow-plan-reason-raw")!.textContent).toContain("objective looks complete but a critical gap remains");
+    expect(plan.textContent).not.toContain("route=");
+    expect(plan.textContent).not.toContain("路由");
+    expect(plan.textContent).not.toContain("下一步•");
+  });
+
+  it("entry plans: direct/computer_use omit the user-echo goal entirely (no duplicate 目标 row)", async () => {
+    const user = userEvent.setup();
+    const { container: directBox } = render(<WorkBubble bubble={bubbles[8]} />);
+    await user.click(headOf(directBox));
+    const directPlan = directBox.querySelector(".flow-plan") as HTMLElement;
+    expect(directPlan.textContent).not.toContain("目标");
+    expect(directPlan.textContent).not.toContain("目标：");
+    expect(within(directPlan).queryByText("目标")).toBeNull();
+    // computer_use entry plan (real-style text with no goal): no separate goal row
+    const cua = bubbles[2];
+    const cuaPlanBubble: BubbleView = {
+      ...cua,
+      plan: [
+        { at: "2026-12-17T22:00:15+08:00", kind: "entry", title: "本轮计划", text: "本轮计划：调用 flow computer_use", steps: [], flows: ["computer_use"], goal: "请用 computer_use 对 notepad 输入文字" },
+      ],
+      trace: [
+        { type: "plan", plan: { at: "2026-12-17T22:00:15+08:00", kind: "entry", title: "本轮计划", text: "本轮计划：调用 flow computer_use", steps: [], flows: ["computer_use"], goal: "请用 computer_use 对 notepad 输入文字" } },
+        ...(cua.trace || []).filter((item) => item.type === "flow"),
+      ],
+      flows: cua.flows || [],
+    };
+    const { container: cuaBox } = render(<WorkBubble bubble={cuaPlanBubble} />);
+    await user.click(headOf(cuaBox));
+    const cuaPlan = cuaBox.querySelector(".flow-plan") as HTMLElement;
+    expect(cuaPlan.textContent).toContain("本轮计划：调用 flow computer_use");
+    expect(cuaPlan.textContent).not.toContain("请用 computer_use 对 notepad 输入文字");
+    expect(cuaPlan.querySelector(".flow-plan-row")).toBeNull();
   });
 
   it("flow boxes: framed header with real flow name, Chinese label, version, status pill, start–end · duration, event count, caret; default expanded", async () => {
@@ -454,6 +534,10 @@ describe("iteration trace — plan blocks before/between/after flow boxes + even
     expect(type.textContent).toBe("supervise.round_plan");
     expect(type.getAttribute("title")).toBe("supervise.round_plan");
     expect(firstHead.querySelector(".flow-event-time")!.textContent).toBe(eventTimeText(iterFlow1.events![0]));
+    // duration and summary are separated (no more "64ms协议版本…" adjacency)
+    const sep = firstHead.querySelector(".flow-event-sep") as HTMLElement;
+    expect(sep).toBeTruthy();
+    expect(sep.textContent).toBe("·");
     expect(firstHead.querySelector(".flow-event-summary")!.textContent).toBe(
       "本轮计划：先检索再执行，最后汇总交付。",
     );
