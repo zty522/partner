@@ -813,21 +813,20 @@ describe("computer_use — plan + flow box + 7 events; run event carries CUA act
     expect(within(second).getByText("（无参数）")).toBeInTheDocument();
   });
 
-  it("CUA pending approval: approval card outside fold and always operable; hint retained; run/action rows stay collapsed", async () => {
+  it("CUA pending approval: no approval card inside the bubble (moved to ApprovalDock above composer); hint retained; run/action rows stay collapsed", async () => {
     const user = userEvent.setup();
     const onDecide = vi.fn();
     const { container } = render(
       <WorkBubble bubble={pendingCua} onRetry={vi.fn()} cua={{ events: [], deciding: {}, onDecide }} />,
     );
     const head = headOf(container);
-    // running -> trace open; approvals are outside .work-trace and visible/operable
+    // running -> trace open; the bubble itself must NOT render pending approval cards.
     expect(head).toHaveAttribute("aria-expanded", "true");
-    const approval = container.querySelector('[data-testid="cua-approvals"]') as HTMLElement;
-    expect(approval).toBeTruthy();
-    expect(approval.closest(".work-trace")).toBeNull();
-    expect(within(approval).getByText(/电脑操作待审批/)).toBeInTheDocument();
-    expect(within(approval).getByText("记事本")).toBeInTheDocument();
-    expect(within(approval).getByText("（无参数）")).toBeInTheDocument();
+    expect(container.querySelector('[data-testid="cua-approvals"]')).toBeNull();
+    expect(container.querySelector(".cua-approval-card")).toBeNull();
+    expect(screen.queryByText(/电脑操作待审批/)).toBeNull();
+    expect(screen.queryByLabelText("审批理由")).toBeNull();
+    // the in-bubble hint stays so the user knows why it is waiting
     expect(screen.getByText("等待审批后继续操作电脑。")).toBeInTheDocument();
     // fallback trace: legacy steps + appended computer_use.run event with the pending action
     expect(head.querySelector(".work-events")!.textContent).toBe("1 个 flow · 2 个事件");
@@ -847,13 +846,10 @@ describe("computer_use — plan + flow box + 7 events; run event carries CUA act
     expect(actionHead).toHaveAttribute("aria-expanded", "false");
     expect(actionHead.querySelector(".cua-status")!.textContent).toBe("待审批");
     expect(runDetail.querySelector(".cua-action-detail")).toBeNull();
-
-    await user.type(screen.getByLabelText("审批理由"), "ok");
-    await user.click(screen.getByRole("button", { name: "允许" }));
-    expect(onDecide).toHaveBeenCalledWith("act_demo", true, "ok");
+    expect(onDecide).not.toHaveBeenCalled();
   });
 
-  it("approval stays visible when the bubble trace is folded (done bubble with approval)", () => {
+  it("pending approval never renders in a folded done bubble either (ApprovalDock owns it now)", () => {
     const pending = pendingCua;
     const approval = pending.cua!.approvals[0];
     const doneWithApproval: BubbleView = {
@@ -862,10 +858,12 @@ describe("computer_use — plan + flow box + 7 events; run event carries CUA act
       final_text: "等待你的审批。",
       cua: { ...pending.cua!, approvals: [approval], actions: [] },
     };
-    render(<WorkBubble bubble={doneWithApproval} cua={{ onDecide: vi.fn() }} />);
-    const head = headOf(document.body);
+    const { container } = render(<WorkBubble bubble={doneWithApproval} cua={{ onDecide: vi.fn() }} />);
+    const head = headOf(container);
     expect(head).toHaveAttribute("aria-expanded", "false");
-    expect(screen.getByText(/电脑操作待审批/)).toBeInTheDocument();
+    expect(container.querySelector('[data-testid="cua-approvals"]')).toBeNull();
+    expect(container.querySelector(".cua-approval-card")).toBeNull();
+    expect(screen.queryByText(/电脑操作待审批/)).toBeNull();
     expect(document.querySelector(".work-trace")).toBeNull();
     expect(screen.queryByText("操作记录")).toBeNull();
   });

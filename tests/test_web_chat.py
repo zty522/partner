@@ -368,7 +368,7 @@ def test_turn_accepts_multipart_file_upload(web, monkeypatch):
     captured = {}
 
     def fake_start_work(workspace, conversation_id, message_id, text, model="",
-                        provider="", attachments=None, entry_route=""):
+                        provider="", attachments=None, entry_route="", cua_approval_mode="manual"):
         captured.update({"text": text, "attachments": attachments,
                          "conversation_id": conversation_id})
         return "job_upload_test"
