@@ -1,0 +1,31 @@
+# Partner desktop runtime dependencies for the bundled Windows Python.
+# Mirrors pyproject.toml [project].dependencies plus modules imported by the
+# desktop core/CUA/vision paths that are not currently listed there
+# (requests, pillow, httpx).  Exact versions are frozen into
+# requirements.lock.txt inside the prepared runtime by prepare_runtime.ps1
+# (pip freeze on the Windows build machine).
+#
+# No new dependency is introduced by the desktop package itself: the desktop
+# code is Python 3.10 stdlib + existing deps (Flask, host_api SDK).
+aiohttp>=3.8
+PyYAML>=6.0
+python-pptx>=0.6.23
+reportlab>=4.0
+json5>=0.9
+json-repair>=0.30
+flask>=3.0
+beautifulsoup4>=4.12
+
+# Core LLM/HTTP paths: partner/adapters/direct_api.py imports requests;
+# partner/runtime/source_evidence.py imports httpx; CUA screenshots and
+# image handling use Pillow.
+requests>=2.31
+pillow>=10.0
+httpx>=0.27
+
+# Optional feature dependencies used by report/learning/evidence paths.
+# They are installed so bundled features work offline; prune later if the
+# release size matters.
+numpy>=1.26
+matplotlib>=3.8
+PyMuPDF>=1.23

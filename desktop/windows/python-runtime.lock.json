@@ -1,0 +1,21 @@
+{
+  "schema": "partner.desktop.python_runtime_lock/v1",
+  "python_version": "3.10.x",
+  "notes": [
+    "FILL url + sha256 before running prepare_runtime.ps1. Empty sha256 entries are refused: the script never downloads or extracts an unverified runtime.",
+    "Recommended source: python-build-standalone 'install_only' archive for x86_64-pc-windows-msvc (includes pip). The official python.org embeddable zip does NOT include pip; using it requires adding pip/site-packages explicitly.",
+    "This lock is intentionally unfilled in the Linux-side delivery: the exact Windows runtime artifact must be chosen, downloaded and hash-pinned on Windows by the lead, then recorded here.",
+    "After filling this file, run prepare_runtime.ps1, then: python build_manifest.py --out <package> --update --json, then verify_manifest.py --dir <package> --strict."
+  ],
+  "sources": [
+    {
+      "id": "python-build-standalone-win64",
+      "url": "",
+      "file": "",
+      "sha256": "",
+      "format": "tar.gz",
+      "notes": "Example artifact name: cpython-3.10.x+<release>-x86_64-pc-windows-msvc-install_only.tar.gz. Fill url, file and sha256 from the official release page (do not guess the hash)."
+    }
+  ],
+  "requirements_file": "requirements-runtime.txt"
+}

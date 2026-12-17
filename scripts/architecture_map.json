@@ -1,7 +1,6 @@
 {
   "_comment": "Phase 0 layer assignment. Lower = more central. Rule: a package may import the same layer or a lower layer; importing a higher layer is an upward-import violation. Legacy packages are quarantined: no new importers allowed (baseline enforced).",
   "import_time_cycles_budget": 0,
-  "package_cycles_budget": 3,
   "kernel_share_budget": 0.2,
   "kernel_upward_budget": 0,
   "kernel_upward_deferred_budget": 0,
@@ -14,6 +13,7 @@
     "product": 3,
     "web": 5
   },
+  "package_cycles_budget": 3,
   "packages": {
     "capability": [
       "adapters",
@@ -28,7 +28,8 @@
       "sandbox",
       "ollama_pool",
       "components",
-      "orchestration"
+      "orchestration",
+      "host"
     ],
     "domain": [
       "domain",
@@ -95,11 +96,16 @@
       "projects",
       "quality",
       "research",
-      "cua"
+      "cua",
+      "data_platform",
+      "eval_platform",
+      "safety",
+      "subagents"
     ],
     "web": [
       "web",
-      "boot"
+      "boot",
+      "desktop"
     ]
   },
   "schema_version": 1,

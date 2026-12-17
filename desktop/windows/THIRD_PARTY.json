@@ -1,0 +1,440 @@
+{
+  "schema_version": 1,
+  "project": {
+    "name": "partner",
+    "license": "Apache-2.0"
+  },
+  "direct_dependencies": [
+    {
+      "name": "aiohttp",
+      "spec": ">=3.8",
+      "license": "Apache-2.0 AND MIT",
+      "direct": true,
+      "source": "pyproject.toml",
+      "license_source": "installed-metadata"
+    },
+    {
+      "name": "pyyaml",
+      "spec": ">=6.0",
+      "license": "MIT",
+      "direct": true,
+      "source": "pyproject.toml"
+    },
+    {
+      "name": "python-pptx",
+      "spec": ">=0.6.23",
+      "license": "MIT",
+      "direct": true,
+      "source": "pyproject.toml",
+      "license_source": "installed-metadata"
+    },
+    {
+      "name": "reportlab",
+      "spec": ">=4.0",
+      "license": "BSD license (see license.txt for details), Copyright (c) 2000-2025, ReportLab In",
+      "direct": true,
+      "source": "pyproject.toml",
+      "license_source": "installed-metadata"
+    },
+    {
+      "name": "json5",
+      "spec": ">=0.9",
+      "license": "Apache-2.0",
+      "direct": true,
+      "source": "pyproject.toml",
+      "license_source": "installed-metadata"
+    },
+    {
+      "name": "json-repair",
+      "spec": ">=0.30",
+      "license": "MIT",
+      "direct": true,
+      "source": "pyproject.toml",
+      "license_source": "installed-metadata"
+    },
+    {
+      "name": "flask",
+      "spec": ">=3.0",
+      "license": "BSD-3-Clause",
+      "direct": true,
+      "source": "pyproject.toml"
+    },
+    {
+      "name": "beautifulsoup4",
+      "spec": ">=4.12",
+      "license": "MIT",
+      "direct": true,
+      "source": "pyproject.toml"
+    }
+  ],
+  "installed_count": 73,
+  "installed": [
+    {
+      "name": "aiohappyeyeballs",
+      "version": "2.7.1",
+      "license": "PSF-2.0"
+    },
+    {
+      "name": "aiohttp",
+      "version": "3.14.5",
+      "license": "Apache-2.0 AND MIT"
+    },
+    {
+      "name": "aiosignal",
+      "version": "1.4.0",
+      "license": "Apache 2.0"
+    },
+    {
+      "name": "anyio",
+      "version": "4.16.0",
+      "license": "MIT"
+    },
+    {
+      "name": "async-timeout",
+      "version": "5.0.1",
+      "license": "Apache 2"
+    },
+    {
+      "name": "attrs",
+      "version": "26.1.0",
+      "license": "MIT"
+    },
+    {
+      "name": "backports.asyncio.runner",
+      "version": "1.2.0",
+      "license": "PSF-2.0"
+    },
+    {
+      "name": "beautifulsoup4",
+      "version": "4.15.0",
+      "license": "MIT License"
+    },
+    {
+      "name": "blinker",
+      "version": "1.9.0",
+      "license": "UNKNOWN"
+    },
+    {
+      "name": "cairocffi",
+      "version": "1.7.1",
+      "license": "UNKNOWN"
+    },
+    {
+      "name": "CairoSVG",
+      "version": "2.9.1",
+      "license": "LGPL-3.0-or-later"
+    },
+    {
+      "name": "certifi",
+      "version": "2026.10.23",
+      "license": "MPL-2.0"
+    },
+    {
+      "name": "cffi",
+      "version": "2.1.1",
+      "license": "MIT-0"
+    },
+    {
+      "name": "charset-normalizer",
+      "version": "3.5.2",
+      "license": "MIT"
+    },
+    {
+      "name": "click",
+      "version": "8.5.0",
+      "license": "BSD-3-Clause"
+    },
+    {
+      "name": "cmake",
+      "version": "4.5.1",
+      "license": "Apache-2.0 AND BSD-3-Clause"
+    },
+    {
+      "name": "contourpy",
+      "version": "1.3.2",
+      "license": "BSD 3-Clause License\n\n Copyright (c) 2021-2025, ContourPy Developers.\n All right"
+    },
+    {
+      "name": "cssselect2",
+      "version": "0.10.1",
+      "license": "UNKNOWN"
+    },
+    {
+      "name": "cycler",
+      "version": "0.12.1",
+      "license": "Copyright (c) 2015, matplotlib project\nAll rights reserved.\n\nRedistribution and "
+    },
+    {
+      "name": "defusedxml",
+      "version": "0.7.1",
+      "license": "PSFL"
+    },
+    {
+      "name": "exceptiongroup",
+      "version": "1.3.1",
+      "license": "UNKNOWN"
+    },
+    {
+      "name": "Flask",
+      "version": "3.1.3",
+      "license": "BSD-3-Clause"
+    },
+    {
+      "name": "fonttools",
+      "version": "4.65.0",
+      "license": "MIT"
+    },
+    {
+      "name": "frozenlist",
+      "version": "1.8.0",
+      "license": "Apache-2.0"
+    },
+    {
+      "name": "h11",
+      "version": "0.16.0",
+      "license": "MIT"
+    },
+    {
+      "name": "httpcore",
+      "version": "1.0.9",
+      "license": "BSD-3-Clause"
+    },
+    {
+      "name": "httpx",
+      "version": "0.28.1",
+      "license": "BSD-3-Clause"
+    },
+    {
+      "name": "idna",
+      "version": "3.20",
+      "license": "BSD-3-Clause"
+    },
+    {
+      "name": "iniconfig",
+      "version": "2.3.1",
+      "license": "MIT"
+    },
+    {
+      "name": "itsdangerous",
+      "version": "2.2.0",
+      "license": "BSD-3-Clause"
+    },
+    {
+      "name": "Jinja2",
+      "version": "3.1.6",
+      "license": "BSD-3-Clause"
+    },
+    {
+      "name": "json5",
+      "version": "0.17.3",
+      "license": "Apache-2.0"
+    },
+    {
+      "name": "json_repair",
+      "version": "0.64.3",
+      "license": "MIT"
+    },
+    {
+      "name": "kiwisolver",
+      "version": "1.5.1",
+      "license": "=========================\n The Kiwi licensing terms\n=========================\nKi"
+    },
+    {
+      "name": "lxml",
+      "version": "6.1.3",
+      "license": "BSD-3-Clause"
+    },
+    {
+      "name": "MarkupSafe",
+      "version": "3.0.4",
+      "license": "BSD-3-Clause"
+    },
+    {
+      "name": "matplotlib",
+      "version": "3.10.9",
+      "license": "License agreement for matplotlib versions 1.3.0 and later\n ====================="
+    },
+    {
+      "name": "multidict",
+      "version": "7.1.0",
+      "license": "Apache-2.0"
+    },
+    {
+      "name": "numpy",
+      "version": "2.2.6",
+      "license": "BSD-3-Clause"
+    },
+    {
+      "name": "packaging",
+      "version": "26.3",
+      "license": "Apache-2.0 OR BSD-2-Clause"
+    },
+    {
+      "name": "pillow",
+      "version": "11.3.0",
+      "license": "MIT-CMU"
+    },
+    {
+      "name": "pip",
+      "version": "26.2.2",
+      "license": "MIT"
+    },
+    {
+      "name": "pluggy",
+      "version": "1.7.0",
+      "license": "MIT"
+    },
+    {
+      "name": "propcache",
+      "version": "0.5.4",
+      "license": "Apache-2.0"
+    },
+    {
+      "name": "py-spy",
+      "version": "0.4.4",
+      "license": "MIT"
+    },
+    {
+      "name": "pycparser",
+      "version": "3.11",
+      "license": "BSD-3-Clause"
+    },
+    {
+      "name": "Pygments",
+      "version": "2.21.0",
+      "license": "BSD-2-Clause"
+    },
+    {
+      "name": "PyMuPDF",
+      "version": "1.26.0",
+      "license": "Dual Licensed - GNU AFFERO GPL 3.0 or Artifex Commercial License"
+    },
+    {
+      "name": "pyparsing",
+      "version": "3.3.3",
+      "license": "MIT"
+    },
+    {
+      "name": "pytest",
+      "version": "9.2.0",
+      "license": "MIT"
+    },
+    {
+      "name": "pytest-asyncio",
+      "version": "1.4.1.post1",
+      "license": "Apache-2.0"
+    },
+    {
+      "name": "python-dateutil",
+      "version": "3.0.0",
+      "license": "Dual License"
+    },
+    {
+      "name": "python-pptx",
+      "version": "1.0.2",
+      "license": "MIT"
+    },
+    {
+      "name": "PyYAML",
+      "version": "6.0.3",
+      "license": "MIT"
+    },
+    {
+      "name": "rdkit",
+      "version": "2024.3.2",
+      "license": "BSD-3-Clause"
+    },
+    {
+      "name": "reportlab",
+      "version": "5.1.0",
+      "license": "BSD license (see license.txt for details), Copyright (c) 2000-2025, ReportLab In"
+    },
+    {
+      "name": "requests",
+      "version": "2.34.2",
+      "license": "Apache-2.0"
+    },
+    {
+      "name": "setuptools",
+      "version": "84.2.1",
+      "license": "MIT"
+    },
+    {
+      "name": "six",
+      "version": "1.17.0",
+      "license": "MIT"
+    },
+    {
+      "name": "soupsieve",
+      "version": "2.10",
+      "license": "MIT"
+    },
+    {
+      "name": "tinycss2",
+      "version": "1.5.1",
+      "license": "UNKNOWN"
+    },
+    {
+      "name": "tomli",
+      "version": "2.5.0",
+      "license": "MIT"
+    },
+    {
+      "name": "typing_extensions",
+      "version": "4.16.0",
+      "license": "PSF-2.0"
+    },
+    {
+      "name": "tzdata",
+      "version": "2026.6",
+      "license": "Apache-2.0"
+    },
+    {
+      "name": "udocker",
+      "version": "1.3.17",
+      "license": "Apache Software License 2.0"
+    },
+    {
+      "name": "urllib3",
+      "version": "2.8.0",
+      "license": "MIT"
+    },
+    {
+      "name": "uv",
+      "version": "0.13.13",
+      "license": "MIT OR Apache-2.0"
+    },
+    {
+      "name": "webencodings",
+      "version": "0.6.1",
+      "license": "UNKNOWN"
+    },
+    {
+      "name": "websockets",
+      "version": "16.1.1",
+      "license": "BSD-3-Clause"
+    },
+    {
+      "name": "Werkzeug",
+      "version": "3.1.9",
+      "license": "BSD-3-Clause"
+    },
+    {
+      "name": "wheel",
+      "version": "0.48.0",
+      "license": "MIT"
+    },
+    {
+      "name": "xlsxwriter",
+      "version": "3.3.1",
+      "license": "BSD-2-Clause"
+    },
+    {
+      "name": "yarl",
+      "version": "1.25.1",
+      "license": "Apache-2.0"
+    }
+  ],
+  "unknown_licenses": [],
+  "note": "Inventory is generated from repo requirements + local importlib metadata; verify versions/sublicenses before a public release."
+}
