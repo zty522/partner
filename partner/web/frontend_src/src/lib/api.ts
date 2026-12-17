@@ -164,6 +164,89 @@ export interface BubbleCua {
   [key: string]: unknown;
 }
 
+// ---- Unified trace (2026-12-17): plan blocks + flow boxes + events ----
+// Additive fields on BubbleView; legacy `steps`/`cua` stay for fallback.
+export interface BubblePlanBlock {
+  at?: string | number | null;
+  kind: "entry" | "round" | "route" | string;
+  title?: string;
+  text?: string;
+  steps?: string[];
+  flows?: string[];
+  route?: string;
+  reason?: string;
+  goal?: string;
+  [key: string]: unknown;
+}
+
+export interface BubbleFlowEventDetail {
+  headline?: string;
+  outcome?: string;
+  summary?: string;
+  claims?: string[];
+  text?: string;
+  answer?: string;
+  plan?: string[];
+  steps?: string[];
+  goal?: string;
+  route?: string;
+  reason?: string;
+  next_goals?: string[];
+  actions?: CuaAction[];
+  cua_session_id?: string;
+  artifacts?: unknown[];
+  evidence_refs?: unknown[];
+  metrics?: unknown;
+  output_excerpt?: string;
+  [key: string]: unknown;
+}
+
+export interface BubbleFlowEvent {
+  event_id?: string;
+  event_type?: string;
+  node_id?: string;
+  label?: string;
+  status?: string;
+  started_at?: string | number | null;
+  finished_at?: string | number | null;
+  duration_ms?: number | null;
+  attempt?: number | null;
+  summary?: string;
+  error?: string;
+  detail?: BubbleFlowEventDetail;
+  [key: string]: unknown;
+}
+
+export interface BubbleFlow {
+  flow_id?: string;
+  name?: string;
+  flow_type?: string;
+  version?: string | number | null;
+  label?: string;
+  status?: string;
+  started_at?: string | number | null;
+  finished_at?: string | number | null;
+  duration_ms?: number | null;
+  planned?: boolean;
+  event_count?: number;
+  events?: BubbleFlowEvent[];
+  [key: string]: unknown;
+}
+
+export interface BubbleTracePlanItem {
+  type: "plan";
+  plan: BubblePlanBlock;
+  [key: string]: unknown;
+}
+
+export interface BubbleTraceFlowItem {
+  type: "flow";
+  flow: BubbleFlow;
+  [key: string]: unknown;
+}
+
+export type BubbleTraceItem = BubbleTracePlanItem | BubbleTraceFlowItem;
+
 // Unified BubbleView returned by GET /api/chat/<conv> at messages[].bubble.
 // Frontend components consume ONLY this shape (legacy fields are ignored).
 export interface BubbleView {
@@ -188,6 +271,14 @@ export interface BubbleView {
   job_id: string;
   kind: string;
   extra: Record<string, unknown>;
+  // Additive unified trace (older payloads omit these; lib/trace.ts rebuilds
+  // a legacy flow from `steps`/`cua` when trace/flows are absent).
+  trace_version?: number;
+  plan?: BubblePlanBlock[];
+  flows?: BubbleFlow[];
+  trace?: BubbleTraceItem[];
+  /** Internal/auxiliary flows: never rendered, never counted in the header. */
+  internal_flows?: BubbleFlow[];
 }
 
 // Raw message envelope from GET /api/chat/<conv>.  The old compatible fields

@@ -304,6 +304,58 @@ export function CuaEvents({ events }: { events: CuaEvent[] }) {
   );
 }
 
+/**
+ * CUA action rows (each its own collapsed-by-default 2nd-level fold keyed by
+ * action_id).  Shared by the legacy `CuaTrace` and by WorkBubble's
+ * `computer_use.run` event detail in the unified trace.
+ */
+export function CuaActionRows({
+  actions,
+  expandedActions,
+  onToggleAction,
+  onOpenImage,
+}: {
+  actions: CuaAction[];
+  expandedActions: Set<string>;
+  onToggleAction: (key: string) => void;
+  onOpenImage?: (src: string, alt: string) => void;
+}) {
+  if (!actions.length) return null;
+  return (
+    <ul className="cua-trace-actions">
+      {actions.map((row, index) => {
+        const key = cuaActionKey(row, index);
+        const open = expandedActions.has(key);
+        const alt = `${cuaAppLabel(row.app)} ${cuaActionLabel(row.action)}`;
+        const elapsed = fmtCuaElapsed(row.elapsed_ms);
+        const summary = oneLine(row.result || row.error || "");
+        return (
+          <li key={key} className={"cua-action-row is-" + row.status + (open ? " open" : "")}>
+            <button
+              type="button"
+              className="cua-action-head"
+              aria-expanded={open}
+              title={open ? "收起具体执行" : "展开具体执行"}
+              onClick={() => onToggleAction(key)}
+            >
+              <span className="cua-status">{CUA_STATUS_LABEL[row.status] || row.status}</span>
+              <span className="cua-action-name">
+                {cuaAppLabel(row.app)} · {cuaActionLabel(row.action)}
+              </span>
+              {elapsed ? <span className="cua-action-elapsed">{elapsed}</span> : null}
+              {summary ? <span className="cua-action-summary">{summary}</span> : null}
+              <span className="cua-action-caret" aria-hidden="true">{open ? "▾" : "▸"}</span>
+            </button>
+            {open ? (
+              <CuaActionDetail action={row} onOpenImage={(src, name) => onOpenImage?.(src, name || alt)} />
+            ) : null}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
 export function CuaTrace({
   actions,
   approvals = [],
@@ -368,39 +420,12 @@ export function CuaTrace({
       {approvals.length ? (
         <CuaApprovals approvals={approvals} serverOffset={serverOffset} busy={busy} onDecide={onDecide} />
       ) : null}
-      {actions.length ? (
-        <ul className="cua-trace-actions">
-          {actions.map((row, index) => {
-            const key = cuaActionKey(row, index);
-            const open = openSet.has(key);
-            const alt = `${cuaAppLabel(row.app)} ${cuaActionLabel(row.action)}`;
-            const elapsed = fmtCuaElapsed(row.elapsed_ms);
-            const summary = oneLine(row.result || row.error || "");
-            return (
-              <li key={key} className={"cua-action-row is-" + row.status + (open ? " open" : "")}>
-                <button
-                  type="button"
-                  className="cua-action-head"
-                  aria-expanded={open}
-                  title={open ? "收起具体执行" : "展开具体执行"}
-                  onClick={() => toggle(key)}
-                >
-                  <span className="cua-status">{CUA_STATUS_LABEL[row.status] || row.status}</span>
-                  <span className="cua-action-name">
-                    {cuaAppLabel(row.app)} · {cuaActionLabel(row.action)}
-                  </span>
-                  {elapsed ? <span className="cua-action-elapsed">{elapsed}</span> : null}
-                  {summary ? <span className="cua-action-summary">{summary}</span> : null}
-                  <span className="cua-action-caret" aria-hidden="true">{open ? "▾" : "▸"}</span>
-                </button>
-                {open ? (
-                  <CuaActionDetail action={row} onOpenImage={(src, name) => onOpenImage?.(src, name || alt)} />
-                ) : null}
-              </li>
-            );
-          })}
-        </ul>
-      ) : null}
+      <CuaActionRows
+        actions={actions}
+        expandedActions={openSet}
+        onToggleAction={toggle}
+        onOpenImage={onOpenImage}
+      />
       {showEvents ? <CuaEvents events={events} /> : null}
     </div>
   );
