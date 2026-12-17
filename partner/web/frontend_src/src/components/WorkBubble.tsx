@@ -1,20 +1,24 @@
 // Unified assistant bubble: the ONLY assistant bubble component.
 //
-// 2026-12-17: one foldable format for every flow.
-//   header (always) -> approvals (always visible, outside the fold)
-//   -> process fold [CUA actions (each 2nd-level fold) -> flow steps (each
-//      2nd-level fold) -> CUA audit events] -> final text -> non-CUA images
-//      -> artifacts -> errors/retry.
+// 2026-12-17: "计划 + Flow 框 + 事件" — one foldable format for every flow.
+//   header (unified, no flow-kind label; status/model/elapsed/counts/caret)
+//   -> approvals (always visible, outside the fold)
+//   -> process fold [plan blocks -> flow boxes (expanded by default) -> event
+//      rows (collapsed by default) -> 具体执行 detail with nested CUA action
+//      rows (collapsed by default) -> audit events at the bottom]
+//   -> final text -> non-CUA images -> artifacts -> errors/retry.
 // Terminal bubbles (done/error/cancelled) start folded; running start open.
-// Every step/action is collapsed by default; expansion is kept across 2s polls
-// by key (step.event_id || index, action.action_id).
-import { useEffect, useRef, useState } from "react";
+// Expansion is kept across 2s polls by key: flow_id, event_id, action_id.
+import { useEffect, useMemo, useRef, useState } from "react";
 import { currentStepLabel, fmtClock, formatBytes, formatElapsed } from "../lib/labels";
 import { RichText } from "../lib/rich";
-import { FLOW_LABELS, cleanBubbleText, flowLabel } from "../lib/turn";
+import { copyToClipboard } from "../lib/clipboard";
+import { cleanBubbleText } from "../lib/turn";
+import { resolveBubbleTrace, traceCounts, traceSummaryText } from "../lib/trace";
 import type { BubbleView } from "../lib/turn";
 import type { CuaEvent } from "../lib/api";
-import { CuaActionDetail, CuaApprovals, CuaEvents, CuaTrace } from "./CuaActivity";
+import { CuaApprovals, CuaEvents } from "./CuaActivity";
+import { FlowTrace } from "./FlowTrace";
 
 export interface CuaRuntime {
   events?: CuaEvent[];
@@ -46,26 +50,6 @@ const STATE_ICON: Record<string, string> = {
   cancelled: "⊘",
 };
 
-const STEP_STATE_LABEL: Record<string, string> = {
-  running: "进行中",
-  active: "进行中",
-  completed: "完成",
-  done: "完成",
-  ok: "完成",
-  success: "完成",
-  succeeded: "完成",
-  failed: "失败",
-  error: "失败",
-  pending: "待处理",
-  queued: "排队中",
-};
-
-function oneLine(value: unknown, max = 110): string {
-  const text = String(value ?? "").replace(/\s+/g, " ").trim();
-  if (!text) return "";
-  return text.length > max ? `${text.slice(0, max)}…` : text;
-}
-
 function artifactBadge(artifact: BubbleView["artifacts"][number]): string {
   const kind = String(artifact.kind || "").toLowerCase();
   const name = String(artifact.name || "").toLowerCase();
@@ -90,21 +74,6 @@ function artifactTime(value: number | string | null | undefined): string {
   return fmtClock(date.toISOString());
 }
 
-async function copyToClipboard(value: string): Promise<void> {
-  try {
-    await navigator.clipboard.writeText(value);
-  } catch {
-    const area = document.createElement("textarea");
-    area.value = value;
-    area.style.position = "fixed";
-    area.style.opacity = "0";
-    document.body.appendChild(area);
-    area.select();
-    document.execCommand("copy");
-    area.remove();
-  }
-}
-
 function stageText(bubble: BubbleView): string {
   if (bubble.status !== "running") return "";
   const current = String(bubble.progress?.current_event_id || "").trim();
@@ -118,21 +87,22 @@ function stageText(bubble: BubbleView): string {
 export function WorkBubble({ bubble, onRetry, onOpenImage, cua }: WorkBubbleProps) {
   const flow = bubble.flow_type;
   const direct = flow === "direct";
-  const steps = bubble.steps || [];
   const artifacts = bubble.artifacts || [];
   const images = bubble.images || [];
   const cuaData = bubble.cua;
-  const hasCua = Boolean(
-    cuaData && ((cuaData.actions && cuaData.actions.length) || (cuaData.approvals && cuaData.approvals.length)),
-  );
   const cuaApprovals = cuaData?.approvals || [];
   const cuaEvents = cua?.events || [];
   const cuaPending = Boolean(cuaApprovals.length);
-  const hasSteps = steps.length > 0;
+  const trace = useMemo(() => resolveBubbleTrace(bubble), [bubble]);
+  const counts = traceCounts(trace);
+  const countsText = traceSummaryText(counts);
   const hasTraceContent =
-    hasSteps || hasCua || cuaEvents.length > 0 || (flow === "computer_use" && Boolean(cua?.error));
-  const [traceOpen, setTraceOpen] = useState<boolean>(bubble.status === "running" && !direct);
-  const [expandedSteps, setExpandedSteps] = useState<Set<string>>(() => new Set());
+    trace.length > 0 || cuaEvents.length > 0 || (flow === "computer_use" && Boolean(cua?.error));
+  const [traceOpen, setTraceOpen] = useState<boolean>(() => bubble.status === "running");
+  // Flow boxes default expanded: only explicitly closed flow_id keys live here.
+  const [closedFlows, setClosedFlows] = useState<Set<string>>(() => new Set());
+  // Event rows and CUA action rows default collapsed.
+  const [expandedEvents, setExpandedEvents] = useState<Set<string>>(() => new Set());
   const [expandedActions, setExpandedActions] = useState<Set<string>>(() => new Set());
   const [copiedArtifact, setCopiedArtifact] = useState<string>("");
   // Once the user toggles the bubble fold manually, status transitions must not
@@ -142,16 +112,15 @@ export function WorkBubble({ bubble, onRetry, onOpenImage, cua }: WorkBubbleProp
 
   useEffect(() => {
     if (manualTraceRef.current) return;
-    if (bubble.status === "running") {
-      setTraceOpen(!direct);
-      return;
-    }
-    // done / error / cancelled (history and running -> terminal): fold the trace.
-    setTraceOpen(false);
-  }, [bubble.status, direct]);
+    // running -> open; done / error / cancelled (history or just finished) -> folded.
+    setTraceOpen(bubble.status === "running");
+  }, [bubble.status]);
 
-  const toggleStep = (key: string) => {
-    setExpandedSteps((prev) => {
+  const toggleSet = (
+    setter: (updater: (prev: Set<string>) => Set<string>) => void,
+    key: string,
+  ) => {
+    setter((prev) => {
       const next = new Set(prev);
       if (next.has(key)) next.delete(key);
       else next.add(key);
@@ -159,25 +128,18 @@ export function WorkBubble({ bubble, onRetry, onOpenImage, cua }: WorkBubbleProp
     });
   };
 
-  const toggleAction = (key: string) => {
-    setExpandedActions((prev) => {
-      const next = new Set(prev);
-      if (next.has(key)) next.delete(key);
-      else next.add(key);
-      return next;
-    });
-  };
+  const toggleFlow = (key: string) => toggleSet(setClosedFlows, key);
+  const toggleEvent = (key: string) => toggleSet(setExpandedEvents, key);
+  const toggleAction = (key: string) => toggleSet(setExpandedActions, key);
 
   const state = STATE_LABEL[bubble.status] || bubble.status;
   const icon = STATE_ICON[bubble.status] || "";
   const body = cleanBubbleText(bubble.final_text || "", artifacts);
-  const showHeaderState = !direct || bubble.status !== "done";
   const elapsed = bubble.elapsed;
-  const events = bubble.progress?.completed_events || 0;
   const stage = stageText(bubble);
-  const label = flowLabel(flow);
-  const showTitle = !direct && bubble.title && bubble.title !== label && bubble.title !== FLOW_LABELS[flow];
-  // CUA screenshots live inside the expanded action rows, never in the body grid.
+  const hasMeta =
+    Boolean(bubble.model) || (elapsed !== null && elapsed > 0) || Boolean(countsText);
+  // CUA screenshots live inside the event action rows, never in the body grid.
   const bodyImages = images.filter((image) => image.source !== "cua");
 
   const copyArtifact = async (artifact: BubbleView["artifacts"][number]) => {
@@ -205,32 +167,27 @@ export function WorkBubble({ bubble, onRetry, onOpenImage, cua }: WorkBubbleProp
           manualTraceRef.current = true;
           setTraceOpen((value) => !value);
         }}
-        title={hasTraceContent ? (traceOpen ? "收起过程" : "展开过程") : label}
+        title={hasTraceContent ? (traceOpen ? "收起过程" : "展开过程") : state}
       >
         {bubble.status === "running" ? (
           <span className="work-spinner" aria-hidden="true" />
         ) : (
           <span className={`work-state-icon ${bubble.status}`} aria-hidden="true">{icon}</span>
         )}
-        <span className="flow-label">{label}</span>
-        {showHeaderState ? (
-          <>
-            <span className="flow-sep" aria-hidden="true">·</span>
-            <span className={`flow-state flow-state-${bubble.status}`}>{state}</span>
-          </>
-        ) : null}
-        {showTitle ? (
-          <span className="flow-title" title={bubble.title}>{bubble.title}</span>
-        ) : null}
+        <span className={`flow-state flow-state-${bubble.status}`}>{state}</span>
         {stage ? <span className="work-stage" title="当前阶段">{stage}</span> : null}
-        {bubble.model ? <span className="work-model">{bubble.model}</span> : null}
-        {!direct && elapsed !== null && elapsed > 0 ? (
-          <span className="work-elapsed">
-            {bubble.status === "running" ? "已用 " : "耗时 "}
-            {formatElapsed(elapsed)}
+        {hasMeta ? (
+          <span className="work-head-meta">
+            {bubble.model ? <span className="work-model">{bubble.model}</span> : null}
+            {elapsed !== null && elapsed > 0 ? (
+              <span className="work-elapsed">
+                {bubble.status === "running" ? "已用 " : "耗时 "}
+                {formatElapsed(elapsed)}
+              </span>
+            ) : null}
+            {countsText ? <span className="work-events">{countsText}</span> : null}
           </span>
         ) : null}
-        {!direct && events ? <span className="work-events">{events} 个事件</span> : null}
         {hasTraceContent ? (
           <span className="work-caret" aria-hidden="true">{traceOpen ? "▾" : "▸"}</span>
         ) : null}
@@ -250,133 +207,26 @@ export function WorkBubble({ bubble, onRetry, onOpenImage, cua }: WorkBubbleProp
 
       {hasTraceContent && traceOpen ? (
         <div className="work-trace flow-trace">
-          {hasCua && cuaData ? (
-            <div className="flow-cua">
-              <CuaTrace
-                embedded
-                actions={cuaData.actions || []}
-                approvals={[]}
-                events={[]}
-                serverOffset={cua?.serverOffset || 0}
-                busy={cua?.deciding || {}}
-                error={cua?.error || ""}
-                pending={bubble.status === "running"}
-                onDecide={cua?.onDecide}
-                onOpenImage={(src, alt) => onOpenImage?.(src, alt, alt)}
-                expandedActions={expandedActions}
-                onToggleAction={toggleAction}
-                showEvents={false}
-              />
-            </div>
+          {trace.length ? (
+            <FlowTrace
+              trace={trace}
+              closedFlows={closedFlows}
+              expandedEvents={expandedEvents}
+              expandedActions={expandedActions}
+              onToggleFlow={toggleFlow}
+              onToggleEvent={toggleEvent}
+              onToggleAction={toggleAction}
+              onOpenImage={onOpenImage}
+            />
           ) : null}
 
-          {!hasCua && cua?.error && flow === "computer_use" ? (
-            <div className="flow-cua">
+          {flow === "computer_use" && cua?.error ? (
+            <div className="flow-cua flow-cua-error">
               <div className="cua-error" role="alert">电脑操作状态读取失败：{cua.error}</div>
             </div>
           ) : null}
 
-          {hasSteps ? (
-            <div className="work-steps-block">
-              <div className="work-sec-head">
-                <span>{direct ? "过程" : "过程轨迹"}</span>
-                <span className="work-sec-meta">{steps.length} 步</span>
-              </div>
-              <ol className="flow-list">
-                {steps.map((step, index) => {
-                  const stepKey = step.event_id || `step-${index}`;
-                  const open = expandedSteps.has(stepKey);
-                  const stepState = STEP_STATE_LABEL[step.status] || step.status || "";
-                  const rawError = (step as { error?: unknown }).error;
-                  const stepError = typeof rawError === "string" ? rawError : "";
-                  const summary = oneLine(step.detail);
-                  return (
-                    <li
-                      key={`${bubble.message_id}-step-${stepKey}`}
-                      className={
-                        "flow-step" + (step.status ? " " + step.status : "") + (open ? " open" : "")
-                      }
-                    >
-                      <button
-                        type="button"
-                        className="flow-step-head"
-                        aria-expanded={open}
-                        title={open ? "收起具体执行" : "展开具体执行"}
-                        onClick={() => toggleStep(stepKey)}
-                      >
-                        <span className="flow-dot" aria-hidden="true" />
-                        <span className="flow-step-main">
-                          <span className="flow-line">
-                            {step.label ? (
-                              <span className="flow-label">{step.label}</span>
-                            ) : (
-                              <span className="flow-label">步骤 {index + 1}</span>
-                            )}
-                            {stepState ? (
-                              <span className={`flow-step-state is-${step.status || "step"}`}>{stepState}</span>
-                            ) : null}
-                            {step.ts ? <time className="flow-time">{fmtClock(step.ts)}</time> : null}
-                          </span>
-                          {summary && !open ? <span className="flow-step-summary">{summary}</span> : null}
-                        </span>
-                        <span className="flow-step-caret" aria-hidden="true">{open ? "▾" : "▸"}</span>
-                      </button>
-                      {open ? (
-                        <div className="flow-step-detail">
-                          <div className="flow-detail-title">具体执行</div>
-                          {step.detail ? (
-                            <pre className="flow-detail-full">{step.detail}</pre>
-                          ) : (
-                            <div className="flow-detail-empty">（本步骤没有记录详情）</div>
-                          )}
-                          {stepError ? (
-                            <div className="flow-detail-error" role="alert"><b>错误：</b>{stepError}</div>
-                          ) : null}
-                          {step.event_id || step.ts || step.status || (step.kind && step.kind !== "step") ? (
-                            <dl className="flow-detail-kv">
-                              {step.event_id ? (
-                                <>
-                                  <dt>事件 ID</dt>
-                                  <dd><code>{step.event_id}</code></dd>
-                                </>
-                              ) : null}
-                              {step.kind && step.kind !== "step" ? (
-                                <>
-                                  <dt>类型</dt>
-                                  <dd><code>{step.kind}</code></dd>
-                                </>
-                              ) : null}
-                              {step.status ? (
-                                <>
-                                  <dt>状态</dt>
-                                  <dd>{stepState || step.status}</dd>
-                                </>
-                              ) : null}
-                              {step.ts ? (
-                                <>
-                                  <dt>时间</dt>
-                                  <dd title={step.ts}>{fmtClock(step.ts)}</dd>
-                                </>
-                              ) : null}
-                            </dl>
-                          ) : null}
-                          {step.cua ? (
-                            <div className="flow-step-cua">
-                              <CuaActionDetail
-                                action={step.cua}
-                                onOpenImage={(src, alt) => onOpenImage?.(src, alt, alt)}
-                              />
-                            </div>
-                          ) : null}
-                        </div>
-                      ) : null}
-                    </li>
-                  );
-                })}
-              </ol>
-            </div>
-          ) : null}
-
+          {/* Audit/technical events stay at the bottom of the trace. */}
           {cuaEvents.length ? <CuaEvents events={cuaEvents} /> : null}
         </div>
       ) : null}
@@ -392,14 +242,14 @@ export function WorkBubble({ bubble, onRetry, onOpenImage, cua }: WorkBubbleProp
           <div className="work-error flow-error" role="alert">执行失败：{bubble.error}</div>
         ) : null}
 
-        {bubble.status === "running" && !body && !hasCua && !hasSteps ? (
+        {bubble.status === "running" && !body && !hasTraceContent ? (
           <div className="bubble-thinking flow-thinking">
             <span className="thinking-dots" aria-hidden="true"><i /><i /><i /></span>
             {direct ? "正在回复…" : "正在执行…"}
           </div>
         ) : null}
 
-        {bubble.status === "running" && hasCua && cuaPending ? (
+        {bubble.status === "running" && cuaPending ? (
           <p className="work-hint flow-hint">等待审批后继续操作电脑。</p>
         ) : null}
 

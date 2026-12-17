@@ -6,14 +6,29 @@
 import type {
   BubbleAttachment,
   BubbleCua,
+  BubbleFlow,
+  BubbleFlowEvent,
+  BubbleFlowEventDetail,
   BubbleFlowType,
   BubbleImage,
+  BubblePlanBlock,
+  BubbleTraceItem,
   BubbleView,
   CuaAction,
   RawTurnMessage,
 } from "./api";
 
-export type { BubbleAttachment, BubbleFlowType, BubbleImage, BubbleView } from "./api";
+export type {
+  BubbleAttachment,
+  BubbleFlow,
+  BubbleFlowEvent,
+  BubbleFlowEventDetail,
+  BubbleFlowType,
+  BubbleImage,
+  BubblePlanBlock,
+  BubbleTraceItem,
+  BubbleView,
+} from "./api";
 
 export interface ChatItem extends BubbleView {
   key: string;
@@ -130,6 +145,123 @@ function cuaFrom(raw: unknown): BubbleCua | null {
   return { ...value, session_id: text(value.session_id), actions, approvals };
 }
 
+function stringArray(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .filter((item) => item !== null && item !== undefined)
+    .map((item) => (typeof item === "string" ? item : typeof item === "object" ? JSON.stringify(item) : String(item)));
+}
+
+function planBlockFrom(raw: unknown): BubblePlanBlock | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const value = raw as Record<string, unknown>;
+  return {
+    // Preserve unknown additive fields (forward compatible).
+    ...value,
+    at: (value.at as string | number | null | undefined) ?? "",
+    kind: text(value.kind),
+    title: text(value.title),
+    text: text(value.text),
+    steps: stringArray(value.steps),
+    flows: stringArray(value.flows),
+    route: text(value.route),
+    reason: text(value.reason),
+    goal: text(value.goal),
+  };
+}
+
+function planBlocksFrom(raw: unknown): BubblePlanBlock[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.map(planBlockFrom).filter((row): row is BubblePlanBlock => row !== null);
+}
+
+function eventDetailFrom(raw: unknown): BubbleFlowEventDetail {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+  const value = raw as Record<string, unknown>;
+  return {
+    ...value,
+    claims: stringArray(value.claims),
+    plan: stringArray(value.plan),
+    steps: stringArray(value.steps),
+    next_goals: stringArray(value.next_goals),
+    actions: actionsFrom(value.actions),
+    artifacts: Array.isArray(value.artifacts) ? [...value.artifacts] : [],
+    evidence_refs: Array.isArray(value.evidence_refs) ? [...value.evidence_refs] : [],
+  };
+}
+
+function flowEventFrom(raw: unknown): BubbleFlowEvent | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const value = raw as Record<string, unknown>;
+  return {
+    ...value,
+    event_id: text(value.event_id),
+    event_type: text(value.event_type),
+    node_id: text(value.node_id),
+    label: text(value.label),
+    status: text(value.status),
+    started_at: (value.started_at as string | number | null | undefined) ?? "",
+    finished_at: (value.finished_at as string | number | null | undefined) ?? "",
+    duration_ms: num(value.duration_ms),
+    attempt: num(value.attempt),
+    summary: text(value.summary),
+    error: text(value.error),
+    detail: eventDetailFrom(value.detail),
+  };
+}
+
+function flowEventsFrom(raw: unknown): BubbleFlowEvent[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.map(flowEventFrom).filter((row): row is BubbleFlowEvent => row !== null);
+}
+
+function flowFrom(raw: unknown): BubbleFlow | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const value = raw as Record<string, unknown>;
+  const events = flowEventsFrom(value.events);
+  const rawCount = num(value.event_count);
+  return {
+    ...value,
+    flow_id: text(value.flow_id),
+    name: text(value.name),
+    flow_type: text(value.flow_type),
+    version: (value.version as string | number | null | undefined) ?? "",
+    label: text(value.label),
+    status: text(value.status),
+    started_at: (value.started_at as string | number | null | undefined) ?? "",
+    finished_at: (value.finished_at as string | number | null | undefined) ?? "",
+    duration_ms: num(value.duration_ms),
+    planned: bool(value.planned),
+    event_count: rawCount ?? events.length,
+    events,
+  };
+}
+
+function flowsFrom(raw: unknown): BubbleFlow[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.map(flowFrom).filter((row): row is BubbleFlow => row !== null);
+}
+
+function traceFrom(raw: unknown): BubbleTraceItem[] {
+  if (!Array.isArray(raw)) return [];
+  const items: BubbleTraceItem[] = [];
+  for (const entry of raw) {
+    if (!entry || typeof entry !== "object" || Array.isArray(entry)) continue;
+    const item = entry as Record<string, unknown>;
+    const kind = text(item.type).trim().toLowerCase();
+    if (kind === "plan" || (!kind && item.plan && typeof item.plan === "object")) {
+      const plan = planBlockFrom(item.plan);
+      if (plan) items.push({ ...item, type: "plan", plan });
+      continue;
+    }
+    if (kind === "flow" || (!kind && item.flow && typeof item.flow === "object")) {
+      const flow = flowFrom(item.flow);
+      if (flow) items.push({ ...item, type: "flow", flow });
+    }
+  }
+  return items;
+}
+
 export function bubbleFrom(raw: unknown): BubbleView | null {
   if (!raw || typeof raw !== "object") return null;
   const value = raw as Record<string, unknown>;
@@ -157,7 +289,11 @@ export function bubbleFrom(raw: unknown): BubbleView | null {
         };
       })
     : [];
+  const traceVersion = num(value.trace_version);
   return {
+    // Keep unknown additive fields (forward compatible): known fields below
+    // override, everything else on the raw bubble survives normalization.
+    ...value,
     schema_version: Number(value.schema_version) || 1,
     message_id: text(value.message_id ?? value.id),
     role,
@@ -201,6 +337,11 @@ export function bubbleFrom(raw: unknown): BubbleView | null {
     job_id: text(value.job_id),
     kind: text(value.kind),
     extra: record(value.extra),
+    trace_version: traceVersion === null ? undefined : traceVersion,
+    plan: planBlocksFrom(value.plan),
+    flows: flowsFrom(value.flows),
+    trace: traceFrom(value.trace),
+    internal_flows: flowsFrom(value.internal_flows),
   };
 }
 
@@ -237,6 +378,10 @@ export function normalizeMessage(raw: RawTurnMessage, index: number): ChatItem {
       job_id: "",
       kind: "",
       extra: {},
+      plan: [],
+      flows: [],
+      trace: [],
+      internal_flows: [],
     };
   }
   const id = bubble.message_id || `msg-${index}`;
@@ -309,6 +454,10 @@ export function makePendingBubble(message = ""): ChatItem {
     job_id: "",
     kind: "",
     extra: { pending_message: message },
+    plan: [],
+    flows: [],
+    trace: [],
+    internal_flows: [],
   };
 }
 

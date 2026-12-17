@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
-  "note": "U4/U5 frontend fixture: real-shape bubbles with text redacted + synthetic running/CUA-pending/missing-job; no original conversation text.",
-  "generated_at": "2026-12-15T07:20:49.529745+00:00",
+  "note": "U4/U5 frontend fixture: real-shape bubbles with text redacted + synthetic running/CUA-pending/missing-job + 2026-12-17 unified trace samples (plan/flows/trace) and legacy steps/cua fallback bubbles; no original conversation text.",
+  "generated_at": "2026-12-17T12:05:00+00:00",
   "categories": [
     "legacy_direct",
     "work_with_artifacts",
@@ -10,7 +10,10 @@
     "attachments_images",
     "running_work",
     "missing_job_degrade",
-    "cua_pending_overlay"
+    "cua_pending_overlay",
+    "direct_answer_trace",
+    "legacy_steps_fallback",
+    "legacy_cua_fallback"
   ],
   "bubbles": [
     {
@@ -633,7 +636,603 @@
             }
           ]
         }
-      }
+      },
+      "trace_version": 1,
+      "plan": [
+        {
+          "at": "2026-12-17T18:59:58+08:00",
+          "kind": "entry",
+          "title": "本轮计划",
+          "text": "先规划本轮工作：检索并执行，再汇总交付。",
+          "steps": [
+            "理解请求和上下文",
+            "规划本轮 flow 组合",
+            "执行并汇总交付"
+          ],
+          "flows": [
+            "project_iteration",
+            "quick_action"
+          ],
+          "goal": "完成本轮项目任务并给出可验证结论",
+          "reason": "先完成主流程，再按路由决定是否追加一轮"
+        },
+        {
+          "at": "2026-12-17T19:01:00+08:00",
+          "kind": "round",
+          "title": "下一轮计划",
+          "text": "本轮验证仍有缺口，追加一轮 quick_action 补齐验证并交付。",
+          "steps": [
+            "补充交叉验证",
+            "整理交付产物"
+          ],
+          "flows": [
+            "quick_action"
+          ],
+          "route": "continue",
+          "reason": "仍有 2 项验证未完成",
+          "goal": "补齐验证并交付"
+        },
+        {
+          "at": "2026-12-17T19:01:46+08:00",
+          "kind": "route",
+          "title": "下一步决策",
+          "text": "目标已达成，本轮结束。",
+          "route": "complete",
+          "reason": "验证全部通过，交付已完成",
+          "goal": "收敛并结束本轮"
+        }
+      ],
+      "flows": [
+        {
+          "flow_id": "flow_demo_iter_round1",
+          "name": "project_iteration",
+          "flow_type": "project_iteration",
+          "version": "3.3.0",
+          "label": "本轮项目迭代",
+          "status": "done",
+          "started_at": "2026-12-17T19:00:00+08:00",
+          "finished_at": "2026-12-17T19:00:58+08:00",
+          "duration_ms": 58000,
+          "planned": false,
+          "event_count": 4,
+          "events": [
+            {
+              "event_id": "evt_demo_iter_round_plan",
+              "event_type": "supervise.round_plan",
+              "node_id": "round_plan",
+              "label": "规划本轮工作",
+              "status": "done",
+              "started_at": "2026-12-17T19:00:02+08:00",
+              "finished_at": "2026-12-17T19:00:06+08:00",
+              "duration_ms": 4200,
+              "attempt": 1,
+              "summary": "本轮计划：先检索再执行，最后汇总交付。",
+              "error": "",
+              "detail": {
+                "headline": "本轮工作计划",
+                "summary": "先检索并执行，再汇总交付。",
+                "plan": [
+                  "检索相关材料",
+                  "执行并验证",
+                  "汇总交付"
+                ],
+                "steps": [
+                  "read",
+                  "execute",
+                  "deliver"
+                ],
+                "goal": "完成本轮任务并给出可验证结论",
+                "route": "continue",
+                "reason": "需要下一轮补齐验证",
+                "next_goals": [
+                  "补充交叉验证",
+                  "整理交付产物"
+                ],
+                "claims": [
+                  "本轮需要两轮收敛"
+                ]
+              }
+            },
+            {
+              "event_id": "evt_demo_iter_execute",
+              "event_type": "project.action_execute",
+              "node_id": "execute",
+              "label": "执行动作",
+              "status": "done",
+              "started_at": "2026-12-17T19:00:06+08:00",
+              "finished_at": "2026-12-17T19:00:40+08:00",
+              "duration_ms": 34000,
+              "attempt": 1,
+              "summary": "执行完成，产出验证脚本并运行通过。",
+              "error": "",
+              "detail": {
+                "headline": "执行结果",
+                "outcome": "已生成验证脚本并运行通过",
+                "text": "执行明细：\n1. 读取输入\n2. 运行校验",
+                "answer": "已执行完成，3 项检查通过。",
+                "output_excerpt": "exit=0\nchecks=3 passed\nwarnings=0",
+                "metrics": {
+                  "checks": 3,
+                  "failures": 0,
+                  "warnings": 0
+                },
+                "artifacts": [
+                  {
+                    "name": "verify_report.md",
+                    "artifact_id": "art_demo_iter_1"
+                  }
+                ],
+                "evidence_refs": [
+                  "evt_demo_iter_verify"
+                ]
+              }
+            },
+            {
+              "event_id": "evt_demo_iter_verify",
+              "event_type": "project.outcome_verify",
+              "node_id": "verify",
+              "label": "核对结果",
+              "status": "done",
+              "started_at": "2026-12-17T19:00:40+08:00",
+              "finished_at": "2026-12-17T19:00:50+08:00",
+              "duration_ms": 10000,
+              "attempt": 1,
+              "summary": "核对通过：3 项检查全部通过。",
+              "error": "",
+              "detail": {
+                "summary": "核对通过",
+                "outcome": "3 项检查全部通过",
+                "claims": [
+                  "检查 1 通过",
+                  "检查 2 通过",
+                  "检查 3 通过"
+                ]
+              }
+            },
+            {
+              "event_id": "evt_demo_iter_route",
+              "event_type": "core.route_next",
+              "node_id": "route",
+              "label": "下一步路由",
+              "status": "done",
+              "started_at": "2026-12-17T19:00:50+08:00",
+              "finished_at": "2026-12-17T19:00:58+08:00",
+              "duration_ms": 8000,
+              "attempt": 1,
+              "summary": "路由：continue（进入下一轮）",
+              "error": "",
+              "detail": {
+                "route": "continue",
+                "reason": "仍有未验证项",
+                "next_goals": [
+                  "补充交叉验证",
+                  "整理交付产物"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "flow_id": "flow_demo_iter_round2",
+          "name": "quick_action",
+          "flow_type": "quick_action",
+          "version": "1.0.0",
+          "label": "补齐验证",
+          "status": "done",
+          "started_at": "2026-12-17T19:01:02+08:00",
+          "finished_at": "2026-12-17T19:01:44+08:00",
+          "duration_ms": 42000,
+          "planned": false,
+          "event_count": 4,
+          "events": [
+            {
+              "event_id": "evt_demo_iter2_plan",
+              "event_type": "project.plan_propose",
+              "node_id": "plan",
+              "label": "制定方案",
+              "status": "done",
+              "started_at": "2026-12-17T19:01:02+08:00",
+              "finished_at": "2026-12-17T19:01:10+08:00",
+              "duration_ms": 8000,
+              "attempt": 1,
+              "summary": "方案：补齐交叉验证并整理交付。",
+              "error": "",
+              "detail": {
+                "plan": [
+                  "补齐交叉验证",
+                  "整理交付产物"
+                ],
+                "steps": [
+                  "recheck",
+                  "package"
+                ],
+                "goal": "补齐验证并交付"
+              }
+            },
+            {
+              "event_id": "evt_demo_iter2_execute",
+              "event_type": "project.action_execute",
+              "node_id": "execute",
+              "label": "执行动作",
+              "status": "done",
+              "started_at": "2026-12-17T19:01:10+08:00",
+              "finished_at": "2026-12-17T19:01:32+08:00",
+              "duration_ms": 22000,
+              "attempt": 1,
+              "summary": "补齐验证完成。",
+              "error": "",
+              "detail": {
+                "outcome": "交叉验证通过",
+                "text": "补齐 2 项交叉验证",
+                "output_excerpt": "checks=2 passed"
+              }
+            },
+            {
+              "event_id": "evt_demo_iter2_verify",
+              "event_type": "project.outcome_verify",
+              "node_id": "verify",
+              "label": "核对结果",
+              "status": "done",
+              "started_at": "2026-12-17T19:01:32+08:00",
+              "finished_at": "2026-12-17T19:01:38+08:00",
+              "duration_ms": 6000,
+              "attempt": 1,
+              "summary": "核对通过。",
+              "error": "",
+              "detail": {
+                "summary": "核对通过",
+                "outcome": "全部检查通过"
+              }
+            },
+            {
+              "event_id": "evt_demo_iter2_send",
+              "event_type": "delivery.send_text",
+              "node_id": "send",
+              "label": "发送结果",
+              "status": "done",
+              "started_at": "2026-12-17T19:01:38+08:00",
+              "finished_at": "2026-12-17T19:01:44+08:00",
+              "duration_ms": 6000,
+              "attempt": 1,
+              "summary": "已发送最终结果。",
+              "error": "",
+              "detail": {
+                "text": "最终结果已发送。",
+                "outcome": "已发送"
+              }
+            }
+          ]
+        }
+      ],
+      "internal_flows": [
+        {
+          "flow_id": "flow_demo_internal_supervision",
+          "name": "supervision",
+          "flow_type": "supervision",
+          "version": "1.0.0",
+          "label": "内部监督",
+          "status": "done",
+          "started_at": "2026-12-17T18:59:55+08:00",
+          "finished_at": "2026-12-17T19:01:46+08:00",
+          "duration_ms": 111000,
+          "planned": true,
+          "event_count": 2,
+          "events": [
+            {
+              "event_id": "evt_internal_monitor_1",
+              "event_type": "supervise.monitor_judge",
+              "node_id": "monitor_judge",
+              "label": "内部监督判断",
+              "status": "done",
+              "started_at": "2026-12-17T19:00:58+08:00",
+              "finished_at": "2026-12-17T19:01:00+08:00",
+              "duration_ms": 2000,
+              "attempt": 1,
+              "summary": "内部监督：允许进入下一轮。",
+              "error": "",
+              "detail": {
+                "reason": "验证缺口可补齐",
+                "outcome": "内部监督通过"
+              }
+            },
+            {
+              "event_id": "evt_internal_monitor_2",
+              "event_type": "supervise.reflect",
+              "node_id": "reflect",
+              "label": "内部反思",
+              "status": "done",
+              "started_at": "2026-12-17T19:01:44+08:00",
+              "finished_at": "2026-12-17T19:01:46+08:00",
+              "duration_ms": 2000,
+              "attempt": 1,
+              "summary": "内部反思：本轮无遗留。",
+              "error": "",
+              "detail": {
+                "outcome": "无遗留"
+              }
+            }
+          ]
+        }
+      ],
+      "trace": [
+        {
+          "type": "plan",
+          "plan": {
+            "at": "2026-12-17T18:59:58+08:00",
+            "kind": "entry",
+            "title": "本轮计划",
+            "text": "先规划本轮工作：检索并执行，再汇总交付。",
+            "steps": [
+              "理解请求和上下文",
+              "规划本轮 flow 组合",
+              "执行并汇总交付"
+            ],
+            "flows": [
+              "project_iteration",
+              "quick_action"
+            ],
+            "goal": "完成本轮项目任务并给出可验证结论",
+            "reason": "先完成主流程，再按路由决定是否追加一轮"
+          }
+        },
+        {
+          "type": "flow",
+          "flow": {
+            "flow_id": "flow_demo_iter_round1",
+            "name": "project_iteration",
+            "flow_type": "project_iteration",
+            "version": "3.3.0",
+            "label": "本轮项目迭代",
+            "status": "done",
+            "started_at": "2026-12-17T19:00:00+08:00",
+            "finished_at": "2026-12-17T19:00:58+08:00",
+            "duration_ms": 58000,
+            "planned": false,
+            "event_count": 4,
+            "events": [
+              {
+                "event_id": "evt_demo_iter_round_plan",
+                "event_type": "supervise.round_plan",
+                "node_id": "round_plan",
+                "label": "规划本轮工作",
+                "status": "done",
+                "started_at": "2026-12-17T19:00:02+08:00",
+                "finished_at": "2026-12-17T19:00:06+08:00",
+                "duration_ms": 4200,
+                "attempt": 1,
+                "summary": "本轮计划：先检索再执行，最后汇总交付。",
+                "error": "",
+                "detail": {
+                  "headline": "本轮工作计划",
+                  "summary": "先检索并执行，再汇总交付。",
+                  "plan": [
+                    "检索相关材料",
+                    "执行并验证",
+                    "汇总交付"
+                  ],
+                  "steps": [
+                    "read",
+                    "execute",
+                    "deliver"
+                  ],
+                  "goal": "完成本轮任务并给出可验证结论",
+                  "route": "continue",
+                  "reason": "需要下一轮补齐验证",
+                  "next_goals": [
+                    "补充交叉验证",
+                    "整理交付产物"
+                  ],
+                  "claims": [
+                    "本轮需要两轮收敛"
+                  ]
+                }
+              },
+              {
+                "event_id": "evt_demo_iter_execute",
+                "event_type": "project.action_execute",
+                "node_id": "execute",
+                "label": "执行动作",
+                "status": "done",
+                "started_at": "2026-12-17T19:00:06+08:00",
+                "finished_at": "2026-12-17T19:00:40+08:00",
+                "duration_ms": 34000,
+                "attempt": 1,
+                "summary": "执行完成，产出验证脚本并运行通过。",
+                "error": "",
+                "detail": {
+                  "headline": "执行结果",
+                  "outcome": "已生成验证脚本并运行通过",
+                  "text": "执行明细：\n1. 读取输入\n2. 运行校验",
+                  "answer": "已执行完成，3 项检查通过。",
+                  "output_excerpt": "exit=0\nchecks=3 passed\nwarnings=0",
+                  "metrics": {
+                    "checks": 3,
+                    "failures": 0,
+                    "warnings": 0
+                  },
+                  "artifacts": [
+                    {
+                      "name": "verify_report.md",
+                      "artifact_id": "art_demo_iter_1"
+                    }
+                  ],
+                  "evidence_refs": [
+                    "evt_demo_iter_verify"
+                  ]
+                }
+              },
+              {
+                "event_id": "evt_demo_iter_verify",
+                "event_type": "project.outcome_verify",
+                "node_id": "verify",
+                "label": "核对结果",
+                "status": "done",
+                "started_at": "2026-12-17T19:00:40+08:00",
+                "finished_at": "2026-12-17T19:00:50+08:00",
+                "duration_ms": 10000,
+                "attempt": 1,
+                "summary": "核对通过：3 项检查全部通过。",
+                "error": "",
+                "detail": {
+                  "summary": "核对通过",
+                  "outcome": "3 项检查全部通过",
+                  "claims": [
+                    "检查 1 通过",
+                    "检查 2 通过",
+                    "检查 3 通过"
+                  ]
+                }
+              },
+              {
+                "event_id": "evt_demo_iter_route",
+                "event_type": "core.route_next",
+                "node_id": "route",
+                "label": "下一步路由",
+                "status": "done",
+                "started_at": "2026-12-17T19:00:50+08:00",
+                "finished_at": "2026-12-17T19:00:58+08:00",
+                "duration_ms": 8000,
+                "attempt": 1,
+                "summary": "路由：continue（进入下一轮）",
+                "error": "",
+                "detail": {
+                  "route": "continue",
+                  "reason": "仍有未验证项",
+                  "next_goals": [
+                    "补充交叉验证",
+                    "整理交付产物"
+                  ]
+                }
+              }
+            ]
+          }
+        },
+        {
+          "type": "plan",
+          "plan": {
+            "at": "2026-12-17T19:01:00+08:00",
+            "kind": "round",
+            "title": "下一轮计划",
+            "text": "本轮验证仍有缺口，追加一轮 quick_action 补齐验证并交付。",
+            "steps": [
+              "补充交叉验证",
+              "整理交付产物"
+            ],
+            "flows": [
+              "quick_action"
+            ],
+            "route": "continue",
+            "reason": "仍有 2 项验证未完成",
+            "goal": "补齐验证并交付"
+          }
+        },
+        {
+          "type": "flow",
+          "flow": {
+            "flow_id": "flow_demo_iter_round2",
+            "name": "quick_action",
+            "flow_type": "quick_action",
+            "version": "1.0.0",
+            "label": "补齐验证",
+            "status": "done",
+            "started_at": "2026-12-17T19:01:02+08:00",
+            "finished_at": "2026-12-17T19:01:44+08:00",
+            "duration_ms": 42000,
+            "planned": false,
+            "event_count": 4,
+            "events": [
+              {
+                "event_id": "evt_demo_iter2_plan",
+                "event_type": "project.plan_propose",
+                "node_id": "plan",
+                "label": "制定方案",
+                "status": "done",
+                "started_at": "2026-12-17T19:01:02+08:00",
+                "finished_at": "2026-12-17T19:01:10+08:00",
+                "duration_ms": 8000,
+                "attempt": 1,
+                "summary": "方案：补齐交叉验证并整理交付。",
+                "error": "",
+                "detail": {
+                  "plan": [
+                    "补齐交叉验证",
+                    "整理交付产物"
+                  ],
+                  "steps": [
+                    "recheck",
+                    "package"
+                  ],
+                  "goal": "补齐验证并交付"
+                }
+              },
+              {
+                "event_id": "evt_demo_iter2_execute",
+                "event_type": "project.action_execute",
+                "node_id": "execute",
+                "label": "执行动作",
+                "status": "done",
+                "started_at": "2026-12-17T19:01:10+08:00",
+                "finished_at": "2026-12-17T19:01:32+08:00",
+                "duration_ms": 22000,
+                "attempt": 1,
+                "summary": "补齐验证完成。",
+                "error": "",
+                "detail": {
+                  "outcome": "交叉验证通过",
+                  "text": "补齐 2 项交叉验证",
+                  "output_excerpt": "checks=2 passed"
+                }
+              },
+              {
+                "event_id": "evt_demo_iter2_verify",
+                "event_type": "project.outcome_verify",
+                "node_id": "verify",
+                "label": "核对结果",
+                "status": "done",
+                "started_at": "2026-12-17T19:01:32+08:00",
+                "finished_at": "2026-12-17T19:01:38+08:00",
+                "duration_ms": 6000,
+                "attempt": 1,
+                "summary": "核对通过。",
+                "error": "",
+                "detail": {
+                  "summary": "核对通过",
+                  "outcome": "全部检查通过"
+                }
+              },
+              {
+                "event_id": "evt_demo_iter2_send",
+                "event_type": "delivery.send_text",
+                "node_id": "send",
+                "label": "发送结果",
+                "status": "done",
+                "started_at": "2026-12-17T19:01:38+08:00",
+                "finished_at": "2026-12-17T19:01:44+08:00",
+                "duration_ms": 6000,
+                "attempt": 1,
+                "summary": "已发送最终结果。",
+                "error": "",
+                "detail": {
+                  "text": "最终结果已发送。",
+                  "outcome": "已发送"
+                }
+              }
+            ]
+          }
+        },
+        {
+          "type": "plan",
+          "plan": {
+            "at": "2026-12-17T19:01:46+08:00",
+            "kind": "route",
+            "title": "下一步决策",
+            "text": "目标已达成，本轮结束。",
+            "route": "complete",
+            "reason": "验证全部通过，交付已完成",
+            "goal": "收敛并结束本轮"
+          }
+        }
+      ]
     },
     {
       "schema_version": 1,
@@ -689,7 +1288,7 @@
             "decided_by": "x",
             "delivered_at": 1797315322.2606254,
             "finished_at": 1797315323.0581095,
-            "elapsed_ms": 797.0,
+            "elapsed_ms": 797,
             "result": "<redacted>",
             "error": "",
             "screenshot_sha256": "",
@@ -713,7 +1312,7 @@
             "decided_by": "x",
             "delivered_at": 1797315324.510624,
             "finished_at": 1797315328.306812,
-            "elapsed_ms": 3796.0,
+            "elapsed_ms": 3796,
             "result": "<redacted>",
             "error": "",
             "screenshot": {
@@ -798,7 +1397,463 @@
             }
           ]
         }
-      }
+      },
+      "trace_version": 1,
+      "plan": [
+        {
+          "at": "2026-12-17T19:03:52+08:00",
+          "kind": "entry",
+          "title": "本轮计划",
+          "text": "先准备会话并规划，再在审批下执行电脑操作，最后核对并交付。",
+          "steps": [
+            "准备会话",
+            "规划操作步骤",
+            "执行电脑操作",
+            "核对并交付"
+          ],
+          "flows": [
+            "computer_use"
+          ],
+          "goal": "在审批下完成记事本输入与截图",
+          "reason": "电脑操作必须经过审批后执行"
+        }
+      ],
+      "flows": [
+        {
+          "flow_id": "flow_demo_cua_1",
+          "name": "computer_use",
+          "flow_type": "computer_use",
+          "version": "1.0.0",
+          "label": "电脑操作",
+          "status": "done",
+          "started_at": "2026-12-17T19:03:52+08:00",
+          "finished_at": "2026-12-17T19:04:50+08:00",
+          "duration_ms": 58000,
+          "planned": false,
+          "event_count": 7,
+          "events": [
+            {
+              "event_id": "evt_demo_cua_prepare",
+              "event_type": "computer_use.prepare",
+              "node_id": "understand",
+              "label": "准备会话",
+              "status": "done",
+              "started_at": "2026-12-17T19:03:52+08:00",
+              "finished_at": "2026-12-17T19:03:52.120+08:00",
+              "duration_ms": 120,
+              "attempt": 1,
+              "summary": "已绑定电脑操作会话。",
+              "error": "",
+              "detail": {
+                "outcome": "会话已绑定",
+                "cua_session_id": "cua:msg_demo_cua_done"
+              }
+            },
+            {
+              "event_id": "evt_demo_cua_plan",
+              "event_type": "computer_use.plan",
+              "node_id": "plan",
+              "label": "规划操作步骤",
+              "status": "done",
+              "started_at": "2026-12-17T19:03:52.120+08:00",
+              "finished_at": "2026-12-17T19:03:53+08:00",
+              "duration_ms": 420,
+              "attempt": 1,
+              "summary": "先输入文字，再截图核对。",
+              "error": "",
+              "detail": {
+                "plan": [
+                  "在记事本输入文本",
+                  "截图核对结果"
+                ],
+                "steps": [
+                  "type",
+                  "screenshot"
+                ],
+                "goal": "完成输入并保留截图证据"
+              }
+            },
+            {
+              "event_id": "evt_demo_cua_run",
+              "event_type": "computer_use.run",
+              "node_id": "computer_use",
+              "label": "执行电脑操作",
+              "status": "done",
+              "started_at": "2026-12-17T19:03:53+08:00",
+              "finished_at": "2026-12-17T19:04:47+08:00",
+              "duration_ms": 54000,
+              "attempt": 1,
+              "summary": "执行 2 条电脑操作：输入文字、截图。",
+              "error": "",
+              "detail": {
+                "headline": "电脑操作执行结果",
+                "outcome": "2 条动作全部完成",
+                "summary": "在审批下完成输入与截图。",
+                "cua_session_id": "cua:msg_demo_cua_done",
+                "actions": [
+                  {
+                    "action_id": "act_c5d173ea48aa",
+                    "call_id": "<redacted>",
+                    "app": "notepad",
+                    "session_id": "<redacted>",
+                    "action": "type",
+                    "params_summary": {
+                      "text": "<redacted>"
+                    },
+                    "params_digest": "<redacted>",
+                    "model_fingerprint": "<redacted>",
+                    "status": "done",
+                    "decision": "approved",
+                    "reason": "<redacted>",
+                    "created_at": 1797315318.1696017,
+                    "expires_at": 1797315498.1696017,
+                    "decided_at": 1797315321.8958352,
+                    "decided_by": "x",
+                    "delivered_at": 1797315322.2606254,
+                    "finished_at": 1797315323.0581095,
+                    "elapsed_ms": 797,
+                    "result": "<redacted>",
+                    "error": "",
+                    "screenshot_sha256": "",
+                    "bridge_id": "<redacted>"
+                  },
+                  {
+                    "action_id": "act_08f391354074",
+                    "call_id": "<redacted>",
+                    "app": "desktop",
+                    "session_id": "<redacted>",
+                    "action": "screenshot",
+                    "params_summary": {},
+                    "params_digest": "<redacted>",
+                    "model_fingerprint": "<redacted>",
+                    "status": "done",
+                    "decision": "approved",
+                    "reason": "<redacted>",
+                    "created_at": 1797315323.977656,
+                    "expires_at": 1797315503.977656,
+                    "decided_at": 1797315324.32563,
+                    "decided_by": "x",
+                    "delivered_at": 1797315324.510624,
+                    "finished_at": 1797315328.306812,
+                    "elapsed_ms": 3796,
+                    "result": "<redacted>",
+                    "error": "",
+                    "screenshot": {
+                      "sha256": "<redacted>",
+                      "path": "<redacted>",
+                      "bytes": 1491501,
+                      "width": 2560,
+                      "height": 1440,
+                      "redacted_regions": []
+                    },
+                    "screenshot_sha256": "<redacted>",
+                    "bridge_id": "<redacted>",
+                    "screenshot_url": "/api/cua/actions/act_08f391354074/screenshot?ts=1797315328.306812"
+                  }
+                ]
+              }
+            },
+            {
+              "event_id": "evt_demo_cua_verify",
+              "event_type": "computer_use.verify",
+              "node_id": "verify",
+              "label": "核对操作结果",
+              "status": "done",
+              "started_at": "2026-12-17T19:04:47+08:00",
+              "finished_at": "2026-12-17T19:04:48+08:00",
+              "duration_ms": 640,
+              "attempt": 1,
+              "summary": "核对通过：输入与截图均符合预期。",
+              "error": "",
+              "detail": {
+                "outcome": "输入文本与截图核对一致",
+                "claims": [
+                  "记事本已输入文本",
+                  "截图已保存"
+                ]
+              }
+            },
+            {
+              "event_id": "evt_demo_cua_compose",
+              "event_type": "computer_use.compose",
+              "node_id": "compose",
+              "label": "生成回复",
+              "status": "done",
+              "started_at": "2026-12-17T19:04:48+08:00",
+              "finished_at": "2026-12-17T19:04:49+08:00",
+              "duration_ms": 310,
+              "attempt": 1,
+              "summary": "已生成最终回复。",
+              "error": "",
+              "detail": {
+                "outcome": "回复已生成"
+              }
+            },
+            {
+              "event_id": "evt_demo_cua_send",
+              "event_type": "delivery.send_text",
+              "node_id": "send",
+              "label": "发送回复",
+              "status": "done",
+              "started_at": "2026-12-17T19:04:49+08:00",
+              "finished_at": "2026-12-17T19:04:49.180+08:00",
+              "duration_ms": 180,
+              "attempt": 1,
+              "summary": "已发送回复。",
+              "error": "",
+              "detail": {
+                "outcome": "已发送"
+              }
+            },
+            {
+              "event_id": "evt_demo_cua_delivery_verify",
+              "event_type": "delivery.verify",
+              "node_id": "delivery_verify",
+              "label": "校验送达",
+              "status": "done",
+              "started_at": "2026-12-17T19:04:49.180+08:00",
+              "finished_at": "2026-12-17T19:04:50+08:00",
+              "duration_ms": 95,
+              "attempt": 1,
+              "summary": "送达校验通过。",
+              "error": "",
+              "detail": {
+                "outcome": "送达校验通过"
+              }
+            }
+          ]
+        }
+      ],
+      "internal_flows": [],
+      "trace": [
+        {
+          "type": "plan",
+          "plan": {
+            "at": "2026-12-17T19:03:52+08:00",
+            "kind": "entry",
+            "title": "本轮计划",
+            "text": "先准备会话并规划，再在审批下执行电脑操作，最后核对并交付。",
+            "steps": [
+              "准备会话",
+              "规划操作步骤",
+              "执行电脑操作",
+              "核对并交付"
+            ],
+            "flows": [
+              "computer_use"
+            ],
+            "goal": "在审批下完成记事本输入与截图",
+            "reason": "电脑操作必须经过审批后执行"
+          }
+        },
+        {
+          "type": "flow",
+          "flow": {
+            "flow_id": "flow_demo_cua_1",
+            "name": "computer_use",
+            "flow_type": "computer_use",
+            "version": "1.0.0",
+            "label": "电脑操作",
+            "status": "done",
+            "started_at": "2026-12-17T19:03:52+08:00",
+            "finished_at": "2026-12-17T19:04:50+08:00",
+            "duration_ms": 58000,
+            "planned": false,
+            "event_count": 7,
+            "events": [
+              {
+                "event_id": "evt_demo_cua_prepare",
+                "event_type": "computer_use.prepare",
+                "node_id": "understand",
+                "label": "准备会话",
+                "status": "done",
+                "started_at": "2026-12-17T19:03:52+08:00",
+                "finished_at": "2026-12-17T19:03:52.120+08:00",
+                "duration_ms": 120,
+                "attempt": 1,
+                "summary": "已绑定电脑操作会话。",
+                "error": "",
+                "detail": {
+                  "outcome": "会话已绑定",
+                  "cua_session_id": "cua:msg_demo_cua_done"
+                }
+              },
+              {
+                "event_id": "evt_demo_cua_plan",
+                "event_type": "computer_use.plan",
+                "node_id": "plan",
+                "label": "规划操作步骤",
+                "status": "done",
+                "started_at": "2026-12-17T19:03:52.120+08:00",
+                "finished_at": "2026-12-17T19:03:53+08:00",
+                "duration_ms": 420,
+                "attempt": 1,
+                "summary": "先输入文字，再截图核对。",
+                "error": "",
+                "detail": {
+                  "plan": [
+                    "在记事本输入文本",
+                    "截图核对结果"
+                  ],
+                  "steps": [
+                    "type",
+                    "screenshot"
+                  ],
+                  "goal": "完成输入并保留截图证据"
+                }
+              },
+              {
+                "event_id": "evt_demo_cua_run",
+                "event_type": "computer_use.run",
+                "node_id": "computer_use",
+                "label": "执行电脑操作",
+                "status": "done",
+                "started_at": "2026-12-17T19:03:53+08:00",
+                "finished_at": "2026-12-17T19:04:47+08:00",
+                "duration_ms": 54000,
+                "attempt": 1,
+                "summary": "执行 2 条电脑操作：输入文字、截图。",
+                "error": "",
+                "detail": {
+                  "headline": "电脑操作执行结果",
+                  "outcome": "2 条动作全部完成",
+                  "summary": "在审批下完成输入与截图。",
+                  "cua_session_id": "cua:msg_demo_cua_done",
+                  "actions": [
+                    {
+                      "action_id": "act_c5d173ea48aa",
+                      "call_id": "<redacted>",
+                      "app": "notepad",
+                      "session_id": "<redacted>",
+                      "action": "type",
+                      "params_summary": {
+                        "text": "<redacted>"
+                      },
+                      "params_digest": "<redacted>",
+                      "model_fingerprint": "<redacted>",
+                      "status": "done",
+                      "decision": "approved",
+                      "reason": "<redacted>",
+                      "created_at": 1797315318.1696017,
+                      "expires_at": 1797315498.1696017,
+                      "decided_at": 1797315321.8958352,
+                      "decided_by": "x",
+                      "delivered_at": 1797315322.2606254,
+                      "finished_at": 1797315323.0581095,
+                      "elapsed_ms": 797,
+                      "result": "<redacted>",
+                      "error": "",
+                      "screenshot_sha256": "",
+                      "bridge_id": "<redacted>"
+                    },
+                    {
+                      "action_id": "act_08f391354074",
+                      "call_id": "<redacted>",
+                      "app": "desktop",
+                      "session_id": "<redacted>",
+                      "action": "screenshot",
+                      "params_summary": {},
+                      "params_digest": "<redacted>",
+                      "model_fingerprint": "<redacted>",
+                      "status": "done",
+                      "decision": "approved",
+                      "reason": "<redacted>",
+                      "created_at": 1797315323.977656,
+                      "expires_at": 1797315503.977656,
+                      "decided_at": 1797315324.32563,
+                      "decided_by": "x",
+                      "delivered_at": 1797315324.510624,
+                      "finished_at": 1797315328.306812,
+                      "elapsed_ms": 3796,
+                      "result": "<redacted>",
+                      "error": "",
+                      "screenshot": {
+                        "sha256": "<redacted>",
+                        "path": "<redacted>",
+                        "bytes": 1491501,
+                        "width": 2560,
+                        "height": 1440,
+                        "redacted_regions": []
+                      },
+                      "screenshot_sha256": "<redacted>",
+                      "bridge_id": "<redacted>",
+                      "screenshot_url": "/api/cua/actions/act_08f391354074/screenshot?ts=1797315328.306812"
+                    }
+                  ]
+                }
+              },
+              {
+                "event_id": "evt_demo_cua_verify",
+                "event_type": "computer_use.verify",
+                "node_id": "verify",
+                "label": "核对操作结果",
+                "status": "done",
+                "started_at": "2026-12-17T19:04:47+08:00",
+                "finished_at": "2026-12-17T19:04:48+08:00",
+                "duration_ms": 640,
+                "attempt": 1,
+                "summary": "核对通过：输入与截图均符合预期。",
+                "error": "",
+                "detail": {
+                  "outcome": "输入文本与截图核对一致",
+                  "claims": [
+                    "记事本已输入文本",
+                    "截图已保存"
+                  ]
+                }
+              },
+              {
+                "event_id": "evt_demo_cua_compose",
+                "event_type": "computer_use.compose",
+                "node_id": "compose",
+                "label": "生成回复",
+                "status": "done",
+                "started_at": "2026-12-17T19:04:48+08:00",
+                "finished_at": "2026-12-17T19:04:49+08:00",
+                "duration_ms": 310,
+                "attempt": 1,
+                "summary": "已生成最终回复。",
+                "error": "",
+                "detail": {
+                  "outcome": "回复已生成"
+                }
+              },
+              {
+                "event_id": "evt_demo_cua_send",
+                "event_type": "delivery.send_text",
+                "node_id": "send",
+                "label": "发送回复",
+                "status": "done",
+                "started_at": "2026-12-17T19:04:49+08:00",
+                "finished_at": "2026-12-17T19:04:49.180+08:00",
+                "duration_ms": 180,
+                "attempt": 1,
+                "summary": "已发送回复。",
+                "error": "",
+                "detail": {
+                  "outcome": "已发送"
+                }
+              },
+              {
+                "event_id": "evt_demo_cua_delivery_verify",
+                "event_type": "delivery.verify",
+                "node_id": "delivery_verify",
+                "label": "校验送达",
+                "status": "done",
+                "started_at": "2026-12-17T19:04:49.180+08:00",
+                "finished_at": "2026-12-17T19:04:50+08:00",
+                "duration_ms": 95,
+                "attempt": 1,
+                "summary": "送达校验通过。",
+                "error": "",
+                "detail": {
+                  "outcome": "送达校验通过"
+                }
+              }
+            ]
+          }
+        }
+      ]
     },
     {
       "schema_version": 1,
@@ -2000,6 +3055,336 @@
         "kind": "work",
         "job_id": "job_demo_running"
       }
+    },
+    {
+      "schema_version": 1,
+      "message_id": "msg_demo_direct_answer",
+      "role": "assistant",
+      "flow_type": "direct",
+      "title": "对话",
+      "final_text": "你好，这是一个直接回答：本轮不需要执行外部操作。",
+      "text": "你好，这是一个直接回答：本轮不需要执行外部操作。",
+      "ts": "2026-12-17T19:01:10+08:00",
+      "status": "done",
+      "error": "",
+      "elapsed": 3.1,
+      "model": "deepseek-flash",
+      "steps": [],
+      "progress": {
+        "status": "completed",
+        "current_event_id": "",
+        "completed_events": 3,
+        "phase_label": ""
+      },
+      "artifacts": [],
+      "attachments": [],
+      "images": [],
+      "cua": null,
+      "job_id": "job_demo_direct",
+      "kind": "chat",
+      "extra": {
+        "kind": "chat",
+        "job_id": "job_demo_direct"
+      },
+      "trace_version": 1,
+      "plan": [
+        {
+          "at": "2026-12-17T19:01:10+08:00",
+          "kind": "entry",
+          "title": "本轮计划",
+          "text": "直接回答，无需执行外部操作。",
+          "steps": [
+            "理解问题",
+            "生成回答",
+            "校验送达"
+          ],
+          "flows": [
+            "direct_answer"
+          ],
+          "goal": "给出准确直接的回答",
+          "reason": "命中直接回答路径"
+        }
+      ],
+      "flows": [
+        {
+          "flow_id": "flow_demo_direct",
+          "name": "direct_answer",
+          "flow_type": "direct_answer",
+          "version": "1.4.0",
+          "label": "直接回复",
+          "status": "done",
+          "started_at": "2026-12-17T19:01:10+08:00",
+          "finished_at": "2026-12-17T19:01:13.120+08:00",
+          "duration_ms": 3120,
+          "planned": false,
+          "event_count": 3,
+          "events": [
+            {
+              "event_id": "evt_demo_direct_compose",
+              "event_type": "interaction.entry_reply",
+              "node_id": "compose",
+              "label": "生成回复",
+              "status": "done",
+              "started_at": "2026-12-17T19:01:10+08:00",
+              "finished_at": "2026-12-17T19:01:11+08:00",
+              "duration_ms": 1000,
+              "attempt": 1,
+              "summary": "已生成直接回答。",
+              "error": "",
+              "detail": {
+                "headline": "直接回复",
+                "text": "你好，这是一个直接回答：本轮不需要执行外部操作。",
+                "outcome": "回复已生成"
+              }
+            },
+            {
+              "event_id": "evt_demo_direct_send",
+              "event_type": "delivery.send_text",
+              "node_id": "send",
+              "label": "发送回复",
+              "status": "done",
+              "started_at": "2026-12-17T19:01:11+08:00",
+              "finished_at": "2026-12-17T19:01:12+08:00",
+              "duration_ms": 1000,
+              "attempt": 1,
+              "summary": "已发送回复。",
+              "error": "",
+              "detail": {
+                "text": "你好，这是一个直接回答：本轮不需要执行外部操作。",
+                "outcome": "已发送"
+              }
+            },
+            {
+              "event_id": "evt_demo_direct_delivery_verify",
+              "event_type": "delivery.verify",
+              "node_id": "delivery_verify",
+              "label": "校验送达",
+              "status": "done",
+              "started_at": "2026-12-17T19:01:12+08:00",
+              "finished_at": "2026-12-17T19:01:13.120+08:00",
+              "duration_ms": 1120,
+              "attempt": 1,
+              "summary": "送达校验通过。",
+              "error": "",
+              "detail": {
+                "outcome": "送达校验通过"
+              }
+            }
+          ]
+        }
+      ],
+      "internal_flows": [],
+      "trace": [
+        {
+          "type": "plan",
+          "plan": {
+            "at": "2026-12-17T19:01:10+08:00",
+            "kind": "entry",
+            "title": "本轮计划",
+            "text": "直接回答，无需执行外部操作。",
+            "steps": [
+              "理解问题",
+              "生成回答",
+              "校验送达"
+            ],
+            "flows": [
+              "direct_answer"
+            ],
+            "goal": "给出准确直接的回答",
+            "reason": "命中直接回答路径"
+          }
+        },
+        {
+          "type": "flow",
+          "flow": {
+            "flow_id": "flow_demo_direct",
+            "name": "direct_answer",
+            "flow_type": "direct_answer",
+            "version": "1.4.0",
+            "label": "直接回复",
+            "status": "done",
+            "started_at": "2026-12-17T19:01:10+08:00",
+            "finished_at": "2026-12-17T19:01:13.120+08:00",
+            "duration_ms": 3120,
+            "planned": false,
+            "event_count": 3,
+            "events": [
+              {
+                "event_id": "evt_demo_direct_compose",
+                "event_type": "interaction.entry_reply",
+                "node_id": "compose",
+                "label": "生成回复",
+                "status": "done",
+                "started_at": "2026-12-17T19:01:10+08:00",
+                "finished_at": "2026-12-17T19:01:11+08:00",
+                "duration_ms": 1000,
+                "attempt": 1,
+                "summary": "已生成直接回答。",
+                "error": "",
+                "detail": {
+                  "headline": "直接回复",
+                  "text": "你好，这是一个直接回答：本轮不需要执行外部操作。",
+                  "outcome": "回复已生成"
+                }
+              },
+              {
+                "event_id": "evt_demo_direct_send",
+                "event_type": "delivery.send_text",
+                "node_id": "send",
+                "label": "发送回复",
+                "status": "done",
+                "started_at": "2026-12-17T19:01:11+08:00",
+                "finished_at": "2026-12-17T19:01:12+08:00",
+                "duration_ms": 1000,
+                "attempt": 1,
+                "summary": "已发送回复。",
+                "error": "",
+                "detail": {
+                  "text": "你好，这是一个直接回答：本轮不需要执行外部操作。",
+                  "outcome": "已发送"
+                }
+              },
+              {
+                "event_id": "evt_demo_direct_delivery_verify",
+                "event_type": "delivery.verify",
+                "node_id": "delivery_verify",
+                "label": "校验送达",
+                "status": "done",
+                "started_at": "2026-12-17T19:01:12+08:00",
+                "finished_at": "2026-12-17T19:01:13.120+08:00",
+                "duration_ms": 1120,
+                "attempt": 1,
+                "summary": "送达校验通过。",
+                "error": "",
+                "detail": {
+                  "outcome": "送达校验通过"
+                }
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "schema_version": 1,
+      "message_id": "msg_demo_legacy_steps",
+      "role": "assistant",
+      "flow_type": "iteration",
+      "title": "任务执行",
+      "final_text": "历史数据回退验证：仅保留 steps，没有 trace/flows。",
+      "text": "历史数据回退验证：仅保留 steps，没有 trace/flows。",
+      "ts": "2026-12-17T18:10:00+08:00",
+      "status": "done",
+      "error": "",
+      "elapsed": 12.5,
+      "model": "deepseek-flash",
+      "steps": [
+        {
+          "ts": "2026-12-17T18:10:01+08:00",
+          "label": "读取输入",
+          "detail": "读取工作区文件\n第二行细节",
+          "status": "completed",
+          "event_id": "evt_legacy_step_1",
+          "kind": "step"
+        },
+        {
+          "ts": "2026-12-17T18:10:06+08:00",
+          "label": "生成结果",
+          "detail": "写入结果文件 result.md",
+          "status": "completed",
+          "event_id": "evt_legacy_step_2",
+          "kind": "step"
+        }
+      ],
+      "progress": {
+        "status": "completed",
+        "current_event_id": "",
+        "completed_events": 2,
+        "phase_label": ""
+      },
+      "artifacts": [],
+      "attachments": [],
+      "images": [],
+      "cua": null,
+      "job_id": "job_demo_legacy_steps",
+      "kind": "work",
+      "extra": {
+        "kind": "work",
+        "job_id": "job_demo_legacy_steps"
+      }
+    },
+    {
+      "schema_version": 1,
+      "message_id": "msg_demo_legacy_cua",
+      "role": "assistant",
+      "flow_type": "computer_use",
+      "title": "电脑操作",
+      "final_text": "历史 CUA 回退：仅保留 cua actions，没有 trace。",
+      "text": "历史 CUA 回退：仅保留 cua actions，没有 trace。",
+      "ts": "2026-12-17T18:20:00+08:00",
+      "status": "done",
+      "error": "",
+      "elapsed": 2.4,
+      "model": "",
+      "steps": [],
+      "progress": {
+        "status": "done",
+        "current_event_id": "",
+        "completed_events": 0,
+        "phase_label": ""
+      },
+      "artifacts": [],
+      "attachments": [],
+      "images": [
+        {
+          "url": "/api/cua/actions/act_legacy_2/screenshot?ts=1797502802",
+          "name": "desktop-screenshot.png",
+          "source": "cua",
+          "sha256": "legacyabcdef",
+          "action_id": "act_legacy_2"
+        }
+      ],
+      "cua": {
+        "session_id": "cua:msg_demo_legacy_cua",
+        "actions": [
+          {
+            "action_id": "act_legacy_1",
+            "app": "notepad",
+            "action": "type",
+            "status": "done",
+            "decision": "approved",
+            "reason": "允许输入测试文本",
+            "decided_by": "本机管理员",
+            "params_summary": {
+              "text": "历史回退输入"
+            },
+            "result": "已输入 6 个字符",
+            "error": "",
+            "elapsed_ms": 420,
+            "created_at": 1797502800,
+            "finished_at": 1797502801
+          },
+          {
+            "action_id": "act_legacy_2",
+            "app": "desktop",
+            "action": "screenshot",
+            "status": "done",
+            "decision": "approved",
+            "params_summary": {},
+            "result": "截图完成",
+            "error": "",
+            "elapsed_ms": 380,
+            "created_at": 1797502801,
+            "finished_at": 1797502802,
+            "screenshot_sha256": "legacyabcdef",
+            "screenshot_url": "/api/cua/actions/act_legacy_2/screenshot?ts=1797502802"
+          }
+        ],
+        "approvals": []
+      },
+      "job_id": "",
+      "kind": "",
+      "extra": {}
     }
   ]
 }

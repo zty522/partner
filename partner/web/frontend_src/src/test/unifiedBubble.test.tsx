@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { MessageRow } from "../pages/Chat";
@@ -27,8 +27,12 @@ function cuaContext(overrides: Partial<CuaContext> = {}): CuaContext {
   };
 }
 
+function headOf(card: Element): HTMLElement {
+  return card.querySelector<HTMLElement>(".work-head")!;
+}
+
 describe("Chat MessageRow renders every flow through one Bubble", () => {
-  it("renders legacy direct / iteration / CUA / guard as the same assistant bubble", () => {
+  it("renders legacy direct / iteration / CUA / guard as the same assistant bubble header (no flow label)", () => {
     const { container } = render(
       <div>
         {[1, 2, 3].map((index) => (
@@ -36,16 +40,25 @@ describe("Chat MessageRow renders every flow through one Bubble", () => {
         ))}
       </div>,
     );
-    const cards = container.querySelectorAll(".work-card.bubble-partner");
+    const cards = Array.from(container.querySelectorAll<HTMLElement>(".work-card.bubble-partner"));
     expect(cards).toHaveLength(3);
-    expect(Array.from(cards).map((node) => node.getAttribute("data-flow"))).toEqual([
+    expect(cards.map((node) => node.getAttribute("data-flow"))).toEqual([
       "iteration",
       "computer_use",
       "guard",
     ]);
-    expect(screen.getByRole("button", { name: /工作 已完成/ })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /电脑操作 已完成/ })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /安全边界/ })).toBeInTheDocument();
+    const heads = cards.map((card) => headOf(card));
+    for (const head of heads) {
+      expect(head).toBeTruthy();
+      expect(head.classList.contains("work-head")).toBe(true);
+      expect(head.querySelector(".flow-label")).toBeNull();
+      expect(head.textContent || "").not.toMatch(/工作|对话|电脑操作|安全边界/);
+      expect(head.textContent || "").toContain("已完成");
+      expect(head).toHaveAttribute("aria-expanded", "false");
+    }
+    expect(heads[0].querySelector(".work-events")!.textContent).toBe("2 个 flow · 8 个事件");
+    expect(heads[1].querySelector(".work-events")!.textContent).toBe("1 个 flow · 7 个事件");
+    expect(heads[2].querySelector(".work-events")!.textContent).toBe("1 个 flow · 98 个事件");
   });
 
   it("keeps user attachments and opens images in the shared viewer", async () => {
@@ -99,12 +112,26 @@ describe("Chat MessageRow renders every flow through one Bubble", () => {
     expect(screen.getByText("记事本")).toBeInTheDocument();
     const approvalBox = screen.getByTestId("cua-approvals");
     expect(approvalBox.closest(".work-trace")).toBeNull();
-    // CUA screenshots are not repeated in the body grid; action rows start folded
-    expect(screen.queryByRole("img", { name: "桌面 截图" })).toBeNull();
+    // CUA screenshots are not repeated in the body grid
     expect(document.querySelector(".bubble-image-grid")).toBeNull();
-    const actionHead = document.querySelector<HTMLButtonElement>(".cua-action-head")!;
+    expect(screen.queryByRole("img", { name: "桌面 截图" })).toBeNull();
+    // unified header: no flow-kind label
+    const card = document.querySelector(".work-card") as HTMLElement;
+    const head = headOf(card);
+    expect(head.textContent || "").not.toContain("电脑操作");
+    expect(head).toHaveAttribute("aria-expanded", "true");
+    // fallback trace: legacy step event + computer_use.run event (live action attached)
+    const runRow = card.querySelector('[data-event-type="computer_use.run"]') as HTMLElement;
+    expect(runRow).toBeTruthy();
+    const runHead = runRow.querySelector(".flow-event-head") as HTMLButtonElement;
+    expect(runHead).toHaveAttribute("aria-expanded", "false");
+    expect(card.querySelector(".cua-action-head")).toBeNull();
+    // expand the run event: action row starts folded
+    await user.click(runHead);
+    const actionHead = runRow.querySelector<HTMLButtonElement>(".cua-action-head")!;
     expect(actionHead).toHaveAttribute("aria-expanded", "false");
-    expect(document.querySelector(".cua-action-detail")).toBeNull();
+    expect(runRow.querySelector(".cua-action-detail")).toBeNull();
+    expect(screen.queryByRole("img", { name: "桌面 截图" })).toBeNull();
     // expand the action row to reveal the screenshot, then open the viewer
     await user.click(actionHead);
     const img = screen.getByRole("img", { name: "桌面 截图" });
@@ -153,14 +180,82 @@ describe("Chat MessageRow renders every flow through one Bubble", () => {
     expect(await navigator.clipboard.readText()).toBe(imageArtifact.url);
   });
 
-  it("shows direct reply without 工作已完成 header and keeps retry on error", () => {
-    const direct: BubbleView = { ...bubbles[1], message_id: "m_direct", role: "assistant", flow_type: "direct", title: "对话", final_text: "直接回答", status: "done", steps: [], artifacts: [], images: [], cua: null };
-    const { rerender } = render(<MessageRow item={normalizeMessage({ bubble: direct }, 1)} onRetry={vi.fn()} cua={cuaContext()} />);
+  it("direct reply uses the unified header + fold (no 工作/对话 label, no flow-label) and keeps retry on error", async () => {
+    const user = userEvent.setup();
+    const direct: BubbleView = {
+      ...bubbles[1],
+      message_id: "m_direct",
+      role: "assistant",
+      flow_type: "direct",
+      title: "对话",
+      final_text: "直接回答",
+      status: "done",
+      steps: [],
+      artifacts: [],
+      images: [],
+      cua: null,
+      plan: [],
+      flows: [],
+      trace: [],
+      internal_flows: [],
+      trace_version: undefined,
+    };
+    const { container, rerender } = render(
+      <MessageRow item={normalizeMessage({ bubble: direct }, 1)} onRetry={vi.fn()} cua={cuaContext()} />,
+    );
     expect(screen.getByText("直接回答")).toBeInTheDocument();
     expect(screen.queryByText(/工作已完成/)).toBeNull();
+    const card = container.querySelector(".work-card") as HTMLElement;
+    const head = headOf(card);
+    expect(head.textContent).toContain("已完成");
+    expect(head.textContent || "").not.toMatch(/对话|工作|电脑操作|安全边界/);
+    expect(head.querySelector(".flow-label")).toBeNull();
+    expect(head).not.toHaveAttribute("aria-expanded");
+    expect(container.querySelector(".work-trace")).toBeNull();
+
     const failed: BubbleView = { ...direct, status: "error", error: "boom" };
     const onRetry = vi.fn();
-    rerender(<MessageRow item={normalizeMessage({ bubble: failed }, 1)} onRetry={onRetry} cua={cuaContext()} />);
+    rerender(
+      <MessageRow
+        item={normalizeMessage({ bubble: failed }, 1)}
+        onRetry={onRetry}
+        cua={cuaContext()}
+      />,
+    );
     expect(screen.getByText(/执行失败：boom/)).toBeInTheDocument();
+    expect(container.querySelector(".work-trace")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "重试" }));
+    expect(onRetry).toHaveBeenCalledTimes(1);
+  });
+
+  it("direct_answer renders through the same Bubble with plan + flow + 3 events", async () => {
+    const user = userEvent.setup();
+    const { container } = render(
+      <MessageRow item={item(8)} onRetry={vi.fn()} cua={cuaContext()} />,
+    );
+    const card = container.querySelector(".work-card") as HTMLElement;
+    const head = headOf(card);
+    expect(head.textContent).toContain("已完成");
+    expect(head.textContent || "").not.toMatch(/对话|工作|电脑操作|安全边界/);
+    expect(head).toHaveAttribute("aria-expanded", "false");
+    expect(head.querySelector(".flow-label")).toBeNull();
+    expect(container.querySelector(".work-trace")).toBeNull();
+    // final text is visible even when folded
+    expect(container.querySelector(".work-result")!.textContent).toContain("直接回答");
+    await user.click(head);
+    expect(card.querySelector(".flow-plan")!.getAttribute("data-plan-kind")).toBe("entry");
+    const box = card.querySelector('.flow-box[data-flow-name="direct_answer"]') as HTMLElement;
+    expect(box).toBeTruthy();
+    expect(box.querySelector(".flow-box-label")!.textContent).toBe("直接回复");
+    const rows = Array.from(card.querySelectorAll<HTMLElement>(".flow-event-row"));
+    expect(rows).toHaveLength(3);
+    expect(rows.map((row) => row.getAttribute("data-event-type"))).toEqual([
+      "interaction.entry_reply",
+      "delivery.send_text",
+      "delivery.verify",
+    ]);
+    for (const row of rows) {
+      expect(within(row).getByRole("button")).toHaveAttribute("aria-expanded", "false");
+    }
   });
 });
