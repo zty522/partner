@@ -127,7 +127,7 @@ release_v0.4.0.md
 
 # RSI public assets are tracked: docs/rsi/** and benchmark/** (public, sanitized).
 # Private working notes and recorded/large benchmark data stay local-only.
-/docs-local/
+/docs-local
 /benchmark/local/
 /benchmark/.report/
 /benchmark/.dsh-build/
