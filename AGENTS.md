@@ -3,11 +3,26 @@
 This repository treats documentation, execution evidence, and state contracts as product code.
 Every human or coding agent working here must follow this file.
 
-## Product surface (2026-12-07)
+## Desktop-first general Agent Harness (2026-12-17, supersedes web-only entry)
 
-- The web console (`http://<host>:8765/`, served by `partner/web/`) is the only user entry. CLI, QQ bot,
-  desktop/TUI shells, social-video publishing and user-visible multi-instance selectors were removed;
-  do not add new entry points.
+- ADR: `docs-local/decisions/0120-desktop-first-general-agent-harness-v1.md`; plan: `docs-local/handoff/desktop_harness_v1_plan.md`; branch `feat/desktop-harness`.
+- **Positioning**: a local-first, general Agent Harness (like DSH/Codex): workspace/tools/CUA, native async sub-agents with parent approval, data/eval/safety, remote extension, Windows install. Do **not** market self-evolution in README/UI/title/first screen/primary nav; keep RSI/evidence lab as a secondary/experimental entry (`/improve` → 实验) and internal routes only in `docs-local/`.
+- **Local first / remote optional**: desktop launch starts the local core; local use must not require a remote Partner service; remote must be explicitly connected, loopback-only + authenticated, with explicit errors (never silent fallback), and separate workspace/data.
+- **Reuse, don't fork**: keep Web/executor separation, TaskGraph/EventFlow, `manual_stable`, single instance `01`, append-only bubbles, lifecycle/evidence_gate, and the existing C# PartnerApp shell; do not add a second runtime, database, or Electron shell without an ADR.
+- **Native sub-agents only**: sub-agents must use Partner's own runtime/session/tool/permission mechanisms; never wire DSH/Codex/Claude Code/ACP as sub-agents. Parent turns must not block on children; completion requires explicit parent approval (high-risk actions still need human approval); parent approval/cancel/spawn are audited; `wait_agent` is optional/explicit.
+- **Three bases** (`partner/data_platform`, `partner/eval_platform`, `partner/safety`) are real subsystems with APIs, data flow and tests; cf-gate is only an evidence-gate adapter (installed package/config path preferred; `CFGATE_ROOT` fallback; never inline cf-gate verdict/audit rules).
+- **Operational honesty**: Windows real-machine install/upgrade/uninstall, code signing, auto-updater, OS-level sandbox limits and any unverified gap must be listed explicitly; never claim unverified side effects.
+- **Commit/CI**: small commits on the feature branch; no push unless the owner explicitly asks in the current turn; full `bash scripts/ci.sh` green; prepush check before any push.
+
+## Product surface (2026-12-07 baseline; entry updated 2026-12-17 above)
+
+- **The desktop app (PartnerApp, WinForms + WebView2, `partner-win` on Windows) is the only user entry.**
+  It starts the local Partner core (local workspace/state/logs/CUA bridge/WebView2) and loads the local UI.
+  The local web console (`http://127.0.0.1:8765/`, served by `partner/web/`) is an **internal renderer /
+  fallback interface only** (loopback); remote Partner is an **optional, explicit extension** via
+  `partner/web/host_api.py` / `PartnerHostClient` (loopback + SSH tunnel/authenticated channel).
+  Do not add a second user entry point or keep two competing entry contracts; QQ bot, social-video
+  publishing and user-visible multi-instance selectors remain removed.
 - Since 2026-12-08 the product separates the **web front end** from **Job execution**: the web
   process serves the chat/workbench UI and JSON API (chat answers run in background threads), while a
   separate supervised worker process (`scripts/runtime/run_instance_native_runtime.py` plus N x
@@ -46,7 +61,8 @@ Every human or coding agent working here must follow this file.
 
 ## Required reading order
 
-1. `docs/README.md` — public RSI contract index
+0. `docs-local/decisions/0120-desktop-first-general-agent-harness-v1.md` + `docs-local/handoff/desktop_harness_v1_plan.md` — desktop-first / general Agent Harness contract (2026-12-17).
+1. `docs/README.md` — public RSI/evidence contract index (experimental assets)
 2. `docs-local/current_status.md` — current working state (local)
 3. `docs-local/handoff/reading_order.md` — local handoff reading order
 4. The architecture/project documents selected by `docs-local/catalog.yaml`
@@ -95,12 +111,14 @@ non-deprecated document with the highest authority and newest `updated_at` in `d
 - The product runs a single fixed instance (`01`). Do not add per-instance branches or new
   user-visible instance selectors; worker concurrency is internal (`shared_worker --slot-index N`).
 
-- Production long-running project work is completion-signal driven. Campaign-era orchestration, QQ/CLI/desktop
-  entry points and social-video publishing were removed on 2026-12-07; do not reintroduce them. Process uptime,
-  heartbeat, a written next step, or one passing task is not a continuous-run result.
+- Production long-running project work is completion-signal driven. Campaign-era orchestration, QQ/CLI entry
+  points and social-video publishing were removed on 2026-12-07; do not reintroduce them. The desktop app
+  (2026-12-17 ADR 0120) is the single user entry; local web is its internal renderer/fallback, remote is an
+  optional extension. Process uptime, heartbeat, a written next step, or one passing task is not a
+  continuous-run result.
 
 
-- At the end of a long project round, produce a final report through the web console and record
+- At the end of a long project round, produce a final report through the desktop/local UI and record
   delivery failure honestly.
 
 ## Source control (public repository)
@@ -182,6 +200,7 @@ before every push, secrets/internal paths/third-party names never committed.
   `partner/runtime/executor.py`). Concurrency is configurable
   (`PARTNER_EXECUTOR_CONCURRENCY` / `runtime.executor_concurrency`, default 2, max 16).
   Do not reintroduce a fleet of worker processes or user-visible worker counts.
-  The web console stays a separate process so restarting it never interrupts a Job.
+  The local UI/web process stays separate from the executor so restarting the UI never interrupts a Job
+  (desktop launch starts both as the local core).
 - Terminology lives in `docs-local/architecture/glossary.md`; keep it current when adding
   scheduling concepts.

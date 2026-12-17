@@ -1,196 +1,165 @@
 <div align="center">
 
-# Partner · 可自进化的智能体工作台
+# Partner · 通用 Agent Harness
 
-### 单入口 Web Agent Workbench · Event / Flow 执行 · 任务图调度 · 证据门禁自进化
+### 本地优先的桌面 Agent · 工作区 / 工具 / CUA · 子 Agent 与审批 · 数据 / 评测 / 安全 · 远程扩展
 
 </div>
 
-Partner 是一个面向长期项目的单用户智能体工作台：**一个网页入口**接收消息，自动路由为
-直接对话或有界工作；执行过程由持久化的 **Job + 任务图（TaskGraph）** 驱动，每一步 Event、
-工具调用、证据和产物都留痕；系统还能在隔离环境里验证自己的改进，由晋升门禁决定是否采纳。
+Partner 是一个**本地优先的通用 Agent Harness**：桌面端启动本机核心，Agent 在你的工作区里读写文件、
+执行命令、操作桌面应用（CUA）、并行调度子 Agent；每一步工具调用、审批、子 Agent 生命周期、证据与产物
+都留痕、可审计、可回放。远程 Partner 是**显式连接的可选扩展**，用于远程执行/算力，不依赖、不静默替换本地数据。
 
-仓库是公开仓库。`docs/rsi/**` 与 `benchmark/**` 是**公开、可发布**的 RSI 契约与确定性评测资产；
-本地私有数据（`docs-local/`、`benchmark/local/`、`config/`、运行工作区）不入库。
-**push 前必须运行 `scripts/security/prepush_check.sh`**，任何密钥、令牌、内网地址、个人标识都不得提交。
+仓库是公开仓库。本地私有数据（`docs-local/`、`benchmark/local/`、`config/`、运行工作区）不入库。
+**push 前必须运行 `scripts/security/prepush_check.sh`**；任何密钥、令牌、内网地址、个人标识都不得提交。
 
 ---
 
 ## 1. 它现在是什么
 
-- **单入口**：只有聊天页 `/`。一条消息由后端自动判断——普通问题直接回答，需要多步执行时
-  转成一个工作（Job）。没有第二套工作台入口，没有手动“对话/工作”开关。
-- **执行与界面分离**：Web 进程只提供 UI 与 JSON API；Job 由独立的 executor 进程执行，
-  重启/关闭网页不会打断正在跑的工作，刷新后气泡自动补齐。
-- **持久化执行**：Job 被镜像进任务图（`state/tasks/*.json`），worker 通过租约（lease）+
-  fencing token 认领；同一 Job 任意时刻只有一个执行者，崩溃后可从中间状态恢复。
-- **可追溯交付**：工作气泡的结果与交付产物始终可见，只有事件轨迹链可折叠；气泡只追加、
-  never rewrite。产物只展示必要交付物（完整证据留在运行记录里）。
-- **运行详情**：右上角「系统」展示后端真实位置、分层架构与预算、可替换组件、机器可读契约、
-  任务图和运行时数据，全部来自实时接口，后端变化重新打开即更新。
-- **受控自进化**：普通对话不会触发自进化；显式 lab 会在隔离副本里打候选补丁、跑真实测试、
-  对比 baseline/candidate，再由证据门禁决定 promote/reject。
-- **气泡内媒体与电脑操作**：用户上传的图片直接显示在用户气泡里，点开可放大查看、复制图片或下载；
-  电脑操作（CUA）的审批卡、动作记录与截图挂在发起它的助手气泡内（按 `cua:<message_id>` 关联），
-  不再固定显示在页面顶部。
-- **本地能力**：Windows 常驻 CUA 桥除桌面键鼠/截图外，还提供 `local` 能力（`local_list`/`local_read`/`local_write`/`local_run`），
-  由 `computer_use` 工具按同一审批/审计/账本链路调用；根目录白名单与 `.ssh/.dsh/keys` 拒绝规则在桥侧 `config.json` 配置。
+- **桌面端是唯一用户入口**：`PartnerApp`（WinForms + WebView2，位于 Windows 本机 `partner-win`）启动本机
+  Partner 核心并加载本地 UI；本地 Web UI（`127.0.0.1:8765`）是内部渲染/回退界面，仅 loopback；不再有第二套入口。
+- **本地优先**：启动桌面端即启动本地 workspace / state / 日志 / CUA bridge / WebView2，不依赖系统 Python/Node，
+  不依赖远程 Partner 服务（模型调用按本地配置联网）。首次运行完成模型、工作区与权限初始化。
+- **远程是可选扩展**：显式连接后通过 `partner/web/host_api.py::PartnerHostClient`（health / capabilities /
+  submit / job / events / SSE）使用远程执行或算力；远程仅 loopback 绑定，经 SSH 隧道或等价鉴权通道访问；
+  未配置/断开/失败会显式提示，不静默降级；远程 workspace 与本地数据分离。
+- **通用 Agent 能力**：工作区文件/命令工具、`computer_use`（CUA：desktop / notepad / excel / word / ppt / edge /
+  wechat / calc / explorer / local）、审批、子 Agent 异步编排、数据与评测、安全策略。
+- **持久化执行**：Web 进程与 Job executor 分离；Job 经 TaskGraph 租约 + fencing token 认领；崩溃后可恢复；
+  助手气泡只追加、事件轨迹可折叠。
+- **原生异步子 Agent**：父对话不阻塞，多个子 Agent 并行；树形命名与独立会话/上下文；支持补充消息（steer）、
+  暂停/恢复、打断、取消、重试；子 Agent 完成后进入 `waiting_parent_approval`，父 Agent 必须显式
+  approve/reject（可附理由/反馈），高风险动作仍走人工审批。
+- **数据 / 评测 / 安全三底座**：统一数据模型与迁移、检索/lineage/导入导出/备份恢复/质量检查/脱敏；
+  版本化评测集与确定性 runner、回放、版本对比、回归与 CI gate（cf-gate 仅作其中一个证据门适配器）；
+  主/子 Agent 共用策略引擎、审批、沙箱、注入/恶意工具输出防护、密钥与日志脱敏、审计、预算/速率上限、
+  紧急停止与远程鉴权。
+- **Windows 安装体验**：每用户安装或可移植包、运行时自带、快捷方式、首次运行、日志/数据目录、升级/卸载与校验和
+  （脚本与清单见 `desktop/windows/`；实机安装/升级/卸载由 Windows 本机复核，见“已知限制”）。
+- **界面**：侧边栏`新对话 / 待办 / 子 Agent / 底座 / 改进（实验）/ 对话记录 / 系统`；`子 Agent` 为 HUD 时间线（分支/审批/等待/断线/操作），
+  `底座` 浏览数据检索/质量/备份、评测 suites/runs/门禁、安全状态/审计/急停、桌面/远程状态；聊天页保留统一「计划 + Flow + 事件」气泡与输入框上方审批坞。
+- **实验性研究资产**：`docs/rsi/**` 与 `benchmark/**` 保留为 RSI / 证据门的公开研究契约与确定性评测资产，
+  退居次级/实验入口（`/improve` 的“实验”标签）；不影响通用 Agent Harness 主路径。
 
-## 2. 工作方式
+## 2. 快速开始
 
-```
-用户消息 ──POST /api/turn──▶ Job（持久化）
-                              │
-                     entry decision（1 次模型调用）
-                    ┌─────────┴──────────┐
-             direct_answer            project_iteration
-             直接写气泡               Event Flow 执行
-                                          │
-                              任务图（root + flow/plan 节点）
-                              worker 认领 · 租约 · 失败传播
-                                          │
-                           settle → compose → critic → deliver
-                                          │
-                              工作气泡（结果 / 产物 / 轨迹）
-```
+### Windows（推荐）
 
-- **Event / Flow**：Event 是最小执行步，Flow 是声明式的动作配方（`partner/event_flows/`）。
-- **Job / TaskGraph**：Job 是一次用户请求的执行单据；TaskGraph 是调度台账
-  （节点、依赖、状态、租约、fencing、预算、证据）。worker 只认领 root Job；
-  `execution=scheduled` 的 workflow 图支持逐节点派发。
-- **Workflow**：数据驱动的编排文档（`<workspace>/workflows/*.json`），步骤类型为
-  `agent_turn` / `subagent` / `eval`；既可在进程内 inline 执行，也可交给 worker 调度。
-- **单主守卫**：任务图租约 + Job 权威租约（SQLite `claim_job` + fencing token）双重保证，
-  即使混合执行路径也不会重复执行同一个 Job。
-- **模块化**：六层依赖约束（kernel → capability → domain → product → flows → web）、
-  kernel 端口 seam、组件 manifest 协议、JSON Schema 机器可读契约；
-  `scripts/check_architecture.py` 在 CI 中强制执行（kernel 向上依赖必须为 0）。
-
-## 3. 自进化（显式 lab，默认关闭）
-
-普通运行不会派发自进化。显式 lab 的流程：
-
-```
-observe（失败证据）→ diagnose（因果假设）→ candidate（最小补丁+测试）
-→ critic（攻击）→ isolate（隔离副本 + 冻结测试 + 打补丁）
-→ baseline（真实 pytest）→ candidate_run → compare（修复/回归）
-→ decision（生产契约 + 确定性证据 + 一致性 + outcome 门禁）
-→ promote/reject 结论
+```powershell
+# 在 Windows 本机 partner-win 环境：参考 desktop/windows/README.md
+# 1) 构建/打包（自带 Python runtime、前端静态资源、CUA bridge、PartnerApp.exe）
+# 2) 每用户安装到 %LOCALAPPDATA%\Programs\Partner（或使用可移植包）
+# 3) 启动 PartnerApp → 首次运行检查（模型 / 工作区 / 权限）→ 开始对话
 ```
 
-- 模型只能**提议**补丁；exit code、junit 回执和比较结论都由机器子进程产生。
-- 隔离副本不带任何凭证；测试文件按 sha256 冻结；补丁只能改 `partner/**`。
-- `promote` 需要生产执行契约与业务 outcome 证据，仅有测试通过不会自动改生产。
+安装/升级/卸载脚本、清单与校验和见 [`desktop/windows/`](desktop/windows/)；当前交付与实机验证缺口见该目录 `GAPS` 说明。
+
+### 开发运行（本仓库）
 
 ```bash
-# 一次显式自进化实验（需要已有失败证据）
-python scripts/runtime/run_evolution_lab.py \
-  --workspace ~/partner_workspace \
-  --reason "某类失败的原因" \
-  --hypothesis "可证伪的因果假设" \
-  --target-files partner/xxx.py \
-  --patch-file candidate.patch \
-  --reproducer-test tests/test_xxx.py::test_case \
-  --regression-test tests/test_ok.py
+python -m partner.desktop.launcher --workspace <workspace>   # 本地核心：web + executor + first-run + health
+# 或分步：bash scripts/runtime/partner_start.sh；前端：cd partner/web/frontend_src && npm test -- --run && npm run build
 ```
 
-## 4. 快速开始
+本地 UI：`http://127.0.0.1:8765/`（loopback）。远程扩展、CUA 与数据/评测/安全 API 见 `docs/rsi/interfaces/`。
 
-要求：Linux/macOS、Python ≥ 3.9、Node 18+（仅在需要重新构建前端时使用）。
+## 3. 使用方式
 
-```bash
-git clone https://github.com/zty522/partner.git
-cd partner
-
-# 1) 安装依赖（建议独立虚拟环境）
-python3 -m venv .venv && . .venv/bin/activate
-pip install -e .
-
-# 2) 准备运行工作区（不要提交到仓库）
-mkdir -p ~/partner_workspace/config
-cat > ~/partner_workspace/config/api.json <<'JSON'
-{
-  "default_provider": "your-provider",
-  "apis": {
-    "your-provider": {
-      "model": "your-model-name",
-      "base_url": "https://your-endpoint/v1",
-      "api_key": "PUT_YOUR_KEY_HERE"
-    }
-  }
-}
-JSON
-
-# 3) 启动（Web 进程 + executor 进程；幂等）
-bash scripts/runtime/partner_start.sh
-
-# 4) 打开工作台
-#    http://127.0.0.1:8765/  （回环访问自动登录）
-#    远程机器：ssh -L 8765:127.0.0.1:8765 user@your-host
+```
+用户消息（桌面端）──▶ 本地核心（web + executor）
+                        │
+               entry decision（1 次模型调用）
+              ┌─────────┴──────────┐
+       direct_answer          project_iteration
+       直接回答                 Event Flow 执行
+                                  │
+                         TaskGraph / Event / Flow
+                         worker 认领 · 租约 · 恢复
+                                  │
+                  子 Agent 并行（可选）→ 父审批门 → 汇总
+                                  │
+                     工作气泡（结果 / 产物 / 轨迹）
 ```
 
-常用命令：
+- **工作区**：本地 workspace 保存 `state/`、日志、会话、产物与配置；首次运行检查模型/工作区/权限并给出明确状态。
+- **工具与 CUA**：`computer_use` 每个动作按审批模式处理（`manual` 在输入框上方审批坞等待允许/拒绝；
+  `auto` 自动批准并记录 `decided_by=auto`）；CUA 截图同时显示在消息气泡正文与可下载附件；审批/动作历史进入审计与动作详情。
+- **子 Agent 与审批**：父 Agent 可同时运行多个子 Agent 并继续处理用户新消息；子 Agent 完成后等待父 Agent 审批，
+  用户可在 HUD 时间线查看每个分支的状态/等待时间/审批并操作；高风险动作仍需人工审批。
+- **数据 / 评测 / 安全**：`/api/data/*`、`/api/eval/*`、`/api/safety/*` 与对应 CLI/模块提供检索、备份恢复、
+  版本化评测/回归 gate、统一策略与审计；`cf-gate` 作为独立证据门包/适配器接入（不内联规则）。
+- **远程扩展**：桌面端显式连接远程 Partner Host（loopback + 隧道）；本地与远程 workspace 分离，断开显式提示。
 
-```bash
-bash scripts/runtime/partner_status.sh   # 查看 web/executor 状态
-bash scripts/runtime/partner_stop.sh     # 停止
-python -m pytest tests -q                # 全量测试
-bash scripts/ci.sh                       # compileall + pytest + 架构检查
-```
-
-> 后端位置、模型、工作区路径均由运行配置决定，前端不硬编码；
-> 可在 `<workspace>/config/partner_config.json` 的 `runtime.backend_label` 中设置
-> 面板显示的后端名称（例如「本地电脑」或「某服务器」）。
-
-## 5. 主要 HTTP API（只读 + 单入口写入）
-
-| 方法 | 路径 | 作用 |
-|---|---|---|
-| POST | `/api/turn` | 唯一写入入口：一条消息自动路由为对话或工作 |
-| GET | `/api/chat/<conversation_id>` | 读取对话气泡（含工作轨迹、结果、产物） |
-| GET | `/api/chat/<conversation_id>/uploads/<name>` | 读取气泡附件（上传图片/文件的内联与下载） |
-| GET | `/api/work/<job_id>/result` | 工作摘要 + 交付产物 |
-| GET | `/api/tasks` / `/api/tasks/<root_job_id>` | 任务图列表 / 单图详情 |
-| GET | `/api/arch` / `/api/arch/check` | 实时架构快照 / 运行架构检查 |
-| GET | `/api/agent/teams` | 子 agent 团队任务图 |
-| GET | `/api/session` | 会话、CSRF token 与后端运行位置 |
-
-## 6. 目录结构
+## 4. 架构与目录
 
 ```
 partner/
-├── partner/                 # Python 包（六层：kernel/capability/domain/product/flows/web）
-│   ├── kernel/              # 契约、TaskGraph、端口(ports)、会话与运行时契约
-│   ├── event_fabric/        # Event/Flow 引擎
-│   ├── events/              # 产品事件实现（研究、交付、改进、自进化…）
-│   ├── runtime/             # executor、worker、租约、隔离执行
-│   ├── orchestration/       # 任务调度器、任务存储、workflow、subagent、团队
-│   ├── components/          # 可安装组件（manifest + README + 工厂）
-│   ├── presentation/        # 用户可见文本与证据守卫
-│   ├── spec/schemas/        # 机器可读 JSON Schema 契约
-│   ├── web/                 # Flask API + 前端
-│   └── ...
-├── scripts/runtime/         # 启停、executor、自进化 lab 入口
-├── tests/                   # 回归测试
-├── scripts/ci.sh            # CI 聚合入口
-└── README.md
+  desktop/        本地核心 launcher、first-run、远程扩展、桌面状态 API
+  subagents/      原生异步子 Agent、持久化、父审批门、HUD 数据
+  data_platform/  统一数据模型/迁移/检索/备份/质量/脱敏
+  eval_platform/  版本化评测集、runner、对比、回归、CI gate
+  safety/         策略引擎、沙箱、审批、注入防护、审计、预算、kill switch、远程/完整性
+  web/            Web UI/API（内部渲染/回退）+ host API + 各 addon 路由
+  event_flows/    声明式 Event Flow 定义
+  cua/            CUA 服务、审批、脱敏、本地桥协议
+  evolution/      证据门适配器（cf-gate 等）与实验性 lab
+  tools/          工具注册/流水线/守卫
+  index/          索引与 SQLite 存储
+desktop/windows/  Windows 安装/升级/卸载/构建脚本与清单
+scripts/          运行时、审计、安全与构建脚本
+docs/rsi/         公开接口/证据/RSI 研究契约（实验性资产）
+docs-local/       本地现状/决策/交接/证据（不入库）
 ```
 
-## 7. 工程约定
+- **Event / Flow**：Event 是最小执行步；Flow 是声明式动作配方（`partner/event_flows/`）。
+- **Job / TaskGraph**：Job 是一次请求的执行单据；TaskGraph 负责节点/依赖/租约/fencing/预算/证据；
+  worker 只认领 root Job，崩溃后从中间状态恢复。
+- **模块化**：kernel → capability → domain → product → flows → web 六层依赖约束，由
+  `scripts/check_architecture.py` 在 CI 中强制执行。
 
-- 生产行为变更必须配回归测试与文档更新；每个改动都要过 `scripts/ci.sh`。
-- kernel 层禁止向上依赖（架构检查强制），能力接缝通过 kernel 端口组合根注入。
-- 新能力应先成为可声明、可校验的组件（`partner/components/<name>/`）或数据化 workflow，
-  自进化才能安全地读写和替换它。
-- 公开仓库安全：`scripts/security/prepush_check.sh` 在每次 push 前运行；
-  `docs/rsi/**` 与 `benchmark/**` 是可发布的公开资产（脱敏后）；
-  `docs-local/`、`benchmark/local/`、`config/` 与运行工作区保持本地。
-- 更细的设计约定见仓库根 `AGENTS.md`。
+## 5. 数据 / 评测 / 安全
 
-## License
+- **数据底座**：会话、消息、任务、工具调用、子 Agent、审批、claim/verdict、评测结果的统一模型与迁移；
+  检索、来源/版本/lineage、导入导出、备份/恢复（含校验与损坏检测）、质量检查、保留/删除与脱敏。
+- **评测底座**：版本化 suite/benchmark 与配置；确定性检查/回放/统计优先，LLM judge 仅作可选补充；
+  保存 trace/结果/成本/时长；版本对比、回归检测、Markdown/JSON 报告与 CI gate；`cf-gate` 只是其中一个证据门适配器。
+- **安全风控**：主/子 Agent 共用最小权限策略（子 Agent 不越权、不能改父配置/审批/裁判/账本）；文件/命令/网络
+  沙箱与应用层限制；CUA 白名单与手动审批；提示词注入/系统指令篡改/恶意工具输出防护（保守启发式，非完美语义证明）；
+  密钥与日志脱敏；审计账本；速率/成本/token 上限；紧急停止/取消；远程鉴权、loopback 与外泄防护；依赖/更新完整性校验。
 
-Apache-2.0，见 [LICENSE](LICENSE)。
+## 6. 远程扩展（可选）
 
-## RSI assets (public)
+- 远程 Host API 见 `docs/rsi/interfaces/host_api.md`（`/api/host/health|capa...`）；loopback 绑定 + token；
+  桌面端显式连接后经 SSH 隧道或等价受鉴权通道调用；未配置/断开/失败显式提示，不静默降级。
+- 远程数据与本地 workspace 分离，不自动覆盖本地或服务器数据；远程鉴权/重试/超时/预算由安全底座与运行层处理。
 
-See `docs/README.md` (contracts) and `benchmark/README.md` (evaluation).
+## 7. Windows 安装 / 升级 / 卸载
+
+- 每用户安装或可移植包：自带 Python 运行时与前端静态资源、本地 CUA bridge、快捷方式、版本文件、日志/数据目录；
+  首次运行检查；卸载保留用户数据并提供清理选项；构建脚本可复现、产物带 SHA256 清单与校验。
+- 详见 [`desktop/windows/README.md`](desktop/windows/README.md)；签名的自动更新器/代码签名若不可得，以哈希校验 + 文档诚实标注。
+
+## 8. 已知限制与缺口
+
+- **Windows 实机安装/升级/卸载、代码签名/自动更新器**：远程 Linux 环境只能交付脚本、清单与哈希；实机验证由 Windows 本机完成，未验证项见 `desktop/windows/GAPS.md`。
+- **CUA 锁屏边界**：Windows 锁屏/无活动桌面时 `BitBlt`/`SendInput` 失败（err=6/err=5）属系统安全边界，需解锁后操作。
+- **安全启发式**：注入/恶意工具输出检测是保守词法/模式级，不构成语义完备证明；OS 级沙箱以应用层限制 + 文档说明为界。
+- **子 Agent**：maxDepth=1 / maxActive=8 为默认配置；重启恢复/孤儿回收/父审批队列已实现核心状态机，跨进程/长时运行边界见证据 `gaps`。
+- **数据/评测底座**：以增量模块 + 现有存储适配落地；历史表/旧格式未全部迁移，覆盖范围与未迁移项见证据。
+- **远程**：仅提供显式连接/状态/失败提示与 host API 复用；不内置公网暴露或自动发现。
+- **实验性 RSI 资产**：`docs/rsi/**` 与 `/improve` 的“实验”标签为次级研究入口，非产品主路径；`cf-gate` 为独立包，verdict/audit 规则不在 Partner 内联。
+- **授权/第三方清单**：见 `LICENSE`、`desktop/windows/THIRD_PARTY.json`（由 `python -m partner.ops licenses` 生成）与依赖锁定；缺失项会列在证据 gaps 中。
+
+## 9. 开发与验证
+
+```bash
+python -m pytest -q                         # 后端测试
+cd partner/web/frontend_src && npm test -- --run   # 前端测试
+bash scripts/ci.sh                          # 全量 CI（后端 + 前端 + 文档 + 架构 + 安全等）
+python tools/build_docs_catalog.py && python scripts/check_docs.py
+bash scripts/security/prepush_check.sh      # push 前必须
+```
+
+- 变更协议、文档边界、受保护文件与证据规范见 [`AGENTS.md`](AGENTS.md) 与 `docs/rsi/`。
+- 本地现状/决策/交接/证据在 `docs-local/`（不入库）；架构决策见 `docs-local/decisions/`，公开 ADR 见 `docs/rsi/adr/`。

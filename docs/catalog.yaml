@@ -24,7 +24,7 @@ documents:
   owner: partner
   schema_ref: ''
   max_chars: 40000
-  chars: 1016
+  chars: 1145
 - id: rsi_autonomy
   path: docs/rsi/autonomy.md
   title: 后台自主进化：触发、静默、预算与恢复
@@ -56,6 +56,122 @@ documents:
   schema_ref: ''
   max_chars: 40000
   chars: 918
+- id: rsi_interface_data_platform
+  path: docs/rsi/interfaces/data-platform.md
+  title: 统一数据底座（数据模型 · 迁移 · 检索 · lineage · 备份恢复 · 质量 · 脱敏）
+  tier: L1
+  authority: canonical
+  tags:
+  - rsi
+  - interface
+  - data
+  - lineage
+  - backup
+  - quality
+  - redaction
+  - retention
+  updated_at: '2026-12-17'
+  owner: partner
+  schema_ref: ''
+  max_chars: 9000
+  chars: 3367
+- id: rsi_interface_desktop_harness
+  path: docs/rsi/interfaces/desktop-harness.md
+  title: 桌面优先本地核心与远程扩展（PartnerApp / launcher / Host API）
+  tier: L1
+  authority: canonical
+  tags:
+  - rsi
+  - interface
+  - desktop
+  - launcher
+  - remote
+  - host-api
+  - windows
+  - install
+  updated_at: '2026-12-17'
+  owner: partner
+  schema_ref: ''
+  max_chars: 9000
+  chars: 4221
+- id: rsi_interface_eval_platform
+  path: docs/rsi/interfaces/eval-platform.md
+  title: 评测底座（版本化测试集 · 确定性 runner · 回放 · 对比/回归 · CI gate）
+  tier: L1
+  authority: canonical
+  tags:
+  - rsi
+  - interface
+  - evaluation
+  - benchmark
+  - replay
+  - regression
+  - gate
+  - cf-gate
+  updated_at: '2026-12-17'
+  owner: partner
+  schema_ref: ''
+  max_chars: 9000
+  chars: 3416
+- id: rsi_interface_ops_readiness
+  path: docs/rsi/interfaces/ops-readiness.md
+  title: 上线保障（诊断 · 隐私/遥测 · 许可证清单 · 恢复与回滚就绪 · SHA256 清单校验）
+  tier: L1
+  authority: canonical
+  tags:
+  - rsi
+  - interface
+  - ops
+  - diagnostics
+  - privacy
+  - telemetry
+  - licenses
+  - recovery
+  - integrity
+  updated_at: '2026-12-17'
+  owner: partner
+  schema_ref: ''
+  max_chars: 9000
+  chars: 2078
+- id: rsi_interface_safety
+  path: docs/rsi/interfaces/safety.md
+  title: 统一安全风控底座（策略引擎 · 审批 · 沙箱 · 注入防护 · 审计 · 预算 · 急停 · 远程/完整性）
+  tier: L1
+  authority: canonical
+  tags:
+  - rsi
+  - interface
+  - safety
+  - policy
+  - sandbox
+  - approval
+  - injection
+  - audit
+  - budget
+  - kill-switch
+  updated_at: '2026-12-17'
+  owner: partner
+  schema_ref: ''
+  max_chars: 9000
+  chars: 4450
+- id: rsi_interface_subagents
+  path: docs/rsi/interfaces/subagents.md
+  title: 原生异步子 Agent、父审批门与 HUD 时间线
+  tier: L1
+  authority: canonical
+  tags:
+  - rsi
+  - interface
+  - subagents
+  - approval
+  - hud
+  - async
+  - audit
+  updated_at: '2026-12-17'
+  owner: partner
+  schema_ref: ''
+  max_chars: 9000
+  chars: 3475
 - id: rsi_usage
   path: docs/rsi/usage.md
   title: 使用档案：记录、脱敏、保留期与 RSI 读取
@@ -667,7 +783,7 @@ documents:
   owner: partner
   schema_ref: ''
   max_chars: 40000
-  chars: 13019
+  chars: 13041
 - id: rsi_interface_kernel
   path: docs/rsi/interfaces/kernel_ports.md
   title: Kernel Port 契约（生成视图）
