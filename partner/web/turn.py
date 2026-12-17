@@ -1230,7 +1230,7 @@ def requested_round_budget(text: str) -> int | None:
 def start_work(workspace: Path, conversation_id: str, message_id: str,
                user_text: str, model: str = "", provider: str = "",
                attachments: list[dict[str, Any]] | None = None,
-               entry_route: str = "") -> str:
+               entry_route: str = "", cua_approval_mode: str = "manual") -> str:
     """Create the single entry job for one user turn.
 
     Every message becomes a Job.  The executor's one-call entry decision either
@@ -1244,10 +1244,14 @@ def start_work(workspace: Path, conversation_id: str, message_id: str,
     text = str(user_text or "").strip()
     if not text:
         raise ValueError("message is required")
+    approval_mode = str(cua_approval_mode or "manual").strip().lower()
+    if approval_mode not in {"manual", "auto"}:
+        raise ValueError("cua_approval_mode must be 'manual' or 'auto'")
     workspace = Path(workspace)
     mode = "project_iteration"
     contract = dict(_intent_contract_for_mode(mode, text) or {})
     contract["entry"] = "turn"
+    contract["cua_approval_mode"] = approval_mode
     try:
         from partner.protocol.rules import protocol_version as _protocol_version
         from partner.protocol.rules import rules_dir as _rules_dir
@@ -1479,6 +1483,9 @@ def register_turn_routes(app: Any) -> None:
             message = "请查看我上传的文件。"
         if not message:
             return jsonify({"error": "message is required"}), 400
+        cua_approval_mode = str(body.get("cua_approval_mode") or "manual").strip().lower()
+        if cua_approval_mode not in {"manual", "auto"}:
+            return jsonify({"error": "cua_approval_mode must be 'manual' or 'auto'"}), 400
         conversation_id = str(body.get("conversation_id") or "").strip()
         model = str(body.get("model") or "").strip()
         workspace = _workspace()
@@ -1518,7 +1525,7 @@ def register_turn_routes(app: Any) -> None:
             job_id = start_work(
                 workspace, str(value["conversation_id"]), str(value["message_id"]),
                 message, model=model, provider=provider, attachments=attachments,
-                entry_route=entry_route,
+                entry_route=entry_route, cua_approval_mode=cua_approval_mode,
             )
         except ValueError as exc:
             return jsonify({"error": str(exc)}), 400

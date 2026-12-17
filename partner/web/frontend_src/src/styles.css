@@ -4395,3 +4395,70 @@ a.artifact-row:hover {
   flex: 0 0 auto;
   height: auto;
 }
+
+/* ---------- 2026-12-17: approval dock above composer + manual/auto mode ---------- */
+.approval-dock {
+  flex: none;
+  width: 100%;
+  max-width: calc(var(--thread-w) + 52px);
+  margin: 0 auto;
+  padding: 8px 26px 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 42vh;
+  overflow-y: auto;
+}
+.approval-dock-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.approval-dock-title {
+  font-weight: 700;
+  font-size: calc(13px * var(--font-scale));
+  color: var(--accent-strong);
+}
+.approval-dock-count {
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+  border: 1px solid var(--accent-border);
+  padding: 1px 8px;
+  font-size: calc(11px * var(--font-scale));
+  font-weight: 600;
+}
+.approval-dock-hint { color: var(--muted); font-size: calc(11.5px * var(--font-scale)); }
+.approval-dock .cua-approval-stack { margin: 0; }
+.approval-dock .cua-dock-card { margin-top: 6px; }
+.cua-dock-card .cua-dot { color: var(--faint); }
+.cua-approval-mode {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--surface-soft);
+  flex: none;
+}
+.cua-approval-mode-btn {
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--muted);
+  font-family: inherit;
+  font-size: calc(11.5px * var(--font-scale));
+  font-weight: 600;
+  padding: 4px 9px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.cua-approval-mode-btn:hover { color: var(--text); }
+.cua-approval-mode-btn.is-active {
+  background: var(--surface);
+  color: var(--accent-strong);
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.12);
+}
+.cua-approval-mode-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }

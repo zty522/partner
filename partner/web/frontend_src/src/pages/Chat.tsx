@@ -10,6 +10,7 @@ import type { ModelPickerState } from "../components/ModelSelect";
 import { ImageViewer } from "../components/ImageViewer";
 import type { ImageViewerState } from "../components/ImageViewer";
 import { WorkBubble } from "../components/WorkBubble";
+import { ApprovalDock } from "../components/ApprovalDock";
 import type { CuaRuntime } from "../components/WorkBubble";
 import { api } from "../lib/api";
 import type { ApprovalRecord, ConversationSummary, CuaAction, CuaEvent, RawConversation } from "../lib/api";
@@ -31,60 +32,15 @@ function errText(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
 
-function fmtRemaining(seconds: number): string {
-  if (seconds <= 0) return "已超时";
-  if (seconds < 60) return `${seconds} 秒后自动拒绝`;
-  const minutes = Math.floor(seconds / 60);
-  const rest = seconds % 60;
-  return `${minutes} 分 ${rest} 秒后自动拒绝`;
-}
+const CUA_APPROVAL_MODE_KEY = "partner.cuaApprovalMode";
+type CuaApprovalMode = "manual" | "auto";
 
-function ApprovalCard({
-  record,
-  remaining,
-  busy,
-  onDecide,
-}: {
-  record: ApprovalRecord;
-  remaining: number;
-  busy: boolean;
-  onDecide: (approvalId: string, allow: boolean) => void;
-}) {
-  return (
-    <div className={"approval-card" + (remaining <= 15 ? " urgent" : "")} role="alert">
-      <div className="approval-head">
-        <span className="approval-badge">待审批工具调用</span>
-        <strong className="approval-tool">{record.tool}</strong>
-        <span className="approval-time">{fmtRemaining(remaining)}</span>
-      </div>
-      <div className="approval-preview" title={record.preview || ""}>
-        <code>{record.preview || "（没有参数）"}</code>
-      </div>
-      <div className="approval-foot">
-        <span className="approval-note">
-          该工具会写文件或执行命令，允许后这一轮才会继续。
-        </span>
-        <div className="approval-actions">
-          <button
-            type="button"
-            className="btn-primary approval-allow"
-            disabled={busy}
-            onClick={() => onDecide(record.approval_id, true)}
-          >
-            {busy ? "处理中…" : "允许"}
-          </button>
-          <button
-            type="button"
-            className="approval-deny"
-            disabled={busy}
-            onClick={() => onDecide(record.approval_id, false)}
-          >
-            拒绝
-          </button>
-        </div>
-      </div>
-    </div>
-  );
+function readCuaApprovalMode(): CuaApprovalMode {
+  try {
+    return window.localStorage.getItem(CUA_APPROVAL_MODE_KEY) === "auto" ? "auto" : "manual";
+  } catch {
+    return "manual";
+  }
 }
 
 function CopyBubbleButton({ text }: { text: string }) {
@@ -268,6 +224,7 @@ export function Chat({ csrf }: { csrf: string }) {
   const [approvalsError, setApprovalsError] = useState("");
   const [deciding, setDeciding] = useState<Record<string, boolean>>({});
   const [cuaApprovals, setCuaApprovals] = useState<CuaAction[]>([]);
+  const [cuaApprovalMode, setCuaApprovalMode] = useState<CuaApprovalMode>(() => readCuaApprovalMode());
   const [cuaActions, setCuaActions] = useState<CuaAction[]>([]);
   const [cuaEvents, setCuaEvents] = useState<CuaEvent[]>([]);
   const [cuaError, setCuaError] = useState("");
@@ -339,6 +296,15 @@ export function Chat({ csrf }: { csrf: string }) {
       setLoadingMoreConversations(false);
     }
   }, [conversations.length, conversationsHasMore, loadingMoreConversations]);
+
+  // Approval mode is a per-browser preference; sent with every /api/turn.
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(CUA_APPROVAL_MODE_KEY, cuaApprovalMode);
+    } catch {
+      // localStorage may be unavailable (private mode); keep the in-memory choice.
+    }
+  }, [cuaApprovalMode]);
 
   // Pending tool-call approvals.  GET /api/agent/turn blocks server-side while
   // one is pending, so this poll is independent of the conversation poll below.
@@ -590,6 +556,7 @@ export function Chat({ csrf }: { csrf: string }) {
             conversation_id: activeId || undefined,
             model: selected || undefined,
             files: pendingFiles.length ? pendingFiles : undefined,
+            cua_approval_mode: cuaApprovalMode,
           },
           csrf,
         );
@@ -612,7 +579,7 @@ export function Chat({ csrf }: { csrf: string }) {
         setSending(false);
       }
     },
-    [activeId, attachments, csrf, loadConversations, selected, sending],
+    [activeId, attachments, csrf, cuaApprovalMode, loadConversations, selected, sending],
   );
 
   const retry = useCallback(
@@ -780,30 +747,6 @@ export function Chat({ csrf }: { csrf: string }) {
             </div>
           </div>
 
-          {approvals.length > 0 || approvalsError ? (
-            <div className="approval-stack">
-              {approvalsError ? (
-                <div className="approval-error">审批队列读取失败：{approvalsError}</div>
-              ) : null}
-              {approvals.map((row) => {
-                const serverNow = Date.now() + serverOffset.current;
-                const remaining = Math.max(
-                  0,
-                  Math.ceil((row.expires_at * 1000 - serverNow) / 1000),
-                );
-                return (
-                  <ApprovalCard
-                    key={row.approval_id}
-                    record={row}
-                    remaining={remaining}
-                    busy={!!deciding[row.approval_id]}
-                    onDecide={(approvalId, allow) => void decideApproval(approvalId, allow)}
-                  />
-                );
-              })}
-            </div>
-          ) : null}
-
           <div className={"chat-thread" + (showEmpty ? " is-empty" : "")}
             ref={threadRef}
             onScroll={() => {
@@ -872,6 +815,19 @@ export function Chat({ csrf }: { csrf: string }) {
               ) : null}
             </div>
           </div>
+
+          <ApprovalDock
+            approvals={approvals}
+            approvalsError={approvalsError}
+            serverOffsetMs={serverOffset.current}
+            deciding={deciding}
+            onDecideApproval={(approvalId, allow) => void decideApproval(approvalId, allow)}
+            cuaApprovals={cuaApprovals}
+            cuaServerOffsetMs={cuaServerOffset}
+            cuaDeciding={cuaDeciding}
+            cuaError={cuaError}
+            onDecideCua={(actionId, allow, reason) => void decideCua(actionId, allow, reason)}
+          />
 
           <div className="chat-composer">
             <div className="composer-inner">
@@ -944,6 +900,36 @@ export function Chat({ csrf }: { csrf: string }) {
                     event.target.value = "";
                   }}
                 />
+                <div
+                  className="cua-approval-mode"
+                  data-testid="cua-approval-mode"
+                  role="radiogroup"
+                  aria-label="电脑操作审批模式"
+                  title="电脑操作审批方式：手动审批会在输入框上方等待你允许/拒绝；自动审批会自动允许每个动作并记录 decided_by=auto"
+                >
+                  <button
+                    type="button"
+                    role="radio"
+                    aria-checked={cuaApprovalMode === "manual"}
+                    aria-pressed={cuaApprovalMode === "manual"}
+                    data-testid="cua-approval-mode-manual"
+                    className={"cua-approval-mode-btn" + (cuaApprovalMode === "manual" ? " is-active" : "")}
+                    onClick={() => setCuaApprovalMode("manual")}
+                  >
+                    手动审批
+                  </button>
+                  <button
+                    type="button"
+                    role="radio"
+                    aria-checked={cuaApprovalMode === "auto"}
+                    aria-pressed={cuaApprovalMode === "auto"}
+                    data-testid="cua-approval-mode-auto"
+                    className={"cua-approval-mode-btn" + (cuaApprovalMode === "auto" ? " is-active" : "")}
+                    onClick={() => setCuaApprovalMode("auto")}
+                  >
+                    自动审批
+                  </button>
+                </div>
                   <ModelSelect state={modelPicker} label="模型" />
                   <button
                     type="button"

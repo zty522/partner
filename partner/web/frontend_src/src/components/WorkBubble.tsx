@@ -2,7 +2,6 @@
 //
 // 2026-12-17: "计划 + Flow 框 + 事件" — one foldable format for every flow.
 //   header (unified, no flow-kind label; status/model/elapsed/counts/caret)
-//   -> approvals (always visible, outside the fold)
 //   -> process fold [plan blocks -> flow boxes (expanded by default) -> event
 //      rows (collapsed by default) -> 具体执行 detail with nested CUA action
 //      rows (collapsed by default) -> audit events at the bottom]
@@ -17,7 +16,7 @@ import { cleanBubbleText } from "../lib/turn";
 import { resolveBubbleTrace, traceCounts, traceSummaryText } from "../lib/trace";
 import type { BubbleView } from "../lib/turn";
 import type { CuaEvent } from "../lib/api";
-import { CuaApprovals, CuaEvents } from "./CuaActivity";
+import { CuaEvents } from "./CuaActivity";
 import { FlowTrace } from "./FlowTrace";
 
 export interface CuaRuntime {
@@ -193,17 +192,7 @@ export function WorkBubble({ bubble, onRetry, onOpenImage, cua }: WorkBubbleProp
         ) : null}
       </button>
 
-      {/* Approvals stay outside the fold: always visible and operable. */}
-      {cuaApprovals.length ? (
-        <div className="flow-cua cua-approvals-outside" data-testid="cua-approvals">
-          <CuaApprovals
-            approvals={cuaApprovals}
-            serverOffset={cua?.serverOffset || 0}
-            busy={cua?.deciding || {}}
-            onDecide={cua?.onDecide}
-          />
-        </div>
-      ) : null}
+      {/* Pending approvals live in ApprovalDock above the composer (not in the bubble). */}
 
       {hasTraceContent && traceOpen ? (
         <div className="work-trace flow-trace">

@@ -20,13 +20,17 @@ from .service import get_cua_service
 
 class CuaApprovalProvider:
     def __init__(self, workspace: str | Any, *, fallback: Any = None,
-                 model_fingerprint: str = "", default_session_id: str = "") -> None:
+                 model_fingerprint: str = "", default_session_id: str = "",
+                 approval_mode: str = "manual") -> None:
         self.workspace = workspace
         self.fallback = fallback
         self.model_fingerprint = str(model_fingerprint or "")
         # Per-bubble label ("cua:<message_id>") set by the chat path so the web
         # page can attach actions/approvals to the bubble that requested them.
         self.default_session_id = str(default_session_id or "")
+        # "manual" (default): wait for the user in the web approval dock.
+        # "auto": approve immediately with decided_by="auto" (audit still kept).
+        self.approval_mode = "auto" if str(approval_mode or "").strip().lower() == "auto" else "manual"
 
     async def request(self, call: Any, descriptor: Any = None) -> bool:
         name = str(getattr(call, "name", "") or (call.get("name") if isinstance(call, dict) else ""))
@@ -72,20 +76,33 @@ class CuaApprovalProvider:
                 actual_model="", config=config),
             timeout_seconds=timeout,
         )
+        if self.approval_mode == "auto":
+            try:
+                # Same thread/step immediately after request_action: keeps the
+                # pending window to microseconds so the web dock never flashes
+                # a manual approval panel in auto mode.
+                service.approve(requested["action_id"], True,
+                                decided_by="auto", reason="自动审批模式")
+            except CuaError:
+                # Already decided/expired (e.g. race with another approver):
+                # fall through to wait_for_approval, which reports the truth.
+                pass
         approved = await asyncio.to_thread(service.wait_for_approval, requested["action_id"])
         return bool(approved)
 
 
 def wrap_approval_provider(workspace: str | Any, fallback: Any = None,
                            model_fingerprint: str = "",
-                           default_session_id: str = "") -> Any:
+                           default_session_id: str = "",
+                           approval_mode: str = "manual") -> Any:
     from .config import cua_enabled
 
     if not cua_enabled(workspace):
         return fallback
     return CuaApprovalProvider(workspace, fallback=fallback,
                                model_fingerprint=model_fingerprint,
-                               default_session_id=default_session_id)
+                               default_session_id=default_session_id,
+                               approval_mode=approval_mode)
 
 
 __all__ = ["CuaApprovalProvider", "wrap_approval_provider"]

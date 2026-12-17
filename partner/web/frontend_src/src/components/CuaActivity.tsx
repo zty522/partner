@@ -2,8 +2,9 @@
 // actions.  Since 2026-12-17 the whole trace is part of the bubble's foldable
 // process area; each action is its own collapsed-by-default row with a
 // "具体执行" detail (params / result / error / decision / screenshot).
-// Pending approval cards are rendered outside the fold by WorkBubble so they
-// stay visible and operable at all times.
+// Pending approval cards are NOT rendered in the bubble: since 2026-12-17 all
+// pending approvals live in ApprovalDock directly above the composer.  Approval
+// history stays in the action detail (已批准/已拒绝 + decided_by/reason).
 import { useState } from "react";
 import { api } from "../lib/api";
 import type { CuaAction, CuaEvent } from "../lib/api";
@@ -37,6 +38,7 @@ const ACTION_LABELS: Record<string, string> = {
   drag: "拖动",
   screenshot: "截图",
   wait: "等待",
+  open: "打开文件",
   local_list: "列出目录",
   local_read: "读取文件",
   local_write: "写入文件",
@@ -46,6 +48,7 @@ const ACTION_LABELS: Record<string, string> = {
 const APP_LABELS: Record<string, string> = {
   notepad: "记事本",
   desktop: "桌面",
+  excel: "Excel",
   fake: "模拟应用",
   local: "本机",
 };

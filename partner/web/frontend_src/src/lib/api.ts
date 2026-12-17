@@ -736,7 +736,13 @@ export const api = {
     return request("/api/models");
   },
   postTurn(
-    body: { message: string; conversation_id?: string; model?: string; files?: File[] },
+    body: {
+      message: string;
+      conversation_id?: string;
+      model?: string;
+      files?: File[];
+      cua_approval_mode?: "manual" | "auto";
+    },
     csrf: string,
   ): Promise<TurnResult> {
     const files = body.files || [];
@@ -745,6 +751,7 @@ export const api = {
       form.append("message", body.message);
       if (body.conversation_id) form.append("conversation_id", body.conversation_id);
       if (body.model) form.append("model", body.model);
+      if (body.cua_approval_mode) form.append("cua_approval_mode", body.cua_approval_mode);
       files.forEach((file) => form.append("files", file));
       return request("/api/turn", {
         method: "POST",

@@ -107,11 +107,11 @@ describe("Chat MessageRow renders every flow through one Bubble", () => {
         cua={cuaContext({ actions: [doneAction], approvals: [approval], onDecide, onOpenImage })}
       />,
     );
-    // approval card is outside the fold and always visible/operable
-    expect(screen.getByText(/电脑操作待审批/)).toBeInTheDocument();
-    expect(screen.getByText("记事本")).toBeInTheDocument();
-    const approvalBox = screen.getByTestId("cua-approvals");
-    expect(approvalBox.closest(".work-trace")).toBeNull();
+    // pending approvals moved out of the bubble into ApprovalDock above the composer
+    expect(screen.queryByText(/电脑操作待审批/)).toBeNull();
+    expect(screen.queryByTestId("cua-approvals")).toBeNull();
+    expect(screen.queryByLabelText("审批理由")).toBeNull();
+    expect(screen.getByText("等待审批后继续操作电脑。")).toBeInTheDocument();
     // CUA screenshots are not repeated in the body grid
     expect(document.querySelector(".bubble-image-grid")).toBeNull();
     expect(screen.queryByRole("img", { name: "桌面 截图" })).toBeNull();
@@ -142,9 +142,9 @@ describe("Chat MessageRow renders every flow through one Bubble", () => {
       "桌面 截图",
       "桌面 截图",
     );
-    await user.type(screen.getByLabelText("审批理由"), "ok");
-    await user.click(screen.getByRole("button", { name: "允许" }));
-    expect(onDecide).toHaveBeenCalledWith("act_pending_1", true, "ok");
+    // no allow/deny buttons in the bubble; the pending action row stays readable
+    expect(screen.queryByRole("button", { name: "允许" })).toBeNull();
+    expect(onDecide).not.toHaveBeenCalled();
   });
 
   it("opens an artifact image and copies/downloads artifacts", async () => {

@@ -114,6 +114,8 @@ def cua_prepare(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
         "message_id": str(contract.get("web_message_id") or ""),
         "conversation_id": str(contract.get("web_conversation_id") or ""),
         "notice": "" if enabled else _cua_disabled_notice(),
+        "approval_mode": ("auto" if str(contract.get("cua_approval_mode") or "").strip().lower() == "auto"
+                          else "manual"),
         "summary": ("电脑操作已启用" if enabled else "电脑操作未开启（确定性拒绝，不执行动作）"),
         "model_calls": 0,
     }
@@ -157,6 +159,8 @@ def cua_run(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
     web_session_id = str(contract.get("web_session_id") or "").strip()
     provider = str(contract.get("entry_provider") or "")
     model = str(contract.get("entry_model") or contract.get("model") or "")
+    approval_mode = ("auto" if str(contract.get("cua_approval_mode") or "").strip().lower() == "auto"
+                     else "manual")
     request = str(params.get("request") or contract.get("original_request") or "")
     answer = ""
     ok = False
@@ -169,7 +173,8 @@ def cua_run(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
         try:
             result = run_cua_turn(
                 workspace=workspace, session_id=web_session_id, provider=provider,
-                user_text=request, model=model, cua_session_id=session_id)
+                user_text=request, model=model, cua_session_id=session_id,
+                approval_mode=approval_mode)
             answer = str(result.get("text") or "").strip()
             ok = bool(answer) and result.get("status") == "done"
             chat_session_id = str(result.get("session_id") or web_session_id)
