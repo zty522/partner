@@ -45,6 +45,11 @@ def create_app(*, workspace_root: str | None = None) -> Any:
     from partner.web.cua_api import register_cua_routes
     from partner.web.review_api import register_protocol_approval_routes, register_review_routes
     from partner.web.improve_api import register_improve_routes
+    from partner.web.subagent_api import register_subagent_routes
+    from partner.web.safety_api import register_safety_routes
+    from partner.web.desktop_api import register_desktop_routes
+    from partner.web.data_api import register_data_routes
+    from partner.web.eval_api import register_eval_routes
     install_auth(app)
     register_api_routes(app)
     register_job_views(app)
@@ -59,6 +64,16 @@ def create_app(*, workspace_root: str | None = None) -> Any:
     register_review_routes(app)
     register_protocol_approval_routes(app)
     register_improve_routes(app)
+    register_subagent_routes(app)
+    register_safety_routes(app)
+    register_desktop_routes(app)
+    register_data_routes(app)
+    register_eval_routes(app)
+    try:
+        from partner.web.subagent_api import get_subagent_manager
+        get_subagent_manager(workspace)
+    except Exception:  # noqa: BLE001 - recovery bootstrap must not block web startup
+        _log.warning("subagent manager bootstrap skipped", exc_info=True)
 
     # Evidence gate main ledger: default record_only; config can switch to
     # enforce or disable.  The poller reads real event/replay files shared with

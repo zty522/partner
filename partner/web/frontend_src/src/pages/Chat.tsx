@@ -193,8 +193,8 @@ function EmptyState() {
       <div className="empty-mark">
         <span className="empty-mark-art" aria-hidden="true" />
       </div>
-      <h2>可自进化的智能体工作台</h2>
-      <p>接收、检测用户使用过程中的个性化需求，自进化升级</p>
+      <h2>通用 Agent Harness</h2>
+      <p>本地优先 · 工作区、工具与电脑操作、子 agent 与审批、数据 / 评测 / 安全</p>
     </div>
   );
 }

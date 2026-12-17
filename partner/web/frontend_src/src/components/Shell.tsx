@@ -3,19 +3,21 @@ import type { BackendInfo, ConversationSummary } from "../lib/api";
 import { api } from "../lib/api";
 import { fmtStamp } from "../lib/labels";
 import { Chat } from "../pages/Chat";
+import { Subagents } from "./Subagents";
+import { Bases } from "./Bases";
 import { displayConversationTitle } from "../lib/turn";
 import { AppTopBar } from "./AppTopBar";
 import { EMPTY_CHAT_SNAPSHOT, ShellBridgeContext } from "../lib/chatBridge";
 import type { ChatListActions, ChatListSnapshot, ShellBridge } from "../lib/chatBridge";
 
-type ShellView = "chat" | "todo" | "improve" | "system";
+type ShellView = "chat" | "agents" | "bases" | "todo" | "improve" | "system";
 type ImproveTab = "items" | "checks" | "evolution";
 type EmbedView = "todo" | ImproveTab;
 
 const IMPROVE_TABS: { id: ImproveTab; label: string; icon: string }[] = [
   { id: "items", label: "改进项", icon: "▤" },
   { id: "checks", label: "检查项", icon: "◈" },
-  { id: "evolution", label: "自进化", icon: "◎" },
+  { id: "evolution", label: "实验", icon: "◎" },
 ];
 const TAB_IDS = IMPROVE_TABS.map((row) => row.id);
 
@@ -25,6 +27,8 @@ function parseLocation(): { view: ShellView; improveTab: ImproveTab } {
   if (typeof window === "undefined") return { view: "chat", improveTab: "items" };
   const path = window.location.pathname.replace(/\/+$/, "") || "/";
   if (path === "/system") return { view: "system", improveTab: "items" };
+  if (path === "/agents") return { view: "agents", improveTab: "items" };
+  if (path === "/bases") return { view: "bases", improveTab: "items" };
   if (path === "/todo") return { view: "todo", improveTab: "items" };
   if (path === "/improve" || path.startsWith("/improve/")) {
     const seg = path.split("/")[2] || "";
@@ -35,7 +39,7 @@ function parseLocation(): { view: ShellView; improveTab: ImproveTab } {
       q = "";
     }
     const raw = seg || q;
-    // Legacy deep links: experiments/history now live inside 自进化.
+    // Legacy deep links: experiments/history now live inside 实验 (experimental tab).
     if (raw === "todo") return { view: "todo", improveTab: "items" };
     if (raw === "experiments" || raw === "history") return { view: "improve", improveTab: "evolution" };
     if (TAB_IDS.includes(raw as ImproveTab)) return { view: "improve", improveTab: raw as ImproveTab };
@@ -46,6 +50,8 @@ function parseLocation(): { view: ShellView; improveTab: ImproveTab } {
 
 function pathFor(view: ShellView, improveTab: ImproveTab): string {
   if (view === "system") return "/system";
+  if (view === "agents") return "/agents";
+  if (view === "bases") return "/bases";
   if (view === "todo") return "/todo";
   if (view === "improve") return improveTab === "items" ? "/improve" : `/improve/${improveTab}`;
   return "/";
@@ -323,6 +329,26 @@ export function Shell({ csrf, backend }: { csrf: string; backend?: BackendInfo }
             </button>
             <button
               type="button"
+              className={"shell-nav-item" + (view === "agents" ? " active" : "")}
+              data-testid="nav-agents"
+              aria-current={view === "agents" ? "page" : undefined}
+              onClick={() => navigate("agents")}
+            >
+              <span className="ico" aria-hidden="true">⧉</span>
+              <span className="lbl">子 Agent</span>
+            </button>
+            <button
+              type="button"
+              className={"shell-nav-item" + (view === "bases" ? " active" : "")}
+              data-testid="nav-bases"
+              aria-current={view === "bases" ? "page" : undefined}
+              onClick={() => navigate("bases")}
+            >
+              <span className="ico" aria-hidden="true">▦</span>
+              <span className="lbl">底座</span>
+            </button>
+            <button
+              type="button"
               className={"shell-nav-item" + (view === "improve" ? " active" : "")}
               data-testid="nav-improve"
               aria-current={view === "improve" ? "page" : undefined}
@@ -449,6 +475,22 @@ export function Shell({ csrf, backend }: { csrf: string; backend?: BackendInfo }
         ) : null}
 
         <div className="shell-main" data-view={view}>
+          <div
+            className="view-pane bases-pane"
+            data-testid="view-bases"
+            aria-hidden={view !== "bases"}
+            style={{ display: view === "bases" ? "flex" : "none" }}
+          >
+            <Bases csrf={csrf} />
+          </div>
+          <div
+            className="view-pane agents-pane"
+            data-testid="view-agents"
+            aria-hidden={view !== "agents"}
+            style={{ display: view === "agents" ? "flex" : "none" }}
+          >
+            <Subagents csrf={csrf} />
+          </div>
           <div
             className="view-pane chat-pane"
             data-testid="view-chat"

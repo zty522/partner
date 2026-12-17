@@ -386,6 +386,14 @@ def register_improve_routes(app: Any) -> None:
     def system_page():  # noqa: ANN202
         return _shell_response(app)
 
+    @app.get("/agents")
+    def agents_page():  # noqa: ANN202
+        return _shell_response(app)
+
+    @app.get("/bases")
+    def bases_page():  # noqa: ANN202
+        return _shell_response(app)
+
     @app.get("/embed/improve")
     def improve_embed():  # noqa: ANN202
         resp = app.response_class(_page("improve_static.html"), mimetype="text/html; charset=utf-8")
