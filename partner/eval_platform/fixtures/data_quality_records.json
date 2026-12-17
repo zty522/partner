@@ -1,0 +1,69 @@
+{
+  "provenance": [
+    {
+      "record_id": "session:sess_q1",
+      "ref": "fixture://data_quality_records#session:sess_q1",
+      "ref_type": "fixture",
+      "sha256": "d02ca2b3ee2b4249d3c87262ea6c20dbe4e6b275bab724fa243827400cef295b"
+    },
+    {
+      "record_id": "message:msg_q1",
+      "ref": "fixture://data_quality_records#message:msg_q1",
+      "ref_type": "fixture",
+      "sha256": "33bf8edd3debdc671f123dd65e97a2201e7882994e570c1786ca5dfb26745ada"
+    },
+    {
+      "record_id": "claim:claim_q1",
+      "ref": "fixture://data_quality_records#claim:claim_q1",
+      "ref_type": "fixture",
+      "sha256": "08122c708563b4e6b151e11e60c28290926d1f85fd6faa5a815e3f7869afbc6f"
+    },
+    {
+      "record_id": "verdict:verdict_q1",
+      "ref": "fixture://data_quality_records#verdict:verdict_q1",
+      "ref_type": "fixture",
+      "sha256": "540f461d69c34ecfa213508ff718dbad426643cb7bad94c4c9a359c777dc8ba0"
+    }
+  ],
+  "records": [
+    {
+      "canonical_id": "sess_q1",
+      "entity_type": "session",
+      "payload": {
+        "session_id": "sess_q1",
+        "title": "quality demo"
+      },
+      "record_id": "session:sess_q1"
+    },
+    {
+      "canonical_id": "msg_q1",
+      "entity_type": "message",
+      "payload": {
+        "message_id": "msg_q1",
+        "role": "user",
+        "session_id": "sess_q1",
+        "text": "hello"
+      },
+      "record_id": "message:msg_q1"
+    },
+    {
+      "canonical_id": "claim_q1",
+      "entity_type": "claim",
+      "payload": {
+        "claim_id": "claim_q1",
+        "text": "approval gate prevents unapproved writes"
+      },
+      "record_id": "claim:claim_q1"
+    },
+    {
+      "canonical_id": "verdict_q1",
+      "entity_type": "verdict",
+      "payload": {
+        "claim_id": "claim_q1",
+        "verdict": "supported",
+        "verdict_id": "verdict_q1"
+      },
+      "record_id": "verdict:verdict_q1"
+    }
+  ]
+}

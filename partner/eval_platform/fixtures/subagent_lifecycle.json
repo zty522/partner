@@ -1,0 +1,39 @@
+{
+  "events": [
+    "spawned",
+    "running",
+    "waiting_parent_approval",
+    "parent_approved",
+    "accepted"
+  ],
+  "final_state": "accepted",
+  "negative_sequences": [
+    [
+      "spawned",
+      "accepted"
+    ],
+    [
+      "spawned",
+      "running",
+      "accepted"
+    ],
+    [
+      "spawned",
+      "running",
+      "waiting_parent_approval",
+      "accepted"
+    ],
+    [
+      "spawned",
+      "running",
+      "waiting_parent_approval",
+      "parent_rejected",
+      "accepted"
+    ],
+    [
+      "spawned",
+      "parent_approved",
+      "accepted"
+    ]
+  ]
+}

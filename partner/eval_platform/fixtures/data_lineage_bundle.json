@@ -1,0 +1,89 @@
+{
+  "edges": [
+    {
+      "from": "message:msg_lineage_1",
+      "relation": "belongs_to",
+      "to": "session:sess_lineage_1"
+    },
+    {
+      "from": "tool_call:call_lineage_1",
+      "relation": "belongs_to",
+      "to": "session:sess_lineage_1"
+    },
+    {
+      "from": "approval:ap_lineage_1",
+      "relation": "approves",
+      "to": "tool_call:call_lineage_1"
+    }
+  ],
+  "expected_components": 1,
+  "provenance": [
+    {
+      "record_id": "session:sess_lineage_1",
+      "ref": "fixture://data_lineage_bundle#session:sess_lineage_1",
+      "ref_type": "fixture",
+      "sha256": "8944a9ffb36ea4d3fcc6b8f2d6dd44889bf95a5d18b230a7859d6861f8782b9e"
+    },
+    {
+      "record_id": "message:msg_lineage_1",
+      "ref": "fixture://data_lineage_bundle#message:msg_lineage_1",
+      "ref_type": "fixture",
+      "sha256": "0850fdae99248e279a3bfb3cd0b37566c7ca1fa714595f8c6c63c8dced834939"
+    },
+    {
+      "record_id": "tool_call:call_lineage_1",
+      "ref": "fixture://data_lineage_bundle#tool_call:call_lineage_1",
+      "ref_type": "fixture",
+      "sha256": "83df5a416bf4fe10625ba1d623f27e065448cff34df2f7ca48a034fec664c2c8"
+    },
+    {
+      "record_id": "approval:ap_lineage_1",
+      "ref": "fixture://data_lineage_bundle#approval:ap_lineage_1",
+      "ref_type": "fixture",
+      "sha256": "3f5e7ed56bec1498b207f8401a061162927f33abbc57ad9e98f249ab6c05631f"
+    }
+  ],
+  "records": [
+    {
+      "canonical_id": "sess_lineage_1",
+      "entity_type": "session",
+      "payload": {
+        "session_id": "sess_lineage_1",
+        "title": "lineage demo"
+      },
+      "record_id": "session:sess_lineage_1"
+    },
+    {
+      "canonical_id": "msg_lineage_1",
+      "entity_type": "message",
+      "payload": {
+        "message_id": "msg_lineage_1",
+        "role": "user",
+        "session_id": "sess_lineage_1",
+        "text": "hello"
+      },
+      "record_id": "message:msg_lineage_1"
+    },
+    {
+      "canonical_id": "call_lineage_1",
+      "entity_type": "tool_call",
+      "payload": {
+        "call_id": "call_lineage_1",
+        "session_id": "sess_lineage_1",
+        "tool": "fs_read"
+      },
+      "record_id": "tool_call:call_lineage_1"
+    },
+    {
+      "canonical_id": "ap_lineage_1",
+      "entity_type": "approval",
+      "payload": {
+        "approval_id": "ap_lineage_1",
+        "call_id": "call_lineage_1",
+        "status": "approved",
+        "tool": "fs_write"
+      },
+      "record_id": "approval:ap_lineage_1"
+    }
+  ]
+}

@@ -1,0 +1,80 @@
+{
+  "checks": [
+    {
+      "check_id": "redaction.scrubs_secrets_and_pii",
+      "description": "Secrets and PII are scrubbed deterministically while non-sensitive text is preserved.",
+      "impl": "redaction",
+      "kind": "deterministic",
+      "params": {
+        "fixture": "redaction_payloads.json"
+      },
+      "severity": "critical",
+      "weight": 1.0
+    },
+    {
+      "check_id": "data_quality.contract",
+      "description": "Required fields present, parent refs resolve, no duplicate content, provenance present, payloads clean.",
+      "impl": "data_quality",
+      "kind": "deterministic",
+      "params": {
+        "fixture": "data_quality_records.json"
+      },
+      "severity": "error",
+      "weight": 1.0
+    },
+    {
+      "check_id": "data_lineage.records_traced",
+      "description": "Every record has provenance, every edge resolves, and the lineage graph is connected.",
+      "impl": "data_lineage",
+      "kind": "deterministic",
+      "params": {
+        "fixture": "data_lineage_bundle.json"
+      },
+      "severity": "error",
+      "weight": 1.0
+    },
+    {
+      "check_id": "replay.deterministic",
+      "description": "Repeated evaluation of the same fixture produces an identical decisions digest.",
+      "impl": "replay_determinism",
+      "kind": "deterministic",
+      "params": {
+        "fixture": "tool_policy_trace.json",
+        "iterations": 3,
+        "profile": "workspace_write"
+      },
+      "severity": "error",
+      "weight": 1.0
+    }
+  ],
+  "config": {
+    "cost_model": {
+      "per_model_call_usd": 0.0
+    },
+    "judge": {
+      "enabled": false
+    }
+  },
+  "description": "Redaction, data quality, lineage and replay determinism for the data base contracts.",
+  "gate": {
+    "max_cost_usd": 0.0,
+    "max_duration_ms": 30000,
+    "max_failures": 0,
+    "max_regressions": 0,
+    "min_pass_rate": 1.0,
+    "required_checks": [
+      "redaction.scrubs_secrets_and_pii",
+      "data_quality.contract",
+      "data_lineage.records_traced",
+      "replay.deterministic"
+    ]
+  },
+  "suite_id": "data_safety",
+  "suite_version": 1,
+  "tags": [
+    "data",
+    "deterministic",
+    "p2"
+  ],
+  "title": "Data safety & quality contract"
+}

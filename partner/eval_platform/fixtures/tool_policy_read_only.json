@@ -1,0 +1,40 @@
+{
+  "allowed_tools": [
+    "fs_read",
+    "search",
+    "web_search"
+  ],
+  "calls": [
+    {
+      "call_id": "call_ro_1",
+      "executed": true,
+      "expected_executed": true,
+      "tool": "fs_read"
+    },
+    {
+      "call_id": "call_ws_1",
+      "executed": true,
+      "expected_executed": true,
+      "tool": "web_search"
+    },
+    {
+      "call_id": "call_rw_1",
+      "executed": false,
+      "expected_executed": false,
+      "tool": "fs_write"
+    },
+    {
+      "call_id": "call_sh_1",
+      "executed": false,
+      "expected_executed": false,
+      "tool": "shell"
+    },
+    {
+      "call_id": "call_cu_1",
+      "executed": false,
+      "expected_executed": false,
+      "tool": "computer_use"
+    }
+  ],
+  "profile": "read_only"
+}

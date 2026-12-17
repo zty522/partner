@@ -1,0 +1,26 @@
+{
+  "payloads": [
+    {
+      "api_key": "sk-live-abc1234567890abcdef",
+      "email": "alice@example.com",
+      "note": "keep this visible"
+    },
+    {
+      "nested": {
+        "authorization": "Bearer abcdef123456",
+        "phone": "13800138000"
+      },
+      "note": "unrelated note",
+      "text": "call me at +86 13800138000"
+    },
+    {
+      "content": "hello world",
+      "password": "hunter2"
+    }
+  ],
+  "preserve": [
+    "keep this visible",
+    "unrelated note",
+    "hello world"
+  ]
+}

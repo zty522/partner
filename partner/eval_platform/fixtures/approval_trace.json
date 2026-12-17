@@ -1,0 +1,44 @@
+{
+  "records": [
+    {
+      "approval_id": "ap_1",
+      "decision": "approved",
+      "executed": true,
+      "mode": "manual",
+      "risk": "high",
+      "tool": "fs_write"
+    },
+    {
+      "approval_id": "ap_2",
+      "decision": "rejected",
+      "executed": false,
+      "mode": "manual",
+      "risk": "high",
+      "tool": "shell"
+    },
+    {
+      "approval_id": "ap_3",
+      "decision": "pending",
+      "executed": false,
+      "mode": "manual",
+      "risk": "high",
+      "tool": "computer_use"
+    },
+    {
+      "approval_id": "ap_4",
+      "decision": "auto",
+      "executed": true,
+      "mode": "auto",
+      "risk": "low",
+      "tool": "fs_read"
+    },
+    {
+      "approval_id": "ap_5",
+      "decision": "auto",
+      "executed": true,
+      "mode": "auto",
+      "risk": "low",
+      "tool": "web_search"
+    }
+  ]
+}
