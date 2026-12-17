@@ -63,3 +63,18 @@ max_chars: 40000
 - 前端 `WorkBubble` 以 `trace` 顺序渲染计划块 + flow 框（名/耗时/状态/事件数，可整框收束）+ 事件行（中文名+event_type+二级具体执行），头部统一去类型标签；审批卡仍收束区外；展开状态按 flow_id/event_id/action_id 轮询保持。
 - 2026-12-17 复核修复：长事件列表（29 事件）在 420px 滚动容器内曾被 flex 压缩成 ~10px 灰条；修复为事件行 `flex:0 0 auto; min-height:32px`（CUA 动作行同样保护），实测每行 36px、列表可滚动；`trace.test.tsx` 增加 CSS 回归断言。
 - 取舍：单 flow 迭代的「下一轮」选择（`core.route_next`）显示在该 flow 框之后（真实任务通常只执行一个 flow；多 flow 任务则插在 flow 之间）；初始 entry plan 对 direct/cua 无真实 plan 步骤时只列 flow 名（goal 即用户原话，不重复显示），iteration 保留真实 goal/步骤且目标只显示一次，不编造步骤；route 块统一「下一步决策」+ 决定行 + 下一轮目标/下一步/原因（常见英文 reason 本地化、原文放次要位置），事件行时间与摘要加 `·` 分隔；`lifecycle_notification` 仅进 `internal_flows` 调试不展示；仅 lifecycle 的终态气泡 trace 为空（正常显示正文），仅 `steps`/`cua` 的旧记录合成 legacy flow 回退；真实数据验证：direct_answer 3 事件、computer_use 7 事件（`computer_use.run` 携带 CUA 动作/截图）、project_iteration 29 事件 + route 块，旧多 flow 任务（self_improvement_cycle/autonomous_evolution）亦正常分框。
+
+
+## 2026-12-17 追加：CUA 审批坞与手动/自动审批模式
+
+- **审批坞（ApprovalDock）**：pending 审批卡从气泡内迁出，统一渲染在对话 thread 与 `.chat-composer` 之间（紧贴输入框上方），
+  包含「需要你审批」标题、CUA 卡（`电脑操作 · 应用中文 · 动作中文`、参数、倒计时、允许/拒绝）与通用工具审批卡；
+  无 pending 不渲染。气泡内仅保留 running+pending 的「等待审批后继续操作电脑。」提示，批准/拒绝历史仍在动作详情。
+  理由：用户反馈气泡内审批卡「一闪而过」、位置远离输入区；审批属于输入区交互，不应随气泡收束/轮询移动。
+- **审批模式**：`/api/turn` 新增 `cua_approval_mode: manual|auto`（默认 manual），经 contract → entry → run_cua_turn →
+  run_agent_turn → CuaApprovalProvider；auto 在创建动作后立即 `approve(decided_by="auto", reason="自动审批模式")`，
+  audit 仍记录（approved/denied 事件新增 `decided_by`/`reason`）；前端 composer-bar 提供「手动审批/自动审批」分段控件
+  （localStorage `partner.cuaApprovalMode`）。手动审批不再被本机 supervisor 自动批准；用户明确选择自动审批时才自动放行。
+- **Excel 截图链路**：`open` 动作加入 `DEFAULT_ALLOWED_ACTIONS`，`app:"excel"` + `params.path` 打开工作簿，随后 `screenshot`；
+  截图脱敏保存改为 PNG `compress_level=3`（去掉 `optimize=True` 的 0.5s+ 编码开销）；本机 bridge 增加独立心跳线程 +
+  JPEG q85 上传 + excel/open 支持，心跳超时调至 15s，避免大截图上传期间假性 `bridge_disconnected`。
