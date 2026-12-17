@@ -66,7 +66,7 @@ describe("Shell v3 (fixed sidebar 新对话/待办/改进/对话记录/系统 + 
     renderShell();
     const sidebar = screen.getByLabelText("主导航");
     const text = sidebar.textContent || "";
-    const order = ["新对话", "待办", "改进", "对话记录", "系统"];
+    const order = ["新对话", "待办", "子 Agent", "底座", "改进", "对话记录", "系统"];
     let last = -1;
     for (const label of order) {
       const idx = text.indexOf(label);
@@ -75,6 +75,8 @@ describe("Shell v3 (fixed sidebar 新对话/待办/改进/对话记录/系统 + 
     }
     expect(within(sidebar).getByTestId("new-chat")).toBeInTheDocument();
     expect(within(sidebar).getByTestId("nav-todo")).toBeInTheDocument();
+    expect(within(sidebar).getByTestId("nav-agents")).toBeInTheDocument();
+    expect(within(sidebar).getByTestId("nav-bases")).toBeInTheDocument();
     expect(within(sidebar).getByTestId("nav-improve")).toBeInTheDocument();
     expect(within(sidebar).getByTestId("nav-system")).toBeInTheDocument();
     for (const gone of ["改进项", "检查项", "实验", "历史", "自进化"]) {
@@ -203,7 +205,7 @@ describe("Shell v3 (fixed sidebar 新对话/待办/改进/对话记录/系统 + 
     await waitFor(() => expect(screen.getByTestId("view-chat")).toHaveStyle({ display: "flex" }));
   });
 
-  it("maps legacy /improve/<view> links: todo→待办, history/experiments→自进化", async () => {
+  it("maps legacy /improve/<view> links: todo→待办, history/experiments→实验", async () => {
     window.history.replaceState({}, "", "/improve/todo");
     const first = renderShell();
     expect(screen.getByTestId("nav-todo")).toHaveAttribute("aria-current", "page");

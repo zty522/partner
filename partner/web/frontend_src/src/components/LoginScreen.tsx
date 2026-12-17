@@ -43,7 +43,7 @@ export function LoginScreen({ onLogin }: { onLogin: (auth: AuthState) => void })
           <span className="brand-mark">P</span>
           <div>
             <div className="auth-name">Partner</div>
-            <div className="auth-sub">研究工作台</div>
+            <div className="auth-sub">本地优先 · 通用 Agent Harness</div>
           </div>
         </div>
         <h1>进入工作台</h1>
