@@ -2083,7 +2083,7 @@ try { if (new URLSearchParams(location.search).get("embed") === "1") document.do
         if (grp[q].status === "pending_label") pCount++;
         if (grp[q].user_label) cCount++;
       }
-      var titleHtml = '<span class="sec-title">' + esc(name) + '</span><span class="sub-id">' + esc(cid) + '</span>' + (info.status ? ' ' + statusPill(info.status) : '');
+      var titleHtml = '<span class="sec-title">' + esc(name) + '</span>' + (info.status ? ' ' + statusPill(info.status) : '');
       groups.push(sectionHtml(titleHtml, grp.length, esc("待确认 " + pCount + " · 已确认 " + cCount), cardsWrap(grp.map(itemCard)), ""));
     }
     return html + groups.join("");
@@ -3577,6 +3577,7 @@ try { if (new URLSearchParams(location.search).get("embed") === "1") document.do
       }
     });
     await loadBoard(false);
+    if (state.view !== "evolution" && !state.examples.loaded && !state.examples.loading) loadCheckExamples(false);
     schedule();
     if (state.view === "evolution") {
       if (!state.evoTimer) state.evoTimer = setInterval(evolutionTick, 2500);

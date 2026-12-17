@@ -43,10 +43,13 @@ def test_system_and_legacy_pages_have_no_protocol_version_wording():
     for name in ("system_static.html", "review_static.html"):
         raw = _html(name)
         text = _visible_text(raw)
+        # 协议/协议版本 may appear only inside JS display-mapping helpers (or
+        # stored user text); static/visible copy must be clean.
         for banned in ("协议 v", "协议版本"):
-            assert banned not in raw, (name, banned)
             assert banned not in text, (name, banned)
         assert "协议" not in text, name
+    assert "function sysText" in _html("system_static.html")
+    assert "协议自进化" in _html("system_static.html")  # mapping literal only (script)
     # System page: only rules wording; legacy review: criterion wording.
     assert "规则状态" in _html("system_static.html")
     legacy_text = _visible_text(_html("review_static.html"))
