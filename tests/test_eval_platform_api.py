@@ -111,7 +111,8 @@ def test_suites_run_report_replay_compare_gate_evidence(web):
     gate_body = gate.get_json()
     assert gate_body["decision"]["verdict"] == "pass"
     assert gate_body["decision"]["exit_code"] == 0
-    assert gate_body["evidence"]["cf_gate"]["rules_inlined"] is False
+    assert gate_body["evidence"]["gate_adapter"]["rules_inlined"] is False
+    assert gate_body["evidence"]["gate_adapter"]["available"] is False
     assert gate_body["evidence_paths"]["json"]
 
     evidence_list = web.client.get("/api/eval/evidence").get_json()

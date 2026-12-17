@@ -208,20 +208,22 @@ def _shell(web):
 
 
 def test_spa_shell_serves_all_navigation_routes(web):
-    """/, /improve*, /system all return the same React shell; views restore from URL."""
+    """只对话 release: every entry route serves the same chat-only React shell."""
     index, js = _shell(web)
     root_html = web.get("/").get_data(as_text=True)
     for path in ("/", "/todo", "/improve", "/improve/todo", "/improve/items", "/improve/checks",
                  "/improve/experiments", "/improve/history", "/improve/evolution",
-                 "/improve?view=checks", "/system"):
+                 "/improve?view=checks", "/system", "/agents", "/bases"):
         r = web.get(path)
         assert r.status_code == 200, path
         assert r.get_data(as_text=True) == root_html, path
     assert "assets/index-" in root_html
-    for token in ("新对话", "对话记录", "待办", "改进", "改进项", "检查项", "自进化", "系统",
-                  "win-controls", "partner-window", "__PARTNER_APP__",
-                  "/embed/improve", "/embed/system"):
+    for token in ("新对话", "对话记录", "API 设置", "win-controls", "partner-window", "__PARTNER_APP__"):
         assert token in js, token
+    # The left navigation has only 对话: old navigation entries and embed panels
+    # must not ship in the shell bundle anymore.
+    for gone in ("待办", "改进项", "检查项", "/embed/improve", "/embed/system"):
+        assert gone not in js, gone
 
 
 def test_embed_resources_keep_migrated_panels(web):

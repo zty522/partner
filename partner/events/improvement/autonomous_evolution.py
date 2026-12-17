@@ -1418,13 +1418,13 @@ def freeze(ctx, params):
         if isinstance(feature_acceptance, dict) and feature_acceptance:
             value['feature_acceptance'] = feature_acceptance
         try:
-            from partner.evolution.cfgate_adapter import build_intervention_contract
+            from partner.evolution.evidence_gate_adapter import build_intervention_contract
             design_value = saved(ctx, 'design') or {}
             intervention_contract = build_intervention_contract(
                 design_value, plan.get('expectations') or [], tests=plan)
             value['intervention_contract'] = intervention_contract
             write_json(directory(ctx) / 'intervention_contract.json', intervention_contract)
-        except Exception as _exc:  # noqa: BLE001 - contract missing => cf verdict inconclusive
+        except Exception as _exc:  # noqa: BLE001 - contract missing => gate verdict inconclusive
             value['intervention_contract_error'] = f'{type(_exc).__name__}: {_exc}' 
         if plan.get('test_code'):
             value['test_code'] = str(plan.get('test_code'))
@@ -2184,10 +2184,11 @@ def compare(ctx, params):
         release_qualified=qualified,
     )
     value['criteria_results'] = criteria
-    # cf-gate: when a rival was pre-registered, A/B/C receipts are evaluated by
-    # the pure cf.verdict function; only supported may keep a qualified claim.
+    # evidence gate: when a rival was pre-registered, A/B/C receipts are
+    # evaluated by the evidence-gate adapter (empty slot in this version =>
+    # inconclusive); only supported may keep a qualified claim.
     try:
-        from partner.evolution.cfgate_adapter import (
+        from partner.evolution.evidence_gate_adapter import (
             arm_result_from_receipt, build_intervention_contract, evaluate_verdict,
             record_counterfactual,
         )
@@ -2233,7 +2234,7 @@ def compare(ctx, params):
                 value['decision'] = 'rejected' if label.get('verdict') == 'refuted' else 'inconclusive'
                 criteria['release_qualified'] = False
             value['criteria_results'] = criteria
-    except Exception as _cf_exc:  # noqa: BLE001 - cf-gate must fail closed, never crash the run
+    except Exception as _cf_exc:  # noqa: BLE001 - gate must fail closed, never crash the run
         value['counterfactual_error'] = f'{type(_cf_exc).__name__}: {_cf_exc}'
     return persist(ctx,params,value)
 

@@ -37,6 +37,8 @@ export interface ModelCatalogState {
   loading: boolean;
   error: string;
   setSelected: (model: string) => void;
+  // Re-read GET /api/models (e.g. after saving new API settings in the composer).
+  reload: () => Promise<void>;
 }
 
 export function useModelCatalog(): ModelCatalogState {
@@ -46,39 +48,35 @@ export function useModelCatalog(): ModelCatalogState {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
-  useEffect(() => {
-    let cancelled = false;
-    api
-      .models()
-      .then((catalog) => {
-        if (cancelled) return;
-        const rows = Array.isArray(catalog.models) ? catalog.models : [];
-        const fallback =
-          catalog.default || rows.find((row) => row.default)?.model || rows[0]?.model || "";
-        setModels(rows);
-        setDefaultModel(fallback);
-        setSelectedState((prev) => {
-          const stored = prev || readStoredModel();
-          return stored && rows.some((row) => row.model === stored) ? stored : fallback;
-        });
-        setError("");
-      })
-      .catch((err: unknown) => {
-        if (cancelled) return;
-        setError(err instanceof Error ? err.message : String(err));
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
+  const reload = useCallback(async () => {
+    setLoading(true);
+    try {
+      const catalog = await api.models();
+      const rows = Array.isArray(catalog.models) ? catalog.models : [];
+      const fallback =
+        catalog.default || rows.find((row) => row.default)?.model || rows[0]?.model || "";
+      setModels(rows);
+      setDefaultModel(fallback);
+      setSelectedState((prev) => {
+        const stored = prev || readStoredModel();
+        return stored && rows.some((row) => row.model === stored) ? stored : fallback;
       });
-    return () => {
-      cancelled = true;
-    };
+      setError("");
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setLoading(false);
+    }
   }, []);
+
+  useEffect(() => {
+    void reload();
+  }, [reload]);
 
   const setSelected = useCallback((value: string) => {
     setSelectedState(value);
     storeModel(value);
   }, []);
 
-  return { models, selected, defaultModel, loading, error, setSelected };
+  return { models, selected, defaultModel, loading, error, setSelected, reload };
 }

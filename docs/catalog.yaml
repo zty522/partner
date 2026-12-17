@@ -107,12 +107,12 @@ documents:
   - replay
   - regression
   - gate
-  - cf-gate
+  - evidence-gate-adapter
   updated_at: '2026-12-17'
   owner: partner
   schema_ref: ''
   max_chars: 9000
-  chars: 3416
+  chars: 3592
 - id: rsi_interface_ops_readiness
   path: docs/rsi/interfaces/ops-readiness.md
   title: 上线保障（诊断 · 隐私/遥测 · 许可证清单 · 恢复与回滚就绪 · SHA256 清单校验）
@@ -264,7 +264,7 @@ documents:
   owner: partner
   schema_ref: ''
   max_chars: 40000
-  chars: 6833
+  chars: 6874
 - id: adr_0120_cua_budget_and_lease_heartbeat
   path: docs/rsi/adr/0120-cua-budget-and-lease-heartbeat.md
   title: 0120 — CUA 步数预算/强制结论与租约心跳区分短暂失败
@@ -651,6 +651,22 @@ documents:
   schema_ref: ''
   max_chars: 12000
   chars: 1880
+- id: rsi_interface_api_config
+  path: docs/rsi/interfaces/api-config.md
+  title: Web API 设置（API 输入口）
+  tier: L2
+  authority: canonical
+  tags:
+  - rsi
+  - web
+  - api-config
+  - security
+  - config
+  updated_at: '2026-12-17'
+  owner: partner
+  schema_ref: ''
+  max_chars: 8000
+  chars: 3399
 - id: rsi_interface_capability_seams
   path: docs/rsi/interfaces/capability_seams.md
   title: 能力 seam（llm / fs / shell）与 cap.* 事件
@@ -783,7 +799,7 @@ documents:
   owner: partner
   schema_ref: ''
   max_chars: 40000
-  chars: 13041
+  chars: 13058
 - id: rsi_interface_kernel
   path: docs/rsi/interfaces/kernel_ports.md
   title: Kernel Port 契约（生成视图）

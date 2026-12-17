@@ -173,7 +173,7 @@ export function Bases({ csrf }: { csrf: string }) {
 
       {tab === "eval" ? (
         <section data-testid="bases-eval">
-          <div style={{ fontSize: 12, color: "#374151" }}>版本化评测集 + 确定性检查/回放/统计；结果带 trace/成本/时长；对比、回归与 CI gate。cf-gate 只作为证据门适配器。</div>
+          <div style={{ fontSize: 12, color: "#374151" }}>版本化评测集 + 确定性检查/回放/统计；结果带 trace/成本/时长；支持对比、回归与门禁。</div>
           <div style={{ display: "flex", flexDirection: "column", gap: 4, marginTop: 8 }}>
             {suites.map((s) => (
               <div key={String(s.suite_id)} style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", border: "1px solid #e5e7eb", borderRadius: 8, padding: "6px 8px", fontSize: 12 }}>

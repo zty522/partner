@@ -154,12 +154,14 @@ def render_gate_markdown(decision: Mapping[str, Any], evidence: Mapping[str, Any
             f"{req.get('detail', '')} |"
         )
     if evidence:
-        cf_gate = evidence.get("cf_gate") or {}
-        lines += ["", "## cf-gate evidence-gate adapter boundary", "",
-                  f"- adapter: `{cf_gate.get('adapter')}` → `{cf_gate.get('delegates_to')}`",
-                  f"- rules inlined in eval_platform: `{cf_gate.get('rules_inlined')}`",
-                  f"- available: `{cf_gate.get('available')}` "
-                  f"({cf_gate.get('reason') or 'delegated'})",
+        gate_adapter = evidence.get("gate_adapter") or {}
+        adapter_label = gate_adapter.get("adapter") or "(空槽)"
+        delegates_to = gate_adapter.get("delegates_to") or "-"
+        lines += ["", "## evidence-gate adapter boundary", "",
+                  f"- adapter: `{adapter_label}` → `{delegates_to}`",
+                  f"- rules inlined in eval_platform: `{gate_adapter.get('rules_inlined')}`",
+                  f"- available: `{gate_adapter.get('available')}` "
+                  f"({gate_adapter.get('reason') or 'not configured'})",
                   f"- evidence id: `{evidence.get('evidence_id')}`"]
     lines.append("")
     return "\n".join(lines)

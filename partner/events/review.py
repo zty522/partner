@@ -17,7 +17,7 @@ Governance / invariants:
   ``item_id`` (existing item / confirmed label / current observed version).
 * No LLM in the synchronous reply path.  Handlers call review state only through
   lazy command modules (``review_items`` / ``review_checks`` / ``review_curiosity``
-  plus existing ``review_replay`` / ``review_loop`` / ``cfgate_adapter`` /
+  plus existing ``review_replay`` / ``review_loop`` / ``evidence_gate_adapter`` /
   ``protocol_approval`` / ``protocol_patch`` / ``user_signals``).  They never
   import ``partner.web`` and never write review state files directly.
 * Optional modules are lazy: absent => ``skipped`` result (never an exception).
@@ -1106,12 +1106,12 @@ def _review_contract_requested_body(ws: Path, env: dict[str, Any], payload: dict
     design = payload.get("design") if isinstance(payload.get("design"), Mapping) else None
     validation_error = ""
     if contract is None and design is not None:
-        adapter, err = _try_import("partner.evolution.cfgate_adapter")
+        adapter, err = _try_import("partner.evolution.evidence_gate_adapter")
         if adapter is None:
             return {
                 "ok": True, "status": "completed", "skipped": True,
-                "reason": "cfg_adapter_unavailable",
-                "summary": "review.contract.requested skipped: cfgate_adapter unavailable",
+                "reason": "gate_adapter_unavailable",
+                "summary": "review.contract.requested skipped: evidence_gate_adapter unavailable",
                 "semantic_output": {"contract": None, "check_id": check_id, "check": check,
                                     "skipped": True, "error": err},
             }
@@ -1148,7 +1148,7 @@ def _review_contract_requested_body(ws: Path, env: dict[str, Any], payload: dict
             },
         }
     contract = dict(contract)
-    adapter, _ = _try_import("partner.evolution.cfgate_adapter")
+    adapter, _ = _try_import("partner.evolution.evidence_gate_adapter")
     contract_sha = ""
     validated = False
     if adapter is not None:
@@ -1161,11 +1161,12 @@ def _review_contract_requested_body(ws: Path, env: dict[str, Any], payload: dict
             validated = True
         except Exception as exc:  # noqa: BLE001
             validation_error = f"{type(exc).__name__}: {exc}"
-            if "cf-gate package unavailable" not in validation_error:
+            unavailable_marker = str(getattr(adapter, "UNAVAILABLE_PREFIX", "") or "")
+            if not unavailable_marker or unavailable_marker not in validation_error:
                 return {
                     "ok": False, "status": "failed",
                     "error": f"contract_invalid: {validation_error}",
-                    "summary": "review.contract.requested: frozen contract rejected by cf-gate",
+                    "summary": "review.contract.requested: frozen contract rejected by evidence gate",
                     "semantic_output": {"contract": contract, "check_id": check_id,
                                         "validated": False, "validation_error": validation_error},
                 }
@@ -1209,12 +1210,12 @@ def _review_verdict_recorded_body(ws: Path, env: dict[str, Any], payload: dict[s
     check_id = str(payload.get("check_id") or payload.get("class_id") or "")
     claim_id = str(payload.get("claim_id") or (contract or {}).get("claim_id") or "")
     counterfactual: dict[str, Any] | None = None
-    cf_error = ""
+    gate_error = ""
     verdict_source = "caller_recorded"
     if contract is not None and isinstance(arms, Mapping):
-        adapter, err = _try_import("partner.evolution.cfgate_adapter")
+        adapter, err = _try_import("partner.evolution.evidence_gate_adapter")
         if adapter is None:
-            cf_error = err or "cfgate_adapter unavailable"
+            gate_error = err or "evidence_gate_adapter unavailable"
         else:
             try:
                 counterfactual = dict(adapter.record_counterfactual(
@@ -1223,10 +1224,10 @@ def _review_verdict_recorded_body(ws: Path, env: dict[str, Any], payload: dict[s
                     evidence_refs=list(payload.get("evidence_refs") or []),
                 ) or {})
                 verdict_value = str(counterfactual.get("verdict") or "inconclusive").strip().lower()
-                verdict_source = "cf_gate_counterfactual"
+                verdict_source = "evidence_gate_counterfactual"
                 claim_id = claim_id or str(counterfactual.get("claim_id") or "")
             except Exception as exc:  # noqa: BLE001
-                cf_error = f"{type(exc).__name__}: {exc}"
+                gate_error = f"{type(exc).__name__}: {exc}"
     if not verdict_value and counterfactual is None:
         # A flow may run the node before an external verdict exists; skip cleanly.
         return {
@@ -1273,7 +1274,7 @@ def _review_verdict_recorded_body(ws: Path, env: dict[str, Any], payload: dict[s
         "actor": env["actor"], "verdict": verdict_value, "target": target,
         "check_id": check_id, "claim_id": claim_id,
         "verdict_source": verdict_source, "counterfactual": bool(counterfactual),
-        "cf_error": cf_error, "loop_error": loop_error,
+        "gate_error": gate_error, "loop_error": loop_error,
     })
     return {
         "ok": True,
@@ -1283,7 +1284,7 @@ def _review_verdict_recorded_body(ws: Path, env: dict[str, Any], payload: dict[s
             "verdict": verdict_value, "verdict_source": verdict_source,
             "target": target, "check_id": check_id, "claim_id": claim_id,
             "supported": verdict_value == "supported",
-            "counterfactual": counterfactual, "cf_error": cf_error,
+            "counterfactual": counterfactual, "gate_error": gate_error,
             "rounds_today": state.get("rounds_today"),
             "consecutive_no_supported": state.get("consecutive_no_supported"),
             "loop_error": loop_error, "auto_promoted": False,
@@ -1890,7 +1891,7 @@ def contract_requested(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
 
 
 def verdict_recorded(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
-    """Record a cf-gate verdict and round accounting (no promotion)."""
+    """Record an evidence-gate verdict and round accounting (no promotion)."""
     return _handle("review.verdict.recorded", ctx, params, _review_verdict_recorded_body)
 
 
@@ -2475,7 +2476,7 @@ DEFINITIONS: list[EventDefinition] = [
     ),
     _definition(
         "review.verdict.recorded",
-        "Records a cf-gate verdict and review round accounting (never auto-promotes).",
+        "Records an evidence-gate verdict and review round accounting (never auto-promotes).",
         verdict_recorded,
         properties={
             "verdict": {"oneOf": [{"type": "string"}, {"type": "object"}]},

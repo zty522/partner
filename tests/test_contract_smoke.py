@@ -35,7 +35,9 @@ CORE_MODULES = (
 )
 
 REMOVED_MODULES = (
-    # CLI / desktop entries removed when the web console became the only entry.
+    # Legacy CLI / desktop entries removed when the web console became the only
+    # entry. The single console script kept is `partner` -> partner.desktop.cli
+    # (the GitHub command-line install launcher; see below).
     "partner.cli",
     "partner.__main__",
     "partner.manager",
@@ -93,9 +95,19 @@ def test_delivery_channel_is_web_only():
     assert "qq" not in channels
 
 
-def test_no_console_entry_points():
-    project = _pyproject().get("project", {})
-    assert not project.get("scripts"), "CLI entry points must stay removed"
+def test_console_entry_point_is_only_the_partner_launcher():
+    """The GitHub command-line install exposes exactly one console script.
+
+    Parsed from the raw TOML so the gate stays dependency-free on Python 3.10
+    (no ``tomllib``): ``partner`` starts the local desktop core through
+    ``partner.desktop.cli:main``; no other CLI entry points may be added.
+    """
+
+    text = PYPROJECT.read_text(encoding="utf-8")
+    block = re.search(r"(?ms)^\[project\.scripts\]\s*\n(.*?)(?=^\[|\Z)", text)
+    assert block is not None, "pyproject must declare [project.scripts] for `partner`"
+    entries = dict(re.findall(r'(?m)^\s*([A-Za-z0-9_.-]+)\s*=\s*"([^"]+)"', block.group(1)))
+    assert entries == {"partner": "partner.desktop.cli:main"}
 
 
 def test_version_single_source():

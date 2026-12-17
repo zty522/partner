@@ -52,7 +52,7 @@ def _parser() -> argparse.ArgumentParser:
                         help="operator confirms a downstream business delta (C3 outcome gate)")
     parser.add_argument("--outcome-evidence", nargs="*", default=[],
                         help="downstream outcome artifacts proving the business delta (paths)")
-    parser.add_argument("--contract", default="", help="cf-gate pre-registered contract (YAML/JSON); runs A/B/C directly")
+    parser.add_argument("--contract", default="", help="evidence-gate pre-registered contract (YAML/JSON); runs A/B/C directly")
     parser.add_argument("--rival-patch-file", default="", help="unified diff for the rival (B) arm")
     parser.add_argument("--control", action="store_true", help="explicitly include unchanged control arm C")
     parser.add_argument("--arms", nargs="*", default=[], help="arms to run; contract mode requires A B C")
@@ -99,10 +99,10 @@ def main(argv: list[str] | None = None) -> int:
         try:
             contract_doc = _yaml.safe_load(Path(args.contract).expanduser().read_text(encoding="utf-8"))
         except (OSError, ValueError) as exc:
-            print(f"cannot read cf-gate contract: {exc}", file=sys.stderr)
+            print(f"cannot read evidence-gate contract: {exc}", file=sys.stderr)
             return 2
         if not isinstance(contract_doc, dict):
-            print("cf-gate contract must be a mapping", file=sys.stderr)
+            print("evidence-gate contract must be a mapping", file=sys.stderr)
             return 2
     result = start_lab(
         args.workspace,
