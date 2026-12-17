@@ -401,7 +401,6 @@ try { if (new URLSearchParams(location.search).get("embed") === "1") document.do
       <span class="name">Partner</span>
       <span class="sub">系统</span>
     </div>
-    <span class="title-chip" id="protocol-chip"><span class="dot" id="status-dot"></span><span id="protocol-label">协议 v-</span></span>
     <span class="spacer"></span>
     <nav class="tb-nav" aria-label="页面导航">
       <a class="tb-link" href="/">对话</a>
@@ -420,7 +419,6 @@ try { if (new URLSearchParams(location.search).get("embed") === "1") document.do
       <div class="side-card">
         <div class="side-title">系统状态</div>
         <div class="proto-row"><span>服务健康</span><b id="side-health">—</b></div>
-        <div class="proto-row"><span>协议版本</span><b id="side-proto">—</b></div>
         <div class="proto-row"><span>审计链</span><b id="side-audit">—</b></div>
         <div class="proto-row"><span>改进项</span><b id="side-items">—</b></div>
         <div class="proto-row"><span>审计事件</span><b id="side-events">—</b></div>
@@ -439,13 +437,13 @@ try { if (new URLSearchParams(location.search).get("embed") === "1") document.do
     <main class="main" id="main">
       <div class="main-head">
         <h1>系统</h1>
-        <span class="sub">只读系统概况：概览、架构、组件、契约、协议、检查项、审计链、服务、任务与运行时；重面板只在打开与手动刷新时读取。</span>
+        <span class="sub">只读系统概况：概览、架构、组件、契约、规则、检查项、审计链、服务、任务与运行时；重面板只在打开与手动刷新时读取。</span>
         <div class="head-tools">
           <span class="status-line" id="status-line">加载中…</span>
           <button type="button" class="btn sm ghost" id="reload-btn">刷新全部</button>
         </div>
       </div>
-      <div id="view-root"><div class="empty"><b>正在加载系统状态…</b>读取协议、检查项、架构概览、团队与任务。</div></div>
+      <div id="view-root"><div class="empty"><b>正在加载系统状态…</b>读取规则、检查项、架构概览、团队与任务。</div></div>
     </main>
   </div>
 </div>
@@ -615,7 +613,7 @@ try { if (new URLSearchParams(location.search).get("embed") === "1") document.do
 
   /* ---------------- simple cards ---------------- */
   function loadingView() {
-    return '<div class="empty"><b>正在加载系统状态…</b>读取协议、检查项、架构概览、团队与任务。</div>';
+    return '<div class="empty"><b>正在加载系统状态…</b>读取规则、检查项、架构概览、团队与任务。</div>';
   }
   function authView() {
     return '<div class="empty"><b>需要登录</b>未登录或会话已过期。请先到 <a href="/">对话页</a> 登录，再回到系统页。<div class="empty-actions"><a class="btn primary" href="/">去登录</a> <button type="button" class="btn" data-act="retry-load">已登录，重试</button></div></div>';
@@ -633,13 +631,13 @@ try { if (new URLSearchParams(location.search).get("embed") === "1") document.do
     var rules = d.approved_rules || [];
     var chips = [];
     for (var i = 0; i < rules.length; i++) chips.push('<span class="rule-chip"><span>' + esc(rules[i]) + '</span></span>');
-    var body = '<div class="sys-row" style="border-top:0;padding-top:0"><span class="big-v">协议 v' + esc(d.protocol_version != null ? d.protocol_version : "-") + '</span>' +
-      '<span style="font-size:12px;color:var(--muted)">已批准规则 <b style="color:#2b3340">' + rules.length + '</b> 条</span></div>' +
-      (chips.length ? '<div class="rule-chips">' + chips.join("") + '</div>' : '<div class="note-line">还没有已批准规则。</div>') +
-      '<div class="note-line">已批准规则构成当前对话协议；规则原文与撤销操作在「改进」页。协议版本随规则/rubric/补丁的批准或撤销 +1。</div>' +
+    var body = '<div class="sys-row" style="border-top:0;padding-top:0"><span class="big-v">规则状态</span>' +
+      '<span style="font-size:12px;color:var(--muted)">已生效规则 <b style="color:#2b3340">' + rules.length + '</b> 条</span></div>' +
+      (chips.length ? '<div class="rule-chips">' + chips.join("") + '</div>' : '<div class="note-line">还没有已生效规则。</div>') +
+      '<div class="note-line">已批准规则构成当前生效规则；规则原文、判定标准与撤销操作在「改进」页。规则、判定标准与补丁的批准或撤销会更新规则版本并写入审计。</div>' +
       '<div class="sys-links"><a class="btn sm" href="/improve">到改进页查看规则全文 →</a></div>';
     return '<article class="card" data-kind="rule" data-card="sys-protocol">' +
-      cardHead("rule", "协议", "协议与已批准规则", "") + body + '</article>';
+      cardHead("rule", "规则", "规则与已批准规则", "") + body + '</article>';
   }
 
   function checksCard(d) {
@@ -1078,8 +1076,6 @@ try { if (new URLSearchParams(location.search).get("embed") === "1") document.do
     var rv = d ? (d.review || {}) : {};
     var health = d ? (d.health || {}) : {};
     function setText(sel, val) { var el = $(sel); if (el) el.textContent = val; }
-    setText("#protocol-label", "协议 v" + (d && d.protocol_version != null ? d.protocol_version : "-"));
-    setText("#side-proto", d ? "v" + (d.protocol_version != null ? d.protocol_version : "-") : "—");
     var h = $("#side-health");
     if (h) { h.textContent = d ? (health.ok === true ? "正常" : "异常") : "—"; h.className = d ? (health.ok === true ? "ok" : "bad") : ""; }
     var a = $("#side-audit");

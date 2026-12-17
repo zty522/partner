@@ -385,3 +385,15 @@ export function applyLiveCua(bubble: BubbleView, live: LiveCuaState | null | und
       : bubble.cua,
   };
 }
+/**
+ * Conversation titles are user data, but the UI must not show "协议 vN /
+ * 协议版本" chrome (2026-12-17 round 3).  Display-only mapping: stored titles
+ * and API data stay untouched.
+ */
+export function displayConversationTitle(value: unknown): string {
+  const raw = String(value ?? "").trim() || "新对话";
+  return raw
+    .replace(/协议版本/g, "规则版本")
+    .replace(/协议\s*v(\d+)/gi, "规则 v$1")
+    .replace(/协议/g, "规则");
+}

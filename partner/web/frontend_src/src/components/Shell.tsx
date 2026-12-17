@@ -3,6 +3,7 @@ import type { BackendInfo, ConversationSummary } from "../lib/api";
 import { api } from "../lib/api";
 import { fmtStamp } from "../lib/labels";
 import { Chat } from "../pages/Chat";
+import { displayConversationTitle } from "../lib/turn";
 import { AppTopBar } from "./AppTopBar";
 import { EMPTY_CHAT_SNAPSHOT, ShellBridgeContext } from "../lib/chatBridge";
 import type { ChatListActions, ChatListSnapshot, ShellBridge } from "../lib/chatBridge";
@@ -367,7 +368,7 @@ export function Shell({ csrf, backend }: { csrf: string; backend?: BackendInfo }
                       onClick={() => handleOpenConversation(item.conversation_id)}
                     >
                       <span className="conv-row-copy">
-                        <span className="conv-row-title">{item.title || "新对话"}</span>
+                        <span className="conv-row-title" title={item.title || "新对话"}>{displayConversationTitle(item.title)}</span>
                         <span className="conv-row-meta">
                           <time
                             className="conv-row-time"
