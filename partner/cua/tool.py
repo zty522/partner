@@ -17,19 +17,20 @@ class ComputerUseTool:
     descriptor = ToolDescriptor(
         name="computer_use",
         description=(
-            "Operate an approved local application or the user's local computer through the paired CUA bridge. "
-            "Every action requires web approval; unapproved apps fail closed. UI actions: click/type/key/scroll/drag/screenshot/wait. "
-            "Local capability: app=\"local\" with local_list/local_read/local_write/local_run for files/commands in allowed roots."
+            "Operate approved apps via the paired CUA bridge. Approval needed (manual web dock, "
+            "or auto when 自动审批 selected). Apps: desktop (screenshot; coordinate click/type/key/"
+            "scroll/drag), notepad, excel (action=open with params.path, then screenshot), local. "
+            "Excel: local_list -> excel open(path) -> wait -> excel screenshot."
         ),
         inputs={
             "type": "object",
             "properties": {
                 "app": {"type": "string",
-                        "description": "Application id from the CUA allowlist (a UI app such as notepad/desktop, or \"local\")."},
+                        "description": "Application id from the CUA allowlist: desktop, notepad, excel, or \"local\" (local files/commands)."},
                 "action": {"type": "string", "enum": list(DEFAULT_ALLOWED_ACTIONS),
-                           "description": "UI action (click/type/key/scroll/drag/screenshot/wait) or local action (local_list/local_read/local_write/local_run)."},
+                           "description": "UI action: click/type/key/scroll/drag/screenshot/wait/open (open needs params.path, e.g. an .xlsx file; use it with app=\"excel\" then screenshot); or local action: local_list/local_read/local_write/local_run."},
                 "params": {"type": "object",
-                           "description": "UI params: text/x/y/key/seconds/...; local params: path/limit/offset/content/append/command/cwd/timeout."},
+                           "description": "UI params: text/x/y/key/seconds/path (open)/...; local params: path/limit/offset/content/append/command/cwd/timeout."},
                 "session_id": {"type": "string", "description": "Optional session label for per-session approval."},
                 "timeout_seconds": {"type": "number", "minimum": 0.05, "maximum": 300,
                                     "description": "Action execution timeout."},

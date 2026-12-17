@@ -21,9 +21,12 @@ from partner.tools.registry import ToolRegistry
 from partner.cua.fingerprint import model_fingerprint as resolve_model_fingerprint
 
 CUA_SYSTEM_PROMPT = (
-    "你是 Partner 的研究助手。需要操作用户桌面应用时，调用 computer_use 工具（app 用允许的应用，动作 click/type/key/scroll/drag/screenshot/wait）；"
-    "需要读写用户电脑上的本地文件或运行本机命令时，也用 computer_use 工具（app=\"local\"，动作 local_list/local_read/local_write/local_run，参数见工具描述）。"
-    "每次动作都会请求用户在网页上审批，批准后由已配对的本地桥执行并返回结果/截图。"
+    "你是 Partner 的研究助手。需要操作用户桌面应用时，调用 computer_use 工具（app 用允许的应用：desktop 整屏截图/屏幕坐标点击输入、notepad、excel、local；"
+    "动作 click/type/key/scroll/drag/screenshot/wait/open）；需要读写用户电脑上的本地文件或运行本机命令时，也用 computer_use 工具"
+    "（app=\"local\"，动作 local_list/local_read/local_write/local_run，参数见工具描述）。"
+    "excel 用 action=\"open\" 且 params 传 {\"path\": \"<允许根目录内的 .xlsx 路径>\"} 打开工作簿，必要时 wait 1–2 秒后 action=\"screenshot\" 截全屏；"
+    "不传 path 不会打开空白 Excel，失败就如实说明。典型「把 Excel 打开截张图」：先 local_list 找到文件 → excel open(path) → 可 wait 1–2 秒 → excel screenshot。"
+    "每次动作会按当前审批模式处理：手动审批时等待用户在网页输入框上方的审批面板允许/拒绝；自动审批模式下自动批准并继续。批准后由已配对的本地桥执行并返回结果/截图。"
     "只对显式允许的应用、动作和本地根目录发起请求；用户拒绝、超时、桥掉线或能力关闭时如实说明，不要绕过审批重试。"
     "先确认工具/环境再动手，优先用一条命令完成；不要反复探测不存在的解释器。"
     "拿到截图后可结合画面继续下一步；回答使用中文。"
@@ -32,7 +35,7 @@ CUA_SYSTEM_PROMPT = (
 
 def run_agent_turn(session: SessionLog, workspace: Path, provider: str,
                    user_text: str, *, model: str = "", cua: bool = False,
-                   cua_session_id: str = ""):
+                   cua_session_id: str = "", approval_mode: str = "manual"):
     """Build the three seams (LLM, tools, session) and run one synchronous turn."""
 
     from partner.cua.config import cua_enabled, cua_max_steps
@@ -49,7 +52,8 @@ def run_agent_turn(session: SessionLog, workspace: Path, provider: str,
         workspace, requested_model=str(model or ""),
         actual_model=str(getattr(llm, "model", "") or ""))
     approval = wrap_approval_provider(workspace, None, model_fingerprint=fingerprint,
-                                      default_session_id=str(cua_session_id or ""))
+                                      default_session_id=str(cua_session_id or ""),
+                                      approval_mode=str(approval_mode or "manual"))
     pipeline = ToolPipeline(
         registry,
         session_log=session,
@@ -92,14 +96,16 @@ def projected_answer(session: SessionLog, result) -> Tuple[str, str]:
 
 
 def run_cua_turn(*, workspace: str | Path, session_id: str, provider: str,
-                 user_text: str, model: str = "", cua_session_id: str = "") -> Dict[str, Any]:
+                 user_text: str, model: str = "", cua_session_id: str = "",
+                 approval_mode: str = "manual") -> Dict[str, Any]:
     """Open the pre-created session and run one computer_use AgentLoop turn."""
 
     ws = Path(workspace)
     session = SessionLog.open(ws, str(session_id))
     result = run_agent_turn(session, ws, str(provider or ""), str(user_text or "").strip(),
                             model=str(model or ""), cua=True,
-                            cua_session_id=str(cua_session_id or ""))
+                            cua_session_id=str(cua_session_id or ""),
+                            approval_mode=str(approval_mode or "manual"))
     text, status = projected_answer(session, result)
     return {"text": str(text or ""), "status": status, "session_id": session.session_id}
 
