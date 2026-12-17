@@ -93,7 +93,13 @@ def _cua_disabled_notice() -> str:
 
 
 def cua_prepare(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
-    """Resolve the per-bubble CUA session and whether CUA is enabled."""
+    """Resolve the per-bubble CUA session and whether CUA is enabled.
+
+    Also applies the per-request auto-allowlist: apps the user explicitly named
+    in this turn's original request ("把 word 打开截张图") are allowed on top of
+    the static ``cua.json`` allowlist and persisted there so the user never has
+    to hand-edit the config file.
+    """
 
     contract = _contract(params)
     workspace = Path(str(getattr(ctx, "workspace", "") or "."))
@@ -105,18 +111,50 @@ def cua_prepare(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
     except Exception as exc:  # noqa: BLE001 - config errors fail closed
         config, enabled = {}, False
         logger.warning("computer_use config unavailable: %s", exc)
+    request = str(params.get("request") or contract.get("original_request") or "")
+    auto_allowed: list[str] = []
+    added: list[str] = []
+    if enabled and config.get("auto_allow_from_request", True):
+        try:
+            from partner.cua.allowlist import requested_apps
+            from partner.cua.config import add_allowed_apps
+
+            auto_allowed = requested_apps(request)
+            if auto_allowed:
+                added = add_allowed_apps(workspace, auto_allowed)
+        except Exception as exc:  # noqa: BLE001 - auto-allow must never break the turn
+            logger.warning("computer_use auto-allowlist unavailable: %s", exc)
+            auto_allowed, added = [], []
+    static_apps = [str(app) for app in (config.get("allowed_apps") or [])]
+    effective_apps: list[str] = []
+    for app in static_apps + auto_allowed:
+        if app and app not in effective_apps:
+            effective_apps.append(app)
+    auto_note = ""
+    if auto_allowed:
+        names = "、".join(auto_allowed)
+        auto_note = f"已按你的请求自动允许应用：{names}"
+        if added:
+            auto_note += "（已加入白名单）"
     session_id = _cua_session_id(contract, str(getattr(ctx, "job_id", "") or ""))
+    summary = "电脑操作已启用" if enabled else "电脑操作未开启（确定性拒绝，不执行动作）"
+    if auto_note:
+        summary += "；" + auto_note
     return {
         "ok": True, "status": "completed",
         "enabled": enabled, "session_id": session_id,
-        "allowed_apps": list(config.get("allowed_apps") or []),
+        "allowed_apps": effective_apps,
+        "static_allowed_apps": static_apps,
+        "auto_allowed_apps": auto_allowed,
+        "allowlist_added": added,
         "allowed_actions": list(config.get("allowed_actions") or []),
         "message_id": str(contract.get("web_message_id") or ""),
         "conversation_id": str(contract.get("web_conversation_id") or ""),
         "notice": "" if enabled else _cua_disabled_notice(),
+        "auto_allow_note": auto_note,
         "approval_mode": ("auto" if str(contract.get("cua_approval_mode") or "").strip().lower() == "auto"
                           else "manual"),
-        "summary": ("电脑操作已启用" if enabled else "电脑操作未开启（确定性拒绝，不执行动作）"),
+        "summary": summary,
         "model_calls": 0,
     }
 
@@ -152,6 +190,7 @@ def cua_run(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
         notice = str(prepared.get("notice") or _cua_disabled_notice())
         return {"ok": True, "status": "completed", "disabled": True,
                 "answer": notice, "summary": notice, "actions": [],
+                "auto_allowed_apps": [], "allowlist_added": [],
                 "session_id": session_id, "model_calls": 0}
     from partner.cua.chat_runner import run_cua_turn
     from partner.cua.service import get_cua_service
@@ -161,6 +200,7 @@ def cua_run(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
     model = str(contract.get("entry_model") or contract.get("model") or "")
     approval_mode = ("auto" if str(contract.get("cua_approval_mode") or "").strip().lower() == "auto"
                      else "manual")
+    auto_apps = [str(app) for app in (prepared.get("auto_allowed_apps") or []) if str(app)]
     request = str(params.get("request") or contract.get("original_request") or "")
     answer = ""
     ok = False
@@ -174,7 +214,7 @@ def cua_run(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
             result = run_cua_turn(
                 workspace=workspace, session_id=web_session_id, provider=provider,
                 user_text=request, model=model, cua_session_id=session_id,
-                approval_mode=approval_mode)
+                approval_mode=approval_mode, auto_apps=auto_apps)
             answer = str(result.get("text") or "").strip()
             ok = bool(answer) and result.get("status") == "done"
             chat_session_id = str(result.get("session_id") or web_session_id)
@@ -200,6 +240,8 @@ def cua_run(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
               "answer": answer, "summary": answer[:500],
               "actions": actions, "cua": cua, "session_id": session_id,
               "chat_session_id": chat_session_id, "provider": provider, "model": model,
+              "auto_allowed_apps": auto_apps,
+              "allowlist_added": list(prepared.get("allowlist_added") or []),
               "error": error, "evidence_refs": evidence_refs,
               "semantic_output": {"answer": answer, "cua": cua, "model_calls": 1 if ok else 0},
               "model_calls": 1 if ok else 0}

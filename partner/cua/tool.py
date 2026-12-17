@@ -26,7 +26,7 @@ class ComputerUseTool:
             "type": "object",
             "properties": {
                 "app": {"type": "string",
-                        "description": "Application id from the CUA allowlist: desktop, notepad, excel, or \"local\" (local files/commands)."},
+                        "description": "Application id from the CUA allowlist: desktop, notepad, excel, word, powerpoint, edge, wechat, calc, explorer, or \"local\" (local files/commands). Apps the user explicitly names in the request are auto-allowed for the turn."},
                 "action": {"type": "string", "enum": list(DEFAULT_ALLOWED_ACTIONS),
                            "description": "UI action: click/type/key/scroll/drag/screenshot/wait/open (open needs params.path, e.g. an .xlsx file; use it with app=\"excel\" then screenshot); or local action: local_list/local_read/local_write/local_run."},
                 "params": {"type": "object",

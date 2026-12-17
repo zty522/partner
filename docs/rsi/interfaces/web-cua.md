@@ -216,3 +216,39 @@ Windows 启动/配对/验证细节见本地设计文档。确定性全链路测�
   ⑤ 幂等且无结果 → 取消并重放（记录日志：job/event/node/event_type/reason）。
 - 取消/恢复路径记录明确日志：心跳丢失（job/flow/event/reason）、恢复结算来源、非幂等 blocked、幂等 cancelled。
 - 详见 `docs/rsi/interfaces/worker-lease-heartbeat.md` 与证据 `docs-local/evidence/20261216-desktop-excel-fix/`。
+## 按用户请求自动允许应用（auto-allowlist，2026-12-17 追加）
+
+用户不需要手动改 `config/cua.json` 的白名单：消息里明确点名的应用会在这一轮被自动允许，并写回 workspace 的 `cua.json`，以后无需再改。
+
+- **检测**：`partner/cua/allowlist.py::requested_apps(text)` 是确定性的（无模型调用、无 IO）。
+  - `APP_ALIASES` 是"用户怎么叫这个应用"的唯一来源：`excel`（excel/xlsx/xls/电子表格/表格/工作簿）、
+    `word`（word/docx/doc/文档/文字处理）、`powerpoint`（powerpoint/power point/pptx/ppt/幻灯片/演示文稿）、
+    `notepad`（notepad/记事本/文本编辑器）、`edge`（edge/浏览器/browser/网页浏览器）、
+    `wechat`（wechat/weixin/微信）、`calc`（calculator/calc/计算器）、
+    `explorer`（explorer/文件资源管理器/资源管理器/文件管理器）。
+  - 拉丁别名按 ASCII 词边界匹配（`password`/`document`/`words` 不算），CJK 别名按子串匹配。
+  - 同一子句（以 `，,。;；!?！？` 分句）里的否定词（不要/不用/不需要/不必/无需/别/勿/don't/do not/never/without/no need）
+    会取消该应用："打开记事本，不要打开 excel" ⇒ 只自动允许 `notepad`。
+  - `AUTO_ALLOWABLE_APPS` = `APP_ALIASES` 的键；只有这些应用可被自动允许，其它名字忽略。
+- **生效**：`events/entry.py::cua_prepare` 在 CUA 已启用且 `config.auto_allow_from_request` 为真（默认 **true**）时：
+  - `request = params.request or contract.original_request` → `requested_apps(request)`；
+  - `add_allowed_apps(workspace, named)` 把新应用原子写回 `<workspace>/config/cua.json` 的 `allowed_apps`
+    （只改 `allowed_apps`，保留其它键；`allowed_apps` 为空时 `cua_enabled` 仍为假，不会自动开启功能）；
+  - 返回 `allowed_apps`（生效集合）、`static_allowed_apps`、`auto_allowed_apps`、`allowlist_added`、
+    `auto_allow_note`（如「已按你的请求自动允许应用：word（已加入白名单）」）与 `summary`；`cua_plan` 展示同一 summary；
+  - `cua_run` 把 `auto_allowed_apps` 传给 `run_cua_turn → run_agent_turn → wrap_approval_provider → CuaApprovalProvider`，
+    provider 用 `validate_action(..., extra_apps=auto_apps)` 放行；即使写盘失败，本轮也仍被允许（`extra_apps` 兜底）。
+- **持久化**：`partner/cua/config.py::add_allowed_apps(workspace, apps)` 只过滤 `AUTO_ALLOWABLE_APPS`、去重、原子写
+  （tmp + `os.replace`）；返回实际新增的应用；已存在返回 `[]`。可由 `auto_allow_from_request: false` 整体关闭。
+- **审计/可见**：动作行新增 `allow_via` 字段：`"turn_request"` 表示该应用在用户本轮消息里被点名（因此被自动允许/写入白名单）；
+  `""` 表示本轮未点名（只按静态白名单或其他方式允许）（`/api/cua/actions` 与 `public_action` 可见）。
+  `cua_prepare` 的 `auto_allow_note` 写进计划/理解摘要，气泡可见。
+- **本机组合**：`partner-win/cua_windows_backend.py` 的 `ALLOWED_APPS` 扩为
+  `desktop, notepad, excel, word, powerpoint, edge, wechat, calc, explorer, local`，`_app_open(app, path)` 用各自
+  `EXCEL.EXE/WINWORD.EXE/POWERPNT.EXE/msedge.exe/Weixin.exe/calc.exe/explorer.exe` 直接带文件参数启动并等标题含工作簿/文档名
+  的窗口；`screenshot` 文本带 `(<app> window: <title or not found>)`。`win_cua_supervisor.py` 与 `config.json`
+  的 `cua_apps` 同步扩充；桥默认已上报这些应用（仍受服务端白名单/审批约束）。
+- **测试**：`tests/test_cua_auto_allowlist.py`（检测、否定、词边界、`validate_action(extra_apps)`、
+  `add_allowed_apps` 幂等、auto/unnamed 审批、`cua_prepare` 自动允许/静态应用/开关关闭/功能关闭、`cua_run` 透传）。
+- **验证（2026-12-17）**：`把word打开截张图给我`（`word` 不在静态 `allowed_apps`）→ `cua_prepare` 自动允许并写入
+  `cua.json`；动作 `allow_via=turn_request`；真实桌面打开 `演示文档.docx`（2.8s，窗口标题含「演示文档」）并返回截图。

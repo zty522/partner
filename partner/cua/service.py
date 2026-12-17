@@ -472,10 +472,15 @@ class CuaService:
     # -- actions / approvals ------------------------------------------------
     def request_action(self, *, call_id: str, app: str, action: str, params: Mapping[str, Any] | None,
                        session_id: str = "", model_fingerprint: str = "",
-                       timeout_seconds: float | None = None) -> dict[str, Any]:
+                       timeout_seconds: float | None = None,
+                       extra_apps: list[str] | tuple[str, ...] = ()) -> dict[str, Any]:
         config = self.config()
         params = params if isinstance(params, Mapping) else {}
-        validate_action(config, app, action, params)
+        validate_action(config, app, action, params, extra_apps=extra_apps)
+        auto_apps = {str(item) for item in (extra_apps or []) if str(item)}
+        # "turn_request" = the user explicitly named this app in the turn (so
+        # it was auto-allowed / persisted); "" = not named this turn.
+        allow_via = "turn_request" if str(app) in auto_apps else ""
         now = _now()
         with self._cond, self._state_file_lock():
             self._reload_locked()
@@ -497,6 +502,9 @@ class CuaService:
                 "params_digest": params_digest(params),
                 "redact_regions": list(params.get("redact_regions") or []) if isinstance(params.get("redact_regions"), list) else [],
                 "model_fingerprint": str(model_fingerprint or config.get("model_fingerprint") or "unknown")[:120],
+                # "" = statically allowlisted; "turn_request" = allowed because the
+                # user's message explicitly named this app for this turn.
+                "allow_via": allow_via,
                 "status": "pending_approval",
                 "decision": "pending",
                 "reason": "",
@@ -689,6 +697,7 @@ class CuaService:
             "params_summary": action.get("params_summary") or {},
             "params_digest": action.get("params_digest"),
             "model_fingerprint": action.get("model_fingerprint"),
+            "allow_via": action.get("allow_via") or "",
             "status": action.get("status"),
             "decision": action.get("decision"),
             "reason": action.get("reason") or "",
