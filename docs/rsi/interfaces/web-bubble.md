@@ -73,9 +73,9 @@ max_chars: 9000
 
 - `trace_version: 1`
 - `plan: PlanBlock[]`：`{at, kind:"entry"|"round"|"route", title, text, steps[], flows[], route, reason, goal}`。
-  - `entry`：本轮计划（在第一个 flow 前），`flows` 为 `flow_plan`/round_plan 的真实 flow 名；`steps` 来自 `supervise.round_plan` 的 `acceptance`、`project.plan_propose.selected.parameters.plan_steps` 或 precomputed_plan；`goal` 来自 intent_contract/round_plan；取不到就不编（steps 可为空）。
+  - `entry`：本轮计划（在第一个 flow 前），`flows` 为 `flow_plan`/round_plan 的真实 flow 名；`steps` 来自 `supervise.round_plan` 的 `acceptance`、`project.plan_propose.selected.parameters.plan_steps` 或 precomputed_plan；`goal` 来自 intent_contract/round_plan；取不到就不编（steps 可为空）。`text` 为「本轮计划：调用 flow X（；目标：<goal>）」，步骤由 UI 列表呈现、不写进 text；direct_answer/computer_use/quick_action 的 goal 即用户原话且无显式步骤时，text 只写「本轮计划：调用 flow X」，不再单独显示目标行。
   - `round`：多 flow 时后续 flow 的本轮计划（来自该 flow 的 `supervise.round_plan`），放在前一个 flow 与下一个 flow 之间。
-  - `route`：`core.route_next`（`semantic_output.primary_route/reason/next_event_candidates`）与/或 flow `selected_route`；`continue` → 标题「下一轮计划」，`flows` 为下一 flow 或当前 flow（表示下一轮继续），`steps`/`next_goals` 为真实 next goal；`complete/waiting` → 标题「下一步决策」，`route` + `reason`。单 flow 时放在该 flow 框之后；多 flow 时放在前一个 flow 与下一个 flow 之间。PlanBlock 额外带 additive `next_goals`。
+  - `route`：`core.route_next`（`semantic_output.primary_route/reason/next_event_candidates`）与/或 flow `selected_route`；标题统一「下一步决策」，`text` 只写决定行（`决定：继续（continue）` / `决定：完成（complete）` / `决定：<route>`），`route`/`reason`/`next_goals`/`flows` 结构化呈现，不再在 text 里堆叠 `route=...`/原因。`continue` 时 `flows` 为下一 flow 或当前 flow，`steps`/`next_goals` 为真实 next goal；`complete/waiting` 时 `flows` 为空（除非确有下一 flow）。单 flow 时放在该 flow 框之后；多 flow 时放在前一个 flow 与下一个 flow 之间。PlanBlock 额外带 additive `next_goals`。
 - `flows: FlowBox[]`（仅用户可见 flow；`lifecycle_notification`/`notify_job_*` 不污染气泡，放入 `internal_flows` 供调试）：
   `{flow_id, name, flow_type, version, label, status, started_at, finished_at, duration_ms, planned, event_count, events: EventRow[]}`。
   - 数据来自 `state/run_logs/<job>/events.jsonl` 的 started/finished 合并 + `state/event_flows/<flow_id>.json`（`node_summaries`/`selected_route`/`definition_version`/`node_outputs`）+ `flow_plan`；多 flow 历史 job 按开始时间排序。
@@ -91,9 +91,9 @@ max_chars: 9000
 ### 前端渲染（`WorkBubble.tsx` + `FlowTrace` 辅助 + `CuaActivity` 复用）
 
 - **头部统一**：去掉 `flow-label`（对话/工作/电脑操作/安全边界）与类型标题；保留 `work-head` 折叠按钮、状态图标/文案、模型、耗时、`N 个 flow · M 个事件`、caret；`data-flow`/`data-bubble-id`/`data-status`/`.work-card`/`.bubble-partner` 保留。`direct` 气泡同样使用统一头部 + flow 框。
-- **一级收束**：结束默认收束、运行中展开、手动切换优先；`work-trace` 内依次渲染 `trace`：`.flow-plan` 计划块（标签「计划」+ flow chips + 文本/步骤/理由/时间）与 `.flow-box`（`data-flow-name`/`data-flow-id`）。
+- **一级收束**：结束默认收束、运行中展开、手动切换优先；`work-trace` 内依次渲染 `trace`：`.flow-plan` 计划块（标签「计划」/route 用「下一步」+ flow chips + 时间；entry/round 显示 text（不重复目标）+ steps；route 显示「决定：继续（continue）/完成（complete）」+「下一轮目标：…」+「下一步：继续 flow X」+「原因：…（原文：…）」）与 `.flow-box`（`data-flow-name`/`data-flow-id`）。常见 reason 本地化：「没有满足触发条件的确定性下一步」「大目标看似完成但仍有关键缺口，继续下一步」「已结算证据支持再执行一轮有界的项目迭代」，英文原文放在 `.flow-plan-reason-raw` 次要位置；其余 reason 原样显示并加「原因：」分隔。
 - **Flow 框**：`.flow-box-head`（`aria-expanded`，默认展开，可整框收束）显示 flow 名（真实名如 `computer_use`/`direct_answer`/`project_iteration`）、中文说明、版本、状态、起止时间/耗时、事件数、caret；框内事件行按顺序。
-- **事件行**：`.flow-event-head`（`aria-expanded`，默认收束）：状态、中文名、原始 `event_type`（mono，可复制）、时间/耗时、一行摘要、caret；展开 `.flow-event-detail`「具体执行」：summary/headline/outcome、plan/steps/goal、text/answer、route/reason/next_goals、`computer_use.run` 的 CUA 动作列表（`.cua-action-head`/`.cua-action-detail`：参数、结果、错误、审批 decision+reason、截图缩略图→`onOpenImage`）、错误、output_excerpt、`event_id/node_id/event_type/attempt/started_at/finished_at/duration_ms`（复制按钮）。
+- **事件行**：`.flow-event-head`（`aria-expanded`，默认收束）：状态、中文名、原始 `event_type`（mono，可复制）、时间/耗时、`·` 分隔、一行摘要、caret；展开 `.flow-event-detail`「具体执行」：summary/headline/outcome、plan/steps/goal、text/answer、route/reason/next_goals、`computer_use.run` 的 CUA 动作列表（`.cua-action-head`/`.cua-action-detail`：参数、结果、错误、审批 decision+reason、截图缩略图→`onOpenImage`）、错误、output_excerpt、`event_id/node_id/event_type/attempt/started_at/finished_at/duration_ms`（复制按钮）。
 - **CUA 审批/截图**：`CuaApprovals` 仍在收束区外始终可见（`data-testid="cua-approvals"`）；`computer_use.run` 详情里的截图缩略图点开走既有 ImageViewer；body 图片网格不放 CUA 截图（附件/产物仍在）。
 - **展开状态**：`expandedFlows`（默认展开，记录手动收起的 flow）、`expandedEvents`（按 event_id，默认收束）、`expandedActions`（按 action_id）在 `WorkBubble` state 中，轮询/收起再展开保持；新 flow/事件默认（flow 展开、事件收束）。
 - **审计/技术**：`cua.events` 仍以折叠 `details.cua-events` 放在过程区末尾。
