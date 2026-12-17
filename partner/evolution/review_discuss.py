@@ -26,6 +26,14 @@ from typing import Any
 
 DISCUSS_REL = "share/review/discussions"
 MAX_TEXT = 4000
+# Reply prompt budget (2026-12-17): item context goes into the system message,
+# the user's latest question is always the final message verbatim, and recent
+# thread history is kept so the assistant continues the conversation instead of
+# repeating a full review from scratch.
+SYSTEM_MAX_CHARS = 6000
+HISTORY_MAX_MESSAGES = 16
+HISTORY_MESSAGE_MAX_CHARS = 2500
+LATEST_USER_MAX_CHARS = MAX_TEXT
 _KEY_RE = re.compile(r"^[A-Za-z0-9_.\-]{1,140}$")
 _INFLIGHT: set[str] = set()
 _INFLIGHT_LOCK = threading.Lock()
@@ -48,14 +56,17 @@ EFFECT_HINTS = {
     ),
 }
 
-SYSTEM_PROMPT = """你是 Partner 交互协议评审的「协议设计助手」，在用户逐条讨论时解释、评估建议和说明后果。规则：
-1. 只基于下面给出的条目原文、协议状态与实验证据回答；不确定就明说，不要编造数字或未给出的实验结果。
-2. 中文，简洁：先结论，再依据/影响/建议，通常 3–6 句或 3–4 个短条目，不要客套。
-3. 用户问「改了之后的效果」时：引用条目条款，说明生效后具体行为变化、可能副作用，以及证据支持到什么程度（没有数据就说明还没有用户确认数据/实验支撑）。
-4. 用户提建议时：先复述你理解的改法，再评估影响范围，指出需要改哪条规则/rubric/哪个文件、是否需要重跑三臂实验或重新批准；不要声称你已经改了任何东西。
-5. 用户说不想批准时：确认这是允许的，说明不批准的后果（未生效的规则保持不生效；已生效的规则会被撤销并版本 +1；补丁不会被应用），并提示如何重新批准；不要施压，不要代替用户决定。
-6. 只有「用户」能批准、不批准、撤销批准或确认标签；你不能执行这些操作，也不要说已完成。操作入口用中文自然描述（例如「点『不批准』按钮」「在案例卡片选『确认本条』」）。
-7. 不要输出内部 API 路径、JSON 字段名、哈希或日志编号；必要时用中文名（例如「协议版本」「协议账本」）。"""
+SYSTEM_PROMPT = """你是 Partner 交互协议评审的「协议设计助手」，在用户逐条讨论时解释、评估建议和说明后果。
+本消息给出当前讨论的条目与背景；后续消息按时间顺序给出本条目讨论历史，最后一条是用户最新提问。规则：
+1. 先直接回答用户最新一条消息里的具体问题或场景。例如用户问「那如果用户问1+1怎么办」，就直接说明按当前条款助手/检查会怎么处理这个例子、为什么；答完再按需补充背景，不要只复述条目或重贴一整篇评审。
+2. 这是连续讨论：顺着上文继续，只补充必要的新信息；已经说过或已达成结论的内容不要整段重复。
+3. 需要依据时引用具体条款或数据（如第 2 条、某类候选数量、某轮实验结果）；没有数据或不确定时明确说「目前没有数据/我不确定」，不要编造数字或未给出的实验结果。
+4. 中文，简洁：先结论，再依据/影响/建议，通常 2–6 句或 3–4 个短条目，不要客套。
+5. 不要输出内部字段名、JSON、API 路径、哈希、内部编号或日志编号；必要时用中文名（例如「协议版本」「协议账本」「太简略判据」）。
+6. 用户问「改了之后的效果」时：引用条目条款，说明生效后具体行为变化、可能副作用，以及证据支持到什么程度（没有数据就说明还没有用户确认数据/实验支撑）。
+7. 用户提建议时：先复述你理解的改法，再评估影响范围，指出需要改哪条规则/rubric/哪个文件、是否需要重跑三臂实验或重新批准；不要声称你已经改了任何东西。
+8. 用户说不想批准时：确认这是允许的，说明不批准的后果（未生效的规则保持不生效；已生效的规则会被撤销并版本 +1；补丁不会被应用），并提示如何重新批准；不要施压，不要代替用户决定。
+9. 只有「用户」能批准、不批准、撤销批准或确认标签；你不能执行这些操作，也不要说已完成。操作入口用中文自然描述（例如「点『不批准』按钮」「在案例卡片选『确认本条』」）。"""
 
 
 def _now() -> str:
@@ -346,23 +357,129 @@ def _user_prompt(ctx: dict[str, Any]) -> str:
     return "\n\n".join(parts)
 
 
+def _truncate(text: str, limit: int, note: str = "…（已截断）") -> str:
+    """Bound one prompt block; the truncation marker counts inside ``limit``."""
+    if limit <= 0:
+        return ""
+    if len(text) <= limit:
+        return text
+    if len(note) >= limit:
+        return text[:limit]
+    return text[: limit - len(note)] + note
+
+
+def _system_message(ctx: dict[str, Any]) -> str:
+    """``SYSTEM_PROMPT`` + the item's context block, bounded to ``SYSTEM_MAX_CHARS``."""
+    header = ("【当前讨论的条目与背景（仅作回答依据；请直接回应用户最新一条消息，"
+              "不要主动复述整篇评审）】\n" + _user_prompt(ctx))
+    budget = SYSTEM_MAX_CHARS - len(SYSTEM_PROMPT) - 2
+    if budget <= 0:
+        return SYSTEM_PROMPT
+    return SYSTEM_PROMPT + "\n\n" + _truncate(
+        header, budget, "\n…（条目上下文过长，已截断；回答仍以用户最新提问为准）")
+
+
+def _llm_role(message: dict[str, Any]) -> str:
+    """LLM chat role for one stored thread row (``user``/``assistant``; '' = skip)."""
+    role = str(message.get("role") or "").strip().lower()
+    if role == "user":
+        return "user"
+    if role in {"assistant", "agent"}:
+        # Assistant auto-replies use role=assistant; protocol-agent notes use
+        # role=agent.  Both are assistant-side turns in the discussion.
+        return "assistant"
+    if str(message.get("kind") or "").strip().lower() == "reply":
+        return "assistant"
+    return ""
+
+
+def _thread_turns(thread: list[dict[str, Any]] | None) -> list[tuple[str, str]]:
+    """Chronological ``(llm_role, text)`` for every non-empty message in the thread."""
+    turns: list[tuple[str, str]] = []
+    for raw in thread or []:
+        if not isinstance(raw, dict):
+            continue
+        role = _llm_role(raw)
+        if not role:
+            continue
+        text = str(raw.get("text") or "").strip()
+        if not text:
+            continue
+        turns.append((role, text))
+    return turns
+
+
+def _split_thread(thread: list[dict[str, Any]] | None) -> tuple[list[tuple[str, str]], str | None]:
+    """Return ``(recent_history, latest_user_text)`` for the prompt.
+
+    The user's newest message is always the final prompt turn.  History is the
+    last ``HISTORY_MAX_MESSAGES`` turns before it (oldest dropped first); a
+    message appended after the newest user turn (e.g. a manual protocol-agent
+    note) is reply-side and not part of what the assistant is asked to answer.
+    """
+    turns = _thread_turns(thread)
+    last_user = None
+    for index in range(len(turns) - 1, -1, -1):
+        if turns[index][0] == "user":
+            last_user = index
+            break
+    if last_user is None:
+        return [], None
+    history = turns[:last_user]
+    return history[-HISTORY_MAX_MESSAGES:], turns[last_user][1]
+
+
+def build_messages(ctx: dict[str, Any],
+                   thread: list[dict[str, Any]] | None) -> list[dict[str, str]]:
+    """Build chat messages: system = prompt + item context, history, latest user last.
+
+    At most ``1 + HISTORY_MAX_MESSAGES + 1`` messages are returned.  If the
+    thread has no user message only ``[system]`` is returned; ``generate_reply``
+    treats that as a failure instead of sending a context-only prompt.
+    """
+    messages: list[dict[str, str]] = [{"role": "system", "content": _system_message(ctx)}]
+    history, latest_user = _split_thread(thread)
+    for role, text in history:
+        messages.append({"role": role,
+                         "content": _truncate(text, HISTORY_MESSAGE_MAX_CHARS,
+                                              "…（历史消息过长，已截断）")})
+    if latest_user is not None:
+        messages.append({"role": "user",
+                         "content": _truncate(latest_user, LATEST_USER_MAX_CHARS,
+                                              "…（消息过长，已截断）")})
+    return messages
+
+
 def generate_reply(workspace: str | Path, item: str) -> dict[str, Any]:
-    """Generate and append one assistant reply for the item's current thread state."""
+    """Generate and append one assistant reply for the item's current thread state.
+
+    The thread is loaded before the model call: item context is background in
+    the system message, the thread's recent user/assistant turns are preserved
+    chronologically, and the user's newest message is always the last prompt
+    message (answered first, not replaced by a re-review of the item).
+    """
     ws = Path(workspace).expanduser().resolve()
     try:
         ctx = item_context(ws, item)
     except KeyError as exc:
         return {"ok": False, "error": str(exc)}
     try:
+        thread = load_thread(ws, item)
+    except Exception as exc:  # noqa: BLE001
+        error = f"thread load: {type(exc).__name__}: {exc}"
+        _audit(ws, "review.discussion_reply_failed", {"item": ctx["item"], "error": error})
+        return {"ok": False, "error": error}
+    messages = build_messages(ctx, thread)
+    if len(messages) < 2 or messages[-1].get("role") != "user":
+        error = "no user message in thread"
+        _audit(ws, "review.discussion_reply_failed", {"item": ctx["item"], "error": error})
+        return {"ok": False, "error": error}
+    try:
         import asyncio
 
         from partner.llm.seam import build_provider
 
         provider = build_provider(str(ws))
-        messages = [
-            {"role": "system", "content": SYSTEM_PROMPT},
-            {"role": "user", "content": _user_prompt(ctx)},
-        ]
         resp = asyncio.run(provider.chat(messages, max_tokens=700, temperature=0.2,
                                          timeout=120.0, purpose="review_discuss"))
         text = str(getattr(resp, "content", "") or "").strip()
@@ -458,6 +575,8 @@ def all_threads(workspace: str | Path) -> dict[str, dict[str, Any]]:
     return out
 
 
-__all__ = ["DISCUSS_REL", "EFFECT_HINTS", "SYSTEM_PROMPT", "all_threads", "canonical_item",
-           "discussions_root", "generate_reply", "item_context", "load_thread", "parse_item",
-           "pending_reply", "post_message", "reply_inflight", "spawn_reply", "thread_path"]
+__all__ = ["DISCUSS_REL", "EFFECT_HINTS", "HISTORY_MAX_MESSAGES", "HISTORY_MESSAGE_MAX_CHARS",
+           "LATEST_USER_MAX_CHARS", "SYSTEM_MAX_CHARS", "SYSTEM_PROMPT", "all_threads",
+           "build_messages", "canonical_item", "discussions_root", "generate_reply",
+           "item_context", "load_thread", "parse_item", "pending_reply", "post_message",
+           "reply_inflight", "spawn_reply", "thread_path"]
