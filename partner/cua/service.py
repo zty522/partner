@@ -473,7 +473,20 @@ class CuaService:
     def request_action(self, *, call_id: str, app: str, action: str, params: Mapping[str, Any] | None,
                        session_id: str = "", model_fingerprint: str = "",
                        timeout_seconds: float | None = None,
-                       extra_apps: list[str] | tuple[str, ...] = ()) -> dict[str, Any]:
+                       extra_apps: list[str] | tuple[str, ...] = (),
+                       auto_approve: bool = False, auto_reason: str = "自动审批模式",
+                       no_approval_expiry: bool = False) -> dict[str, Any]:
+        """Create a CUA action request.
+
+        ``auto_approve=True`` writes the row already *approved* (decided_by
+        "auto") in the same locked write as the request, so no ``pending``
+        state ever reaches the web dock (2026-12-17: auto mode must not flash
+        an approval prompt).
+
+        ``no_approval_expiry=True`` stores ``expires_at = 0`` (sentinel: never
+        expires) for manual approval: the user asked that a manual approval
+        card is never auto-confirmed or auto-closed.
+        """
         config = self.config()
         params = params if isinstance(params, Mapping) else {}
         validate_action(config, app, action, params, extra_apps=extra_apps)
@@ -491,6 +504,9 @@ class CuaService:
             timeout = float(timeout_seconds if timeout_seconds is not None else config["action_timeout_seconds"])
             timeout = max(0.05, timeout)
             action_id = _action_id()
+            auto = bool(auto_approve)
+            expires_at = (0.0 if (auto or no_approval_expiry)
+                          else now + float(config["approval_timeout_seconds"]))
             row = {
                 "action_id": action_id,
                 "call_id": str(call_id or ""),
@@ -505,14 +521,14 @@ class CuaService:
                 # "" = statically allowlisted; "turn_request" = allowed because the
                 # user's message explicitly named this app for this turn.
                 "allow_via": allow_via,
-                "status": "pending_approval",
-                "decision": "pending",
-                "reason": "",
+                "status": "approved" if auto else "pending_approval",
+                "decision": "approved" if auto else "pending",
+                "reason": redact_text(auto_reason, limit=300) if auto else "",
                 "created_at": now,
-                "expires_at": now + float(config["approval_timeout_seconds"]),
+                "expires_at": expires_at,
                 "timeout_seconds": timeout,
-                "decided_at": None,
-                "decided_by": "",
+                "decided_at": now if auto else None,
+                "decided_by": "auto" if auto else "",
                 "bridge_id": "",
                 "delivered_at": None,
                 "finished_at": None,
@@ -525,6 +541,10 @@ class CuaService:
             self._state["actions"][action_id] = row
             self._persist()
             self._audit("requested", row)
+            if auto:
+                # Audit the automatic decision in the same locked write; the row
+                # never existed as pending_approval.
+                self._audit("approved", row)
             self._cond.notify_all()
             return self.public_action(row)
 
@@ -536,18 +556,23 @@ class CuaService:
                 raise CuaError("action_not_found", "action not found", 404)
             while action.get("status") == "pending_approval":
                 expires = float(action.get("expires_at") or 0.0)
-                remaining = expires - _now()
-                if remaining <= 0:
-                    action["status"] = "expired"
-                    action["decision"] = "expired"
-                    action["reason"] = "approval_timeout"
-                    action["decided_at"] = _now()
-                    action["finished_at"] = _now()
-                    self._persist()
-                    self._audit("expired", action)
-                    self._cond.notify_all()
-                    break
-                self._cond.wait(min(remaining, 0.1))
+                if expires > 0:
+                    remaining = expires - _now()
+                    if remaining <= 0:
+                        action["status"] = "expired"
+                        action["decision"] = "expired"
+                        action["reason"] = "approval_timeout"
+                        action["decided_at"] = _now()
+                        action["finished_at"] = _now()
+                        self._persist()
+                        self._audit("expired", action)
+                        self._cond.notify_all()
+                        break
+                    self._cond.wait(min(remaining, 0.1))
+                else:
+                    # expires_at <= 0: manual approval never auto-expires; wait
+                    # until the user allows/denies (or the action is cancelled).
+                    self._cond.wait(0.1)
                 self._reload_locked()
                 action = self._state["actions"].get(str(action_id)) or action
             # The bridge may poll and move an approved action to queued/running
@@ -564,7 +589,8 @@ class CuaService:
             if action.get("status") != "pending_approval":
                 raise CuaError("action_not_pending", f"action is {action.get('status')}", 409)
             now = _now()
-            if now >= float(action.get("expires_at") or 0.0):
+            expires = float(action.get("expires_at") or 0.0)
+            if expires > 0 and now >= expires:
                 action["status"] = "expired"
                 action["decision"] = "expired"
                 action["reason"] = "approval_timeout"

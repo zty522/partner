@@ -310,7 +310,11 @@ DEFINITIONS = [
     EventDefinition("computer_use.run", "computer_use",
                     "在统一 flow 内运行 AgentLoop + computer_use 工具链",
                     cua_run, external_call=True, permission_class="write",
-                    idempotent=False),
+                    idempotent=False,
+                    # 2026-12-17: manual approval waits for the user in the dock
+                    # and must not be auto-closed by the 300s default event
+                    # timeout; a long approval wait is a legitimate run.
+                    timeout_seconds=7200),
     EventDefinition("computer_use.verify", "computer_use",
                     "核验 CUA 动作、审计与结果", cua_verify),
     EventDefinition("computer_use.compose", "computer_use",

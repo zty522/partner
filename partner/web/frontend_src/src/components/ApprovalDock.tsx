@@ -117,14 +117,18 @@ export function ApprovalDock({
       {cuaApprovals.length ? (
         <div className="cua-approval-stack" data-testid="cua-dock-stack">
           {cuaApprovals.map((row) => {
-            const remaining = Math.max(
-              0,
-              Math.ceil((Number(row.expires_at || 0) * 1000 - cuaNow) / 1000),
-            );
+            // 2026-12-17: manual CUA approvals never auto-expire/auto-close
+            // (expires_at == 0 means "no expiry"): no countdown, stay until the
+            // user clicks 允许/拒绝.
+            const expiresRaw = Number(row.expires_at || 0);
+            const hasExpiry = expiresRaw > 0;
+            const remaining = hasExpiry
+              ? Math.max(0, Math.ceil((expiresRaw * 1000 - cuaNow) / 1000))
+              : 0;
             const busy = !!cuaDeciding[row.action_id];
             return (
               <div
-                className={"cua-approval-card cua-dock-card" + (remaining <= 15 ? " urgent" : "")}
+                className={"cua-approval-card cua-dock-card" + (hasExpiry && remaining <= 15 ? " urgent" : "")}
                 key={row.action_id}
                 data-testid="cua-dock-approval"
                 data-action-id={row.action_id}
@@ -136,7 +140,9 @@ export function ApprovalDock({
                   <span className="cua-app">{cuaAppLabel(row.app)}</span>
                   <span className="cua-dot" aria-hidden="true">·</span>
                   <span className="cua-action">{cuaActionLabel(row.action)}</span>
-                  <span className="cua-time">{fmtCuaRemaining(remaining)}</span>
+                  <span className="cua-time" data-testid="cua-dock-waiting">
+                    {hasExpiry ? fmtCuaRemaining(remaining) : "等待你处理"}
+                  </span>
                 </div>
                 <div className="cua-approval-preview">
                   <CuaParams params={row.params_summary} />

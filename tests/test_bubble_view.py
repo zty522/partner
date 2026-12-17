@@ -108,8 +108,16 @@ def test_cua_trace_actions_approvals_screenshots_and_attachments():
     assert [a["action_id"] for a in view["cua"]["approvals"]] == ["act_2"]
     assert view["cua"]["actions"][0]["screenshot_url"].startswith("/api/cua/actions/act_1/screenshot")
     assert view["cua"]["actions"][0]["elapsed_ms"] == 12.5
-    assert [a["name"] for a in view["attachments"]] == ["upload.png", "doc.pdf"]
+    # CUA screenshots are also materialised as downloadable bubble attachments
+    # (the user asked for the screenshot both in the message body and as 附件).
+    assert [a["name"] for a in view["attachments"]] == ["upload.png", "doc.pdf", "notepad-type.png"]
     assert view["attachments"][0]["is_image"] is True
+    cua_attachment = view["attachments"][2]
+    assert cua_attachment["source"] == "cua"
+    assert cua_attachment["action_id"] == "act_1"
+    assert cua_attachment["is_image"] is True
+    assert cua_attachment["content_type"] == "image/png"
+    assert cua_attachment["url"].startswith("/api/cua/actions/act_1/screenshot")
     sources = [(im["source"], im["url"]) for im in view["images"]]
     assert ("attachment", "/api/chat/conv_1/uploads/upload.png") in sources
     assert any(src == "cua" and "/api/cua/actions/" in url for src, url in sources)
@@ -279,3 +287,26 @@ def test_history_shape_fixtures_project_without_failures():
         _assert_schema(view)
         assert view["flow_type"] == item["expected_flow_type"]
         assert view["status"] == item["expected_status"]
+
+
+def test_cua_artifact_server_paths_are_sanitized_from_bubble_text():
+    """Old/new replies must not leak server artifact paths to the user."""
+    raw = (
+        "截图可在工具输出记录的路径找到：\n"
+        "`/srv/demo/partner_workspace/state/cua/artifacts/act_5a61df42f3c7.png`（2560×1440）\n"
+        "另见 state/cua/artifacts/act_other.png 与 C:\\ws\\state\\cua\\artifacts\\act_win.png"
+    )
+    record = _record(
+        role="assistant", flow_type="computer_use", text=raw,
+        extra={"kind": "chat", "cua": {"session_id": "cua:msg_1", "actions": []}},
+    )
+    view = bubble_view.project_bubble(record)
+    _assert_schema(view)
+    assert "/srv/demo" not in view["text"]
+    assert "state/cua/artifacts" not in view["text"]
+    assert "state\\cua\\artifacts" not in view["text"]
+    assert "截图（见下方图片/附件）" in view["text"]
+    assert view["final_text"] == view["text"]
+    # Non-CUA text is untouched.
+    plain = bubble_view.project_bubble(_record(role="assistant", flow_type="direct", text="普通回答 state/cua/artifacts 示例"))
+    assert "state/cua/artifacts" in plain["text"]

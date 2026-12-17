@@ -14,7 +14,9 @@ function cuaPending(overrides: Partial<CuaAction> = {}): CuaAction {
     session_id: "cua:msg_1",
     params_summary: { path: "C:\\Users\\demo\\Desktop\\新建表格.xlsx" },
     status: "pending_approval",
-    expires_at: Math.floor(Date.now() / 1000) + 90,
+    // Manual CUA approvals never auto-expire/auto-close: expires_at == 0 means
+    // "wait for the user" (no countdown, stays until 允许/拒绝).
+    expires_at: 0,
     ...overrides,
   } as CuaAction;
 }
@@ -44,7 +46,7 @@ describe("ApprovalDock above the composer", () => {
     expect(container.querySelector('[data-testid="approval-dock"]')).toBeNull();
   });
 
-  it("renders a pending CUA action with Chinese app/action, params, countdown and fixed web reasons", async () => {
+  it("renders a pending CUA action with Chinese app/action, params, no countdown and fixed web reasons", async () => {
     const user = userEvent.setup();
     const onDecideCua = vi.fn();
     render(
@@ -67,13 +69,28 @@ describe("ApprovalDock above the composer", () => {
     expect(within(card).getByText("打开文件")).toBeInTheDocument();
     expect(within(card).getByText("path")).toBeInTheDocument();
     expect(within(card).getByText(/新建表格\.xlsx/)).toBeInTheDocument();
-    expect(within(card).getByText(/秒后自动拒绝/)).toBeInTheDocument();
+    // manual approvals never auto-expire: no countdown, no "自动拒绝" wording
+    expect(within(card).getByText("等待你处理")).toBeInTheDocument();
+    expect(within(card).queryByText(/自动拒绝/)).toBeNull();
     expect(within(card).getByText(/允许后由已配对的本地桥执行该动作/)).toBeInTheDocument();
 
     await user.click(within(card).getByTestId("cua-dock-allow"));
     expect(onDecideCua).toHaveBeenCalledWith("act_dock_1", true, "网页手动批准");
     await user.click(within(card).getByTestId("cua-dock-deny"));
     expect(onDecideCua).toHaveBeenCalledWith("act_dock_1", false, "网页手动拒绝");
+  });
+
+  it("keeps a countdown only for a legacy non-zero CUA expires_at (auto-expiring actions)", () => {
+    render(
+      <ApprovalDock
+        approvals={[]}
+        onDecideApproval={vi.fn()}
+        cuaApprovals={[cuaPending({ expires_at: Math.floor(Date.now() / 1000) + 90 })]}
+        onDecideCua={vi.fn()}
+      />,
+    );
+    const card = screen.getByTestId("cua-dock-approval");
+    expect(within(card).getByText(/秒后自动拒绝/)).toBeInTheDocument();
   });
 
   it("stacks multiple CUA approvals and keeps generic tool approvals in the same dock", async () => {

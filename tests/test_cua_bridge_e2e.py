@@ -14,7 +14,7 @@ from werkzeug.serving import make_server
 
 from partner.cua.approval import CuaApprovalProvider
 from partner.cua.registration import register_cua_tool
-from partner.cua.service import reset_cua_services
+from partner.cua.service import get_cua_service, reset_cua_services
 from partner.evolution.ledger import read_events, verify_chain
 from partner.session import SessionLog
 from partner.tools import ToolCall, ToolPipeline, ToolRegistry, register_builtin_tools
@@ -291,13 +291,20 @@ def test_deny_approval_prevents_execution(tmp_path):
 
 
 def test_approval_timeout_expires_without_execution(tmp_path):
+    """State-machine expiry still applies to actions created with a real expiry.
+
+    2026-12-17: the web manual provider deliberately passes
+    ``no_approval_expiry=True`` (manual approvals never auto-close), so the
+    generic expiry path is exercised via ``CuaService.request_action`` directly.
+    """
     app, client = _client(tmp_path, approval_timeout_seconds=0.25)
-    pipeline, _ = _pipeline(tmp_path)
-    thread, box = _run(pipeline, _call(call_id="call_approval_timeout"))
-    pending = _wait_approvals(client, 1)
-    action_id = pending[0]["action_id"]
-    thread.join(5)
-    assert box["result"].ok is False
+    service = get_cua_service(tmp_path)
+    requested = service.request_action(
+        call_id="call_approval_timeout", app="fake", action="type", params={},
+        session_id="cua:expiry-test")
+    action_id = requested["action_id"]
+    assert requested["status"] == "pending_approval"
+    assert service.wait_for_approval(action_id) is False
     stored = client.get(f"/api/cua/actions/{action_id}").get_json()["action"]
     assert stored["status"] == "expired" and stored["reason"] == "approval_timeout"
     assert client.post(f"/api/cua/approvals/{action_id}", json={"allow": True},

@@ -604,6 +604,74 @@ def _infer_flow(record: Mapping[str, Any], extra: Mapping[str, Any], job: Mappin
     return "direct"
 
 
+def _cua_screenshot_attachments(cua: Mapping[str, Any] | None) -> list[dict[str, Any]]:
+    """Expose CUA screenshots as downloadable bubble attachments (2026-12-17).
+
+    The same images also render in the bubble body via ``_collect_images``;
+    this adds a downloadable attachment entry (name/size/url/sha256) so users
+    can save the screenshot from the message, like a regular uploaded file.
+    """
+    out: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for action in (cua or {}).get("actions") or []:
+        if not isinstance(action, Mapping):
+            continue
+        url = _text(_first(action.get("screenshot_url"), action.get("url"))).strip()
+        shot = action.get("screenshot") if isinstance(action.get("screenshot"), Mapping) else {}
+        if not url and isinstance(shot, Mapping):
+            url = _text(_first(shot.get("url"), shot.get("download_url"))).strip()
+        if not url or url in seen:
+            continue
+        seen.add(url)
+        app = _text(action.get("app")).strip() or "cua"
+        action_name = _text(action.get("action")).strip() or "screenshot"
+        try:
+            size = int(_first(shot.get("bytes"), shot.get("size"), shot.get("size_bytes")) or 0)
+        except (TypeError, ValueError):
+            size = 0
+        entry = _normalise_attachment({
+            "name": f"{app}-{action_name}.png",
+            "size": size,
+            "content_type": "image/png",
+            "is_image": True,
+            "url": url,
+            "sha256": _text(_first(action.get("screenshot_sha256"), shot.get("sha256"))).strip(),
+            "source": "cua",
+            "action_id": _text(action.get("action_id")).strip(),
+        })
+        if entry:
+            out.append(entry)
+    return out
+
+
+_CUA_ARTIFACT_PATH_RE = re.compile(
+    r"(?:file://)?(?:[A-Za-z]:[\\/]|/)?[^\s`'\"<>()（）\[\]]*[\\/]state[\\/]cua[\\/]artifacts[\\/]"
+    r"[A-Za-z0-9_.-]+\.(?:png|jpe?g|webp)",
+    re.IGNORECASE,
+)
+
+
+def _sanitize_cua_artifact_text(text: str) -> str:
+    """Drop server-side CUA artifact paths from user-visible bubble text.
+
+    2026-12-17: screenshots are shown in the bubble body and as attachments;
+    old replies (and models that echo the tool's artifact path) must not leak
+    the server workspace path (e.g. ``<workspace>/state/cua/artifacts/...``) or
+    the relative ``state/cua/artifacts/...`` path to the user.
+    """
+    value = str(text or "")
+    if not value:
+        return value
+
+    def repl(match: re.Match[str]) -> str:
+        return "截图（见下方图片/附件）"
+
+    cleaned = _CUA_ARTIFACT_PATH_RE.sub(repl, value)
+    # Any leftover relative marker without a file extension.
+    cleaned = cleaned.replace("state/cua/artifacts/", "截图附件/")
+    return cleaned
+
+
 def _title_for(flow_type: str, record: Mapping[str, Any], extra: Mapping[str, Any],
                job: Mapping[str, Any] | None, flow_state: Mapping[str, Any] | None) -> str:
     explicit = _text(_first(record.get("title"), extra.get("title"), (job or {}).get("title"),
@@ -670,6 +738,10 @@ def project_bubble(record: Mapping[str, Any], *, job: Any = None, flow_state: An
     attachments = [a for a in (_normalise_attachment(item) for item in _list(raw_attachments)) if a]
 
     images = _collect_images(attachments, artifacts, cua, steps)
+    # 2026-12-17: CUA screenshots are also exposed as downloadable attachments
+    # on the assistant bubble (in addition to the body image grid).  Built
+    # after _collect_images so the body image keeps source="cua" (label 截图).
+    attachments = attachments + _cua_screenshot_attachments(cua)
     flow_type = _infer_flow(record, extra, job_record, flow, cua, steps, artifacts)
     title = _title_for(flow_type, record, extra, job_record, flow)
 
@@ -687,6 +759,8 @@ def project_bubble(record: Mapping[str, Any], *, job: Any = None, flow_state: An
             (job_record or {}).get("final_text"),
             ((job_record or {}).get("metadata") or {}).get("turn_reply") if isinstance((job_record or {}).get("metadata"), Mapping) else None,
         ))
+
+    final_text = _sanitize_cua_artifact_text(final_text)
 
     elapsed = _float(_first(
         extra.get("elapsed_seconds"), record.get("elapsed_seconds"), record.get("elapsed"),

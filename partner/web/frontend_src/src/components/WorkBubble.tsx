@@ -6,6 +6,8 @@
 //      rows (collapsed by default) -> 具体执行 detail with nested CUA action
 //      rows (collapsed by default) -> audit events at the bottom]
 //   -> final text -> non-CUA images -> artifacts -> errors/retry.
+// 2026-12-17: CUA screenshots now render in the bubble body image grid too
+//   (labelled 截图) and are also listed as downloadable attachments.
 // Terminal bubbles (done/error/cancelled) start folded; running start open.
 // Expansion is kept across 2s polls by key: flow_id, event_id, action_id.
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -88,6 +90,7 @@ export function WorkBubble({ bubble, onRetry, onOpenImage, cua }: WorkBubbleProp
   const direct = flow === "direct";
   const artifacts = bubble.artifacts || [];
   const images = bubble.images || [];
+  const attachments = bubble.attachments || [];
   const cuaData = bubble.cua;
   const cuaApprovals = cuaData?.approvals || [];
   const cuaEvents = cua?.events || [];
@@ -138,8 +141,9 @@ export function WorkBubble({ bubble, onRetry, onOpenImage, cua }: WorkBubbleProp
   const stage = stageText(bubble);
   const hasMeta =
     Boolean(bubble.model) || (elapsed !== null && elapsed > 0) || Boolean(countsText);
-  // CUA screenshots live inside the event action rows, never in the body grid.
-  const bodyImages = images.filter((image) => image.source !== "cua");
+  // 2026-12-17: CUA screenshots are part of the message: show them in the body
+  // grid (labelled 截图) AND as downloadable attachments (bubble.attachments).
+  const bodyImages = images;
 
   const copyArtifact = async (artifact: BubbleView["artifacts"][number]) => {
     const value = artifact.url || artifact.name;
@@ -260,9 +264,46 @@ export function WorkBubble({ bubble, onRetry, onOpenImage, cua }: WorkBubbleProp
                 >
                   <img src={image.url} alt={image.name || "图片"} loading="lazy" />
                   <span className="bubble-image-src">
-                    {image.source === "artifact" ? "产物" : "附件"}
+                    {image.source === "cua" ? "截图" : image.source === "artifact" ? "产物" : "附件"}
                   </span>
                 </button>
+              ))}
+            </div>
+          </div>
+        ) : null}
+
+        {attachments.length ? (
+          <div className="work-attachments flow-attachments" data-testid="work-attachments">
+            <div className="work-sec-head">
+              <span>附件</span>
+              <span className="work-sec-meta">{attachments.length} 个 · 可下载</span>
+            </div>
+            <div className="attach-list">
+              {attachments.map((file, index) => (
+                <div className="attach-row" key={`${file.url}-${index}`}>
+                  <a
+                    className="attach-file"
+                    href={file.url}
+                    download={file.name}
+                    target="_blank"
+                    rel="noreferrer"
+                    title={`下载 ${file.name}`}
+                  >
+                    <span aria-hidden="true">📎</span>
+                    <span className="attach-file-name">{file.name}</span>
+                    <span className="attach-file-size">{formatBytes(file.size || 0)}</span>
+                  </a>
+                  {file.is_image && onOpenImage ? (
+                    <button
+                      type="button"
+                      className="artifact-copy"
+                      title={`查看 ${file.name}`}
+                      onClick={() => onOpenImage(file.url, file.name, file.name)}
+                    >
+                      查看
+                    </button>
+                  ) : null}
+                </div>
               ))}
             </div>
           </div>

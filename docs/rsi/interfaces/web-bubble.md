@@ -42,16 +42,16 @@ max_chars: 9000
     ImageViewer）、动作 ID/耗时。待审批动作不在动作行里重复允许/拒绝按钮。
   - 展开状态按 `step.event_id || step-<index>` 与 `action.action_id` 记录在 `Set` 中；2s 轮询保持已展开项，新增项默认收束；
     气泡收起再展开也保留二级展开状态。
-- **待审批迁出（2026-12-17）**：pending 审批卡不渲染在气泡内；统一由 `ApprovalDock`（紧贴 `.chat-composer` 上方）承载：
-  CUA 卡含「需要你审批」、`电脑操作 · 应用 · 动作`、参数、倒计时、允许/拒绝（reason 固定「网页手动批准」/「网页手动拒绝」）；
-  通用工具审批同迁入；running+pending 提示与动作详情的批准/拒绝历史保留。
-- **截图归属**：CUA 截图（`source === "cua"`）不再进入 body 的 `bubble-image-grid`；仅展开对应动作后显示缩略图并可点开查看。
+- **待审批迁出**：pending 审批卡不在气泡内，统一由 `ApprovalDock`（紧贴 `.chat-composer` 上方）承载：
+  CUA 卡含「需要你审批」、`电脑操作 · 应用 · 动作`、参数、倒计时/等待你处理、允许/拒绝（固定理由「网页手动批准」/「网页手动拒绝」）；
+  通用审批同迁入；running+pending 提示与动作详情的决定历史保留。
+- **截图归属**：CUA 截图**同时**进入正文图片区（`bodyImages=images`，可点开）与附件区（`work-attachments`，可下载）；回复文本的服务器 artifact 路径投影时替换为「截图（见下方图片/附件）」。
   附件/产物图片仍在 body 网格。
 - 选择器保留：`data-flow`、`data-bubble-id`、`data-status`、`bubble-partner`、`work-card`、`work-head`、`work-trace`、
   `flow-step`、`cua-trace`、`cua-action-row`、`bubble-image-grid`。
-- 测试映射：`src/test/WorkBubble.test.tsx`（一级/二级收束、运行/完成、待审批不渲染在气泡、轮询保持、截图归属、CUA 步骤、自定义参数）、
-  `unifiedBubble.test.tsx`（MessageRow 无气泡审批/图片/产物）、`ApprovalDock.test.tsx`（审批坞 CUA/通用卡、固定理由）、
-  `ChatApproval.test.tsx`（手动/自动、localStorage、payload、审批坞位置）、`CuaActivity.test.tsx`（动作二级收束/审计）、
+- 测试映射：`src/test/WorkBubble.test.tsx`（收束、待审批不在气泡、轮询保持、截图/附件、CUA 步骤）、
+  `unifiedBubble.test.tsx`（MessageRow 无气泡审批/图片/产物）、`ApprovalDock.test.tsx`（审批坞 CUA/通用卡、固定理由、等待你处理）、
+  `ChatApproval.test.tsx`（模式/localStorage/payload/坞位置）、`CuaActivity.test.tsx`（动作收束/审计）、
   `bubbleMedia.test.tsx`（applyLiveCua/ImageViewer）。
 
 ## 历史损坏气泡的显示修复

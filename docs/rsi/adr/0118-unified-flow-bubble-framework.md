@@ -78,3 +78,11 @@ max_chars: 40000
 - **Excel 截图链路**：`open` 动作加入 `DEFAULT_ALLOWED_ACTIONS`，`app:"excel"` + `params.path` 打开工作簿，随后 `screenshot`；
   截图脱敏保存改为 PNG `compress_level=3`（去掉 `optimize=True` 的 0.5s+ 编码开销）；本机 bridge 增加独立心跳线程 +
   JPEG q85 上传 + excel/open 支持，心跳超时调至 15s，避免大截图上传期间假性 `bridge_disconnected`。
+
+
+## 2026-12-17 追加：CUA 截图进正文+附件、审批不自动关闭/不闪弹、工具栏靠左
+
+- **截图双呈现**：CUA 截图同时作为气泡正文图片（`images[].source="cua"`）和附件（`attachments[].source="cua"`，`/api/cua/actions/<id>/screenshot`，可下载/点开）；回复文本里的服务器 artifact 路径在投影时替换为「截图（见下方图片/附件）」；旧会话重投影即时生效，不改写历史记录。
+- **manual 不自动确认/不自动关闭**：`request_action(no_approval_expiry=True)` 以 `expires_at=0` 为哨兵；wait/approve 永不超时；审批坞显示「等待你处理」；本机 supervisor 不再自动批准（`auto_approve=false`）。
+- **auto 不闪弹**：`request_action(auto_approve=True)` 在同一锁写里直接落 `approved` 并记 `requested`+`approved` 审计（`decided_by=auto, reason=自动审批模式`），动作从不以 pending 出现；服务端原两次写改为一次。
+- **工具栏**：composer-bar 顺序改为 附件 → 手动审批/自动审批（左）→ 模型/发送（右）。

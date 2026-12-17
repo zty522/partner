@@ -112,8 +112,12 @@ describe("Chat MessageRow renders every flow through one Bubble", () => {
     expect(screen.queryByTestId("cua-approvals")).toBeNull();
     expect(screen.queryByLabelText("审批理由")).toBeNull();
     expect(screen.getByText("等待审批后继续操作电脑。")).toBeInTheDocument();
-    // CUA screenshots are not repeated in the body grid
-    expect(document.querySelector(".bubble-image-grid")).toBeNull();
+    // CUA screenshots show in the message body grid (labelled 截图) ...
+    const bodyGrid = document.querySelector(".bubble-image-grid") as HTMLElement;
+    expect(bodyGrid).toBeTruthy();
+    expect(bodyGrid.querySelectorAll("img")).toHaveLength(1);
+    expect(bodyGrid.textContent).toContain("截图");
+    // ... and are not duplicated inside the folded action detail
     expect(screen.queryByRole("img", { name: "桌面 截图" })).toBeNull();
     // unified header: no flow-kind label
     const card = document.querySelector(".work-card") as HTMLElement;

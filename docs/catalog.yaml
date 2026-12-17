@@ -129,7 +129,7 @@ documents:
   owner: partner
   schema_ref: ''
   max_chars: 40000
-  chars: 5500
+  chars: 6128
 - id: adr_0119_protocol_evolve_v2
   path: docs/rsi/adr/0119-protocol-evolve-v2.md
   title: 0119 — 协议自进化 v2：检查项/改进项、事件接入与改进台
@@ -847,7 +847,7 @@ documents:
   owner: partner
   schema_ref: ''
   max_chars: 9000
-  chars: 8990
+  chars: 8989
 - id: rsi_interface_web_conversations_and_font
   path: docs/rsi/interfaces/web-conversations-and-font.md
   title: Web 最近对话分页与可调字号
@@ -880,7 +880,7 @@ documents:
   owner: partner
   schema_ref: ''
   max_chars: 40000
-  chars: 13492
+  chars: 14246
 - id: rsi_interface_web_evolution_console
   path: docs/rsi/interfaces/web-evolution-console.md
   title: 自进化控制台（用户可读记录）
