@@ -4377,3 +4377,21 @@ a.artifact-row:hover {
 .flow-plan-reason-raw { display: inline-block; margin-left: 4px; color: #9ca3af; font-size: 11px; overflow-wrap: anywhere; }
 .flow-event-sep { flex: none; color: #9ca3af; margin: 0 2px; }
 .flow-event-summary { margin-left: 2px; min-width: 0; }
+
+/* 2026-12-17 fix: long event lists (e.g. 29-event project_iteration) must not
+   shrink rows.  The list is a flex column with max-height/overflow-y:auto, so
+   rows MUST not be flex-shrinkable (lead repro: 29 rows compressed to ~10px). */
+.flow-event-list > .flow-event-row,
+.flow-event-row {
+  flex: 0 0 auto;
+  height: auto;
+  min-height: 32px;
+}
+.flow-event-list > .flow-event-row + .flow-event-row { flex-shrink: 0; }
+/* Same guard for nested CUA action lists (inside run-event detail) and any
+   future constrained flex-column list. */
+.cua-trace-actions > .cua-action-row,
+.cua-action-row {
+  flex: 0 0 auto;
+  height: auto;
+}
