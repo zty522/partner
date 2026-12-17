@@ -148,7 +148,7 @@ documents:
   owner: partner
   schema_ref: ''
   max_chars: 40000
-  chars: 5410
+  chars: 6833
 - id: adr_0120_cua_budget_and_lease_heartbeat
   path: docs/rsi/adr/0120-cua-budget-and-lease-heartbeat.md
   title: 0120 — CUA 步数预算/强制结论与租约心跳区分短暂失败
@@ -663,11 +663,11 @@ documents:
   - items
   - events
   - v2
-  updated_at: '2026-12-16'
+  updated_at: '2026-12-17'
   owner: partner
   schema_ref: ''
   max_chars: 40000
-  chars: 9898
+  chars: 13019
 - id: rsi_interface_kernel
   path: docs/rsi/interfaces/kernel_ports.md
   title: Kernel Port 契约（生成视图）
