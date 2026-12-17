@@ -206,24 +206,46 @@ def cua_run(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
     ok = False
     error = ""
     chat_session_id = web_session_id
+    extra_post_hooks: list = []
     if not web_session_id:
         error = "missing web_session_id in contract"
         answer = "电脑操作没有完成：会话未准备好，未执行任何桌面动作。"
     else:
+        # 2026-12-17: inject the safety output guard (prompt-injection/secret
+        # scan of tool results) from the events layer, so the cua package does
+        # not import the safety package (avoids a cua <-> safety import cycle).
+        # Full policy/approval gate remains a documented gap (safety CUA auto
+        # policy is stricter than the user-selected auto mode).
         try:
-            result = run_cua_turn(
-                workspace=workspace, session_id=web_session_id, provider=provider,
-                user_text=request, model=model, cua_session_id=session_id,
-                approval_mode=approval_mode, auto_apps=auto_apps)
-            answer = str(result.get("text") or "").strip()
-            ok = bool(answer) and result.get("status") == "done"
-            chat_session_id = str(result.get("session_id") or web_session_id)
-            if not answer:
-                answer = "电脑操作没有返回可用的回答。"
-        except Exception as exc:  # noqa: BLE001 - a CUA failure must stay an honest failed result
-            logger.exception("computer_use flow failed for %s", getattr(ctx, "job_id", ""))
-            error = f"{type(exc).__name__}: {exc}"
-            answer = "电脑操作没有完成：执行链路出现异常，未产生可验证的桌面结果。"
+            from partner.safety.service import get_safety_service
+
+            safety = get_safety_service(workspace)
+            main_principal = safety.main_principal("main")
+            safety_hooks = safety.hooks(
+                main_principal, job_id=str(getattr(ctx, "job_id", "") or ""), tree_id="main",
+                include_budget=False, approval_mode=approval_mode, auto_apps=auto_apps,
+            )
+            extra_post_hooks = list(safety_hooks.get("post") or [])
+        except Exception:  # noqa: BLE001 - fail closed if the safety layer cannot load
+            logger.exception("computer_use: safety output guard unavailable")
+            error = "safety output guard unavailable"
+            answer = "电脑操作没有完成：安全策略加载失败，未执行任何桌面动作。"
+        if not error:
+            try:
+                result = run_cua_turn(
+                    workspace=workspace, session_id=web_session_id, provider=provider,
+                    user_text=request, model=model, cua_session_id=session_id,
+                    approval_mode=approval_mode, auto_apps=auto_apps,
+                    extra_post_hooks=extra_post_hooks)
+                answer = str(result.get("text") or "").strip()
+                ok = bool(answer) and result.get("status") == "done"
+                chat_session_id = str(result.get("session_id") or web_session_id)
+                if not answer:
+                    answer = "电脑操作没有返回可用的回答。"
+            except Exception as exc:  # noqa: BLE001 - a CUA failure must stay an honest failed result
+                logger.exception("computer_use flow failed for %s", getattr(ctx, "job_id", ""))
+                error = f"{type(exc).__name__}: {exc}"
+                answer = "电脑操作没有完成：执行链路出现异常，未产生可验证的桌面结果。"
     actions: list[dict[str, Any]] = []
     try:
         actions = list(get_cua_service(workspace).list_actions(session_id=session_id, limit=50))

@@ -58,10 +58,23 @@ def _pipeline(workspace: Path, session_log, approval=None, *, model_fingerprint:
     from partner.cua.registration import register_cua_tool
     register_cua_tool(registry, workspace)
     approval = wrap_approval_provider(workspace, approval, model_fingerprint=model_fingerprint)
+    hooks: list[Any] = [PathGuard(workspace), ReadOnlyGuard()]
+    try:
+        from partner.safety.service import get_safety_service
+
+        safety = get_safety_service(workspace)
+        main_principal = safety.main_principal("main")
+        safety_hooks = safety.hooks(
+            main_principal, job_id=str(getattr(session_log, "session_id", "") or ""),
+            tree_id="main", include_budget=False,
+        )
+        hooks.extend(list(safety_hooks.get("post") or []))
+    except Exception:  # noqa: BLE001
+        raise
     return ToolPipeline(
         registry,
         session_log=session_log,
-        hooks=[PathGuard(workspace), ReadOnlyGuard()],
+        hooks=hooks,
         approval=approval,
     )
 
