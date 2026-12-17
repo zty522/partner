@@ -3,7 +3,7 @@ id: rsi_interface_improve_console
 title: 改进台（/improve）：检查项、改进项、事件协议与体检契约（v2）
 tier: L2
 authority: canonical
-updated_at: 2026-12-16
+updated_at: 2026-12-17
 owner: partner
 tags: [rsi, interfaces, review, checks, items, events, v2]
 schema_ref: ""
@@ -75,6 +75,47 @@ max_chars: 40000
   action:"minimize"|"maximize"|"close"|"drag"}))`；宿主执行最小化/最大化切换/关闭/拖动。
 - 普通浏览器标签页：不显示窗口控制、不注册拖动/双击（`AppTopBar` 仅 app 模式渲染 controls），行为不变。
 
+## 0.2 改进页第三轮（2026-12-17）：去版本号 / 判定标准并入检查项 / 讨论上下文 / 样例 / 折叠详情 / 常显讨论 / 无确认框
+
+用户 2026-12-17 的 7 点要求与落地：
+
+1. **界面不显示「协议 vN」**：`/improve`、`/system`、`/review/legacy` 删除 titlebar 协议 chip、侧栏「协议版本/太简略 rubric」行、
+   待办摘要「协议 vN ·」、历史 proto-card 版本大字与「协议版本 +1」类文案；用户可见文案统一改叫「规则 / 判定标准 / 已生效规则」。
+   后端 `protocol_version`、`/api/improve/system` 字段、ledger/audit 原样保留；审计历史行改用中文人话摘要（如「规则已生效」），
+   不再把版本号当主文案。
+2. **判定标准并入 `too_brief_reply` 检查项**：`rubric_too_brief.md` 不再有独立 `rubric` 卡片/待办区块/侧栏行；在 `checks` 视图中
+   作为「回复太简略 · 判定标准」子块渲染在 `too_brief_reply` 检查项卡内；待办视图只在未批准时显示「待批准判定标准」区块
+   （批准后只在检查项卡内显示已生效）。批准/不批准/撤销仍走 `/api/review/rubric/{approve,reject}`，写 ledger/audit 语义不变；
+   讨论线程 key 仍为 `rubric`，`share/review/discussions/rubric.jsonl` 两条历史原样保留并显示在判定标准子块下。
+   `views.rubric` 字段为兼容保留（页面不再独立渲染）。
+3. **讨论自动回复上下文**：`review_discuss.generate_reply` 现在把 `load_thread()` 的全部/最近历史（按时间序，user/assistant）作为多轮
+   `messages`，**最新 user 消息必须原样作为最后一条**；条目原文/状态/效果/元信息/背景/REPORT 摘录放入 system 消息（有界）；
+   历史过长时保留最近 `HISTORY_MAX_MESSAGES=16` 条并截断单条 `HISTORY_MESSAGE_MAX_CHARS=2500`，最新 user 最多 4000 字不变。
+   Prompt 要求：先直接回答用户最新问题/具体场景（如「1+1」例子），延续上文、不整篇复述评审、引用具体条款/数据、不确定就明说、
+   不堆内部字段/ID。回复成功写 `review.discussion_replied` 审计，失败保留「重试回复」。
+4. **检查项真实样例**：新增 `partner/evolution/check_examples.py` 与 `GET /api/improve/check-examples`（会话保护）：
+   从 `<workspace>/conversations/*.json` 用与 `review_checks.detect_for_check` 相同的规则筛出 2–3 条真实样例；缓存到
+   `share/review/check_examples.json`（按 check_id+版本+规则，TTL 24h；缺失/过期/版本变化时惰性重建；`refresh=1` 强制重建；
+   不扫 holdout）。响应：`{generated_at, cache:"hit"|"rebuilt", checks:{<check_id>:{check_id,name,version,rule,examples:[{conv_id,message_id,
+   user_message_id,title,at,user_msg,reply,reply_chars,reply_sentences,user_chars,reason,status,is_error}]}}, total}`；`check_id=` 过滤；无样例为 `[]`。
+   `overlong_reply` 样例优先「短用户问题（≤80 字）+ 完成回复」，再补失败回复/长用户问题命中，保证卡片展示的是清晰的「短问长答」案例。
+   页面检查项卡（含 `overlong_reply`、`repeated_confirmation`、`premature_stop` 等）显示「样例」块：用户消息、回复全文
+   （默认前 300 字 +「展开完整回复」）、字数/句数、来源 conv/message +「复制引用」；无样例显示「暂无已发现样例」。刷新按钮触发
+   `refresh=1`；board 轮询不触发重扫。
+5. **标签减负**：卡片默认只留类型/名称、标题、状态、核心正文（定义/用户消息+回复/判定标准/补丁 diff）与主按钮；元信息
+   （ID、标签类型/方向/粒度/归因/可复现、来源、版本、批准/不批准人/时间/原因、检测规则 JSON、证据 chips、试标进度、预判、观察值、
+   产物、时间等）收进默认收束的 `<details class="card-details"><summary>详情</summary>…`。
+6. **讨论框常显**：删除「讨论 N」按钮（无 `thread-btn` / `data-act="toggle-thread"` / `state.open`）；每张可讨论卡（改进项、检查项/提案、
+   判定标准、规则、补丁）底部直接渲染讨论区（消息列表 + 输入框 + 发送；Enter 发送 / Shift+Enter 换行、思考中提示、失败「重试回复」）。
+   性能：空线程零请求；仅对 `board.discussions` 中非空/待回复线程懒加载（并发 ≤3），输入框先渲染；轮询只在非输入态重绘，
+   输入草稿（`state.drafts`）、已加载线程与滚动位置保持。
+7. **无确认框**：删除 `#modal` 与 `rejectBoxHtml`/内联原因框/二次确认；「确认本条」「选 A/B」「批准/不批准/撤销/退役」点击即执行
+   （`data-act="confirm-label|choose-pair|rule-reject|rubric-reject|patch-reject|check-reject|check-retire"`），原因默认空字符串，
+   不再有「确认前会再问一次 / 选 A/B 前会再确认一次 / 确认后不可更改」等压力文案；操作后 toast + 状态更新，audit 照常写入。
+   `tests/test_improve_page_v3.py` 守卫页面无 `#modal`/`thread-btn`/旧文案与旧可见「rubric/协议」字样。
+
+接口新增：`GET /api/improve/check-examples`（见 §3）。
+
 ## 1. 两个对象
 
 ### 检查项（check，用户资产）
@@ -135,7 +176,8 @@ Flow（`partner/event_flows/definitions/review_*__1.0.0.json`；registry + index
 | GET | `/review` | 302 → `/improve`（旧链接可达改进台）；`/review/<round_id>` 同样 302 → `/improve` |
 | GET | `/review/legacy`、`/review?legacy=1` | 保留 2026-12-16 上午单卡评审台（旧 `/api/review/*` 兼容/对照）；无 holdout |
 | GET | `/api/improve/board` | 待办队列 + `views.{items,checks,rules,patches,rubric,experiments,history,pairs,preference}` + counts/metrics/discussions |
-| GET | `/api/improve/system` | 最小系统摘要（协议版本、recent jobs、checks、audit、services） |
+| GET | `/api/improve/system` | 最小系统摘要（协议版本字段保留、recent jobs、checks、audit、services） |
+| GET | `/api/improve/check-examples` | 检查项真实样例缓存：`?refresh=1` 强制重建、`?check_id=` 过滤；返回 `{generated_at,cache,checks,total}`（见 §0.2） |
 | POST | `/api/improve/checks/propose` | `{mode:curiosity|external, reason}` → 提案（≤3；不自动 active；失败如实报错） |
 | POST | `/api/improve/checks/<id>/approve` | 用户批准检查项/提案（trial=20；写 checks.json + ledger + audit） |
 | POST | `/api/improve/checks/<id>/reject` | 用户拒绝/不批准（`{reason}`；保留记录） |

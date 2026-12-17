@@ -111,3 +111,23 @@ max_chars: 40000
   - 规则目录改为 `<workspace>/rules/` 优先：首次从仓库 `rules/` 种子复制；用户批准只写 workspace，仓库保持干净；
     仓库 `rules/checks.json` 纳入用户已批准 `missing_attachment`（5 active / 3 proposed），作为分发基线。
 - 代价：改进/系统仍为静态页 + embed iframe；自进化视图依赖作业事件格式（缺失时优雅降级为无步骤）；实验 verdict 仍由评估循环异步生成。
+
+## 追加（2026-12-17）：改进页第三轮（用户 7 点）
+
+- **不显示版本号**：用户要求界面不出现「协议 vN」；`/improve`、`/system`、`/review/legacy` 用户文案改为「规则/判定标准/已生效规则」，
+  删除协议 chip、侧栏版本行与 proto-card 版本大字；`protocol_version` 仍写入 `rules/protocol.json`、ledger、audit、系统 API，
+  版本语义与入账不变。取舍：界面不再直接暴露版本号，需要精确版本时看系统页/审计 payload 或接口。
+- **判定标准并入检查项**：`rubric_too_brief.md` 作为 `too_brief_reply` 的「判定标准」子块（checks 卡内 / todo「待批准判定标准」）；
+  不再有独立 rubric 卡或侧栏行；审批接口/ledger/audit 不变，讨论线程 key `rubric` 保留（历史 2 条不丢）。
+- **讨论多轮上下文**：`generate_reply` 把线程历史 + 最新 user 消息作为多轮 messages，条目上下文进 system；prompt 要求先回答最新具体问题
+  （如「1+1」）再补充、延续上文不重复整篇评审。取舍：历史/上下文有字符预算（最近 16 条、单条 2500、system 6000），更长对话只保留近期；
+  最新 user 消息始终保留。
+- **样例缓存**：`check_examples` 从 `conversations/*.json` 按 `detect_for_check` 同一规则筛选 2–3 条真实样例（`overlong_reply` 优先短用户问题+完成回复，失败 JSON 回复只作兜底），缓存
+  `share/review/check_examples.json`（check_id+version+rule、TTL 24h、`refresh=1` 重建）；board 轮询不扫会话。取舍：样例是历史数据的
+  启发式示例，不等同于用户确认标签；无命中如实显示「暂无已发现样例」，不伪造。
+- **折叠详情 + 单点即生效**：默认卡片只保留核心内容与主按钮，元信息/规则 JSON/证据/试标/预判进 `<details>详情`；删除 `#modal`、
+  内联原因框与二次确认，确认/选 A-B/批准/不批准/撤销/退役单点即执行，原因默认空，audit 照常。取舍：失去填写拒绝原因的机会
+  （仍可在讨论区说明，或后续由审计补充）；不可逆一次性事实不变（再次点击会被后端 409/状态保护）。
+- **讨论常显**：删除「讨论 N」按钮；每卡常显讨论区，空线程零请求，非空线程懒加载（并发 ≤3）；轮询不吞输入/滚动。
+- 验证：`tests/test_improve_page_v3.py`、`tests/test_review_redesign.py`（多轮 messages）、`tests/test_check_examples.py`、
+  `tests/test_improve_api_v2.py` 与真实 LLM 讨论冒烟 + CDP 截图；证据 `docs-local/evidence/20261217-improve-v3/`。
