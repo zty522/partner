@@ -38,7 +38,9 @@ def run_agent_turn(session: SessionLog, workspace: Path, provider: str,
                    user_text: str, *, model: str = "", cua: bool = False,
                    cua_session_id: str = "", approval_mode: str = "manual",
                    auto_apps: list[str] | tuple[str, ...] | None = None,
-                   extra_post_hooks: list | tuple | None = None):
+                   extra_pre_hooks: list | tuple | None = None,
+                   extra_post_hooks: list | tuple | None = None,
+                   approval_wrapper: Any = None):
     """Build the three seams (LLM, tools, session) and run one synchronous turn."""
 
     from partner.cua.config import cua_enabled, cua_max_steps
@@ -58,12 +60,16 @@ def run_agent_turn(session: SessionLog, workspace: Path, provider: str,
                                       default_session_id=str(cua_session_id or ""),
                                       approval_mode=str(approval_mode or "manual"),
                                       auto_apps=list(auto_apps or ()))
-    # 2026-12-17: safety output-guard hooks are injected by the caller
-    # (events/entry.py) so the CUA package does not import the safety package
-    # (that would create a cua <-> safety import cycle).  The full
-    # policy/approval gate remains a documented gap because the safety CUA
-    # auto-policy is stricter than the user-selected auto mode.
+    # 2026-12-17: safety policy/approval/output-guard hooks are injected by the
+    # caller (events/entry.py) so the CUA package does not import the safety
+    # package (that would create a cua <-> safety import cycle).  Manual mode
+    # gets the full gate (policy pre-hook + approval wrapper); auto mode keeps
+    # the user-selected auto approval path (safety auto policy is stricter than
+    # CUA auto; that reconciliation is a documented gap) plus output guard.
+    if approval_wrapper is not None:
+        approval = approval_wrapper(approval)
     hooks: list[Any] = [PathGuard(workspace), ReadOnlyGuard()]
+    hooks.extend(list(extra_pre_hooks or ()))
     hooks.extend(list(extra_post_hooks or ()))
     pipeline = ToolPipeline(
         registry,
@@ -110,7 +116,9 @@ def run_cua_turn(*, workspace: str | Path, session_id: str, provider: str,
                  user_text: str, model: str = "", cua_session_id: str = "",
                  approval_mode: str = "manual",
                  auto_apps: list[str] | tuple[str, ...] | None = None,
-                 extra_post_hooks: list | tuple | None = None) -> Dict[str, Any]:
+                 extra_pre_hooks: list | tuple | None = None,
+                 extra_post_hooks: list | tuple | None = None,
+                 approval_wrapper: Any = None) -> Dict[str, Any]:
     """Open the pre-created session and run one computer_use AgentLoop turn."""
 
     ws = Path(workspace)
@@ -120,7 +128,9 @@ def run_cua_turn(*, workspace: str | Path, session_id: str, provider: str,
                             cua_session_id=str(cua_session_id or ""),
                             approval_mode=str(approval_mode or "manual"),
                             auto_apps=list(auto_apps or ()),
-                            extra_post_hooks=extra_post_hooks)
+                            extra_pre_hooks=extra_pre_hooks,
+                            extra_post_hooks=extra_post_hooks,
+                            approval_wrapper=approval_wrapper)
     text, status = projected_answer(session, result)
     return {"text": str(text or ""), "status": status, "session_id": session.session_id}
 

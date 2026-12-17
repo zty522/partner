@@ -99,3 +99,75 @@ def test_main_pipelines_include_safety_output_guard(tmp_path):
     assert "extra_post_hooks" in inspect.signature(chat_runner.run_cua_turn).parameters
     assert "extra_post_hooks" in inspect.signature(chat_runner.run_agent_turn).parameters
     reset_safety_services()
+
+
+def _entry_params(mode: str):
+    return {
+        "intent_contract": {
+            "web_session_id": "sess_safety_wire", "entry_provider": "fake",
+            "entry_model": "fake", "cua_approval_mode": mode,
+        },
+        "flow_outputs": {"understand": {
+            "enabled": True, "session_id": "cua:msg_wire",
+            "auto_allowed_apps": ["excel"],
+        }},
+        "request": "open excel",
+    }
+
+
+def test_entry_manual_cua_gets_policy_prehooks_and_approval_gate_but_auto_does_not(tmp_path, monkeypatch):
+    from partner.cua import chat_runner
+    from partner.events import entry
+    from partner.safety.service import SafetyApprovalGate, get_safety_service
+
+    ws = _ws(tmp_path)
+    calls = []
+
+    def fake_run(**kwargs):
+        calls.append(kwargs)
+        return {"text": "ok", "status": "done", "session_id": "sess_safety_wire"}
+
+    monkeypatch.setattr(chat_runner, "run_cua_turn", fake_run)
+    ctx = SimpleNamespace(workspace=str(ws), job_id="job_wire")
+    try:
+        manual = entry.cua_run(ctx, _entry_params("manual"))
+        assert manual["ok"] is True
+        ml = calls[-1]
+        assert ml["extra_pre_hooks"], "manual CUA must get SafetyPolicyPreHook"
+        assert ml["extra_post_hooks"], "manual CUA must get SafetyOutputPostHook"
+        assert callable(ml["approval_wrapper"])
+        gate = ml["approval_wrapper"](None)
+        assert isinstance(gate, SafetyApprovalGate)
+        assert gate.approval_mode == "manual"
+
+        auto = entry.cua_run(ctx, _entry_params("auto"))
+        assert auto["ok"] is True
+        al = calls[-1]
+        assert al["extra_pre_hooks"] == []
+        assert al["approval_wrapper"] is None
+        assert al["extra_post_hooks"], "auto CUA still gets output guard"
+        # policy gate would deny auto CUA open in default policy; auto keeps CUA auto path (documented gap)
+        safety = get_safety_service(ws)
+        assert safety is not None
+    finally:
+        reset_safety_services()
+
+
+def test_entry_cua_kill_switch_fails_closed_before_runner(tmp_path, monkeypatch):
+    from partner.cua import chat_runner
+    from partner.events import entry
+    from partner.safety.service import get_safety_service
+
+    ws = _ws(tmp_path)
+    safety = get_safety_service(ws)
+    safety.engage_kill_switch(reason="test stop", by="tester")
+    calls = []
+    monkeypatch.setattr(chat_runner, "run_cua_turn", lambda **kw: calls.append(kw) or {"text": "x", "status": "done"})
+    try:
+        out = entry.cua_run(SimpleNamespace(workspace=str(ws), job_id="job_kill"), _entry_params("manual"))
+        assert calls == []
+        assert out["ok"] is False
+        assert "kill_switch" in out.get("error", "")
+        assert "安全急停" in out.get("answer", "")
+    finally:
+        reset_safety_services()

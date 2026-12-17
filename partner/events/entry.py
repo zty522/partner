@@ -206,7 +206,10 @@ def cua_run(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
     ok = False
     error = ""
     chat_session_id = web_session_id
+    extra_pre_hooks: list = []
     extra_post_hooks: list = []
+    approval_wrapper = None
+    job_scope = "main"
     if not web_session_id:
         error = "missing web_session_id in contract"
         answer = "电脑操作没有完成：会话未准备好，未执行任何桌面动作。"
@@ -221,14 +224,35 @@ def cua_run(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
 
             safety = get_safety_service(workspace)
             main_principal = safety.main_principal("main")
+            job_scope = str(getattr(main_principal, "id", "") or "main")
             safety_hooks = safety.hooks(
                 main_principal, job_id=str(getattr(ctx, "job_id", "") or ""), tree_id="main",
                 include_budget=False, approval_mode=approval_mode, auto_apps=auto_apps,
             )
             extra_post_hooks = list(safety_hooks.get("post") or [])
+            if approval_mode == "manual":
+                # 2026-12-17: manual CUA gets the unified safety policy +
+                # approval gate (deny/audit; ask delegates to the existing CUA
+                # approval provider).  Auto mode keeps the user-selected CUA
+                # auto path because the default safety auto policy is stricter
+                # (read-only actions only); reconciling that is a documented gap.
+                extra_pre_hooks = list(safety_hooks.get("pre") or [])
+                def approval_wrapper(fallback, _safety=safety, _principal=main_principal):  # noqa: ANN001
+                    return _safety.approval_gate(
+                        fallback=fallback, principal=_principal, approval_mode="manual",
+                        auto_apps=auto_apps, job_id=str(getattr(ctx, "job_id", "") or ""),
+                        tree_id="main")
+            stop = safety.check_kill(scope_id=job_scope)
+            if stop.get("stopped"):
+                error = f"kill_switch: {stop.get('reason') or 'stopped'}"
+                answer = (
+                    "电脑操作没有完成：安全急停已触发"
+                    f"（{stop.get('source') or 'operator'}：{stop.get('reason') or '紧急停止'}），"
+                    "未执行任何桌面动作。"
+                )
         except Exception:  # noqa: BLE001 - fail closed if the safety layer cannot load
-            logger.exception("computer_use: safety output guard unavailable")
-            error = "safety output guard unavailable"
+            logger.exception("computer_use: safety guard unavailable")
+            error = "safety guard unavailable"
             answer = "电脑操作没有完成：安全策略加载失败，未执行任何桌面动作。"
         if not error:
             try:
@@ -236,7 +260,8 @@ def cua_run(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
                     workspace=workspace, session_id=web_session_id, provider=provider,
                     user_text=request, model=model, cua_session_id=session_id,
                     approval_mode=approval_mode, auto_apps=auto_apps,
-                    extra_post_hooks=extra_post_hooks)
+                    extra_pre_hooks=extra_pre_hooks, extra_post_hooks=extra_post_hooks,
+                    approval_wrapper=approval_wrapper)
                 answer = str(result.get("text") or "").strip()
                 ok = bool(answer) and result.get("status") == "done"
                 chat_session_id = str(result.get("session_id") or web_session_id)
