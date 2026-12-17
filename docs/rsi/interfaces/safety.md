@@ -60,8 +60,15 @@ max_chars: 9000
 - 110 passed：`test_safety_policy.py`(19)、`test_safety_sandbox_remote.py`(12)、`test_safety_injection_secrets.py`(48)、`test_safety_audit_budget.py`(12)、`test_safety_service.py`(10)、`test_safety_integrity_api.py`(9)；相关既有回归 55 passed。
 - 样例（`docs-local/evidence/20261217-desktop-harness/safety/`）：策略 allow/deny/ask、子主体能力裁剪、审批越权拒绝、注入 quarantine、预算软/硬阈值、急停 fail-closed、远程 loopback/SSRF/egress、manifest/requirements 审计、哈希链 verify。
 
-## 集成状态与 gap（重要）
+## 集成状态与 gap（重要，2026-12-17 更新）
 
-- **已接线**：`/api/safety/*` 路由注册（app.py）；策略/沙箱/注入/审计/预算/急停/远程/完整性模块与测试、样例。
-- **未强制接线**：`partner/cua/chat_runner.py`、`partner/web/agent_api.py::_pipeline`、`partner/subagents/runner.py`、executor/AgentLoop 默认未挂 `SafetyPolicyPreHook`/`SafetyOutputPostHook`/`SafetyApprovalGate`/`charge_tokens`/`check_kill`；需要按报告 §“需要 root 接线”逐点挂载后才对全部运行路径生效。**在此之前不能声称“所有主/子 Agent 路径已强制策略”。**
+- **已接线**：
+  - `/api/safety/*` 路由（app.py）；策略/沙箱/注入/审计/预算/急停/远程/完整性模块与测试、样例。
+  - **子 Agent 默认 runner**（`partner/subagents/runner.py`）：每个子 Agent 使用 `read_only` 安全主体（仅 `fs.read`/`memory`，无 `config`/`judge`/`ledger`/`shell`/`cua`），挂 `SafetyPolicyPreHook` + `SafetyOutputPostHook`（工具输出注入/密钥扫描）；模型步前检查 kill switch，启动前检查 kill switch（命中返回 `ERR_SUBAGENT_STOPPED`，不调用模型）。
+  - **主 Agent 输出守卫**：`agent_api._pipeline` 与 CUA 流（`events/entry.cua_run` 注入 `extra_post_hooks` → `cua.chat_runner`）挂 `SafetyOutputPostHook`，工具结果进入模型前做注入 quarantine + 密钥脱敏。CUA 包不 import safety（避免 cua↔safety 环；由 events 层注入）。
+- **仍未强制接线（gap）**：
+  - 主 Agent/CUA 的完整 `SafetyPolicyPreHook` + `SafetyApprovalGate` 尚未默认启用：安全默认 CUA auto 策略只允许 `screenshot/wait/local_list/local_read`，比用户选择的「自动审批」更严格（open/click/key/local_run），需先统一策略口径再启用；`auto` 目前仍由 CUA 审批层直接放行。
+  - executor/AgentLoop 的 `charge_tokens`、job 级 `check_kill`、预算硬上限在真实运行路径未强制；子 Agent 的 `max_children`/树预算/父链审批门未接入 `spawn_child`（manager 的 maxActive/maxDepth 仍生效）。
+  - 高风险子 Agent 审批走独立队列/HUD，未并入 `/api/agent/approvals` 或 CUA 坞。
+  - **结论：目前是“子 Agent 只读策略 + 全路径输出守卫 + 急停（子 Agent）已强制；主 Agent CUA 策略/审批与预算仍为部分接线”，不能声称所有路径已强制策略。**
 - 沙箱为应用层；注入检测为启发式；manifest 不验签、不联网核验上游；无 SBOM/传递依赖解析；审计锚点默认在工作区内（需外置锚点抗整体重写）；预算 `check→record` 非原子；`/api/safety/*` 无速率限制。

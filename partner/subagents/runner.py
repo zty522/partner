@@ -183,12 +183,15 @@ class SubagentRunner(Protocol):
 class _ControlledProvider:
     """LLM provider proxy that applies pause/interrupt/steer at each model step."""
 
-    def __init__(self, inner: Any, control: RunControl) -> None:
+    def __init__(self, inner: Any, control: RunControl, *, pre_step: Any = None) -> None:
         self._inner = inner
         self._control = control
+        self._pre_step = pre_step
 
     async def chat(self, messages: List[Dict[str, Any]], **kwargs: Any) -> Any:
         control = self._control
+        if self._pre_step is not None:
+            self._pre_step()
         if not control.is_interrupted():
             await asyncio.to_thread(control.wait_if_paused)
         control.raise_if_interrupted()
@@ -263,7 +266,26 @@ class AgentLoopRunner:
         return SessionLog.create(
             self.workspace, title=task.title or task.name, model=self.model)
 
-    def _build_pipeline(self, session: Any):
+    def _safety_principal(self, task: SubagentTask):
+        """Least-privilege read-only safety principal for one child (2026-12-17).
+
+        Children are additionally restricted by the tool allowlist below; the
+        safety policy gives an independent layer: only ``fs.read`` / ``memory``,
+        never ``config``/``judge``/``ledger``, kill-switch aware, and tool output
+        passes the injection/secret guard.  (Subagent budget caps/parent-child
+        spawn accounting remain a documented gap; manager maxActive still applies.)
+        """
+        from partner.safety.service import get_safety_service
+
+        safety = get_safety_service(self.workspace)
+        principal = safety.create_principal(
+            f"subagent:{task.name}", role="read_only",
+            display_name=str(task.title or task.name)[:120],
+        )
+        return safety, principal
+
+    def _build_pipeline(self, session: Any, *, safety: Any = None, principal: Any = None,
+                        job_id: str = ""):
         from partner.tools.builtin import builtin_tools
         from partner.tools.hooks import PathGuard, ReadOnlyGuard
         from partner.tools.pipeline import ToolPipeline
@@ -276,16 +298,27 @@ class AgentLoopRunner:
             if name in self.allowed_tools:
                 registry.register(tool)
                 registered.append(name)
+        hooks: list[Any] = [
+            PathGuard(self.workspace),
+            ReadOnlyGuard(
+                allowed_tools=set(registered),
+                blocked_side_effects=("execute", "write", "network"),
+            ),
+        ]
+        if safety is not None and principal is not None:
+            try:
+                safety_hooks = safety.hooks(
+                    principal, job_id=str(job_id or ""), tree_id=str(getattr(principal, "tree_id", "") or ""),
+                    include_budget=False, approval_mode="manual",
+                )
+                hooks.extend(list(safety_hooks.get("pre") or []))
+                hooks.extend(list(safety_hooks.get("post") or []))
+            except Exception:  # noqa: BLE001 - safety wiring must fail closed, not skip silently
+                raise
         pipeline = ToolPipeline(
             registry,
             session_log=session,
-            hooks=[
-                PathGuard(self.workspace),
-                ReadOnlyGuard(
-                    allowed_tools=set(registered),
-                    blocked_side_effects=("execute", "write", "network"),
-                ),
-            ],
+            hooks=hooks,
             approval=None,  # children have no approval authority at all
         )
         return pipeline, registered
@@ -301,12 +334,22 @@ class AgentLoopRunner:
 
         try:
             session = self._open_session(task)
+            safety, principal = self._safety_principal(task)
+            stop = safety.check_kill(scope_id=str(getattr(principal, "id", "") or ""))
+            if stop.get("stopped"):
+                return RunnerResult(
+                    status="failed",
+                    error=f"ERR_SUBAGENT_STOPPED: stopped by {stop.get('source')}: {stop.get('reason')}",
+                    elapsed_seconds=round(time.monotonic() - started, 3),
+                    child_session_id=session.session_id,
+                )
             provider = self.llm
             if provider is None:
                 from partner.llm.seam import build_provider
 
                 provider = build_provider(str(self.workspace), "", model=self.model)
-            pipeline, _registered = self._build_pipeline(session)
+            pipeline, _registered = self._build_pipeline(
+                session, safety=safety, principal=principal, job_id=str(task.name or ""))
             prompt = str(task.prompt or "").strip()
             feedback = list(task.feedback or [])
             if not feedback:
@@ -317,8 +360,14 @@ class AgentLoopRunner:
                     + "\n\n[父代理反馈 / 追加指令]\n"
                     + "\n".join(f"- {item}" for item in feedback)
                 )
+            def _pre_step() -> None:
+                stop_now = safety.check_kill(scope_id=str(getattr(principal, "id", "") or ""))
+                if stop_now.get("stopped"):
+                    raise RuntimeError(
+                        f"stopped by kill switch ({stop_now.get('source')}): {stop_now.get('reason')}")
+
             loop = AgentLoop(
-                _ControlledProvider(provider, control),
+                _ControlledProvider(provider, control, pre_step=_pre_step),
                 pipeline,
                 session,
                 workspace=str(self.workspace),
