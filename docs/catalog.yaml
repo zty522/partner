@@ -1,5 +1,5 @@
 version: 1
-updated_at: '2026-12-16'
+updated_at: '2026-12-17'
 authority_order:
 - canonical
 - current
@@ -129,7 +129,7 @@ documents:
   owner: partner
   schema_ref: ''
   max_chars: 40000
-  chars: 2730
+  chars: 3152
 - id: adr_0119_protocol_evolve_v2
   path: docs/rsi/adr/0119-protocol-evolve-v2.md
   title: 0119 — 协议自进化 v2：检查项/改进项、事件接入与改进台
@@ -843,11 +843,11 @@ documents:
   - bubble
   - projection
   - ui
-  updated_at: '2026-12-11'
+  updated_at: '2026-12-17'
   owner: partner
   schema_ref: ''
   max_chars: 9000
-  chars: 1070
+  chars: 2604
 - id: rsi_interface_web_conversations_and_font
   path: docs/rsi/interfaces/web-conversations-and-font.md
   title: Web 最近对话分页与可调字号

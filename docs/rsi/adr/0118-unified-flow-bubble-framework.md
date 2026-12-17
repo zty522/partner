@@ -46,3 +46,12 @@ max_chars: 40000
 ## 证据
 
 `docs-local/evidence/20261215-unified-flow-bubble/`（inventory、U1–U9、e2e、history_projection_report、REPORT/ACCEPTANCE）；`docs-local/evidence/20261215-protocol-evolve/`。
+
+## 追加（2026-12-17）：统一一级收束 + 每步二级收束
+
+- 用户要求：电脑操作气泡与普通执行一样可收束；每条具体执行（CUA 动作 / iteration step）二级可收束、默认收束。
+- 决定：`WorkBubble` 的 `.work-trace` 为唯一过程区（CUA 操作记录 → 过程轨迹 → 审计事件）；已结束默认收束、运行中展开、
+  手动切换优先；`CuaApprovalCard` 始终在收束区外；CUA 动作与 flow step 各自为 `aria-expanded` 按钮 + 「具体执行」详情；
+  CUA 截图从 body 网格移入动作详情；轮询按 `event_id`/`action_id` 保持展开状态。
+- 代价：详情按需渲染（默认不进入 DOM）；CUA 截图需展开动作才能看到（待审批卡不受影响）；`work-head` 收束状态为组件本地状态
+  （切换会话后按默认重新初始化）。
