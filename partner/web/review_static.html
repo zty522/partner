@@ -378,7 +378,6 @@
       <span class="name">Partner</span>
       <span class="sub">评审台</span>
     </div>
-    <span class="title-chip" id="protocol-chip"><span class="dot" id="status-dot"></span><span id="protocol-label">协议 v-</span></span>
     <span class="spacer"></span>
     <button class="tb-btn tb-icon" id="refresh-btn" title="刷新 (R)">⟳</button>
     <a class="tb-btn" href="/" title="回到对话页" style="text-decoration:none">对话页 ↗</a>
@@ -409,13 +408,13 @@
         <div class="filters" id="kind-filters">
           <button class="chip active" data-kind="all">全部</button>
           <button class="chip" data-kind="rule">规则</button>
-          <button class="chip" data-kind="rubric">rubric</button>
+          <button class="chip" data-kind="rubric">判定标准</button>
           <button class="chip" data-kind="patch">补丁</button>
           <button class="chip" data-kind="case">案例</button>
         </div>
       </div>
       <div class="side-foot">
-        <div>协议版本 <b id="foot-version">-</b> · 已批准 <b id="foot-approved">0</b> 条</div>
+        <div>已生效规则 <b id="foot-approved">0</b> 条</div>
         <div id="foot-reviewed">最近评审：—</div>
         <div><a href="/api/review/export" target="_blank" rel="noopener">导出已确认标签</a></div>
       </div>
@@ -458,13 +457,13 @@
     approved: ["已批准", "done"],
     rejected: ["已不批准", "rejected"]
   };
-  const ROLE_NAME = { user: "你", assistant: "协议设计助手", agent: "协议 agent" };
+  const ROLE_NAME = { user: "你", assistant: "规则设计助手", agent: "规则助手" };
   const ROLE_AV = { user: "你", assistant: "助", agent: "A" };
   const GROUP_TITLE = { todo: "未完成", done: "已完成", rejected: "已不批准" };
   const GROUP_SUB = {
-    todo: "需要你逐条处理：批准、不批准、确认标签，或先点「讨论」问清楚再决定",
+    todo: "需要你逐条处理：批准、不批准、确认标签，或直接在讨论区问清楚再决定",
     done: "你已经批准或确认过的词条（随时可以回来讨论或撤销）",
-    rejected: "你明确不批准的词条。文字不会删除，协议里也不会生效；想改可重新批准或先讨论"
+    rejected: "你明确不批准的词条。文字不会删除，也不会进入生效规则；想改可重新批准或先讨论"
   };
 
   const state = {
@@ -596,8 +595,8 @@
     const isApproved = item.status === "approved";
     const title = isApproved ? "撤销批准" : "不批准这一条";
     const hint = isApproved
-      ? "撤销后这条规则立即从协议里移除，协议版本 +1；原文保留。"
-      : "不批准不会删除文字，也不会进入协议；写明原因会记入评审审计，也会作为讨论上下文。";
+      ? "撤销后这条规则立即停止生效并更新规则版本；原文保留。"
+      : "不批准不会删除文字，也不会进入生效规则；写明原因会记入评审审计，也会作为讨论上下文。";
     return '<div class="reject-box" data-key="' + esc(item.key) + '">' +
       '<div class="rb-title">' + title + ' · ' + esc(item.title) + '</div>' +
       '<textarea data-role="reject-reason" placeholder="可选：写一句原因或你希望怎么改（例如：第 2 条太绝对，建议限定为明确要文件时）"></textarea>' +
@@ -621,7 +620,7 @@
         '<div class="text">' + esc(m.text || "") + '</div></div></div>';
     }
     if (th.pending || th.inflight) {
-      inner += '<div class="thinking"><span class="dots"><i></i><i></i><i></i></span>协议设计助手正在思考…（通常 5–20 秒；超时点下方「重试回复」）</div>';
+      inner += '<div class="thinking"><span class="dots"><i></i><i></i><i></i></span>规则设计助手正在思考…（通常 5–20 秒；超时点下方「重试回复」）</div>';
     }
     return '<div class="thread" data-thread="' + esc(item.key) + '">' +
       '<div class="thread-msgs" data-role="thread-msgs">' + (inner || '<div class="thread-tip">还没有讨论。问「改了之后会怎样」「我觉得第 2 条应该……」或直接说「我不想批准，因为……」，助手会结合条目原文和实验证据回答。</div>') + '</div>' +
@@ -630,7 +629,7 @@
       '<button class="btn primary sm" data-act="send-message" data-key="' + esc(item.key) + '">发送</button>' +
       (th.pending && !th.inflight ? '<button class="btn ghost sm" data-act="retry-reply" data-key="' + esc(item.key) + '">重试回复</button>' : '') +
       '</div>' +
-      '<div class="thread-tip">助手只解释和建议，不会替你批准/不批准；你的决定只通过上面的按钮生效。讨论会保存在评审目录，协议 agent 也可以查看和补充。</div>' +
+      '<div class="thread-tip">助手只解释和建议，不会替你批准/不批准；你的决定只通过上面的按钮生效。讨论会保存在评审目录，规则助手也可以查看和补充。</div>' +
       '</div>';
   }
 
@@ -700,11 +699,11 @@
     if (!locked) {
       confirmRow = '<div class="confirm-row">' +
         '<button class="btn primary" data-act="confirm-label" data-key="' + esc(item.key) + '"' + (chosen ? "" : " disabled") + '>确认本条</button>' +
-        '<span class="hint">先选一个标签，再点确认；确认后不可更改。待确认 ' + (m.options || []).length + ' 选 1。</span>' +
+        '<span class="hint">先选一个标签，再点确认；点击即记录并写入审计。待确认 ' + (m.options || []).length + ' 选 1。</span>' +
         '</div>';
     } else {
       const ut = LABEL_TEXT[m.user_label] ? LABEL_TEXT[m.user_label][0] : (m.user_label || "已确认");
-      confirmRow = '<div class="confirm-row"><span class="confirmed-note"><span class="tick">✓</span>你的确认：' + esc(ut) + '（不可更改）</span>' +
+      confirmRow = '<div class="confirm-row"><span class="confirmed-note"><span class="tick">✓</span>你的确认：' + esc(ut) + '（已记录）</span>' +
         (obsTag ? '<span class="observed-warn">' + esc(obsTag) + '</span>' : '') + '</div>';
     }
     return '<article class="card" data-key="' + esc(item.key) + '">' +
@@ -723,7 +722,7 @@
       confirmRow +
       '</div>' +
       '<div class="actions">' +
-      '<span class="action-note">' + (locked ? "已确认的标签进入基线，只有你能确认" : "同一案例只能确认一次，确认后不可更改") + '</span>' +
+      '<span class="action-note">' + (locked ? "已确认的标签进入基线，只有你能确认" : "同一案例只能确认一次，点击即记录") + '</span>' +
       '</div>' +
       (state.open.has(item.key) ? threadBlock(item) : '') +
       '</article>';
@@ -751,19 +750,17 @@
     $("#cnt-rejected").textContent = counts.rejected || 0;
     document.querySelectorAll("#group-nav .nav-item").forEach((el) => el.classList.toggle("active", el.dataset.group === state.group));
     document.querySelectorAll("#kind-filters .chip").forEach((el) => el.classList.toggle("active", el.dataset.kind === state.kind));
-    $("#protocol-label").textContent = "协议 v" + (b.protocol_version != null ? b.protocol_version : "-");
-    $("#foot-version").textContent = "v" + (b.protocol_version != null ? b.protocol_version : "-");
     $("#foot-approved").textContent = String((b.approved_rules || []).length);
     $("#foot-reviewed").textContent = "最近评审：" + (b.last_reviewed_at ? String(b.last_reviewed_at).replace("T", " ").slice(0, 16) : "—");
     $("#head-title").textContent = GROUP_TITLE[state.group] || state.group;
     const rows = visibleItems();
-    const kindLabel = state.kind === "all" ? "" : ({"rule": "规则", "rubric": "rubric", "patch": "补丁", "case": "案例"}[state.kind] || state.kind);
+    const kindLabel = state.kind === "all" ? "" : ({"rule": "规则", "rubric": "判定标准", "patch": "补丁", "case": "案例"}[state.kind] || state.kind);
     $("#head-sub").textContent = (kindLabel ? kindLabel + " · " : "") + rows.length + " 条 — " + (GROUP_SUB[state.group] || "");
     const cards = $("#cards");
     if (!rows.length) {
       cards.innerHTML = '<div class="empty"><b>' + (state.group === "todo" ? "这边全部处理完了 🎉" : "还没有内容") + '</b>' +
         (state.group === "todo"
-          ? "可以切到「已完成」回顾，或等协议 agent 产出新的规则/补丁/案例。"
+          ? "可以切到「已完成」回顾，或等规则助手产出新的规则/补丁/案例。"
           : (state.group === "rejected" ? "你还没有不批准过任何词条；不批准时写的原因会留在这里。" : "你还没有批准或确认过任何词条。")) +
         '</div>';
       return;
@@ -807,7 +804,7 @@
         '<div class="text">' + esc(m.text || "") + '</div></div></div>';
     }
     if (th.pending || th.inflight) {
-      inner += '<div class="thinking"><span class="dots"><i></i><i></i><i></i></span>协议设计助手正在思考…（通常 5–20 秒；超时点下方「重试回复」）</div>';
+      inner += '<div class="thinking"><span class="dots"><i></i><i></i><i></i></span>规则设计助手正在思考…（通常 5–20 秒；超时点下方「重试回复」）</div>';
     }
     const msgsEl = el.querySelector('[data-role="thread-msgs"]');
     if (msgsEl) { msgsEl.innerHTML = inner || '<div class="thread-tip">还没有讨论。</div>'; msgsEl.scrollTop = msgsEl.scrollHeight; }

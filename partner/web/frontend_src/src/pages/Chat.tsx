@@ -25,6 +25,7 @@ import {
 } from "../lib/turn";
 import type { ChatItem } from "../lib/turn";
 import { useShellBridge } from "../lib/chatBridge";
+import { displayConversationTitle } from "../lib/turn";
 
 function errText(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
@@ -775,7 +776,7 @@ export function Chat({ csrf }: { csrf: string }) {
       <main className="chat-main">
           <div className="conversation-bar">
             <div className="conversation-title">
-              <h1>{title || (activeId ? "对话" : "新对话")}</h1>
+              <h1 title={title || ""}>{displayConversationTitle(title || (activeId ? "对话" : "新对话"))}</h1>
             </div>
           </div>
 

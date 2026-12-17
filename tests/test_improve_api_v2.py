@@ -251,3 +251,35 @@ def test_partner_app_window_chrome_markup_and_bundle(web):
     _index, js = _shell(web)
     for token in ("win-controls", "minimize", "maximize", "close", "partner-window", "__PARTNER_APP__"):
         assert token in js, token
+
+
+def test_improve_page_round3_tokens_and_check_examples_api(web):
+    """2026-12-17: no protocol version/rubric/modal, criterion merged, samples API."""
+    imp = web.get("/embed/improve").get_data(as_text=True)
+    for token in ("待批准判定标准", "criterion-block", "rubric-approve", "rubric-reject",
+                  "card-details", "check-examples", "展开完整回复", "暂无已发现样例",
+                  'data-role="thread-input"', 'data-act="confirm-label"',
+                  'data-act="rule-reject"', 'data-act="check-reject"'):
+        assert token in imp, token
+    for banned in ('id="modal"', "thread-btn", "data-act=\"toggle-thread\"", "确认前会再问一次",
+                   "选 A/B 前会再确认一次", "确认后不可更改",
+                   "待批准 rubric", "太简略 rubric"):
+        assert banned not in imp, banned
+    # 协议版本/协议 v may exist only inside the JS display-mapping helper, never
+    # as static visible copy (visible-text guard: tests/test_improve_page_v3.py).
+    for path in ("/embed/system", "/review/legacy"):
+        raw = web.get(path).get_data(as_text=True)
+        assert "协议 v" not in raw and "协议版本" not in raw, path
+    r = web.get("/api/improve/check-examples")
+    assert r.status_code == 200, r.data
+    data = r.get_json()
+    assert set(data) >= {"generated_at", "cache", "checks", "total"}
+    assert "overlong_reply" in data["checks"]
+    for cid, entry in data["checks"].items():
+        assert set(entry) >= {"check_id", "name", "version", "rule", "examples"}
+        assert entry["check_id"] == cid and isinstance(entry["examples"], list)
+    # refresh=1 is accepted and rebuilds; unknown check filter returns empty checks.
+    again = web.get("/api/improve/check-examples?refresh=1")
+    assert again.status_code == 200 and again.get_json()["cache"] == "rebuilt"
+    one = web.get("/api/improve/check-examples?check_id=overlong_reply")
+    assert one.status_code == 200 and set(one.get_json()["checks"]) <= {"overlong_reply"}

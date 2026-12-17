@@ -81,7 +81,7 @@ describe("Shell v3 (fixed sidebar 新对话/待办/改进/对话记录/系统 + 
       expect(within(sidebar).queryByText(gone)).toBeNull();
     }
     expect(within(sidebar).getByText("对话记录")).toBeInTheDocument();
-    expect(within(sidebar).getByText("协议版本")).toBeInTheDocument();
+    expect(within(sidebar).getByText("规则版本")).toBeInTheDocument(); // display mapping: stored title keeps 协议版本, UI shows 规则版本
     expect(within(sidebar).getByText("桌面文件")).toBeInTheDocument();
     expect(within(sidebar).getByText("运行中")).toBeInTheDocument();
     expect(within(sidebar).getByText("加载更多（剩余 2）")).toBeInTheDocument();
