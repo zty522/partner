@@ -148,6 +148,8 @@ class CuaService:
             "screenshot_sha256": str((action.get("screenshot") or {}).get("sha256") or ""),
             "model_fingerprint": str(action.get("model_fingerprint") or "unknown"),
             "elapsed_ms": int(action.get("elapsed_ms") or 0),
+            "decided_by": str(action.get("decided_by") or ""),
+            "reason": redact_text(action.get("reason") or "", limit=300),
         }
         if extra:
             for key, value in extra.items():
@@ -164,7 +166,8 @@ class CuaService:
                 project_id="computer_use", actor="computer_use",
                 payload={k: row.get(k, "") for k in ("event", "app", "session_id", "action", "status",
                                                     "params_digest", "params_summary", "result", "error",
-                                                    "reason", "screenshot_sha256", "model_fingerprint", "elapsed_ms")},
+                                                    "reason", "decided_by", "screenshot_sha256",
+                                                    "model_fingerprint", "elapsed_ms")},
                 evidence_refs=(str((action.get("screenshot") or {}).get("path") or ""),) if action.get("screenshot") else (),
             )
             ledger_ref = str(record.get("event_hash") or "")

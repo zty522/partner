@@ -15,7 +15,7 @@ from typing import Any
 from .errors import CuaError
 
 LOCAL_ALLOWED_ACTIONS = ("local_list", "local_read", "local_write", "local_run")
-DEFAULT_ALLOWED_ACTIONS = ("click", "type", "key", "scroll", "drag", "screenshot", "wait") + LOCAL_ALLOWED_ACTIONS
+DEFAULT_ALLOWED_ACTIONS = ("click", "type", "key", "scroll", "drag", "screenshot", "wait", "open") + LOCAL_ALLOWED_ACTIONS
 MAX_STEPS_ENV = "PARTNER_CUA_MAX_STEPS"
 MAX_STEPS_MIN = 8
 MAX_STEPS_MAX = 40
@@ -144,6 +144,10 @@ def validate_action(config: dict[str, Any], app: str, action: str,
         raise CuaError("action_not_allowed", f"action not allowed: {action!r}", 403)
     if params is not None and not isinstance(params, dict):
         raise CuaError("invalid_params", "params must be an object", 400)
+    if str(action or "") == "open" and isinstance(params, dict):
+        path = params.get("path")
+        if path is not None and not isinstance(path, str):
+            raise CuaError("invalid_params", "open params.path must be a string", 400)
 
 
 __all__ = ["DEFAULTS", "DEFAULT_ALLOWED_ACTIONS", "LOCAL_ALLOWED_ACTIONS", "MAX_STEPS_ENV",

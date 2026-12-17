@@ -112,7 +112,7 @@ def sanitize_screenshot(data: bytes, *, target: Path, redact_regions: Any = None
         masks.append(region)
     target.parent.mkdir(parents=True, exist_ok=True)
     tmp = target.with_name(f".{target.name}.tmp")
-    image.save(tmp, format="PNG", optimize=True)
+    image.save(tmp, format="PNG", compress_level=3)
     tmp.replace(target)
     raw = target.read_bytes()
     return {
