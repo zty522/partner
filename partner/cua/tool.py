@@ -95,6 +95,7 @@ class ComputerUseTool:
         if model_images:
             meta["model_images"] = model_images
         if status == "done":
+            has_screenshot = bool(result.get("screenshot_sha256") or result.get("screenshot"))
             payload = {
                 "ok": True,
                 "action_id": result.get("action_id"),
@@ -102,8 +103,16 @@ class ComputerUseTool:
                 "action": result.get("action"),
                 "result": result.get("result") or "",
                 "screenshot_sha256": result.get("screenshot_sha256") or "",
-                "artifact": (result.get("screenshot") or {}).get("path") or "",
+                "screenshot_attached": has_screenshot,
             }
+            if has_screenshot:
+                # 2026-12-17: the screenshot is shown in the bubble (image grid)
+                # and exposed as a downloadable attachment by bubble_view; the
+                # model must not echo server-side artifact paths to the user.
+                payload["note"] = (
+                    "截图会自动显示在本条消息中（图片）并作为可下载附件提供；"
+                    "回复时直接描述看到的内容即可，不要输出任何文件路径。"
+                )
             return ToolResult(call_id=call.call_id, name=call.name, ok=True,
                               content=[{"type": "text", "text": json.dumps(payload, ensure_ascii=False)}],
                               meta=meta)

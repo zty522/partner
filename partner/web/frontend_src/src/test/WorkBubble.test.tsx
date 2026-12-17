@@ -663,12 +663,16 @@ describe("computer_use — plan + flow box + 7 events; run event carries CUA act
     expect(head).toHaveAttribute("aria-expanded", "false");
     expect(head.textContent).not.toContain("电脑操作");
     expect(head.querySelector(".work-events")!.textContent).toBe("1 个 flow · 7 个事件");
-    // collapsed: nothing trace/audit/CUA related is rendered
+    // collapsed: trace/audit/CUA action rows are hidden, but the screenshot
+    // still renders in the body image grid (labelled 截图)
     expect(container.querySelector(".work-trace")).toBeNull();
     expect(container.querySelector(".flow-box")).toBeNull();
     expect(container.querySelector(".cua-action-head")).toBeNull();
-    expect(container.querySelector(".bubble-image-grid")).toBeNull(); // CUA screenshots never repeat in body
-    expect(screen.queryByRole("img", { name: "桌面 截图" })).toBeNull();
+    const foldedGrid = container.querySelector(".bubble-image-grid") as HTMLElement;
+    expect(foldedGrid).toBeTruthy();
+    expect(foldedGrid.querySelectorAll("img")).toHaveLength(1);
+    expect(foldedGrid.textContent).toContain("截图");
+    expect(screen.queryByRole("img", { name: "桌面 截图" })).toBeNull(); // action detail stays folded
     expect(container.querySelector(".work-result")).toBeTruthy();
 
     await user.click(head);
@@ -778,8 +782,11 @@ describe("computer_use — plan + flow box + 7 events; run event carries CUA act
     await user.click(actionHeads[1]);
     expect(actionHeads[1]).toHaveAttribute("aria-expanded", "false");
     expect(actionsSection.querySelectorAll(".cua-action-detail")).toHaveLength(1);
-    // body grid still has no CUA screenshot
-    expect(container.querySelector(".bubble-image-grid")).toBeNull();
+    // body grid carries the CUA screenshot too (labelled 截图)
+    const bodyGrid = container.querySelector(".bubble-image-grid") as HTMLElement;
+    expect(bodyGrid).toBeTruthy();
+    expect(bodyGrid.querySelectorAll("img")).toHaveLength(1);
+    expect(bodyGrid.textContent).toContain("截图");
   });
 
   it("CUA params/result with quotes and Chinese render readably (custom legacy cua-only fallback)", async () => {
@@ -899,7 +906,7 @@ describe("computer_use — plan + flow box + 7 events; run event carries CUA act
     expect(container.querySelector(".cua-action-detail")).toBeNull();
   });
 
-  it("body image grid keeps attachments/artifacts but never repeats CUA screenshots", async () => {
+  it("body image grid shows attachments, artifacts and CUA screenshots together (labelled)", async () => {
     const user = userEvent.setup();
     const bubble = customCua({
       images: [
@@ -910,11 +917,13 @@ describe("computer_use — plan + flow box + 7 events; run event carries CUA act
     const { container } = render(<WorkBubble bubble={bubble} onOpenImage={vi.fn()} />);
     const grid = container.querySelector(".bubble-image-grid") as HTMLElement;
     expect(grid).toBeTruthy();
-    expect(grid.querySelectorAll("img")).toHaveLength(1);
-    expect(grid.querySelector("img")!.getAttribute("src")).toBe("/api/artifacts/art_img/download");
+    expect(grid.querySelectorAll("img")).toHaveLength(2);
+    const gridSrcs = Array.from(grid.querySelectorAll("img")).map((im) => im.getAttribute("src"));
+    expect(gridSrcs).toContain("/api/artifacts/art_img/download");
+    expect(gridSrcs).toContain("/api/cua/actions/act_a2/screenshot?ts=100");
     expect(grid.textContent).toContain("产物");
-    expect(grid.textContent).not.toContain("截图");
-    // CUA screenshot appears only after expanding the run event + its action
+    expect(grid.textContent).toContain("截图");
+    // The action-detail thumbnail is a separate, expanded-only view.
     await user.click(headOf(container));
     expect(screen.queryByRole("img", { name: "桌面 截图" })).toBeNull();
     const runRow = eventRow(container, "computer_use.run");
@@ -922,7 +931,48 @@ describe("computer_use — plan + flow box + 7 events; run event carries CUA act
     const actionHeads = Array.from(runRow.querySelectorAll<HTMLButtonElement>(".cua-action-head"));
     await user.click(actionHeads[1]);
     expect(screen.getByRole("img", { name: "桌面 截图" })).toBeInTheDocument();
-    expect(grid.querySelectorAll("img")).toHaveLength(1);
+    expect(grid.querySelectorAll("img")).toHaveLength(2);
+  });
+
+  it("assistant bubble lists downloadable attachments (CUA screenshots as 附件) and opens image previews", async () => {
+    const user = userEvent.setup();
+    const onOpenImage = vi.fn();
+    const bubble = clone(cuaDone);
+    bubble.attachments = [
+      {
+        name: "desktop-screenshot.png",
+        size: 12345,
+        content_type: "image/png",
+        is_image: true,
+        url: "/api/cua/actions/act_08f391354074/screenshot?ts=1797315328.306812",
+        sha256: "abc",
+        source: "cua",
+        action_id: "act_08f391354074",
+      },
+      {
+        name: "report.pdf",
+        size: 4096,
+        content_type: "application/pdf",
+        is_image: false,
+        url: "/api/artifacts/art_pdf/download",
+      },
+    ];
+    const { container } = render(<WorkBubble bubble={bubble} onOpenImage={onOpenImage} />);
+    const section = container.querySelector('[data-testid="work-attachments"]') as HTMLElement;
+    expect(section).toBeTruthy();
+    expect(section.textContent).toContain("附件");
+    const links = Array.from(section.querySelectorAll<HTMLAnchorElement>("a.attach-file"));
+    expect(links).toHaveLength(2);
+    expect(links[0].getAttribute("href")).toContain("/api/cua/actions/act_08f391354074/screenshot");
+    expect(links[0].getAttribute("download")).toBe("desktop-screenshot.png");
+    expect(links[1].getAttribute("href")).toBe("/api/artifacts/art_pdf/download");
+    // image attachments offer a 查看 button that reuses the shared viewer
+    await user.click(within(section).getByRole("button", { name: "查看" }));
+    expect(onOpenImage).toHaveBeenCalledWith(
+      expect.stringContaining("/api/cua/actions/act_08f391354074/screenshot"),
+      "desktop-screenshot.png",
+      "desktop-screenshot.png",
+    );
   });
 
   it("CUA state read error is shown inside the trace for computer_use bubbles", async () => {
@@ -1146,8 +1196,11 @@ describe("legacy fallback — old payloads without trace/flows still render", ()
     expect(actionHeads).toHaveLength(2);
     expect(actionHeads[0].querySelector(".cua-action-name")!.textContent).toBe("记事本 · 输入文字");
     expect(actionHeads[1].querySelector(".cua-action-name")!.textContent).toBe("桌面 · 截图");
-    // CUA screenshot stays out of the body image grid (legacy cua image is filtered)
-    expect(container.querySelector(".bubble-image-grid")).toBeNull();
+    // legacy cua image also shows in the body image grid (labelled 截图)
+    const legacyGrid = container.querySelector(".bubble-image-grid") as HTMLElement;
+    expect(legacyGrid).toBeTruthy();
+    expect(legacyGrid.querySelectorAll("img")).toHaveLength(1);
+    expect(legacyGrid.textContent).toContain("截图");
     await user.click(actionHeads[1]);
     const shot = detail.querySelector(".cua-action-detail") as HTMLElement;
     expect(shot).toBeTruthy();

@@ -3216,7 +3216,9 @@ a.artifact-row:hover {
 .chat-thread.is-empty { flex: 0 1 auto; padding-bottom: 0; }
 .chat-thread.is-empty .chat-empty p { margin-bottom: 0; }
 .chat-thread.is-empty + .chat-composer { padding-top: 12px; }
-.composer-bar .attach-btn { margin-right: auto; }
+.composer-bar .attach-btn { margin-right: 0; }
+/* approval-mode toggle sits right next to 附件 on the left; model + send stay right */
+.composer-bar .cua-approval-mode { margin-inline-end: auto; }
 .composer-bar .model-select { margin-inline-end: 0; }
 .rich-pre { padding: 10px 12px; color: #e2e8f0; font-family: var(--mono); font-size: calc(12px * var(--font-scale)); }
 
@@ -3405,6 +3407,17 @@ a.artifact-row:hover {
   font-size: calc(10px * var(--font-scale));
   padding: 1px 6px;
 }
+
+.work-attachments { display: flex; flex-direction: column; gap: 7px; }
+.work-attachments .attach-list { display: flex; flex-direction: column; gap: 6px; }
+.work-attachments .attach-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.work-attachments .attach-file {
+  background: var(--surface-2, var(--surface));
+  color: var(--text);
+  border: 1px solid var(--border);
+}
+.work-attachments .attach-file:hover { background: var(--accent-soft); color: var(--accent-strong); border-color: var(--accent-border); }
+.work-attachments .attach-file-size { opacity: 0.7; }
 
 .flow-artifacts .artifact-row { gap: 7px; flex-wrap: wrap; }
 .flow-artifacts .artifact-name { flex: 1 1 120px; }

@@ -52,7 +52,8 @@ CUA 让 Agent 通过 `computer_use` 工具操作**显式允许的本地应用**�
 - 描述符 `requires_approval=true`；进入 `ToolPipeline` 后由 CUA 审批适配器创建
   `pending_approval` 动作，按审批模式处理：
   - `manual`（默认）：等待 Web 审批坞允许/拒绝；审批前工具主体不执行、bridge 不收到动作；
-  - `auto`：创建动作后立即 `approve(..., decided_by="auto", reason="自动审批模式")` 再等待结果；审计仍入账（`decided_by=auto`）；
+  - `auto`（2026-12-17 加强）：`request_action(auto_approve=True)` 在**同一锁写**里直接写 `status=approved`，同时记 `requested` + `approved` 审计（`decided_by=auto, reason=自动审批模式`）；动作从未以 `pending_approval` 出现，Web 审批坞不会闪一下；
+  - `manual`（2026-12-17 加强）：`request_action(no_approval_expiry=True)` 写 `expires_at=0` 哨兵；`wait_for_approval`/`approve` 对 `expires_at<=0` 永不自动过期/自动关闭，直到用户允许/拒绝/取消；审批坞显示「等待你处理」（无倒计时）；
 - 审批通过后动作进入 `queued`，bridge 长轮询取走执行；结果、超时、取消、失联都走确定性状态机；
 - 会话日志由现有 `ToolPipeline` 写 `tool/call` 与 `tool/result`；CUA 另写脱敏审计和哈希链账本。
 
@@ -150,12 +151,16 @@ Windows 启动/配对/验证细节见本地设计文档。确定性全链路测�
 - **审批模式**：`POST /api/turn` 新增 `cua_approval_mode: "manual" | "auto"`（缺省 `manual`；非法值 400）；
   `start_work` 写入 `intent_contract.cua_approval_mode` → `entry.cua_run` → `run_cua_turn` → `run_agent_turn` →
   `wrap_approval_provider` → `CuaApprovalProvider`；其他调用方缺省 manual；
-- 前端 `composer-bar` 在「附件」旁提供分段控件「手动审批 / 自动审批」（默认手动，localStorage `partner.cuaApprovalMode`），
-  发送 `/api/turn` 时带 `cua_approval_mode`；
+- 前端 `composer-bar` 在「附件」**左侧紧邻**提供分段控件「手动审批 / 自动审批」（默认手动，localStorage `partner.cuaApprovalMode`；
+  `.attach-btn{margin-right:0}` + `.cua-approval-mode{margin-inline-end:auto}`，模型/发送靠右），发送 `/api/turn` 时带 `cua_approval_mode`；
+- **CUA 截图展示（2026-12-17）**：`bubble_view` 把 CUA 截图同时放入气泡正文图片（`images[].source="cua"`）与
+  `attachments`（`source="cua"`, `action_id`, `/api/cua/actions/<id>/screenshot`，可下载/点开大图）；气泡正文/附件区
+  `data-testid="work-attachments"` 同时展示；回复文本里的服务器 artifact 路径（`/…/state/cua/artifacts/<act>.png`）在投影时替换为
+  「截图（见下方图片/附件）」，不向用户泄漏服务器路径；旧会话重投影即时生效（不改写历史记录）；
 - **ApprovalDock**（`components/ApprovalDock.tsx`）：渲染在对话 thread 与 `.chat-composer` 之间（紧贴输入框上方），
   统一承载 CUA 待审批 + `/api/agent/approvals` 通用工具审批；无 pending 不渲染；
   - CUA 卡：标题「需要你审批」、`电脑操作 · <应用中文> · <动作中文>`（如 `Excel · 打开文件`）、参数摘要、倒计时、
-    允许/拒绝；允许 `reason="网页手动批准"`、拒绝 `reason="网页手动拒绝"`；多张堆叠；`data-testid`：
+    允许/拒绝；manual 且 `expires_at<=0` 时倒计时显示「等待你处理」；允许 `reason="网页手动批准"`、拒绝 `reason="网页手动拒绝"`；多张堆叠；`data-testid`：
     `approval-dock`、`cua-dock-approval`、`cua-dock-allow`、`cua-dock-deny`、`approval-dock-generic`；
   - 气泡内不再渲染 pending 审批卡（`WorkBubble` 移除 `cua-approvals-outside`/`CuaApprovals`）；running+pending 时保留
     「等待审批后继续操作电脑。」提示；批准/拒绝历史仍在动作详情（`已批准/已拒绝` + 操作人/理由）中显示；

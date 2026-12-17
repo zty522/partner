@@ -2,6 +2,9 @@
 
 2026-12-17: /api/turn gains cua_approval_mode; auto approves immediately with
 decided_by="auto" while still writing audit; manual keeps the web dock flow.
+2026-12-17 (later): auto writes the row already approved in the same locked
+write (no pending flash for the dock); manual approvals never auto-expire or
+auto-close (expires_at == 0 means "wait for the user").
 Excel support server-side: allowed action "open" and validated params.path.
 """
 from __future__ import annotations
@@ -77,6 +80,11 @@ def test_auto_mode_immediately_approves_with_decided_by_auto_and_audit(tmp_path)
     events = service.events(limit=50)
     approved_events = [e for e in events if e.get("event") == "approved" and e.get("action_id") == action["action_id"]]
     assert approved_events and approved_events[-1].get("decided_by") == "auto"
+    # Auto mode must never expose a pending_approval state to the web dock.
+    assert service.list_approvals(session_id="cua:msg_1") == []
+    requested_events = [e for e in events
+                        if e.get("event") == "requested" and e.get("action_id") == action["action_id"]]
+    assert requested_events and requested_events[-1].get("status") == "approved"
 
 
 def test_manual_mode_stays_pending_until_web_approval(tmp_path):
@@ -100,6 +108,8 @@ def test_manual_mode_stays_pending_until_web_approval(tmp_path):
         time.sleep(0.02)
     assert pending, "manual mode must leave the action pending for the web dock"
     assert pending[0]["decided_by"] == ""
+    # Manual approval never auto-expires / auto-closes (sentinel expires_at == 0).
+    assert pending[0]["expires_at"] == 0
     # Not auto-approved while waiting.
     time.sleep(0.15)
     assert any(a["status"] == "pending_approval" for a in service.list_actions(session_id="cua:msg_2"))
@@ -109,6 +119,37 @@ def test_manual_mode_stays_pending_until_web_approval(tmp_path):
     final = service.get_action(pending[0]["action_id"])
     assert final["decision"] == "approved" and final["decided_by"] == "web"
     assert final["reason"] == "网页手动批准"
+
+
+def test_manual_approval_never_auto_expires_past_configured_timeout(tmp_path):
+    ws = _cua_workspace(tmp_path)
+    path = ws / "config/cua.json"
+    config = json.loads(path.read_text(encoding="utf-8"))
+    config["approval_timeout_seconds"] = 0.2
+    path.write_text(json.dumps(config), encoding="utf-8")
+    service = get_cua_service(ws)
+    provider = cua_approval.CuaApprovalProvider(ws, approval_mode="manual", default_session_id="cua:msg_exp")
+    result: dict = {}
+    thread = threading.Thread(target=lambda: result.setdefault(
+        "ok", asyncio.run(provider.request(_fake_call("desktop", "screenshot")))), daemon=True)
+    thread.start()
+    pending = []
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline:
+        pending = [a for a in service.list_actions(session_id="cua:msg_exp")
+                   if a.get("status") == "pending_approval"]
+        if pending:
+            break
+        time.sleep(0.02)
+    assert pending
+    # Sleep well past the configured approval_timeout_seconds: the card must
+    # still be waiting (no auto-close), and a late user decision still applies.
+    time.sleep(0.6)
+    still = service.get_action(pending[0]["action_id"])
+    assert still["status"] == "pending_approval" and still["decision"] == "pending"
+    service.approve(pending[0]["action_id"], True, decided_by="web", reason="网页手动批准")
+    thread.join(timeout=5)
+    assert result.get("ok") is True
 
 
 def test_manual_mode_denial_returns_false(tmp_path):

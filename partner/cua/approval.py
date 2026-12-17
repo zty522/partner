@@ -13,7 +13,6 @@ import inspect
 from typing import Any
 
 from .config import load_config, validate_action
-from .errors import CuaError
 from .fingerprint import model_fingerprint as resolve_model_fingerprint
 from .service import get_cua_service
 
@@ -80,18 +79,13 @@ class CuaApprovalProvider:
                 actual_model="", config=config),
             timeout_seconds=timeout,
             extra_apps=self.auto_apps,
+            # auto: write the row already approved in the same locked write, so
+            # the web dock never observes a pending approval (no flash).
+            auto_approve=(self.approval_mode == "auto"),
+            auto_reason="自动审批模式",
+            # manual: never auto-expire / auto-close — the user decides.
+            no_approval_expiry=(self.approval_mode == "manual"),
         )
-        if self.approval_mode == "auto":
-            try:
-                # Same thread/step immediately after request_action: keeps the
-                # pending window to microseconds so the web dock never flashes
-                # a manual approval panel in auto mode.
-                service.approve(requested["action_id"], True,
-                                decided_by="auto", reason="自动审批模式")
-            except CuaError:
-                # Already decided/expired (e.g. race with another approver):
-                # fall through to wait_for_approval, which reports the truth.
-                pass
         approved = await asyncio.to_thread(service.wait_for_approval, requested["action_id"])
         return bool(approved)
 

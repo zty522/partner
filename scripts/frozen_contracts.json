@@ -10,7 +10,7 @@
     "SELF_EVOLUTION": "continue",
     "WAITING": "complete"
   },
-  "event_catalog_version": "5feed1bb8e51c2b2",
+  "event_catalog_version": "0b922de80f5844bb",
   "event_names": [
     "acceptance.echo",
     "active_learning.adoption_candidate",

@@ -144,6 +144,9 @@ export interface BubbleAttachment {
   is_image: boolean;
   url: string;
   sha256?: string;
+  /** "cua" for screenshots materialised from computer_use actions. */
+  source?: string;
+  action_id?: string;
   [key: string]: unknown;
 }
 
