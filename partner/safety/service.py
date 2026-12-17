@@ -175,7 +175,8 @@ class SafetyApprovalGate:
     def __init__(self, service: "SafetyService", principal: Any, *,
                  fallback: Any = None, approval_mode: str = "manual",
                  auto_apps: Sequence[str] | None = None,
-                 job_id: str = "", tree_id: str = "") -> None:
+                 job_id: str = "", tree_id: str = "",
+                 delegate_on_allow: bool = False) -> None:
         self.service = service
         self.principal = principal
         self.fallback = fallback
@@ -183,6 +184,10 @@ class SafetyApprovalGate:
         self.auto_apps = [str(item) for item in (auto_apps or []) if str(item).strip()]
         self.job_id = str(job_id or "")
         self.tree_id = str(tree_id or "")
+        # For CUA auto mode the policy allows the action, but the CUA action
+        # row must still be created by the CUA approval provider (the bridge
+        # executes only real actions); delegate then record the safety approval.
+        self.delegate_on_allow = bool(delegate_on_allow)
 
     async def request(self, call: Any, descriptor: Any = None) -> bool:
         name = str(getattr(call, "name", "") or "")
@@ -199,9 +204,11 @@ class SafetyApprovalGate:
         )
         if decision.denied:
             return False
-        if decision.allowed:
+        if decision.allowed and not self.delegate_on_allow:
             return True
         granted = await self._delegate(call, descriptor)
+        if decision.allowed and not granted:
+            return False
         # Rebuild the same policy context so the approval record is evaluated
         # against the exact action the gate just authorized (never a deny).
         approve_ctx = self.service.policy.build_context(
@@ -916,11 +923,13 @@ class SafetyService:
     def approval_gate(self, fallback: Any = None, *, principal: Any = None,
                       approval_mode: str = "manual",
                       auto_apps: Sequence[str] | None = None,
-                      job_id: str = "", tree_id: str = "") -> SafetyApprovalGate:
+                      job_id: str = "", tree_id: str = "",
+                      delegate_on_allow: bool = False) -> SafetyApprovalGate:
         principal_obj = self._coerce_principal(principal) if principal is not None else self._default_principal()
         return SafetyApprovalGate(self, principal_obj, fallback=fallback,
                                   approval_mode=approval_mode, auto_apps=auto_apps,
-                                  job_id=job_id, tree_id=tree_id)
+                                  job_id=job_id, tree_id=tree_id,
+                                  delegate_on_allow=delegate_on_allow)
 
     def wrap_approval(self, fallback: Any = None, *, principal: Any = None, **kwargs: Any) -> SafetyApprovalGate:
         return self.approval_gate(fallback, principal=principal, **kwargs)

@@ -67,10 +67,10 @@ max_chars: 9000
   - **子 Agent 默认 runner**（`partner/subagents/runner.py`）：每个子 Agent 使用 `read_only` 安全主体（仅 `fs.read`/`memory`，无 `config`/`judge`/`ledger`/`shell`/`cua`），挂 `SafetyPolicyPreHook` + `SafetyOutputPostHook`（工具输出注入/密钥扫描）；模型步前检查 kill switch，启动前检查 kill switch（命中返回 `ERR_SUBAGENT_STOPPED`，不调用模型）。
   - **主 Agent 输出守卫**：`agent_api._pipeline` 与 CUA 流（`events/entry.cua_run` 注入 hooks → `cua.chat_runner`）挂 `SafetyOutputPostHook`，工具结果进入模型前做注入 quarantine + 密钥脱敏。CUA 包不 import safety（避免 cua↔safety 环；由 events 层注入）。
   - **CUA 手动审批完整接线（2026-12-17 追加）**：`events/entry.cua_run` 在 `approval_mode=manual` 时注入 `SafetyPolicyPreHook`（+ output guard）与 `SafetyApprovalGate`（包住既有 CUA 审批 provider；deny 不创建 CUA action，ask 走网页审批，审批记录写 `safety.approval`）；CUA 流程启动前检查 kill switch（命中 fail-closed，提示「安全急停已触发」，不调用模型/bridge）。
-  - **CUA 自动审批**：仍走用户选择的 CUA auto 路径 + output guard + kill switch；默认安全 auto 策略仅允许 `screenshot/wait/local_list/local_read`，与产品「自动审批」允许 open/click/key/local_run 冲突，故 auto 未套用 `SafetyApprovalGate`（**明确 gap，待统一策略口径**）。
+  - **CUA 自动审批（可选统一口径）**：默认安全 auto 策略仍严格（仅 `screenshot/wait/local_list/local_read`）；workspace 可在 `config/safety.json` 设 `cua.auto_approve_config_actions=true`，此时 auto 模式也走 `SafetyPolicyPreHook` + `SafetyApprovalGate(delegate_on_allow=True)`：策略允许（动作必须在 CUA allowlist 内；app 不在 allowlist 仍 deny）→ 仍委托 CUA provider 创建并自动批准真实动作 → 记录 `safety.approval`；未开启该 flag 时 auto 保持原 CUA 路径 + output guard + kill switch。即：**统一 auto 策略门需显式 opt-in，默认不改变已验收的 auto 行为**。
 - **仍未强制接线（gap）**：
-  - 主 Agent/CUA `auto` 模式的 `SafetyApprovalGate`（策略口径冲突，见上）；非 CUA `/api/agent/turn`（`agent_api._pipeline`）目前只挂 output guard，未挂 policy pre-hook/approval gate。
+  - 非 CUA `/api/agent/turn`（`agent_api._pipeline`）目前只挂 output guard，未挂 policy pre-hook/approval gate；CUA auto 策略门默认未开启（需 workspace opt-in `cua.auto_approve_config_actions=true`）。
   - executor/AgentLoop 的 `charge_tokens`、job 级 `check_kill`、预算硬上限在真实运行路径未强制；子 Agent 的 `max_children`/树预算/父链审批门未接入 `spawn_child`（manager 的 maxActive/maxDepth 仍生效）。
   - 高风险子 Agent 审批走独立队列/HUD，未并入 `/api/agent/approvals` 或 CUA 坞。
-  - **结论：子 Agent 只读策略 + 全路径输出守卫 + 急停（子 Agent/CUA 流）已强制；CUA manual 策略+审批门已强制；CUA auto 策略、非 CUA agent_api 策略门、预算/token 计费仍为部分接线，不能声称所有路径已强制策略。**
+  - **结论：子 Agent 只读策略 + 全路径输出守卫 + 急停（子 Agent/CUA 流）已强制；CUA manual 策略+审批门已强制；CUA auto 策略门为显式 opt-in（workspace 配置 `cua.auto_approve_config_actions=true` 时可统一，默认保持已验收 auto 行为）；非 CUA agent_api 策略门、预算/token 计费仍为部分接线，不能声称所有路径已强制策略。**
 - 沙箱为应用层；注入检测为启发式；manifest 不验签、不联网核验上游；无 SBOM/传递依赖解析；审计锚点默认在工作区内（需外置锚点抗整体重写）；预算 `check→record` 非原子；`/api/safety/*` 无速率限制。

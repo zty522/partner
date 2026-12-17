@@ -149,6 +149,12 @@ DEFAULT_CONFIG: dict[str, Any] = {
             "local_write", "local_run", "local_delete",
         ],
         "auto_approve_actions": ["screenshot", "wait", "local_list", "local_read"],
+        # Opt-in (default false = strict read-only auto): when true, CUA auto
+        # mode may auto-approve any action already allowed by the CUA allowlist
+        # (config/cua.json + safety cua.allowed_actions).  Needed to reconcile
+        # safety auto policy with the product's explicit user-selected
+        # 「自动审批」 mode (open/click/key/local_run); deny still wins.
+        "auto_approve_config_actions": False,
         "allow_auto_mode": True,
     },
     "approval": {
@@ -1126,6 +1132,12 @@ class PolicyEngine:
             if cua_action in auto_ok and cua_action not in manual_required:
                 return allow("cua_auto_allowed",
                              f"read-only CUA action {cua_action!r} may be auto-approved",
+                             app=app, cua_action=cua_action)
+            if bool(cua_policy.get("auto_approve_config_actions", False)):
+                # Explicit user-selected auto mode + action already in CUA/safety
+                # allowlists (checked above): allow auto approval, audited.
+                return allow("cua_auto_config_allowed",
+                             f"auto mode allows configured CUA action {cua_action!r} (CUA allowlist)",
                              app=app, cua_action=cua_action)
             return deny("cua_auto_approval_denied",
                         f"auto approval is not allowed for CUA action {cua_action!r}; "

@@ -153,7 +153,7 @@ documents:
   owner: partner
   schema_ref: ''
   max_chars: 9000
-  chars: 5716
+  chars: 6058
 - id: rsi_interface_subagents
   path: docs/rsi/interfaces/subagents.md
   title: 原生异步子 Agent、父审批门与 HUD 时间线
