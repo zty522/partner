@@ -284,18 +284,24 @@ def test_discussion_auto_reply_uses_llm_and_context(web, monkeypatch):
     monkeypatch.setattr("partner.llm.seam.build_provider", lambda *a, **k: fake)
     # Post only; the background auto-reply is generated explicitly below.
     monkeypatch.setattr(review_discuss, "spawn_reply", lambda *a, **k: False)
+    user_text = "我不想批准第 2 条，它太绝对了。"
     web.client.post("/api/review/discuss",
-                    json={"item": "rule:artifact_policy", "message": "我不想批准第 2 条，它太绝对了。"})
+                    json={"item": "rule:artifact_policy", "message": user_text})
     res = review_discuss.generate_reply(web.workspace, "rule:artifact_policy")
     assert res["ok"] is True and res["message"]["role"] == "assistant"
     th = web.client.get("/api/review/discuss?item=rule:artifact_policy").get_json()
     assert [m["role"] for m in th["messages"]] == ["user", "assistant"]
     assert th["pending"] is False
     assert "原则" in th["messages"][1]["text"] or "第" in th["messages"][1]["text"]
-    # the prompt included the rule body, the effect hint and the protocol state
+    # 2026-12-17 fix: item context is background in the system message and the
+    # user's latest question is the final prompt message verbatim.
     msgs, kwargs = fake.calls[0]
-    joined = "\n".join(m["content"] for m in msgs)
-    assert "artifact_policy" in joined and "生效后" in joined and "协议与数据背景" in joined
+    assert msgs[0]["role"] == "system"
+    system = msgs[0]["content"]
+    assert "artifact_policy" in system and "生效后" in system and "协议与数据背景" in system
+    assert "那如果用户问1+1怎么办" in system or "直接回答用户最新" in system
+    assert msgs[-1] == {"role": "user", "content": user_text}
+    assert len(msgs) == 2  # system + latest user; no separate context-only user turn
     assert kwargs["purpose"] == "review_discuss"
     # audit chain records the discussion + reply
     events = [json.loads(line) for line in

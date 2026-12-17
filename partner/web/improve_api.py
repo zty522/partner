@@ -229,9 +229,9 @@ def build_board(workspace: str | Path) -> dict[str, Any]:
     except OSError:
         _rubric_body = ""
     rubric_view = {"kind": "rubric", "card_id": "rubric", "status": rubric.get("status"),
-                   "title": "太简略回复 rubric", "body": _rubric_body,
-                   "effect": ("生效后：重评与 rubric-check 用这份 rubric 判断一条直接回答是否「太简略」；"
-                              "没有它，rubric-check 不会给出太简略判定。"),
+                   "title": "回复太简略 · 判定标准", "body": _rubric_body,
+                   "effect": ("生效后：重评与「太简略」判定使用这份判定标准；"
+                              "没有它，不会给出太简略判定。"),
                    "meta": {k: rubric.get(k) for k in ("approved_by", "approved_at", "rejected_by",
                                                        "rejected_at", "reason", "note")},
                    "thread": threads.get("rubric"),
@@ -242,7 +242,7 @@ def build_board(workspace: str | Path) -> dict[str, Any]:
     done_cards: list[dict[str, Any]] = []
     rejected_cards: list[dict[str, Any]] = []
     if rubric_view["status"] not in {"approved", "rejected"}:
-        todo_cards.append({"kind": "rubric", "card_id": "rubric", "title": "太简略回复 rubric",
+        todo_cards.append({"kind": "rubric", "card_id": "rubric", "title": "回复太简略 · 判定标准",
                            "status": rubric_view["status"], "group": "todo"})
     for c in checks_view:
         kind = c["kind"]
@@ -596,6 +596,20 @@ def register_improve_routes(app: Any) -> None:
         except (KeyError, ValueError) as exc:
             return jsonify({"error": str(exc)}), 400
         return jsonify({"ok": True})
+
+    @app.get("/api/improve/check-examples")
+    def improve_check_examples():  # noqa: ANN202
+        """Real check-card examples (`?refresh=1` rebuilds; `?check_id=` filters)."""
+        _require_session()
+        from partner.evolution import check_examples
+
+        refresh = str(request.args.get("refresh") or "").strip().lower() in {"1", "true", "yes"}
+        check_id = str(request.args.get("check_id") or "").strip() or None
+        try:
+            payload = check_examples.generate(_workspace(), refresh=refresh)
+        except Exception as exc:  # noqa: BLE001 - JSON error, never a 500 HTML page
+            return jsonify({"error": f"{type(exc).__name__}: {exc}"}), 500
+        return jsonify(check_examples.filter_payload(payload, check_id))
 
 
 __all__ = ["register_improve_routes", "build_board", "system_summary"]
