@@ -36,18 +36,33 @@ describe("CuaTrace (inside a bubble)", () => {
     expect(onDecide).toHaveBeenCalledWith("act_pending_1", true, "looks safe");
   });
 
-  it("shows action status stream and opens a screenshot thumbnail", async () => {
+  it("shows action status stream; each action is a 2nd-level fold that reveals screenshot/result", async () => {
     const user = userEvent.setup();
     const onOpenImage = vi.fn();
-    render(<CuaTrace actions={[done]} events={events} serverOffset={0}
+    const { container } = render(<CuaTrace actions={[done]} events={events} serverOffset={0}
                       busy={{}} error="" onDecide={vi.fn()} onOpenImage={onOpenImage} />);
     expect(screen.getByText("已完成")).toBeInTheDocument();
     expect(screen.getByText("桌面 · 截图")).toBeInTheDocument();
+    // collapsed by default: no detail, no screenshot, no result
+    const head = container.querySelector<HTMLButtonElement>(".cua-action-head")!;
+    expect(head).toHaveAttribute("aria-expanded", "false");
+    expect(container.querySelector(".cua-action-detail")).toBeNull();
+    expect(screen.queryByRole("img", { name: "桌面 截图" })).toBeNull();
+    expect(screen.queryByText("具体执行")).toBeNull();
+    // audit events remain reachable (default-collapsed details)
+    expect(screen.getByText(/审计事件/)).toBeInTheDocument();
+
+    await user.click(head);
+    expect(head).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByText("具体执行")).toBeInTheDocument();
+    expect(screen.getByText("（无参数）")).toBeInTheDocument();
     const img = screen.getByRole("img", { name: "桌面 截图" });
     expect(img.getAttribute("src")).toContain("/api/cua/actions/act_done_1/screenshot");
     await user.click(screen.getByRole("button", { name: /点开查看 桌面 截图/ }));
     expect(onOpenImage).toHaveBeenCalledWith(
       expect.stringContaining("/api/cua/actions/act_done_1/screenshot"), "桌面 截图");
-    expect(screen.getByText(/审计事件/)).toBeInTheDocument();
+    // fold again
+    await user.click(head);
+    expect(container.querySelector(".cua-action-detail")).toBeNull();
   });
 });
