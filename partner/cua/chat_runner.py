@@ -35,7 +35,8 @@ CUA_SYSTEM_PROMPT = (
 
 def run_agent_turn(session: SessionLog, workspace: Path, provider: str,
                    user_text: str, *, model: str = "", cua: bool = False,
-                   cua_session_id: str = "", approval_mode: str = "manual"):
+                   cua_session_id: str = "", approval_mode: str = "manual",
+                   auto_apps: list[str] | tuple[str, ...] | None = None):
     """Build the three seams (LLM, tools, session) and run one synchronous turn."""
 
     from partner.cua.config import cua_enabled, cua_max_steps
@@ -53,7 +54,8 @@ def run_agent_turn(session: SessionLog, workspace: Path, provider: str,
         actual_model=str(getattr(llm, "model", "") or ""))
     approval = wrap_approval_provider(workspace, None, model_fingerprint=fingerprint,
                                       default_session_id=str(cua_session_id or ""),
-                                      approval_mode=str(approval_mode or "manual"))
+                                      approval_mode=str(approval_mode or "manual"),
+                                      auto_apps=list(auto_apps or ()))
     pipeline = ToolPipeline(
         registry,
         session_log=session,
@@ -97,7 +99,8 @@ def projected_answer(session: SessionLog, result) -> Tuple[str, str]:
 
 def run_cua_turn(*, workspace: str | Path, session_id: str, provider: str,
                  user_text: str, model: str = "", cua_session_id: str = "",
-                 approval_mode: str = "manual") -> Dict[str, Any]:
+                 approval_mode: str = "manual",
+                 auto_apps: list[str] | tuple[str, ...] | None = None) -> Dict[str, Any]:
     """Open the pre-created session and run one computer_use AgentLoop turn."""
 
     ws = Path(workspace)
@@ -105,7 +108,8 @@ def run_cua_turn(*, workspace: str | Path, session_id: str, provider: str,
     result = run_agent_turn(session, ws, str(provider or ""), str(user_text or "").strip(),
                             model=str(model or ""), cua=True,
                             cua_session_id=str(cua_session_id or ""),
-                            approval_mode=str(approval_mode or "manual"))
+                            approval_mode=str(approval_mode or "manual"),
+                            auto_apps=list(auto_apps or ()))
     text, status = projected_answer(session, result)
     return {"text": str(text or ""), "status": status, "session_id": session.session_id}
 

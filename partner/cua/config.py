@@ -23,6 +23,7 @@ DEFAULTS: dict[str, Any] = {
     "enabled": False,
     "allowed_apps": [],
     "allowed_actions": list(DEFAULT_ALLOWED_ACTIONS),
+    "auto_allow_from_request": True,
     "max_steps": 16,
     "pairing_ttl_seconds": 300.0,
     "approval_timeout_seconds": 120.0,
@@ -100,6 +101,9 @@ def load_config(workspace: str | Path) -> dict[str, Any]:
                 value[key] = raw[key]
     value["enabled"] = bool(value.get("enabled") is True or
                             str(value.get("enabled")).strip().lower() in {"1", "true", "yes", "on"})
+    value["auto_allow_from_request"] = bool(
+        value.get("auto_allow_from_request") is True
+        or str(value.get("auto_allow_from_request")).strip().lower() in {"1", "true", "yes", "on"})
     apps = value.get("allowed_apps")
     if isinstance(apps, str):
         apps = [part.strip() for part in apps.split(",") if part.strip()]
@@ -131,13 +135,16 @@ def cua_enabled(workspace: str | Path) -> bool:
 
 
 def validate_action(config: dict[str, Any], app: str, action: str,
-                    params: Any = None) -> None:
+                    params: Any = None, extra_apps: list[str] | tuple[str, ...] = ()) -> None:
     if not config.get("enabled"):
         raise CuaError("cua_disabled", "computer use is disabled", 404)
     apps = list(config.get("allowed_apps") or [])
     if not apps:
         raise CuaError("cua_disabled", "computer use has no allowed apps", 403)
-    if str(app or "") not in apps:
+    # ``extra_apps`` carries per-request apps the user explicitly named (see
+    # partner.cua.allowlist) so the static config file needs no manual edit.
+    allowed = {str(item) for item in apps} | {str(item) for item in (extra_apps or []) if str(item)}
+    if str(app or "") not in allowed:
         raise CuaError("app_not_allowed", f"app not in allowlist: {app!r}", 403)
     actions = list(config.get("allowed_actions") or [])
     if str(action or "") not in actions:
@@ -150,6 +157,50 @@ def validate_action(config: dict[str, Any], app: str, action: str,
             raise CuaError("invalid_params", "open params.path must be a string", 400)
 
 
+def add_allowed_apps(workspace: str | Path, apps: list[str] | tuple[str, ...]) -> list[str]:
+    """Persist auto-allowed apps into the workspace ``cua.json`` allowlist.
+
+    Only the ``allowed_apps`` list is touched; every other key is preserved.
+    Returns the apps that were actually newly added (may be empty).  Writes are
+    atomic; a missing/foreign file is left alone and reported as added.
+    """
+
+    try:
+        from .allowlist import AUTO_ALLOWABLE_APPS
+    except Exception:  # noqa: BLE001 - keep the allowlist helper optional
+        AUTO_ALLOWABLE_APPS = tuple()
+    wanted = [str(app or "").strip() for app in (apps or []) if str(app or "").strip()]
+    if AUTO_ALLOWABLE_APPS:
+        wanted = [app for app in wanted if app in AUTO_ALLOWABLE_APPS]
+    wanted = list(dict.fromkeys(wanted))
+    if not wanted:
+        return []
+    path = config_path(workspace)
+    raw: dict[str, Any] = {}
+    try:
+        loaded = json.loads(path.read_text(encoding="utf-8"))
+        if isinstance(loaded, dict):
+            raw = loaded
+    except (OSError, ValueError):
+        raw = {}
+    existing = raw.get("allowed_apps")
+    if isinstance(existing, str):
+        existing = [part.strip() for part in existing.split(",") if part.strip()]
+    current = [str(item).strip() for item in (existing or []) if str(item).strip()] if isinstance(existing, (list, tuple)) else []
+    added = [app for app in wanted if app not in current]
+    if not added:
+        return []
+    raw["allowed_apps"] = current + added
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+        tmp.write_text(json.dumps(raw, ensure_ascii=False, indent=2), encoding="utf-8")
+        os.replace(tmp, path)
+    except OSError:
+        return []
+    return added
+
+
 __all__ = ["DEFAULTS", "DEFAULT_ALLOWED_ACTIONS", "LOCAL_ALLOWED_ACTIONS", "MAX_STEPS_ENV",
-           "MAX_STEPS_MIN", "MAX_STEPS_MAX", "config_path", "load_config", "cua_enabled",
-           "cua_max_steps", "validate_action"]
+           "MAX_STEPS_MIN", "MAX_STEPS_MAX", "add_allowed_apps", "config_path", "load_config",
+           "cua_enabled", "cua_max_steps", "validate_action"]

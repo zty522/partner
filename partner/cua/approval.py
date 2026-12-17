@@ -21,7 +21,8 @@ from .service import get_cua_service
 class CuaApprovalProvider:
     def __init__(self, workspace: str | Any, *, fallback: Any = None,
                  model_fingerprint: str = "", default_session_id: str = "",
-                 approval_mode: str = "manual") -> None:
+                 approval_mode: str = "manual",
+                 auto_apps: list[str] | tuple[str, ...] | None = None) -> None:
         self.workspace = workspace
         self.fallback = fallback
         self.model_fingerprint = str(model_fingerprint or "")
@@ -31,6 +32,9 @@ class CuaApprovalProvider:
         # "manual" (default): wait for the user in the web approval dock.
         # "auto": approve immediately with decided_by="auto" (audit still kept).
         self.approval_mode = "auto" if str(approval_mode or "").strip().lower() == "auto" else "manual"
+        # Apps the user explicitly named for this turn (see partner.cua.allowlist):
+        # allowed on top of the static cua.json allowlist for this turn only.
+        self.auto_apps = [str(app or "").strip() for app in (auto_apps or []) if str(app or "").strip()]
 
     async def request(self, call: Any, descriptor: Any = None) -> bool:
         name = str(getattr(call, "name", "") or (call.get("name") if isinstance(call, dict) else ""))
@@ -54,7 +58,7 @@ class CuaApprovalProvider:
         action = str(args.get("action") or "")
         params = args.get("params") if isinstance(args.get("params"), dict) else {}
         config = load_config(self.workspace)
-        validate_action(config, app, action, params)
+        validate_action(config, app, action, params, extra_apps=self.auto_apps)
         service = get_cua_service(self.workspace)
         call_id = str(getattr(call, "call_id", "") or (call.get("call_id") if isinstance(call, dict) else ""))
         turn_id = str(getattr(call, "turn_id", "") or "")
@@ -75,6 +79,7 @@ class CuaApprovalProvider:
                 self.workspace, requested_model=self.model_fingerprint,
                 actual_model="", config=config),
             timeout_seconds=timeout,
+            extra_apps=self.auto_apps,
         )
         if self.approval_mode == "auto":
             try:
@@ -94,7 +99,8 @@ class CuaApprovalProvider:
 def wrap_approval_provider(workspace: str | Any, fallback: Any = None,
                            model_fingerprint: str = "",
                            default_session_id: str = "",
-                           approval_mode: str = "manual") -> Any:
+                           approval_mode: str = "manual",
+                           auto_apps: list[str] | tuple[str, ...] | None = None) -> Any:
     from .config import cua_enabled
 
     if not cua_enabled(workspace):
@@ -102,7 +108,7 @@ def wrap_approval_provider(workspace: str | Any, fallback: Any = None,
     return CuaApprovalProvider(workspace, fallback=fallback,
                                model_fingerprint=model_fingerprint,
                                default_session_id=default_session_id,
-                               approval_mode=approval_mode)
+                               approval_mode=approval_mode, auto_apps=auto_apps)
 
 
 __all__ = ["CuaApprovalProvider", "wrap_approval_provider"]
