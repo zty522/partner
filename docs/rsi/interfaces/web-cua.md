@@ -23,12 +23,13 @@ CUA 让 Agent 通过 `computer_use` 工具操作**显式允许的本地应用**�
 ```json
 {
   "enabled": true,
-  "allowed_apps": ["fake", "notepad"],
-  "allowed_actions": ["click", "type", "key", "scroll", "drag", "screenshot", "wait"],
+  "allowed_apps": ["fake", "notepad", "desktop", "excel", "local"],
+  "allowed_actions": ["click", "type", "key", "scroll", "drag", "screenshot", "wait", "open",
+                      "local_list", "local_read", "local_write", "local_run"],
   "pairing_ttl_seconds": 300,
   "approval_timeout_seconds": 120,
   "action_timeout_seconds": 60,
-  "bridge_heartbeat_timeout_seconds": 10,
+  "bridge_heartbeat_timeout_seconds": 15,
   "bridge_heartbeat_interval_seconds": 5,
   "poll_timeout_seconds": 25,
   "max_screenshot_bytes": 5242880,
@@ -43,10 +44,15 @@ CUA 让 Agent 通过 `computer_use` 工具操作**显式允许的本地应用**�
 
 ## 工具与审批
 
-- 工具名：`computer_use`；参数：`app`（必填）、`action`（必填，受 `allowed_actions` 约束）、
+- 工具名：`computer_use`；参数：`app`（必填）、`action`（必填，受 `allowed_actions` 约束，含 `open`）、
   `params`（对象）、`session_id`（可选，默认 turn/session）、`timeout_seconds`（可选）、`redact_regions`（可选）；
+- `open`（2026-12-17）：`params.path` 可选字符串（`null`/省略也通过服务端校验；根目录限制由本地桥/后端执行）；
+  典型 Excel 流程：`local_list` 找文件 → `app:"excel", action:"open", params:{path}` → `wait` 1–2 秒 → `app:"excel", action:"screenshot"`；
+- `app`：`desktop`（整屏截图；屏幕坐标 click/type/key/scroll/drag）、`notepad`、`excel`、`local`（文件/命令）；
 - 描述符 `requires_approval=true`；进入 `ToolPipeline` 后由 CUA 审批适配器创建
-  `pending_approval` 动作并等待 Web 审批；审批前工具主体不执行、bridge 不收到动作；
+  `pending_approval` 动作，按审批模式处理：
+  - `manual`（默认）：等待 Web 审批坞允许/拒绝；审批前工具主体不执行、bridge 不收到动作；
+  - `auto`：创建动作后立即 `approve(..., decided_by="auto", reason="自动审批模式")` 再等待结果；审计仍入账（`decided_by=auto`）；
 - 审批通过后动作进入 `queued`，bridge 长轮询取走执行；结果、超时、取消、失联都走确定性状态机；
 - 会话日志由现有 `ToolPipeline` 写 `tool/call` 与 `tool/result`；CUA 另写脱敏审计和哈希链账本。
 
@@ -102,7 +108,9 @@ queued/running --bridge heartbeat timeout--> failed (bridge_disconnected)
 - 截图：校验大小与图片格式，去元数据，按 `redact_regions` 涂黑后写
   `<workspace>/state/cua/artifacts/<action_id>.png`；返回 sha256/尺寸/脱敏区域；raw base64 不入审计；
 - 审计字段：`action_id, app, session_id, action, params_digest, params_summary, result,
-  screenshot_sha256, model_fingerprint, elapsed_ms, status, error, decided_by, ts`；
+  screenshot_sha256, model_fingerprint, elapsed_ms, status, error, decided_by, reason, ts`；
+  审批事件（approved/denied）现在同时记录 `decided_by` 与 `reason`（auto → `decided_by=auto, reason=自动审批模式`；Web 手动 → `decided_by=web`）；
+- 截图编码：`sanitize_screenshot` 使用 PNG `compress_level=3`（不再 `optimize=True`，避免大图 0.5s+ 编码占用动作时间）；脱敏/PNG artifact 语义不变；
 - 事件/账本：`state/cua/audit.jsonl` + 现有 governance hash-chain ledger（`cua.*` 事件，含外部锚）；
 - 模型指纹由审批适配器从当前 Agent/模型注入，取不到时记 `unknown`。
 
@@ -120,7 +128,7 @@ Windows 启动/配对/验证细节见本地设计文档。确定性全链路测�
 
 ## 非目标与限制
 
-- 不提供真实 OS 自动化实现；不提供 Web 审批 UI（API 完整）；
+- 本仓库不提供真实 OS 自动化实现（由本机 Windows supervisor/bridge 实现）；Web 审批坞见下文（API 完整）；
 - 单工作区单活跃 bridge；新配对替换旧 bridge；
 - 截图按配置区域脱敏，不做内容识别；调用方须将敏感区域写入 `redact_regions`；
 - 原始参数保存在本地状态文件供桥执行，不通过 API/审计/账本暴露；
@@ -133,12 +141,24 @@ Windows 启动/配对/验证细节见本地设计文档。确定性全链路测�
 1. 系统先用 `partner/cua/intent.py` 做保守意图识别（代码/解释类请求不会误判）；
 2. **CUA 关闭时**：不创建 Job、不调用模型，直接把安全拒绝说明写入同一对话气泡（配置 `enabled=true` + `allowed_apps` 后重试）；
 3. **CUA 开启时**：走已有 `AgentLoop + ToolPipeline + computer_use`（与 `/api/agent/turn` 同一路径），不创建 worker Job；模型收到 `computer_use` 工具描述与 CUA 系统提示；
-4. 每次动作前由 `CuaApprovalProvider` 创建 `pending_approval`，模型回合阻塞等待；Web/API 批准后 bridge 才能取走执行；拒绝/超时/取消/断线均 fail-closed；
+4. 每次动作前由 `CuaApprovalProvider` 创建 `pending_approval`；`cua_approval_mode=manual`（默认）时模型回合阻塞等待 Web 审批坞允许/拒绝；`auto` 时立即自动批准（`decided_by=auto`）并继续；Web/API 批准后 bridge 才能取走执行；拒绝/超时/取消/断线均 fail-closed；
 5. 动作返回的脱敏截图会以 OpenAI `image_url` data URL 形式（降采样 ≤1024px、≤1.5MB JPEG）作为下一条 user image content 送回模型，供模型基于真实画面继续；
 6. 模型最终回答写回该对话气泡；CUA 动作状态、审计事件和截图预览可在聊天页“电脑操作”面板查看（`/api/cua/approvals`、`/api/cua/actions`、`/api/cua/events`）。
 
-### 审批与状态 UI
+### 审批与状态 UI（2026-12-17 起：审批坞在输入框上方）
 
+- **审批模式**：`POST /api/turn` 新增 `cua_approval_mode: "manual" | "auto"`（缺省 `manual`；非法值 400）；
+  `start_work` 写入 `intent_contract.cua_approval_mode` → `entry.cua_run` → `run_cua_turn` → `run_agent_turn` →
+  `wrap_approval_provider` → `CuaApprovalProvider`；其他调用方缺省 manual；
+- 前端 `composer-bar` 在「附件」旁提供分段控件「手动审批 / 自动审批」（默认手动，localStorage `partner.cuaApprovalMode`），
+  发送 `/api/turn` 时带 `cua_approval_mode`；
+- **ApprovalDock**（`components/ApprovalDock.tsx`）：渲染在对话 thread 与 `.chat-composer` 之间（紧贴输入框上方），
+  统一承载 CUA 待审批 + `/api/agent/approvals` 通用工具审批；无 pending 不渲染；
+  - CUA 卡：标题「需要你审批」、`电脑操作 · <应用中文> · <动作中文>`（如 `Excel · 打开文件`）、参数摘要、倒计时、
+    允许/拒绝；允许 `reason="网页手动批准"`、拒绝 `reason="网页手动拒绝"`；多张堆叠；`data-testid`：
+    `approval-dock`、`cua-dock-approval`、`cua-dock-allow`、`cua-dock-deny`、`approval-dock-generic`；
+  - 气泡内不再渲染 pending 审批卡（`WorkBubble` 移除 `cua-approvals-outside`/`CuaApprovals`）；running+pending 时保留
+    「等待审批后继续操作电脑。」提示；批准/拒绝历史仍在动作详情（`已批准/已拒绝` + 操作人/理由）中显示；
 - 待审批卡：显示 app、动作、参数摘要、倒计时、理由输入、允许/拒绝；批准/拒绝带 `reason` 进入审计；
 - 动作状态流：pending_approval/approved/queued/running/done/failed/denied/cancelled/timed_out/expired；
 - 截图预览：对最近有截图的动作加载 `/api/cua/actions/<id>/screenshot`，并显示 sha256 前缀；
