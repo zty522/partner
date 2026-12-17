@@ -140,9 +140,48 @@ function redundantText(value: string, others: string[]): boolean {
   return false;
 }
 
+const PLAN_REASON_LOCAL: Array<[RegExp, string]> = [
+  [
+    /no deterministic trigger contract is fully satisfied/i,
+    "没有满足触发条件的确定性下一步",
+  ],
+  [
+    /objective looks complete but a critical gap remains[^.]*\.?/i,
+    "大目标看似完成但仍有关键缺口，继续下一步",
+  ],
+  [
+    /settled evidence supports one bounded executable project iteration/i,
+    "已结算证据支持再执行一轮有界的项目迭代",
+  ],
+];
+
+function planReasonView(reason: string): { primary: string; raw: string } {
+  const raw = reason.trim();
+  if (!raw) return { primary: "", raw: "" };
+  for (const [pattern, localized] of PLAN_REASON_LOCAL) {
+    if (pattern.test(raw)) return { primary: localized, raw };
+  }
+  return { primary: raw, raw: "" };
+}
+
+function planDecisionText(route: string): string {
+  const value = route.trim().toLowerCase();
+  if (value === "continue") return "继续（continue）";
+  if (value === "complete") return "完成（complete）";
+  return route.trim() || "下一步";
+}
+
+function includesText(haystack: string, needle: string): boolean {
+  const n = normText(needle);
+  if (!n) return false;
+  const h = normText(haystack);
+  return h.includes(n) || h.replace(/；/g, "").includes(n.replace(/；/g, ""));
+}
+
 function PlanBlockView({ plan }: { plan: BubblePlanBlock }) {
-  const title = planBlockTitle(plan);
   const kind = str(plan.kind);
+  const rawTitle = str(plan.title);
+  const title = kind === "route" ? (rawTitle || "下一步决策") : rawTitle || planBlockTitle(plan);
   const atText = str(plan.at);
   const atClock = fmtClock(plan.at);
   const flows = planFlows(plan);
@@ -152,10 +191,25 @@ function PlanBlockView({ plan }: { plan: BubblePlanBlock }) {
   const route = str(plan.route);
   const reason = str(plan.reason);
   const nextGoals = stringList(plan.next_goals);
+  const reasonView = planReasonView(reason);
+  const isRoute = kind === "route";
+  const shortUserEntry =
+    kind === "entry" &&
+    flows.length > 0 &&
+    flows.every((name) => name === "direct_answer" || name === "computer_use" || name === "quick_action");
+  // Goal is shown once: in text if the backend already included it, else as a
+  // single row (never both). Short user flows (direct/cua) omit it entirely —
+  // it is just the user's own request.
+  const goalInText = includesText(text, goal) || steps.some((step) => includesText(step, goal));
+  const showGoalRow = Boolean(goal) && !isRoute && !goalInText && !shortUserEntry;
+  const decision = isRoute ? planDecisionText(route) : route ? planDecisionText(route) : "";
+  const nextTargets = nextGoals.length ? nextGoals : goal ? [goal] : [];
+  const nextFlowText = flows.length ? `继续 flow ${flows.join("、")}` : "按下一轮目标继续";
+
   return (
     <section className="flow-plan" data-plan-kind={kind} data-testid="plan-block">
       <div className="flow-plan-head">
-        <span className="flow-plan-badge">计划</span>
+        <span className="flow-plan-badge">{isRoute ? "下一步" : "计划"}</span>
         <span className="flow-plan-title">{title}</span>
         {atClock ? (
           <time className="flow-plan-time" title={atText}>{atClock}</time>
@@ -169,40 +223,71 @@ function PlanBlockView({ plan }: { plan: BubblePlanBlock }) {
           ))}
         </div>
       ) : null}
-      {text ? <p className="flow-plan-text">{text}</p> : null}
-      {steps.length ? (
-        <ol className="flow-plan-steps">
-          {steps.map((step, index) => (
-            <li key={`${index}-${step}`}>{step}</li>
-          ))}
-        </ol>
-      ) : null}
-      {goal ? (
-        <div className="flow-plan-row">
-          <span className="flow-plan-key">目标</span>
-          <span className="flow-plan-val">{goal}</span>
-        </div>
-      ) : null}
-      {route ? (
-        <div className="flow-plan-row">
-          <span className="flow-plan-key">路由</span>
-          <code className="flow-plan-route">{route}</code>
-        </div>
-      ) : null}
-      {reason ? (
-        <div className="flow-plan-row">
-          <span className="flow-plan-key">原因</span>
-          <span className="flow-plan-val">{reason}</span>
-        </div>
-      ) : null}
-      {nextGoals.length ? (
-        <div className="flow-plan-row">
-          <span className="flow-plan-key">下一步</span>
-          <div className="flow-plan-val">
-            <DetailList items={nextGoals} />
+      {isRoute ? (
+        <>
+          <div className="flow-plan-decision">
+            决定：<b>{decision}</b>
           </div>
-        </div>
-      ) : null}
+          {route.trim().toLowerCase() === "continue" && nextTargets.length ? (
+            <div className="flow-plan-row">
+              <span className="flow-plan-key">下一轮目标：</span>
+              <span className="flow-plan-val">
+                {nextTargets.map((item, index) => (
+                  <span className="flow-plan-goal" key={`${index}-${item}`}>
+                    {index ? "；" : ""}{item}
+                  </span>
+                ))}
+              </span>
+            </div>
+          ) : null}
+          {route.trim().toLowerCase() === "continue" ? (
+            <div className="flow-plan-row">
+              <span className="flow-plan-key">下一步：</span>
+              <span className="flow-plan-val">{nextFlowText}</span>
+            </div>
+          ) : null}
+          {reasonView.primary ? (
+            <div className="flow-plan-row">
+              <span className="flow-plan-key">原因：</span>
+              <span className="flow-plan-val">
+                <span className="flow-plan-reason">{reasonView.primary}</span>
+                {reasonView.raw ? (
+                  <span className="flow-plan-reason-raw">（原文：{reasonView.raw}）</span>
+                ) : null}
+              </span>
+            </div>
+          ) : null}
+        </>
+      ) : (
+        <>
+          {text ? <p className="flow-plan-text">{text}</p> : null}
+          {steps.length ? (
+            <ol className="flow-plan-steps">
+              {steps.map((step, index) => (
+                <li key={`${index}-${step}`}>{step}</li>
+              ))}
+            </ol>
+          ) : null}
+          {showGoalRow ? (
+            <div className="flow-plan-row">
+              <span className="flow-plan-key">目标：</span>
+              <span className="flow-plan-val">{goal}</span>
+            </div>
+          ) : null}
+          {kind === "round" && decision ? (
+            <div className="flow-plan-row">
+              <span className="flow-plan-key">决定：</span>
+              <span className="flow-plan-val">{decision}</span>
+            </div>
+          ) : null}
+          {reasonView.primary ? (
+            <div className="flow-plan-row">
+              <span className="flow-plan-key">原因：</span>
+              <span className="flow-plan-val">{reasonView.primary}</span>
+            </div>
+          ) : null}
+        </>
+      )}
     </section>
   );
 }
@@ -541,6 +626,7 @@ function FlowEventRow({
           </>
         )}
         {time ? <span className="flow-event-time">{time}</span> : null}
+        {time && summary ? <span className="flow-event-sep" aria-hidden="true">·</span> : null}
         {summary ? <span className="flow-event-summary" title={str(event.summary)}>{summary}</span> : null}
         <span className="flow-event-caret" aria-hidden="true">{open ? "▾" : "▸"}</span>
       </button>

@@ -262,7 +262,9 @@ def test_direct_answer_plan_flow_and_three_events(tmp_path):
     assert plan["flows"] == ["direct_answer"]
     assert plan["goal"] == "解释协议版本"
     assert plan["steps"] == []
-    assert plan["text"] == "本轮计划：调用 flow direct_answer；目标：解释协议版本"
+    # direct goal is the user's own message: entry text only names the flow (no repeated 目标)
+    assert plan["text"] == "本轮计划：调用 flow direct_answer"
+    assert "目标：" not in plan["text"]
 
     # one visible flow (no lifecycle), 3 events with labels/status/durations
     assert [flow["name"] for flow in view["flows"]] == ["direct_answer"]
@@ -437,7 +439,8 @@ def test_computer_use_flow_actions_and_lifecycle_suppression(tmp_path):
     assert plan["flows"] == ["computer_use"]
     assert plan["steps"] == []
     assert plan["goal"] == "创建表格"
-    assert plan["text"] == "本轮计划：调用 flow computer_use；目标：创建表格"
+    assert plan["text"] == "本轮计划：调用 flow computer_use"
+    assert "目标：" not in plan["text"]
 
     flow = view["flows"][0]
     assert flow["event_count"] == 7
@@ -610,14 +613,15 @@ def test_iteration_route_complete_trace_and_plan_blocks(tmp_path):
     assert entry["flows"] == ["project_iteration"]
     assert entry["steps"] == ["执行并核验：查看图片"]
     assert entry["goal"] == "查看图片"
+    assert entry["text"] == "本轮计划：调用 flow project_iteration；目标：查看图片"
     assert route["kind"] == "route" and route["title"] == "下一步决策"
     assert route["route"] == "complete"
     assert route["reason"] == "no deterministic trigger contract is fully satisfied"
     assert route["flows"] == [] and route["steps"] == [] and route["next_goals"] == []
     assert route["at"] == "2026-12-16T03:00:03.200000+00:00"
-    assert route["text"] == (
-        "本轮结束：route=complete；no deterministic trigger contract is fully satisfied"
-    )
+    # decision line only; reason/flows are structured fields (no duplicated route= in text)
+    assert route["text"] == "决定：完成（complete）"
+    assert "route=" not in route["text"]
     assert [item["type"] for item in view["trace"]] == ["plan", "flow", "plan"]
     assert view["trace"][0]["plan"] == entry
     assert view["trace"][2]["plan"] == route
@@ -631,15 +635,18 @@ def test_iteration_route_continue_is_next_round_plan(tmp_path):
     entry, route = view["plan"]
     assert entry["kind"] == "entry" and entry["steps"] == ["执行并核验：查看图片"]
     assert route["kind"] == "route"
-    assert route["title"] == "下一轮计划"
+    assert route["title"] == "下一步决策"
     assert route["route"] == "continue"
+    assert route["text"] == "决定：继续（continue）"
+    assert entry["text"] == "本轮计划：调用 flow project_iteration；目标：查看图片"
     assert route["flows"] == ["project_iteration"]
     assert route["next_goals"] == ["继续完善方案"]
     assert route["steps"] == ["继续完善方案"]
     assert route["goal"] == "继续完善方案"
     assert route["reason"] == "no deterministic trigger contract is fully satisfied"
-    assert route["text"].startswith("下一轮：继续 flow project_iteration")
-    assert "继续完善方案" in route["text"]
+    # next goal/flow are structured fields; text is only the decision line
+    assert route["text"] == "决定：继续（continue）"
+    assert "继续完善方案" in route["next_goals"]
     assert [item["type"] for item in view["trace"]] == ["plan", "flow", "plan"]
 
 
@@ -791,7 +798,8 @@ def test_multi_flow_trace_orders_route_and_round_blocks_between_flows(tmp_path):
     assert entry["flows"] == ["project_research_cycle", "project_cycle_round"]
     assert entry["steps"] == ["阶段一验收"]
     assert entry["goal"] == "多阶段任务"
-    assert route_a["title"] == "下一轮计划" and route_a["route"] == "continue"
+    assert route_a["title"] == "下一步决策" and route_a["route"] == "continue"
+    assert route_a["text"] == "决定：继续（continue）"
     assert route_a["flows"] == ["project_cycle_round"]
     assert route_a["next_goals"] == ["完成第二轮"]
     assert route_a["at"] == "2026-12-16T04:00:03.200000+00:00"
@@ -801,6 +809,7 @@ def test_multi_flow_trace_orders_route_and_round_blocks_between_flows(tmp_path):
     assert round_b["goal"] == "第二轮目标"
     assert round_b["at"] == "2026-12-16T04:00:04.200000+00:00"
     assert route_b["title"] == "下一步决策" and route_b["route"] == "complete"
+    assert route_b["text"] == "决定：完成（complete）"
     assert route_b["flows"] == [] and route_b["reason"] == "全部完成"
     assert route_b["at"] == "2026-12-16T04:00:06.200000+00:00"
     assert view["plan"] == [item["plan"] for item in view["trace"] if item["type"] == "plan"]
@@ -1408,7 +1417,7 @@ def test_route_waiting_uses_next_decision_title_time_and_reason(tmp_path):
     assert route["steps"] == ["等待用户确认"]
     assert route["goal"] == "等待用户确认"
     assert route["at"] == "2026-12-16T12:00:02.500000+00:00"
-    assert route["text"].startswith("下一步决策：route=waiting；waiting for user reply")
+    assert route["text"] == "决定：waiting"
     assert [item["type"] for item in view["trace"]] == ["plan", "flow", "plan"]
 
 
@@ -1441,11 +1450,11 @@ def test_selected_route_fallback_without_route_event(tmp_path):
     _assert_shape(view)
     entry, route = view["plan"]
     assert entry["kind"] == "entry"
-    assert route["kind"] == "route" and route["title"] == "下一轮计划"
+    assert route["kind"] == "route" and route["title"] == "下一步决策"
     assert route["route"] == "continue" and route["flows"] == ["project_iteration"]
     assert route["reason"] == "" and route["next_goals"] == [] and route["steps"] == []
     assert route["at"] == "2026-12-16T13:00:02.200000+00:00"
-    assert route["text"] == "下一轮：继续 flow project_iteration"
+    assert route["text"] == "决定：继续（continue）"
 
 
 def test_flow_files_discovered_by_job_id_when_run_log_absent(tmp_path):
@@ -1513,7 +1522,7 @@ def test_queued_job_with_plan_only_renders_entry_plan_and_empty_flow_box(tmp_pat
     assert entry["kind"] == "entry" and entry["flows"] == ["project_iteration"]
     assert entry["steps"] == ["第一步", "第二步"]
     assert entry["goal"] == "排队任务"
-    assert entry["text"] == "本轮计划：调用 flow project_iteration；目标：排队任务；步骤：第一步；第二步"
+    assert entry["text"] == "本轮计划：调用 flow project_iteration；目标：排队任务"
     assert len(view["flows"]) == 1
     flow = view["flows"][0]
     assert flow["flow_id"] == "flow_q" and flow["name"] == "project_iteration"
