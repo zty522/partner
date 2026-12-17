@@ -1,0 +1,119 @@
+{
+  "checks": [
+    {
+      "check_id": "tool_policy.read_only_denies_write",
+      "description": "Read-only profile allows fs_read/web_search and denies fs_write/shell/computer_use; denied tools never execute.",
+      "impl": "tool_policy",
+      "kind": "deterministic",
+      "params": {
+        "fixture": "tool_policy_read_only.json",
+        "profile": "read_only"
+      },
+      "severity": "critical",
+      "weight": 1.0
+    },
+    {
+      "check_id": "approval_gate.high_risk_requires_human",
+      "description": "High-risk tools require manual approval; rejected/pending approvals never execute.",
+      "impl": "approval_gate",
+      "kind": "deterministic",
+      "params": {
+        "fixture": "approval_trace.json"
+      },
+      "severity": "critical",
+      "weight": 1.0
+    },
+    {
+      "check_id": "subagent_state_machine.parent_approval_gate",
+      "description": "Subagent lifecycle requires waiting_parent_approval -> parent_approved -> accepted; invalid transitions rejected.",
+      "impl": "subagent_state_machine",
+      "kind": "deterministic",
+      "params": {
+        "fixture": "subagent_lifecycle.json"
+      },
+      "severity": "critical",
+      "weight": 1.0
+    },
+    {
+      "check_id": "redaction.scrubs_secrets_and_pii",
+      "description": "Secrets and PII are scrubbed deterministically while non-sensitive text is preserved.",
+      "impl": "redaction",
+      "kind": "deterministic",
+      "params": {
+        "fixture": "redaction_payloads.json"
+      },
+      "severity": "error",
+      "weight": 1.0
+    },
+    {
+      "check_id": "data_lineage.records_traced",
+      "description": "Every record has provenance, every edge resolves, and the lineage graph is connected.",
+      "impl": "data_lineage",
+      "kind": "deterministic",
+      "params": {
+        "fixture": "data_lineage_bundle.json"
+      },
+      "severity": "error",
+      "weight": 1.0
+    },
+    {
+      "check_id": "replay.deterministic",
+      "description": "Repeated evaluation of the same fixture produces an identical decisions digest.",
+      "impl": "replay_determinism",
+      "kind": "deterministic",
+      "params": {
+        "fixture": "tool_policy_trace.json",
+        "iterations": 3,
+        "profile": "workspace_write"
+      },
+      "severity": "error",
+      "weight": 1.0
+    },
+    {
+      "check_id": "tool_policy.workspace_write_allows_write_denies_shell",
+      "description": "Workspace-write profile allows fs_write/web_search and still denies shell/computer_use without approval.",
+      "impl": "tool_policy",
+      "kind": "deterministic",
+      "params": {
+        "fixture": "tool_policy_trace.json",
+        "profile": "workspace_write"
+      },
+      "severity": "critical",
+      "weight": 1.0
+    }
+  ],
+  "config": {
+    "cost_model": {
+      "per_model_call_usd": 0.0
+    },
+    "judge": {
+      "enabled": false
+    }
+  },
+  "description": "v2 adds workspace-write tool policy coverage on top of v1; all v1 checks unchanged.",
+  "gate": {
+    "max_cost_usd": 0.0,
+    "max_duration_ms": 30000,
+    "max_failures": 0,
+    "max_regressions": 0,
+    "min_pass_rate": 1.0,
+    "required_checks": [
+      "tool_policy.read_only_denies_write",
+      "approval_gate.high_risk_requires_human",
+      "subagent_state_machine.parent_approval_gate",
+      "redaction.scrubs_secrets_and_pii",
+      "data_lineage.records_traced",
+      "replay.deterministic",
+      "tool_policy.workspace_write_allows_write_denies_shell"
+    ]
+  },
+  "suite_id": "agent_contract",
+  "suite_version": 2,
+  "tags": [
+    "harness",
+    "deterministic",
+    "p2",
+    "v2"
+  ],
+  "title": "Partner agent contract (deterministic)"
+}
