@@ -8,6 +8,7 @@
     <link id="brand-touch-icon" rel="apple-touch-icon" href="/static/brand/favicon-crimson-180.png?v=cb320de9-8b902a87" />
     <script>
       (function () {
+        if (window.__PARTNER_APP__) document.documentElement.classList.add("is-app");
         var themes = ["crimson", "rose", "indigo", "teal", "amber"];
         try {
           var stored = localStorage.getItem("partner.accent-theme");

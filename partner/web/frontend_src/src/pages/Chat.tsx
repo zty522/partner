@@ -194,10 +194,7 @@ function EmptyState() {
       <div className="empty-mark">
         <span className="empty-mark-art" aria-hidden="true" />
       </div>
-      <h2>
-        探索未至之境
-        <span className="hero-preview">预览版</span>
-      </h2>
+      <h2>有事，交给 Partner</h2>
     </div>
   );
 }

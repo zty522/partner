@@ -21,8 +21,8 @@ export function ModelSelect({
   compact?: boolean;
   label?: string;
 }) {
-  const { models, selected, defaultModel, loading, error, onChange } = state;
-  const fallback = models.find((row) => row.model === selected)?.label || selected || "默认模型";
+  const { models, selected, loading, error, onChange } = state;
+  const fallback = models.find((row) => row.model === selected)?.label || selected || "未配置模型";
   return (
     <label
       className={"model-select" + (compact ? " compact" : "")}
@@ -41,7 +41,7 @@ export function ModelSelect({
           models.map((row) => (
             <option key={row.id} value={row.model}>
               {row.label || row.model}
-              {row.model === defaultModel ? "（默认）" : ""}
+              {row.provider ? ` · ${row.provider}` : ""}
             </option>
           ))
         )}

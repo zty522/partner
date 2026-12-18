@@ -50,6 +50,18 @@ partner
 
 `partner` is the console script installed by `pip install -e .`; see `scripts/install.sh` / `scripts/install.ps1` for the packaged install path.
 
+## Install locations
+
+| OS | Install dir (code + `.venv`) | `partner` command | Workspace (config, state, logs) |
+|---|---|---|---|
+| Linux / macOS | `~/.partner` | `~/.local/bin/partner` | `~/.local/share/partner-desktop/workspace` |
+| Windows | `%USERPROFILE%\.partner` | `%USERPROFILE%\.partner\partner.cmd` | `%LOCALAPPDATA%\Partner\workspace` |
+
+Change the install paths with `--dir` / `-InstallDir` and `--bin-dir` / `-BinDir`; move the workspace with
+`--workspace <dir>` or `PARTNER_WORKSPACE=<dir>`. The desktop data root (`%LOCALAPPDATA%\Partner` on
+Windows, `~/.local/share/partner-desktop` elsewhere) also holds `config/`, `run/` and `logs/`.
+API keys live in `<workspace>/config/api.json` and never leave your machine.
+
 ## Community and support
 
 - Submit feedback or bug reports through [GitHub Issues](https://github.com/zty522/partner/issues).

@@ -113,7 +113,7 @@ describe("Chat API settings entry", () => {
     await waitFor(() => expect(mockApi.models).toHaveBeenCalledTimes(2));
     expect(await screen.findByRole("status")).toHaveTextContent("已保存");
     await waitFor(() => expect(picker).toHaveValue("deepseek-chat"));
-    expect(screen.getByRole("option", { name: "deepseek-chat（默认）" })).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: "deepseek-chat · deepseek" })).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "关闭" }));
     await waitFor(() =>
