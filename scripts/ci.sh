@@ -18,7 +18,20 @@ echo "== compileall =="
 "$PY" -m compileall -q partner tools scripts
 
 echo "== tests =="
-"$PY" -m pytest tests -q
+set +e
+"$PY" -m pytest tests -q > /tmp/ci_pytest.log 2>&1
+PYTEST_RC=$?
+set -e
+tail -60 /tmp/ci_pytest.log
+if [ "$PYTEST_RC" -ne 0 ]; then
+  # Surface the failing lines as GitHub annotations so the cause is visible
+  # on the Actions page without needing the raw job log.
+  grep -E '^(FAILED|ERROR|E   |.*Error:|.*assert)' /tmp/ci_pytest.log | head -8 | while IFS= read -r line; do
+    clean="$(printf '%s' "$line" | tr -d '\r' | tr '\n' ' ' | cut -c1-240)"
+    echo "::error title=pytest-${PYTEST_RC}::$clean"
+  done
+  exit "$PYTEST_RC"
+fi
 
 echo "== web frontend tests (optional) =="
 if command -v npm >/dev/null 2>&1 && [ -d partner/web/frontend_src/node_modules ]; then
