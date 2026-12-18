@@ -30,8 +30,8 @@ Status: **scripts, manifests and hash tooling delivered; Windows real-machine ve
    `upgrade.ps1`), and post-upgrade rollback is manual (move the sibling
    backup back).
 2. **Runtime lock / dependency pins.** `requirements-runtime.txt` uses version
-   floors copied from `pyproject.toml` plus `requests`, `pillow`, `httpx`
-   (imported by model/CUA/evidence paths but missing from `pyproject.toml`).
+   floors copied from `pyproject.toml` (which now also declares `requests`,
+   `httpx` and `pillow` for model/CUA/evidence paths).
    Exact versions are frozen only when `prepare_runtime.ps1` runs `pip freeze`
    on Windows; Python-version pin and dependency lock review remain P5 work.
    `python-runtime.lock.json` ships unfilled on purpose — the script refuses
