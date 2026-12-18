@@ -13,6 +13,7 @@ function sameSnapshot(a: ChatListSnapshot, b: ChatListSnapshot): boolean {
     a.total === b.total &&
     a.hasMore === b.hasMore &&
     a.loadingMore === b.loadingMore &&
+    (a.loading ?? false) === (b.loading ?? false) &&
     a.error === b.error &&
     a.activeId === b.activeId &&
     a.conversations.length === b.conversations.length &&
@@ -131,7 +132,9 @@ export function Shell({ csrf, backend }: { csrf: string; backend?: BackendInfo }
                 </button>
               </div>
             ) : snapshot.conversations.length === 0 ? (
-              <div className="conv-empty">还没有对话。发一条消息就会自动出现。</div>
+              <div className="conv-empty">
+                {snapshot.loading ? "加载中…" : "还没有对话。发一条消息就会自动出现。"}
+              </div>
             ) : (
               <>
                 {snapshot.conversations.map((item: ConversationSummary) => (

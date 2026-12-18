@@ -9,6 +9,7 @@ export interface ChatListSnapshot {
   total: number;
   hasMore: boolean;
   loadingMore: boolean;
+  loading?: boolean;
   error: string;
   activeId: string;
 }
@@ -30,6 +31,7 @@ export const EMPTY_CHAT_SNAPSHOT: ChatListSnapshot = {
   total: 0,
   hasMore: false,
   loadingMore: false,
+  loading: true,
   error: "",
   activeId: "",
 };

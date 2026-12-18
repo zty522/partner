@@ -20,7 +20,11 @@
 #   1. clones or fast-forward updates the repository into the install directory;
 #   2. creates <dir>\.venv and runs `pip install -e .` (installs the `partner`
 #      console command into the virtualenv);
-#   3. writes <dir>\partner.cmd and prints how to start and open the web console.
+#   3. writes <dir>\partner.cmd, installs the Windows desktop shell into
+#      <dir>\app (copying PartnerApp.exe + the WebView2 SDK from the checkout,
+#      or building PartnerApp.exe with the built-in csc when missing) and
+#      creates a "Partner" shortcut on the Desktop and in the Start Menu;
+#   4. prints how to start the app window (or the browser page as fallback).
 #
 # Nothing is installed system-wide and no admin rights are needed. User data
 # (workspace, logs, API settings) lives outside the checkout, so updating the
@@ -276,6 +280,77 @@ if ($BinDir) {
     }
 }
 
+# --- desktop shell (Windows window) ------------------------------------------
+$appSrc = Join-Path $InstallDir "desktop\windows\app"
+$appDir = Join-Path $InstallDir "app"
+$appExe = Join-Path $appDir "PartnerApp.exe"
+$shellInstalled = $false
+if (Test-Path $appSrc) {
+    if (-not (Test-Path $appDir)) { New-Item -ItemType Directory -Force -Path $appDir | Out-Null }
+    foreach ($item in @(
+        "PartnerApp.cs", "PartnerApp.exe", "partner.ico", "build.ps1", "README.md",
+        "Microsoft.Web.WebView2.Core.dll", "Microsoft.Web.WebView2.WinForms.dll", "WebView2Loader.dll"
+    )) {
+        $sourceFile = Join-Path $appSrc $item
+        if (Test-Path $sourceFile) {
+            Copy-Item -Path $sourceFile -Destination (Join-Path $appDir $item) -Force
+        }
+    }
+    if (-not (Test-Path $appExe)) {
+        $buildScript = Join-Path $appDir "build.ps1"
+        if (Test-Path $buildScript) {
+            Write-Host "[partner] PartnerApp.exe missing from the checkout; building it with csc..."
+            try {
+                & powershell -NoProfile -ExecutionPolicy Bypass -File $buildScript -OutDir $appDir | Out-Host
+            } catch {
+                Write-Host "[partner] WARNING: could not build PartnerApp.exe; the browser page still works." -ForegroundColor Yellow
+            }
+        }
+    }
+    if (Test-Path $appExe) {
+        $shellInstalled = $true
+        $pythonw = Join-Path $venvDir "Scripts\pythonw.exe"
+        if (-not (Test-Path $pythonw)) { $pythonw = $venvPy }
+        $shortcutArgs = "-m partner.desktop.launcher --app-exe `"$appExe`" --exit-with-app --app-protocol args"
+        $shortcutTargets = New-Object System.Collections.ArrayList
+        try {
+            $desktopDir = [Environment]::GetFolderPath("Desktop")
+            if ($desktopDir) { [void]$shortcutTargets.Add((Join-Path $desktopDir "Partner.lnk")) }
+            $programsDir = [Environment]::GetFolderPath("Programs")
+            if ($programsDir) {
+                $partnerMenuDir = Join-Path $programsDir "Partner"
+                if (-not (Test-Path $partnerMenuDir)) { New-Item -ItemType Directory -Force -Path $partnerMenuDir | Out-Null }
+                [void]$shortcutTargets.Add((Join-Path $partnerMenuDir "Partner.lnk"))
+            }
+        } catch {
+            Write-Host "[partner] WARNING: could not resolve the Desktop / Start Menu folders." -ForegroundColor Yellow
+        }
+        try {
+            $shell = New-Object -ComObject WScript.Shell
+            foreach ($lnkPath in $shortcutTargets) {
+                try {
+                    $shortcut = $shell.CreateShortcut($lnkPath)
+                    $shortcut.TargetPath = $pythonw
+                    $shortcut.Arguments = $shortcutArgs
+                    $shortcut.WorkingDirectory = $InstallDir
+                    $shortcut.IconLocation = (Join-Path $appDir "partner.ico")
+                    $shortcut.Description = "Partner"
+                    $shortcut.Save()
+                    Write-Host "[partner] Shortcut: $lnkPath"
+                } catch {
+                    Write-Host "[partner] WARNING: could not create shortcut $lnkPath" -ForegroundColor Yellow
+                }
+            }
+        } catch {
+            Write-Host "[partner] WARNING: could not create the Partner shortcut (WScript.Shell unavailable)." -ForegroundColor Yellow
+        }
+    } else {
+        Write-Host "[partner] WARNING: desktop shell binary unavailable; the browser page still works." -ForegroundColor Yellow
+    }
+} else {
+    Write-Host "[partner] WARNING: desktop shell sources not found ($appSrc); skipping the app window." -ForegroundColor Yellow
+}
+
 # --- summary ----------------------------------------------------------------
 Write-Host ""
 Write-Host "Partner installation complete."
@@ -286,14 +361,24 @@ Write-Host "  (also: $partnerExe)"
 if ($linked) {
     Write-Host "  Wrapper written: $linked"
 }
+if ($shellInstalled) {
+    Write-Host "  desktop app:     $appExe"
+    Write-Host "                   (shortcut: Partner on the Desktop and in the Start Menu)"
+}
 Write-Host ""
 Write-Host "Start:"
+if ($shellInstalled) {
+    Write-Host "  Double-click the 'Partner' shortcut - it starts the core and opens the desktop window."
+    Write-Host "  Closing the window stops the core processes it started."
+    Write-Host "  Or from a terminal:"
+}
 Write-Host "  cd `"$InstallDir`""
 Write-Host "  .\partner.cmd"
 Write-Host "  # or: & `"$partnerExe`""
 Write-Host "  # or: & `"$(Join-Path $venvDir 'Scripts\python.exe')`" -m partner.desktop"
+Write-Host "  # desktop window: .\partner.cmd --app-exe app\PartnerApp.exe --exit-with-app --app-protocol args"
 Write-Host ""
-Write-Host "Then open in your browser: http://127.0.0.1:8765/"
+Write-Host "Browser fallback: http://127.0.0.1:8765/ (while the core is running)"
 Write-Host "First use: on the chat page click the 'API Settings' button next to the input box and fill in"
 Write-Host "           base_url, model and API key. Settings are saved to <workspace>\config\api.json"
 Write-Host "           and are never committed to the repository."

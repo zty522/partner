@@ -38,6 +38,8 @@ partner
 
 Open <http://127.0.0.1:8765/>. On first use click **API Settings** next to the message box and fill in `base_url`, `model` and the API key; settings are saved to `<workspace>/config/api.json` and are never committed. Run `partner --help` for ports, workspaces, `--status` and `--stop`.
 
+On Windows the installer also installs the desktop shell (`<install>\app\PartnerApp.exe`) and creates a **Partner** shortcut on the Desktop and in the Start Menu: double-click it to start the core and open the app window (closing the window stops the core). On Linux/macOS use the browser page above.
+
 ### Run from source
 
 ```sh
@@ -60,7 +62,7 @@ partner
 Change the install paths with `--dir` / `-InstallDir` and `--bin-dir` / `-BinDir`; move the workspace with
 `--workspace <dir>` or `PARTNER_WORKSPACE=<dir>`. The desktop data root (`%LOCALAPPDATA%\Partner` on
 Windows, `~/.local/share/partner-desktop` elsewhere) also holds `config/`, `run/` and `logs/`.
-API keys live in `<workspace>/config/api.json` and never leave your machine.
+API keys live in `<workspace>/config/api.json` and never leave your machine. On Windows the desktop shell lives in `<install>\app\` (see `desktop/windows/app/README.md`).
 
 ## Community and support
 
