@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import logging
 import os
+import threading
 from pathlib import Path
 from typing import Any
 
@@ -71,6 +72,25 @@ def create_app(*, workspace_root: str | None = None) -> Any:
     register_data_routes(app)
     register_eval_routes(app)
     register_config_api_routes(app)
+
+    # Warm the conversation-summary cache in the background: the first sidebar
+    # load otherwise re-reads every conversation file on (possibly slow) storage.
+    if workspace:
+        try:
+            from partner.web import chat as _chat
+
+            def _warm_conversations() -> None:
+                try:
+                    _chat.conversation_page(workspace, limit=1)
+                except Exception:  # noqa: BLE001 - best effort warm-up
+                    pass
+
+            threading.Thread(
+                target=_warm_conversations, name="partner-conv-warm", daemon=True
+            ).start()
+        except Exception:  # noqa: BLE001 - warm-up must never block boot
+            pass
+
     try:
         from partner.web.subagent_api import get_subagent_manager
         get_subagent_manager(workspace)

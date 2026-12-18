@@ -6,6 +6,79 @@
     <meta name="theme-color" content="#a61b33" />
     <link id="brand-favicon" rel="icon" type="image/png" href="/static/brand/favicon-crimson.png?v=cb320de9-8b902a87" />
     <link id="brand-touch-icon" rel="apple-touch-icon" href="/static/brand/favicon-crimson-180.png?v=cb320de9-8b902a87" />
+    <style id="boot-splash-style">
+      #boot-splash {
+        position: fixed;
+        inset: 0;
+        z-index: 9999;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 22px;
+        background: #ffffff;
+        transition: opacity 0.35s ease;
+      }
+      #boot-splash.out {
+        opacity: 0;
+        pointer-events: none;
+      }
+      #boot-splash .boot-mark {
+        width: 88px;
+        height: 88px;
+        border-radius: 24px;
+        background: url("/static/brand/favicon-crimson.png") center / cover no-repeat;
+        box-shadow: 0 10px 34px rgba(166, 27, 51, 0.18);
+        animation: boot-breathe 1.5s ease-in-out infinite;
+      }
+      #boot-splash .boot-dots {
+        display: flex;
+        gap: 7px;
+      }
+      #boot-splash .boot-dots i {
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: #a61b33;
+        opacity: 0.25;
+        animation: boot-dot 1.1s ease-in-out infinite;
+      }
+      #boot-splash .boot-dots i:nth-child(2) {
+        animation-delay: 0.16s;
+      }
+      #boot-splash .boot-dots i:nth-child(3) {
+        animation-delay: 0.32s;
+      }
+      #boot-splash .boot-tip {
+        font-family: "Segoe UI", "Microsoft YaHei", system-ui, sans-serif;
+        font-size: 12px;
+        letter-spacing: 0.06em;
+        color: #8b8f98;
+        min-height: 16px;
+      }
+      @keyframes boot-breathe {
+        0%,
+        100% {
+          transform: scale(0.93);
+          opacity: 0.72;
+        }
+        50% {
+          transform: scale(1.05);
+          opacity: 1;
+        }
+      }
+      @keyframes boot-dot {
+        0%,
+        100% {
+          transform: translateY(0);
+          opacity: 0.25;
+        }
+        50% {
+          transform: translateY(-4px);
+          opacity: 1;
+        }
+      }
+    </style>
     <script>
       (function () {
         if (window.__PARTNER_APP__) document.documentElement.classList.add("is-app");
@@ -32,10 +105,39 @@
       content="Partner：本地优先的通用 Agent Harness。工作区、工具与电脑操作、子 agent 与审批、数据/评测/安全，远程为可选扩展。"
     />
     <title>Partner · 通用 Agent Harness</title>
-    <script type="module" crossorigin src="/static/assets/index-C-7LZKqc.js"></script>
+    <script type="module" crossorigin src="/static/assets/index-CV9IjZ6v.js"></script>
     <link rel="stylesheet" crossorigin href="/static/assets/index-CHlaY6BK.css">
   </head>
   <body>
+    <div id="boot-splash" aria-hidden="true">
+      <span class="boot-mark"></span>
+      <span class="boot-dots"><i></i><i></i><i></i></span>
+      <span class="boot-tip" id="boot-tip"></span>
+    </div>
     <div id="root"></div>
+    <script>
+      (function () {
+        var splash = document.getElementById("boot-splash");
+        window.__partnerReady = function () {
+          if (!splash || splash.classList.contains("out")) return;
+          splash.classList.add("out");
+          window.setTimeout(function () {
+            if (splash && splash.parentNode) splash.parentNode.removeChild(splash);
+          }, 420);
+        };
+        window.setTimeout(function () {
+          if (splash && !splash.classList.contains("out")) {
+            var tip = document.getElementById("boot-tip");
+            if (tip) tip.textContent = "正在启动…";
+          }
+        }, 1400);
+        window.setTimeout(function () {
+          if (splash && !splash.classList.contains("out")) {
+            var tip = document.getElementById("boot-tip");
+            if (tip) tip.textContent = "仍在加载，请稍候…";
+          }
+        }, 6000);
+      })();
+    </script>
   </body>
 </html>

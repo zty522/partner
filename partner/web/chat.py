@@ -32,6 +32,7 @@ import logging
 import os
 import re
 import threading
+import time
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
@@ -49,6 +50,12 @@ CONVERSATION_ID_RE = re.compile(r"^conv_[0-9a-f]{12}$")
 
 _WRITE_LOCK = threading.RLock()
 _ACTIVE: dict[str, threading.Thread] = {}
+# Sidebar summaries re-read every conversation file.  On a slow home
+# filesystem (192 tiny reads measured at 16-18s under concurrent polling)
+# that made page loads hang, so cache the computed rows briefly and clear
+# the cache on every conversation write.
+_SUMMARY_CACHE: dict[str, tuple[float, list[dict]]] = {}
+_SUMMARY_CACHE_TTL_SECONDS = 20.0
 
 # Auto-routing: the chat model decides whether a message can be answered
 # directly or must become a bounded work job.  The web layer installs the
@@ -211,6 +218,7 @@ def _write(path: Path, payload: dict) -> None:
     try:
         tmp.write_text(data, encoding="utf-8")
         os.replace(tmp, path)
+        _SUMMARY_CACHE.clear()
     finally:
         try:
             if tmp.exists():
@@ -645,17 +653,23 @@ def public_conversation(conversation: dict, *, workspace: Path | str | None = No
 
 def _conversation_summaries(workspace: Path | str) -> list[dict]:
     root = conversations_root(workspace)
-    rows: list[dict] = []
     if not root.is_dir():
-        return rows
+        return []
+    cache_key = str(root)
+    cached = _SUMMARY_CACHE.get(cache_key)
+    if cached is not None and time.monotonic() - cached[0] < _SUMMARY_CACHE_TTL_SECONDS:
+        return [dict(row) for row in cached[1]]
+    rows: list[dict] = []
     from partner.evolution.queue import conversation_statuses
 
     evolution = conversation_statuses(workspace)
-    for path in root.glob("conv_*.json"):
+    for path in sorted(root.glob("conv_*.json"), key=lambda entry: entry.name):
         if not valid_conversation_id(path.stem):
             continue
-        with _WRITE_LOCK:
-            conversation = _read(path)
+        # Reads are lock-free: _write publishes with os.replace(), so a reader
+        # sees either the old or the new file, never a torn one.  Holding the
+        # write lock here serialised every sidebar refresh behind writers.
+        conversation = _read(path)
         if conversation is None:
             continue
         messages = conversation.get("messages") or []
@@ -704,7 +718,8 @@ def _conversation_summaries(workspace: Path | str) -> list[dict]:
             "last_elapsed": last_elapsed,
         })
     rows.sort(key=lambda row: str(row.get("updated_at") or ""), reverse=True)
-    return rows
+    _SUMMARY_CACHE[cache_key] = (time.monotonic(), rows)
+    return [dict(row) for row in rows]
 
 
 def conversation_page(workspace: Path | str, *, limit: int = 50,

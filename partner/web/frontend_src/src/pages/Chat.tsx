@@ -194,7 +194,6 @@ function EmptyState() {
       <div className="empty-mark">
         <span className="empty-mark-art" aria-hidden="true" />
       </div>
-      <h2>有事，交给 Partner</h2>
     </div>
   );
 }
@@ -205,6 +204,7 @@ export function Chat({ csrf }: { csrf: string }) {
   const [conversationsHasMore, setConversationsHasMore] = useState(false);
   const [loadingMoreConversations, setLoadingMoreConversations] = useState(false);
   const [conversationsError, setConversationsError] = useState("");
+  const [conversationsLoading, setConversationsLoading] = useState(true);
   const [activeId, setActiveId] = useState("");
   const [title, setTitle] = useState("");
   const [messages, setMessages] = useState<ChatItem[]>([]);
@@ -278,6 +278,8 @@ export function Chat({ csrf }: { csrf: string }) {
       setConversationsError("");
     } catch (err) {
       setConversationsError(errText(err));
+    } finally {
+      setConversationsLoading(false);
     }
   }, []);
 
@@ -510,6 +512,7 @@ export function Chat({ csrf }: { csrf: string }) {
         total: conversationTotal,
         hasMore: conversationsHasMore,
         loadingMore: loadingMoreConversations,
+        loading: conversationsLoading,
         error: conversationsError,
         activeId,
       },
@@ -535,6 +538,7 @@ export function Chat({ csrf }: { csrf: string }) {
     conversationTotal,
     conversationsHasMore,
     loadingMoreConversations,
+    conversationsLoading,
     conversationsError,
     activeId,
     newChat,

@@ -38,6 +38,8 @@ partner
 
 打开 <http://127.0.0.1:8765/>。首次使用：点输入框旁的 **API 设置**，填写 `base_url`、`model` 与 API Key；配置保存在 `<工作区>/config/api.json`，不会入库、不会回显。`partner --help` 查看端口、工作区、`--status` 与 `--stop`。
 
+Windows 上安装器还会安装桌面壳（`<安装目录>\app\PartnerApp.exe`），并在桌面与开始菜单创建 **Partner** 快捷方式：双击即可启动核心并打开窗口（关闭窗口会停止核心）。Linux / macOS 使用上面的浏览器页面。
+
 ### 从源码运行
 
 ```sh
@@ -60,7 +62,7 @@ partner
 安装路径可用 `--dir` / `-InstallDir` 与 `--bin-dir` / `-BinDir` 修改；工作区可用 `--workspace <目录>` 或
 `PARTNER_WORKSPACE=<目录>` 指定。桌面数据根目录（Windows 为 `%LOCALAPPDATA%\Partner`，其它系统为
 `~/.local/share/partner-desktop`）还包含 `config/`、`run/`、`logs/`。API Key 写在
-`<工作区>/config/api.json`，不会离开本机。
+`<工作区>/config/api.json`，不会离开本机。 Windows 的桌面壳位于 `<安装目录>\app\`（见 `desktop/windows/app/README.md`）。
 
 ## 社区与支持
 
