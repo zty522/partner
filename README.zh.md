@@ -50,6 +50,18 @@ partner
 
 `partner` 是 `pip install -e .` 安装的命令行入口；打包安装路径见 `scripts/install.sh` / `scripts/install.ps1`。
 
+## 安装位置
+
+| 系统 | 安装目录（代码 + `.venv`） | `partner` 命令 | 工作区（配置、状态、日志） |
+|---|---|---|---|
+| Linux / macOS | `~/.partner` | `~/.local/bin/partner` | `~/.local/share/partner-desktop/workspace` |
+| Windows | `%USERPROFILE%\.partner` | `%USERPROFILE%\.partner\partner.cmd` | `%LOCALAPPDATA%\Partner\workspace` |
+
+安装路径可用 `--dir` / `-InstallDir` 与 `--bin-dir` / `-BinDir` 修改；工作区可用 `--workspace <目录>` 或
+`PARTNER_WORKSPACE=<目录>` 指定。桌面数据根目录（Windows 为 `%LOCALAPPDATA%\Partner`，其它系统为
+`~/.local/share/partner-desktop`）还包含 `config/`、`run/`、`logs/`。API Key 写在
+`<工作区>/config/api.json`，不会离开本机。
+
 ## 社区与支持
 
 - 通过 [GitHub Issues](https://github.com/zty522/partner/issues) 提交反馈或 bug 报告。
