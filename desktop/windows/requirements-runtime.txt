@@ -1,7 +1,7 @@
 # Partner desktop runtime dependencies for the bundled Windows Python.
-# Mirrors pyproject.toml [project].dependencies plus modules imported by the
-# desktop core/CUA/vision paths that are not currently listed there
-# (requests, pillow, httpx).  Exact versions are frozen into
+# Mirrors pyproject.toml [project].dependencies (requests, pillow and httpx
+# are now declared there as core runtime dependencies too).  Exact versions
+# are frozen into
 # requirements.lock.txt inside the prepared runtime by prepare_runtime.ps1
 # (pip freeze on the Windows build machine).
 #
