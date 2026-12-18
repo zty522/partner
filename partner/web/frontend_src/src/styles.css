@@ -1230,6 +1230,10 @@ a.artifact-row:hover {
 /* ---------- empty state ---------- */
 
 .chat-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
   max-width: 620px;
   margin: 8vh auto 0;
   text-align: center;
@@ -1252,9 +1256,28 @@ a.artifact-row:hover {
 }
 
 .chat-empty h2 {
-  margin: 0 0 8px;
-  font-size: calc(20px * var(--font-scale));
+  margin: 0;
+  display: inline-flex;
+  align-items: flex-start;
+  gap: 7px;
+  font-size: calc(26px * var(--font-scale));
+  font-weight: 500;
+  line-height: 1.25;
   letter-spacing: 0.01em;
+}
+
+.chat-empty .hero-preview {
+  align-self: flex-start;
+  margin-top: 2px;
+  padding: 1px 7px 0;
+  border: 0.5px solid var(--accent-border);
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+  font-size: calc(12px * var(--font-scale));
+  line-height: 18px;
+  font-weight: 500;
+  white-space: nowrap;
 }
 
 .chat-empty p {

@@ -100,6 +100,7 @@
   background: var(--brand-wordmark) left center / contain no-repeat;
 }
 .empty-mark {
+  margin: 0 !important;
   width: auto !important;
   height: auto !important;
   background: transparent !important;
