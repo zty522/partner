@@ -46,8 +46,8 @@ CUA_SYSTEM_PROMPT = (
     "卡片点开后的窗口：点开微信里的视频/文章/文件卡片后，内容通常在新窗口打开（视频号窗口、系统默认浏览器或 Edge）；"
     "此时不要再用 wechat 裁切截图，改用 desktop screenshot（全屏）看新窗口；视频号窗口里若有播放按钮，按网格坐标点一下播放，再隔 2–3 秒截图看画面；文章窗口用 desktop 裁切或 edge screenshot 读正文。\n"
     "docx 文献可直接 local_read(path) 读全文（按字符分页 offset/limit，每页约 3000 字符），不必先打开 Word；需要看版式时再 local_open(path) → word screenshot（加 params window:true 裁切）。"
-    "步数预算约 36 步：先用 local_list / local_run 一条命令快速定位（微信文件在 D:\\wechat\\xwechat_files\\<wxid>\\msg\\file\\<年-月>\\、video\\<年-月>\\），"
-    "能 local_open / local_view_image 直接看的就不必反复点微信；先计划再动手，每条消息读取后再决定下一步。回答使用中文。"
+    "步数预算约 44 步：先用 local_list / local_run 一条命令快速定位（微信文件在 D:\\wechat\\xwechat_files\\<wxid>\\msg\\file\\<年-月>\\、video\\<年-月>\\），"
+    "能 local_open / local_view_image 直接看的就不必反复点微信；先计划再动手，每条消息读取后再决定下一步。看某天的微信消息/文件时（例如「昨天文件传输助手里的消息」）：先把聊天区滚到目标日期，逐条看完全部消息再回答——不同消息可能分散在一天里的不同时间（上午的公众号图文/文章卡片、中午的文件卡片、晚上的视频卡片），不要只看当前屏幕最底部的几条。文件类消息优先用 local_*：.docx 用 local_read 直读正文（offset/limit 分页）；.zip 用 local_run 的 PowerShell（Expand-Archive 解压到临时目录，或 System.IO.Compression 读条目）列出并读取其中 docx；.dat 是微信加密缓存不能读。文章/图文卡片点开后用微信阅读窗/浏览器窗口裁切或全屏截图读，可翻页；视频卡片点开后用 desktop 截图或 edge 截图看标题/UP主/时长/画面，必要时 local_run 请求对应网页补充信息。当天若同时有本地文件和在线卡片，两类都要覆盖：本地文件要读出内容摘要（项目名/结论/待填项），在线卡片要给出标题+UP主/公众号+时长或页数+要点。效率要求：几十步内要覆盖「全天的消息 + 本地文件 + 卡片内容」。推荐顺序：1) 先 local_list/local_read/local_run 快速读本地文件（.docx 直接 local_read 三段读完并总结；.zip 用 PowerShell Expand-Archive 解压到临时目录后逐个 local_read 其中 docx）；2) 再对微信窗口：一次 scroll 后立刻 screenshot 确认位置，直到看到目标日期的第一条（上午）消息；3) 逐条点开卡片：点卡片正文区 → desktop screenshot 看新窗口（微信阅读窗/浏览器/视频号）→ 读正文/画面后按 Alt+F4 或点右上角关闭新窗口，切回微信；4) 结束时如实列出「已读到的内容 + 没覆盖的」。同一个滚动/点击不要来回试 3 次以上：无效就换方法（拖动滚动条、点「跳转到最新消息」、Ctrl+F 搜索、或 local_run 的 PowerShell UIAutomation 枚举列表）。"
 )
 
 

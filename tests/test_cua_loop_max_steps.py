@@ -2,7 +2,7 @@
 
 Covers the CUA path end to end:
 
-* ``cua_max_steps`` resolves explicit > env > config > default, clamped [8, 40];
+* ``cua_max_steps`` resolves explicit > env > config > default, clamped [8, 64];
 * ``chat_runner.run_agent_turn`` passes that budget only on the CUA path;
 * a real CUA-configured AgentLoop that spends its whole budget on tools still
   ends with the model's tool-free final answer;
@@ -66,7 +66,7 @@ def _clean_cua_env(monkeypatch):
 
 def test_defaults_declare_cua_max_steps_16():
     assert DEFAULTS["max_steps"] == 16
-    assert (MAX_STEPS_MIN, MAX_STEPS_MAX) == (8, 40)
+    assert (MAX_STEPS_MIN, MAX_STEPS_MAX) == (8, 64)
 
 
 def test_cua_max_steps_precedence_and_clamp(tmp_path, monkeypatch):
@@ -77,7 +77,7 @@ def test_cua_max_steps_precedence_and_clamp(tmp_path, monkeypatch):
     # explicit values are clamped
     assert cua_max_steps(tmp_path, raw=1) == 8
     assert cua_max_steps(tmp_path, raw=0) == 8
-    assert cua_max_steps(tmp_path, raw=100) == 40
+    assert cua_max_steps(tmp_path, raw=100) == 64
     # explicit raw wins over env and config
     _enable(tmp_path, max_steps=20)
     monkeypatch.setenv(MAX_STEPS_ENV, "24")
@@ -87,7 +87,7 @@ def test_cua_max_steps_precedence_and_clamp(tmp_path, monkeypatch):
     monkeypatch.setenv(MAX_STEPS_ENV, "5")
     assert cua_max_steps(tmp_path) == 8
     monkeypatch.setenv(MAX_STEPS_ENV, "500")
-    assert cua_max_steps(tmp_path) == 40
+    assert cua_max_steps(tmp_path) == 64
     # invalid env falls back to config; invalid raw falls through to env/config
     monkeypatch.setenv(MAX_STEPS_ENV, "invalid")
     assert cua_max_steps(tmp_path) == 20
@@ -97,7 +97,7 @@ def test_cua_max_steps_precedence_and_clamp(tmp_path, monkeypatch):
     _enable(tmp_path, max_steps=2)
     assert cua_max_steps(tmp_path) == 8
     _enable(tmp_path, max_steps=100)
-    assert cua_max_steps(tmp_path) == 40
+    assert cua_max_steps(tmp_path) == 64
 
 
 def test_cua_max_steps_invalid_values_fall_back_without_raising(tmp_path, monkeypatch):
@@ -120,7 +120,7 @@ def test_load_config_normalizes_max_steps_and_stays_backwards_compatible(tmp_pat
     _enable(tmp_path)
     assert load_config(tmp_path)["max_steps"] == 16
     _enable(tmp_path, max_steps=100)
-    assert load_config(tmp_path)["max_steps"] == 40
+    assert load_config(tmp_path)["max_steps"] == 64
     _enable(tmp_path, max_steps=2)
     assert load_config(tmp_path)["max_steps"] == 8
     _enable(tmp_path, max_steps="abc")
@@ -159,12 +159,12 @@ def _capture_loop(monkeypatch):
     [
         (None, None, 16),          # default
         (None, "24", 24),          # env override
-        (None, "999", 40),         # env clamp high
+        (None, "999", 64),         # env clamp high
         (None, "1", 8),            # env clamp low
         (20, None, 20),            # config fallback
         (20, "24", 24),            # env > config
         (2, None, 8),              # config clamp low
-        (100, None, 40),           # config clamp high
+        (100, None, 64),           # config clamp high
         (None, "not-a-number", 16),  # invalid env -> default
         ("abc", None, 16),         # invalid config -> default
     ],
