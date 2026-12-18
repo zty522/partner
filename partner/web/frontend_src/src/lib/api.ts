@@ -749,13 +749,28 @@ export interface TaskGraphDetail {
 
 async function request<T = unknown>(path: string, init: RequestInit = {}): Promise<T> {
   const isForm = typeof FormData !== "undefined" && init.body instanceof FormData;
-  const response = await fetch(path, {
-    credentials: "include",
-    ...init,
-    headers: isForm
-      ? { ...(init.headers || {}) }
-      : { "Content-Type": "application/json", ...(init.headers || {}) },
-  });
+  // A hung connection (tunnel blip / laptop sleep) must not wedge the polling
+  // loops: abort after 25s so the next tick retries instead of waiting forever.
+  const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+  const timer = controller ? window.setTimeout(() => controller.abort(), 25000) : null;
+  let response: Response;
+  try {
+    response = await fetch(path, {
+      credentials: "include",
+      ...init,
+      signal: init.signal || (controller ? controller.signal : undefined),
+      headers: isForm
+        ? { ...(init.headers || {}) }
+        : { "Content-Type": "application/json", ...(init.headers || {}) },
+    });
+  } catch (err) {
+    if (controller && controller.signal.aborted && !init.signal) {
+      throw new Error("请求超时（25 秒）：服务暂时不可达，稍后自动重试");
+    }
+    throw err;
+  } finally {
+    if (timer !== null) window.clearTimeout(timer);
+  }
   if (!response.ok) {
     let message = response.statusText;
     try {

@@ -75,8 +75,10 @@ def _dsml_to_commands(raw: str, work: Path) -> list[str]:
     """Convert DSML bash/write_file invokes into shell commands for this action."""
     commands: list[str] = []
     for name, params, body in _dsml_calls(raw):
-        if name in ("bash", "shell", "run", "execute"):
-            command = params.get("command") or params.get("cmd") or body.strip()
+        if name in ("bash", "shell", "run", "execute", "exec_command", "run_command",
+                    "shell_command", "terminal", "command", "cmd"):
+            command = (params.get("command") or params.get("cmd") or params.get("script")
+                       or params.get("code") or body.strip())
             if command.strip():
                 commands.append(command)
             continue
@@ -533,7 +535,10 @@ def execute(adapter, prompt: str, *, seconds: float = 480, max_turns: int | None
         '不要用 write_files 长 content——长 JSON 的转义字符串极易被输出截断导致文件丢失；'
         '\n其余业务动作必须用 <bash>...</bash> 命令执行并检查退出码。'
         '确定性动作执行后直接读取其生成的文件继续下一步。'
-        '每次只输出一个 JSON 动作或一条 bash 命令，不要输出 thought/plan/多个动作；'
+        '每次只输出一个 JSON 动作或一条 <bash> 命令，不要输出 thought/plan/多个动作；'
+        '不要输出原生工具调用标记（DSML/invoke/parameter/function_calls）；'
+        '当前 cwd 已是本动作的执行工作目录，直接用相对路径或绝对路径读写，'
+        '不要 cd 占位路径（如 工作区/state/event_runtime/work/[任务]/[流程]/execute）；'
         '输出超过 3000 字符时，先输出最关键的落盘动作。'
         '\n正文直出模式：当本轮工作已完成、该输出的结论已经成型时，'
         '你可以直接输出最终分析正文（Markdown/纯文本，禁止 JSON 转义、禁止 bash、'
