@@ -570,3 +570,32 @@ def test_canary_multi_attempt_requires_stable_median_not_best(tmp_path):
     assert receipt["stability"]["stable_gate"] == "median+ok_rate"
     assert receipt["stability"]["stable_speed"] is False
     assert receipt["stability"]["candidate_seconds_median"] == 105.0
+
+
+def test_canary_tolerates_missing_scenario_workspace(tmp_path, monkeypatch):
+    """Clean clones (GitHub CI) may lack the gitignored scenario workspace."""
+    import json
+
+    from partner.evolution import flow_canary
+
+    scenarios = tmp_path / "scenarios"
+    scen = scenarios / "bare_scenario"
+    scen.mkdir(parents=True)
+    (scen / "scenario.json").write_text(json.dumps({
+        "flow": "quick_action", "prompt": "list files",
+        "workspace": "workspace", "expect": {},
+    }), encoding="utf-8")
+    monkeypatch.setattr(flow_canary, "SCENARIOS_DIR", scenarios)
+    seen = []
+
+    def runner(repo, scenario, *, workspace, flows_dir=None, extra_env=None,
+               expected_flow=None, timeout_seconds=600):
+        seen.append(Path(workspace).is_dir())
+        return {"ok": True, "status": "done", "seconds": 1.0,
+                "flow_type": expected_flow or "", "quality": {"ok": True, "score": 1.0}}
+
+    receipt = flow_canary.evaluate_flow_ab(
+        ROOT, "bare_scenario", flow_a="quick_action", flow_b="project_iteration",
+        scenario_ids=["bare_scenario"], workspace_root=tmp_path, runner=runner)
+    assert seen == [True, True]
+    assert receipt["scenarios"][0]["scenario"] == "bare_scenario"

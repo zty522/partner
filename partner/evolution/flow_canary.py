@@ -322,7 +322,12 @@ def evaluate_flow_ab(repo_root: str | Path, scenario_id: str = "quick_action_lis
         scenario = load_scenario(sid)
         fixture = Path(scenario["_dir"]) / str(scenario.get("workspace") or "workspace")
         ws = run_root / flow / sid / f"attempt_{attempt}" / "workspace"
-        shutil.copytree(fixture, ws)
+        if fixture.is_dir():
+            shutil.copytree(fixture, ws)
+        else:
+            # Clean clones (GitHub CI) may lack the gitignored fixture tree;
+            # the scenario still runs against an empty workspace.
+            ws.mkdir(parents=True, exist_ok=True)
         if config_source_path and (config_source_path / "config").is_dir():
             shutil.copytree(config_source_path / "config", ws / "config", dirs_exist_ok=True)
         env = {"PARTNER_CANARY_FORCE_FLOW": flow,
@@ -441,7 +446,10 @@ def evaluate_flow_candidate(repo_root: str | Path, document: Dict[str, Any], *,
 
         def _prepare(name: str) -> Path:
             ws = run_root / sid / name / "workspace"
-            shutil.copytree(fixture, ws)
+            if fixture.is_dir():
+                shutil.copytree(fixture, ws)
+            else:
+                ws.mkdir(parents=True, exist_ok=True)
             if config_source_path and (config_source_path / "config").is_dir():
                 shutil.copytree(config_source_path / "config", ws / "config", dirs_exist_ok=True)
             return ws
