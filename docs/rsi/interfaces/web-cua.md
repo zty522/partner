@@ -25,7 +25,8 @@ CUA 让 Agent 通过 `computer_use` 工具操作**显式允许的本地应用**�
   "enabled": true,
   "allowed_apps": ["fake", "notepad", "desktop", "excel", "local"],
   "allowed_actions": ["click", "type", "key", "scroll", "drag", "screenshot", "wait", "open",
-                      "local_list", "local_read", "local_write", "local_run"],
+                      "local_list", "local_read", "local_write", "local_run",
+                      "local_open", "local_view_image"],
   "pairing_ttl_seconds": 300,
   "approval_timeout_seconds": 120,
   "action_timeout_seconds": 60,
@@ -189,11 +190,23 @@ Windows 启动/配对/验证细节见本地设计文档。确定性全链路测�
 ## 本地能力桥（2026-12-15 增补）
 
 - `computer_use` 工具新增 app=`local`，动作 `local_list` / `local_read` / `local_write` / `local_run`；
+  （2026-12-18 再加 `local_open` 用默认程序打开视频/图片/PDF/文档、`local_view_image` 直接把图片显示给模型看，详见本节末尾。）
   `partner/routing/cua_intent.py` 识别本地文件/命令请求并路由到 `computer_use` flow。
 - 这些动作仍走同一审批、审计、账本与气泡事件链；本地执行由 Windows 桥的 `cua_windows_backend.py`
   + `local_capabilities.py` 完成，根目录白名单与 `.ssh/.dsh/keys` 拒绝规则在桥侧配置（`config.json` → `local`）。
-- `cua.json` 的 `allowed_apps` 要含 `local`、`allowed_actions` 要含 4 个 local 动作，模型才会看到并允许它们。
+- `cua.json` 的 `allowed_apps` 要含 `local`、`allowed_actions` 要含 6 个 local 动作，模型才会看到并允许它们。
 - 桥侧默认根目录为用户家目录；`local_run` 默认走 `cmd.exe /d /s /c`，命令超时与读写上限可在桥配置里收紧。
+- 2026-12-18 增补：`local_open(path)`（用默认程序打开视频/图片/PDF/文档）与 `local_view_image(path, max_width?)`
+  （把图片转成 ≤1024 宽 JPEG，经桥的 `screenshot_base64` 回传——服务端 `submit_result` 会像截图一样脱敏入库，
+  模型以图片形式看到它，气泡也会显示附件）；微信 `Img` 目录的 `.dat` 为加密缓存，明确拒绝并提示在微信里点开。
+- 坐标（2026-12-18）：`click/scroll/drag` 的 `x,y` 是**原始屏幕像素**；截图结果文本会给出屏幕分辨率
+  （如 `2560x1440`）并说明图片按约 1024 宽等比缩放及换算公式；`CUA_SYSTEM_PROMPT` 与工具描述同步提示
+  「点完再截图核对、没命中重新估算」。
+- 截图裁切（2026-12-18）：`screenshot` 支持 `params.window: true`（裁到当前应用窗口）或
+  `params.region: [x, y, w, h]`（屏幕像素矩形）；裁切后仍按约 1024 宽显示，小窗口文字更可读；
+  `cua.json` `max_steps` 提到 28 以覆盖多步“看消息→点开→再看”的循环。
+- 本机 `local.roots` 含 `D:\wechat`（微信文件/视频目录：`xwechat_files\<wxid>\msg\file\<年-月>\`、`msg\video\<年-月>\`），
+  才能用 local_list/local_read/local_open/local_view_image 访问微信收到的文件。
 
 ## AgentLoop 步数预算与强制结论（2026-12-16）
 

@@ -17,10 +17,12 @@ class ComputerUseTool:
     descriptor = ToolDescriptor(
         name="computer_use",
         description=(
-            "Operate approved apps via the paired CUA bridge. Approval needed (manual web dock, "
-            "or auto when 自动审批 selected). Apps: desktop (screenshot; coordinate click/type/key/"
-            "scroll/drag), notepad, excel (action=open with params.path, then screenshot), local. "
-            "Excel: local_list -> excel open(path) -> wait -> excel screenshot."
+            "Operate approved apps via the paired CUA bridge (manual dock or 自动审批). "
+            "Apps: desktop, notepad, excel, wechat, local. "
+            "click/scroll/drag = SCREEN pixels; screenshot shown ~1024px wide: x=relative*W, "
+            "y=relative*H; re-screenshot after each click. "
+            "Local: local_list/read/write/run/open/view_image; "
+            "WeChat files under D:\\wechat\\xwechat_files\\<wxid>\\msg\\."
         ),
         inputs={
             "type": "object",
@@ -28,9 +30,9 @@ class ComputerUseTool:
                 "app": {"type": "string",
                         "description": "Application id from the CUA allowlist: desktop, notepad, excel, word, powerpoint, edge, wechat, calc, explorer, or \"local\" (local files/commands). Apps the user explicitly names in the request are auto-allowed for the turn."},
                 "action": {"type": "string", "enum": list(DEFAULT_ALLOWED_ACTIONS),
-                           "description": "UI action: click/type/key/scroll/drag/screenshot/wait/open (open needs params.path, e.g. an .xlsx file; use it with app=\"excel\" then screenshot); or local action: local_list/local_read/local_write/local_run."},
+                           "description": "UI action: click/type/key/scroll/drag/screenshot/wait/open (open needs params.path, e.g. an .xlsx file; use it with app=\"excel\" then screenshot); or local action: local_list/local_read/local_write/local_run/local_open/local_view_image (local_open opens a file with its default app; local_view_image shows an image file)."},
                 "params": {"type": "object",
-                           "description": "UI params: text/x/y/key/seconds/path (open)/...; local params: path/limit/offset/content/append/command/cwd/timeout."},
+                           "description": "UI params: text/x/y/key/seconds/path (open)/...; local params: path/limit/offset/content/append/command/cwd/timeout/max_width (local_view_image)."},
                 "session_id": {"type": "string", "description": "Optional session label for per-session approval."},
                 "timeout_seconds": {"type": "number", "minimum": 0.05, "maximum": 300,
                                     "description": "Action execution timeout."},
