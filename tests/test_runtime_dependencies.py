@@ -6,7 +6,7 @@ The GitHub command-line install and the Windows desktop runtime use a plain
 web boot path, evidence fetch and CUA screenshot paths) are only listed in the
 desktop requirements file, the first launch fails with ModuleNotFoundError.
 Regression: Windows fresh install 2026-12-18 (web_console.log: direct_api.py
-import requests).
+import requests; later partner/learn/bdk_ocamms_promotion_guard.py imports numpy).
 """
 from __future__ import annotations
 
@@ -33,7 +33,7 @@ def _declared_dependencies() -> set[str]:
 
 def test_runtime_http_and_image_dependencies_are_declared() -> None:
     deps = _declared_dependencies()
-    missing = {"requests", "httpx", "pillow"} - deps
+    missing = {"requests", "httpx", "pillow", "numpy"} - deps
     assert not missing, f"runtime dependencies missing from pyproject: {sorted(missing)}"
 
 

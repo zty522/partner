@@ -19,7 +19,12 @@ def test_public_docs_tree_is_committable_and_has_core_contracts():
         assert (ROOT / rel).is_file(), rel
     # private working docs must not live in the public tree
     assert not (DOCS / "current_status.md").exists()
-    assert (ROOT / "docs-local" / "current_status.md").is_file()
+    # docs-local/ is gitignored: a clean public clone (GitHub CI) has no
+    # docs-local tree, so only enforce the private status file when the local
+    # private tree exists.
+    local_docs = ROOT / "docs-local"
+    if local_docs.is_dir():
+        assert (local_docs / "current_status.md").is_file()
 
 
 def test_catalog_is_generated_and_current():

@@ -52,6 +52,7 @@
       "monitoring",
       "journal",
       "api_log",
+      "_compat",
       "workspace",
       "operations",
       "projections",

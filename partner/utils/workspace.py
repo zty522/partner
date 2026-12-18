@@ -52,6 +52,35 @@ def resolve_workspace(workspace: str | None = None) -> str:
     return cwd
 
 
+def workspace_from_env_or_pointer() -> str:
+    """Resolve the workspace root for config/data lookups, or "" when unknown.
+
+    Priority: ``PARTNER_WORKSPACE`` env (desktop launcher and server scripts set
+    it) → legacy ``~/.partner_workspace`` pointer file.  Unlike
+    :func:`resolve_workspace` this never falls back to the current directory:
+    callers use the empty string to mean "no workspace configured".
+    """
+    env_ws = os.environ.get("PARTNER_WORKSPACE", "").strip()
+    if env_ws:
+        try:
+            return os.path.abspath(os.path.expanduser(env_ws))
+        except OSError:
+            return env_ws
+    try:
+        pointer = os.path.expanduser("~/.partner_workspace")
+        if os.path.isfile(pointer):
+            with open(pointer, encoding="utf-8", errors="replace") as handle:
+                raw = handle.read().strip()
+            norm = raw.replace("\\", "/")
+            if os.path.isabs(norm):
+                return norm
+            if len(norm) >= 2 and norm[1] == ":":
+                return "/mnt/" + norm[0].lower() + norm[2:]
+    except Exception:
+        pass
+    return ""
+
+
 # ── Partner data directory ────────────────────────────────────────
 
 _DEFAULT_PARTNER_DATA: str | None = None

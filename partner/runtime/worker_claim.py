@@ -125,11 +125,9 @@ class ClaimMixin:
                 self._cleanup_stale_lock(path.stem)
 
     def _pid_alive(pid: int) -> bool:
-        try:
-            os.kill(pid, 0)
-            return True
-        except (OSError, ProcessLookupError, ValueError):
-            return False
+        # os.kill(pid, 0) terminates the process on Windows; use the compat helper.
+        from partner._compat import pid_alive
+        return pid_alive(pid)
 
     def _own_worker_owner(self) -> str:
         """The DB lease owner this worker currently holds ('' when no lease)."""

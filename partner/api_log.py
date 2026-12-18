@@ -13,19 +13,18 @@ logger = logging.getLogger(__name__)
 
 
 def workspace_root_from_pointer() -> str:
-    """~/.partner_workspace 指针 → workspace 根（支持 Windows/WSL 双向路径）。"""
+    """Resolve the workspace root from PARTNER_WORKSPACE or the pointer file.
+
+    Keeps the historical name; the desktop launcher sets PARTNER_WORKSPACE,
+    while the server deployment may only have the ``~/.partner_workspace``
+    pointer file.
+    """
     try:
-        pointer = os.path.expanduser("~/.partner_workspace")
-        if os.path.exists(pointer):
-            raw = open(pointer, encoding="utf-8", errors="replace").read().strip()
-            norm = raw.replace("\\", "/")
-            if norm.startswith("/mnt/"):
-                return norm
-            if len(norm) >= 2 and norm[1] == ":":
-                return "/mnt/" + norm[0].lower() + norm[2:]
+        from partner.utils.workspace import workspace_from_env_or_pointer
+
+        return workspace_from_env_or_pointer()
     except Exception:
-        pass
-    return ""
+        return ""
 
 
 def append_api_call(
