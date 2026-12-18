@@ -41,8 +41,19 @@ def test_release_docs_are_catalogued():
     assert "rsi_release_engineering" in ids
 
 
-def test_release_check_fast_mode_passes():
+def test_release_check_fast_mode_passes(tmp_path, monkeypatch):
     import scripts.release_check as release_check
+
+    # A clean public clone (e.g. GitHub Actions) has no ~/.partner_private_patterns.
+    # The prepush gate deliberately refuses to run without a pattern list, so the
+    # test supplies a hermetic dummy list instead of depending on the host file.
+    patterns = tmp_path / "private-patterns.txt"
+    patterns.write_text(
+        "zzz-test-private-pattern-not-a-real-secret\n"
+        "zzz-test-private-token-not-a-real-secret\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("PARTNER_PRIVATE_PATTERNS", str(patterns))
 
     report = release_check.check(skip_benchmark=True)
     assert report["ok"] is True, [row for row in report["checks"] if not row["ok"]]
