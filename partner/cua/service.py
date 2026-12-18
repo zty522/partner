@@ -649,9 +649,24 @@ class CuaService:
                 self._audit("queued", action)
                 self._cond.notify_all()
             deadline = _now() + float(action.get("timeout_seconds") or self.config()["action_timeout_seconds"])
-            while action.get("status") in {"queued", "running"}:
+            while action.get("status") in {"approved", "queued", "running"}:
                 self._reload_locked()
                 action = self._state["actions"].get(str(action_id)) or action
+                if action.get("status") == "approved":
+                    # 2026-12-18: another process (e.g. the web process persisting a
+                    # bridge heartbeat) can write back a stale "approved" snapshot
+                    # after we queued the action (lost update).  Re-queue and keep
+                    # waiting instead of returning a non-terminal state to the tool.
+                    bridge = self._state.get("bridge")
+                    if not self._bridge_alive(bridge):
+                        self._finish_locked(action, "failed", "bridge_disconnected")
+                        break
+                    action["status"] = "queued"
+                    action["finished_at"] = None
+                    self._persist()
+                    self._audit("queued", action)
+                    self._cond.notify_all()
+                    continue
                 if action.get("status") not in {"queued", "running"}:
                     break
                 if action.get("cancel_requested"):

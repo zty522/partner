@@ -14,7 +14,8 @@ from typing import Any
 
 from .errors import CuaError
 
-LOCAL_ALLOWED_ACTIONS = ("local_list", "local_read", "local_write", "local_run")
+LOCAL_ALLOWED_ACTIONS = ("local_list", "local_read", "local_write", "local_run",
+                         "local_open", "local_view_image")
 DEFAULT_ALLOWED_ACTIONS = ("click", "type", "key", "scroll", "drag", "screenshot", "wait", "open") + LOCAL_ALLOWED_ACTIONS
 MAX_STEPS_ENV = "PARTNER_CUA_MAX_STEPS"
 MAX_STEPS_MIN = 8

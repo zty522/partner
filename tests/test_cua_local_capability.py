@@ -67,3 +67,16 @@ def test_local_cues_do_not_capture_ordinary_questions():
         "帮我优化一下这段代码",
     ):
         assert not detect_cua_request(text), text
+
+
+def test_media_actions_and_coordinate_guidance_are_exposed():
+    for action in ("local_open", "local_view_image"):
+        assert action in LOCAL_ALLOWED_ACTIONS
+        assert action in DEFAULT_ALLOWED_ACTIONS
+    descriptor = ComputerUseTool.descriptor
+    enum = descriptor.inputs["properties"]["action"]["enum"]
+    assert "local_open" in enum and "local_view_image" in enum
+    assert "local_open" in CUA_SYSTEM_PROMPT and "local_view_image" in CUA_SYSTEM_PROMPT
+    assert "原始屏幕像素" in CUA_SYSTEM_PROMPT
+    assert "D:\\wechat" in CUA_SYSTEM_PROMPT
+    assert "screen" in descriptor.description.lower()
