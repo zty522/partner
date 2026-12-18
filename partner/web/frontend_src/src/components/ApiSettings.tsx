@@ -53,10 +53,12 @@ export function ApiSettings({
   csrf,
   onClose,
   onSaved,
+  embedded = false,
 }: {
   csrf: string;
   onClose: () => void;
   onSaved: () => void | Promise<void>;
+  embedded?: boolean;
 }) {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
@@ -87,12 +89,13 @@ export function ApiSettings({
   }, [load]);
 
   useEffect(() => {
+    if (embedded) return;
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape") onClose();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
+  }, [embedded, onClose]);
 
   const updateRow = (key: string, patch: Partial<DraftRow>) => {
     setRows((prev) => prev.map((row) => (row.key === key ? { ...row, ...patch } : row)));
@@ -175,13 +178,14 @@ export function ApiSettings({
 
   return (
     <div
-      className="api-settings-backdrop"
+      className={embedded ? "api-settings-embedded" : "api-settings-backdrop"}
       data-testid="api-settings"
-      role="dialog"
-      aria-modal="true"
+      data-embedded={embedded ? "true" : undefined}
+      role={embedded ? "region" : "dialog"}
+      aria-modal={embedded ? undefined : true}
       aria-label="API 设置"
     >
-      <div className="api-settings-panel">
+      <div className={embedded ? "api-settings-panel is-embedded" : "api-settings-panel"}>
         <div className="api-settings-head">
           <div className="api-settings-title-wrap">
             <h2 className="api-settings-title">API 设置</h2>
@@ -190,9 +194,11 @@ export function ApiSettings({
               也不会写进日志或对话记录。
             </p>
           </div>
-          <button type="button" className="ghost api-settings-close" onClick={onClose}>
-            关闭
-          </button>
+          {embedded ? null : (
+            <button type="button" className="ghost api-settings-close" onClick={onClose}>
+              关闭
+            </button>
+          )}
         </div>
 
         {loading ? (
@@ -336,9 +342,11 @@ export function ApiSettings({
                 新增 provider
               </button>
               <span className="api-settings-actions-spacer" />
-              <button type="button" className="ghost" onClick={onClose}>
-                取消
-              </button>
+              {embedded ? null : (
+                <button type="button" className="ghost" onClick={onClose}>
+                  取消
+                </button>
+              )}
               <button
                 type="button"
                 className="btn-primary api-settings-save"

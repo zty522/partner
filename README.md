@@ -36,9 +36,19 @@ Start the local core and open the console:
 partner
 ```
 
-Open <http://127.0.0.1:8765/>. On first use click **API Settings** next to the message box and fill in `base_url`, `model` and the API key; settings are saved to `<workspace>/config/api.json` and are never committed. Run `partner --help` for ports, workspaces, `--status` and `--stop`.
+Open <http://127.0.0.1:8765/>. On first use click **API Settings** next to the message box (or **设置** at the bottom of the sidebar) and fill in `base_url`, `model` and the API key; settings are saved to `<workspace>/config/api.json` and are never committed. Run `partner --help` for ports, workspaces, `--status` and `--stop`.
 
 On Windows the installer also installs the desktop shell (`<install>\app\PartnerApp.exe`) and creates a **Partner** shortcut on the Desktop and in the Start Menu: double-click it to start the core and open the app window (closing the window stops the core). On Linux/macOS use the browser page above.
+
+### Settings and where your data lives
+
+The sidebar has one entry at the bottom — **设置** (Settings). It has three sections:
+
+- **Remote server** (optional): connect the console to a Partner core running on another machine over an SSH tunnel (`ssh -N -L 8766:127.0.0.1:8765 user@host`). Remote is a feature, not a requirement — without it Partner runs fully locally.
+- **API configuration**: the same form as the composer's API Settings (default provider, models, keys). Keys are write-only and stored in `<workspace>/config/api.json`.
+- **Install & locations**: install dir, workspace, desktop data root and the conversation folder, with copy / open-folder buttons (open-folder needs a desktop session on the machine running the core).
+
+Conversations are stored as JSON files under `<workspace>/conversations/` — `%LOCALAPPDATA%\Partner\workspace\conversations` on Windows, `~/partner_workspace/conversations` on a server. The sidebar lists them newest first and opens one on demand.
 
 ### Run from source
 
