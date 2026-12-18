@@ -329,9 +329,15 @@ def test_frontend_report_scans_sources_and_polling(frontend_report):
     assert summary["coverage"]["calls_method_allowed"] == summary["counts"]["url_calls"]
     # polling intervals and SSE reconnect behaviour are reported.
     intervals = {p["interval_ms"] for p in summary["polling_intervals"] if p["interval_ms"] is not None}
-    # v3 (2026-12-16): 自进化 polls /api/improve/evolution/runs every 2.5s; the
-    # static embed also reports counts every 0.8s.  5s is no longer used.
-    assert {1000, 2500, 3000, 15000} <= intervals
+    # Adaptive polling (2026-12-18): the chat polls at 1s while a reply is
+    # pending and drops to 6s when idle; approvals/CUA poll at 1.5s while
+    # something is pending and 10s when idle; the sidebar refreshes every 30s;
+    # Subagents every 2s; the legacy embed pages keep 0.8s/2.5s/3s.  The
+    # adaptive branches are reported with interval_ms=None + interval_expr.
+    exprs = {p["interval_expr"] for p in summary["polling_intervals"]}
+    assert "needsPoll ? 1000 : 6000" in exprs
+    assert "pollFast ? 1500 : 10000" in exprs
+    assert {800, 1500, 2000, 2500, 3000, 30000} <= intervals
     # The old EvolutionPanel (EventSource) was removed in the 2026-12-16 nav
     # unification; the 自进化 view now polls every 2.5s.  If any SSE consumer
     # remains, it must report reconnect behaviour.
