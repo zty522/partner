@@ -612,10 +612,29 @@ export function Chat({ csrf }: { csrf: string }) {
     const refreshSidebar = window.setInterval(() => {
       if (document.visibilityState === "visible") void loadConversations();
     }, 30000);
+    // A dropped connection (tunnel blip / laptop sleep) must heal by itself:
+    // reload the list as soon as the page is visible or the network is back.
+    const onVisible = () => {
+      if (document.visibilityState === "visible") void loadConversations();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("online", onVisible);
     return () => {
       window.clearInterval(refreshSidebar);
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("online", onVisible);
     };
   }, [loadConversations]);
+
+  // While the sidebar error is showing, retry quickly (5s) instead of waiting
+  // for the 30s refresh: the list heals as soon as the server is reachable.
+  useEffect(() => {
+    if (!conversationsError) return;
+    const retrySidebar = window.setInterval(() => {
+      if (document.visibilityState === "visible") void loadConversations();
+    }, 5000);
+    return () => window.clearInterval(retrySidebar);
+  }, [conversationsError, loadConversations]);
 
   const needsPoll = useMemo(
     () => expectReply || evolutionPending || messages.some((item) => isPending(item)),
