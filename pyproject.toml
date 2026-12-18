@@ -42,6 +42,8 @@ dependencies = [
     "requests>=2.31",
     "httpx>=0.27",
     "pillow>=10.0",
+    # numpy is imported on the boot path (learn/bdk_ocamms_promotion_guard.py).
+    "numpy>=1.26",
 ]
 
 [project.scripts]

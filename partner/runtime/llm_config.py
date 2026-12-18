@@ -32,15 +32,12 @@ _KEYMAP = {
 @lru_cache(maxsize=1)
 def _api_config() -> dict:
     """读 config/api.json 的 ollama 块（权威配置源）。"""
-    pointer = os.path.expanduser("~/.partner_workspace")
+    from partner.utils.workspace import workspace_from_env_or_pointer
+
     roots = []
-    if os.path.exists(pointer):
-        raw = open(pointer, encoding="utf-8", errors="replace").read().strip()
-        norm = raw.replace("\\", "/")
-        if os.path.isabs(norm):
-            roots.append(norm)
-        elif len(norm) >= 2 and norm[1] == ":":
-            roots.append("/mnt/" + norm[0].lower() + norm[2:])
+    ws_root = workspace_from_env_or_pointer()
+    if ws_root:
+        roots.append(ws_root)
     roots.append("~/partner_workspace")
     for root in roots:
         try:

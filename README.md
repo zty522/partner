@@ -226,9 +226,10 @@ docs-local/       本地现状/决策/交接/证据（不入库）
 
 - **Windows 实机安装/升级/卸载、代码签名/自动更新器**：远程 Linux 环境只能交付脚本、清单与哈希；
   实机验证由 Windows 本机完成，未验证项见 `desktop/windows/GAPS.md`。
-- **Windows 命令行安装脚本 `scripts/install.ps1`**：已完成语法解析校验与静态审查；当前交付环境没有可用的
-  Windows + Git + Python 机器做端到端实跑，首次使用若遇问题请带上终端输出反馈（Linux/macOS 的
-  `scripts/install.sh` 已实测安装与启动）。
+- **Windows 命令行安装脚本 `scripts/install.ps1`**：2026-12-18 已在 Windows 11 实机完成端到端验证
+  （Git + Python → clone → venv → `pip install -e .` → `partner` 启动 → 「API 设置」写入模型 →
+  对话一轮）；如需 Git 可先装 Git for Windows（脚本会提示）。打包版 `desktop/windows/` 安装器仍待
+  实机复核（见 `desktop/windows/GAPS.md`）。
 - **CUA 锁屏边界**：Windows 锁屏/无活动桌面时 `BitBlt`/`SendInput` 失败（err=6/err=5）属系统安全边界，需解锁后操作。
 - **安全启发式**：注入/恶意工具输出检测是保守词法/模式级，不构成语义完备证明；OS 级沙箱以应用层限制 + 文档说明为界。
 - **子 Agent**：maxDepth=1 / maxActive=8 为默认配置；重启恢复/孤儿回收/父审批队列已实现核心状态机，跨进程/长时运行边界见证据 `gaps`。

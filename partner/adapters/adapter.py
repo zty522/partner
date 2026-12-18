@@ -2561,17 +2561,9 @@ def _ollama_block_from_config(workspace: str) -> dict:
     the local backend; env PARTNER_OLLAMA_* still overrides per-process.
     """
     try:
-        pointer = os.path.expanduser("~/.partner_workspace")
-        ws_root = None
-        if os.path.exists(pointer):
-            raw = open(pointer, encoding="utf-8", errors="replace").read().strip()
-            norm = raw.replace("\\", "/")
-            if os.path.isabs(norm):
-                ws_root = norm
-            elif len(norm) >= 2 and norm[1] == ":":
-                ws_root = "/mnt/" + norm[0].lower() + norm[2:]
-        if not ws_root:
-            ws_root = workspace
+        from partner.utils.workspace import workspace_from_env_or_pointer
+
+        ws_root = workspace_from_env_or_pointer() or workspace
         import json as _json
         with open(os.path.join(ws_root, "config", "api.json"), encoding="utf-8") as fh:
             data = _json.load(fh)

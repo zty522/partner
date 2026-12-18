@@ -71,15 +71,9 @@ def _resolve_api_json(provider: str = "", allow_ollama: bool = True) -> dict:
                 "cognitive_thinking": False,
             }
     try:
-        pointer = os.path.expanduser("~/.partner_workspace")
-        ws_root = None
-        if os.path.exists(pointer):
-            raw = open(pointer, encoding="utf-8", errors="replace").read().strip()
-            norm = raw.replace("\\", "/")
-            if os.path.isabs(norm):
-                ws_root = norm
-            elif len(norm) >= 2 and norm[1] == ":":
-                ws_root = "/mnt/" + norm[0].lower() + norm[2:]
+        from partner.utils.workspace import workspace_from_env_or_pointer
+
+        ws_root = workspace_from_env_or_pointer()
         if not ws_root:
             return {}
         api_path = os.path.join(ws_root, "config", "api.json")

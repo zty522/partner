@@ -31,11 +31,21 @@ Status: **scripts, manifests and hash tooling delivered; Windows real-machine ve
    backup back).
 2. **Runtime lock / dependency pins.** `requirements-runtime.txt` uses version
    floors copied from `pyproject.toml` (which now also declares `requests`,
-   `httpx` and `pillow` for model/CUA/evidence paths).
+   `httpx`, `pillow` and `numpy` for model/CUA/evidence and learning paths).
    Exact versions are frozen only when `prepare_runtime.ps1` runs `pip freeze`
    on Windows; Python-version pin and dependency lock review remain P5 work.
    `python-runtime.lock.json` ships unfilled on purpose — the script refuses
    any unverified download/extract.
+   *Verified 2026-12-18 on a Windows 11 machine*: `scripts/install.ps1`
+   (clone + venv + `pip install -e .`), `partner` CLI start (web + executor),
+   `POST /api/config/api` through the chat "API 设置" dialog, and one
+   `POST /api/turn` chat turn were exercised end to end. Four defects surfaced
+   and were fixed in the same change: missing `requests`/`httpx`/`pillow`/
+   `numpy` declarations, POSIX-only primitives (`fcntl`, `SIGKILL`, `killpg`,
+   `os.kill(pid, 0)`, `os.fchmod`), the Linux `/proc/mounts` runtime-storage
+   guard, and `~/.partner_workspace`-only config lookup (the desktop launcher
+   passes `PARTNER_WORKSPACE`). The packaged `desktop/windows/` installer
+   itself was not re-run on this Windows host.
 3. **Existing `PartnerApp.exe` may be incompatible with per-user cwd/cache.**
    Without the partner-win changes, WebView2's user-data folder may default
    next to the exe (inside the install dir), and the app may ignore

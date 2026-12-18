@@ -69,7 +69,15 @@ def _mount_table_hint(path: Path) -> str:
     return best
 
 
+def _is_windows() -> bool:
+    return os.name == "nt"
+
+
 def _check_native(path: Path) -> None:
+    if _is_windows():
+        # Windows has no /proc/mounts; NTFS is a local native filesystem and
+        # the 9p/drvfs hazard this guard exists for does not apply.
+        return
     fstype = _mount_table_hint(path)
     if not fstype:
         raise RuntimeError(
@@ -101,7 +109,16 @@ def resolve_runtime_root(project_root: Path, *, override: str = "") -> Path:
     Refuses to create the directory on a 9p mount.
     """
     env_override = os.environ.get("PARTNER_RUNTIME_ROOT", "").strip()
-    raw = override or env_override or str(NATIVE_DEFAULT_ROOT)
+    raw = override or env_override
+    if not raw:
+        # Linux server: the runtime DBs live outside the workspace because the
+        # workspace may sit on a 9p mount.  Windows desktop: keep the runtime
+        # inside the desktop workspace so nothing is written to the user's
+        # profile outside the desktop data directory.
+        if _is_windows():
+            raw = str(Path(project_root).expanduser() / "state" / "runtime")
+        else:
+            raw = str(NATIVE_DEFAULT_ROOT)
     root = Path(raw).expanduser()
     if not root.exists():
         try:
