@@ -194,8 +194,10 @@ function EmptyState() {
       <div className="empty-mark">
         <span className="empty-mark-art" aria-hidden="true" />
       </div>
-      <h2>通用 Agent Harness</h2>
-      <p>本地优先 · 工作区、工具与电脑操作、子 agent 与审批、数据 / 评测 / 安全</p>
+      <h2>
+        探索未至之境
+        <span className="hero-preview">预览版</span>
+      </h2>
     </div>
   );
 }
