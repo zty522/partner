@@ -52,6 +52,7 @@ def create_app(*, workspace_root: str | None = None) -> Any:
     from partner.web.data_api import register_data_routes
     from partner.web.eval_api import register_eval_routes
     from partner.web.config_api import register_config_api_routes
+    from partner.web.settings_api import register_settings_api_routes
     install_auth(app)
     register_api_routes(app)
     register_job_views(app)
@@ -72,6 +73,7 @@ def create_app(*, workspace_root: str | None = None) -> Any:
     register_data_routes(app)
     register_eval_routes(app)
     register_config_api_routes(app)
+    register_settings_api_routes(app)
 
     # Warm the conversation-summary cache in the background: the first sidebar
     # load otherwise re-reads every conversation file on (possibly slow) storage.

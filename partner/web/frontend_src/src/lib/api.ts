@@ -60,6 +60,30 @@ export interface ApiConfigPayload {
   apis: Record<string, ApiProviderDraft>;
 }
 
+export interface SettingsOverview {
+  ok: boolean;
+  version: string;
+  platform: { os: string; release: string; python: string };
+  install_dir: string;
+  workspace: string;
+  desktop_home: string;
+  conversations: { path: string; count: number; bytes: number };
+  api_config: { path: string; present: boolean };
+}
+
+export interface RemoteStatus {
+  state: string;
+  configured: boolean;
+  profile?: string;
+  label?: string;
+  base_url?: string;
+  loopback_only?: boolean;
+  separate_workspace?: boolean;
+  message?: string;
+  last_error?: string;
+  [key: string]: unknown;
+}
+
 export interface ConversationPage {
   conversations: ConversationSummary[];
   total: number;
@@ -772,6 +796,40 @@ export const api = {
       method: "POST",
       headers: { "X-CSRF": csrf },
       body: JSON.stringify(payload),
+    });
+  },
+  // 设置界面：安装与位置概览、打开文件夹、远程扩展（服务器连接）。
+  settingsOverview(): Promise<SettingsOverview> {
+    return request("/api/settings/overview");
+  },
+  openSettingsFolder(
+    target: "workspace" | "conversations" | "install" | "desktop_home",
+    csrf: string,
+  ): Promise<{ ok: boolean; opened?: boolean; path?: string; error?: string }> {
+    return request("/api/settings/open-folder", {
+      method: "POST",
+      headers: { "X-CSRF": csrf },
+      body: JSON.stringify({ target }),
+    });
+  },
+  remoteStatus(): Promise<{ ok?: boolean; remote?: RemoteStatus }> {
+    return request("/api/desktop/remote/status");
+  },
+  remoteConnect(
+    payload: { base_url: string; token: string; label?: string },
+    csrf: string,
+  ): Promise<{ ok?: boolean; remote?: RemoteStatus; error?: string }> {
+    return request("/api/desktop/remote/connect", {
+      method: "POST",
+      headers: { "X-CSRF": csrf },
+      body: JSON.stringify(payload),
+    });
+  },
+  remoteDisconnect(csrf: string): Promise<{ ok?: boolean; remote?: RemoteStatus }> {
+    return request("/api/desktop/remote/disconnect", {
+      method: "POST",
+      headers: { "X-CSRF": csrf },
+      body: JSON.stringify({}),
     });
   },
   postTurn(

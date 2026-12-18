@@ -36,9 +36,19 @@ irm https://raw.githubusercontent.com/zty522/partner/main/scripts/install.ps1 | 
 partner
 ```
 
-打开 <http://127.0.0.1:8765/>。首次使用：点输入框旁的 **API 设置**，填写 `base_url`、`model` 与 API Key；配置保存在 `<工作区>/config/api.json`，不会入库、不会回显。`partner --help` 查看端口、工作区、`--status` 与 `--stop`。
+打开 <http://127.0.0.1:8765/>。首次使用：点输入框旁的 **API 设置**（或左侧栏最底部的 **设置**），填写 `base_url`、`model` 与 API Key；配置保存在 `<工作区>/config/api.json`，不会入库、不会回显。`partner --help` 查看端口、工作区、`--status` 与 `--stop`。
 
 Windows 上安装器还会安装桌面壳（`<安装目录>\app\PartnerApp.exe`），并在桌面与开始菜单创建 **Partner** 快捷方式：双击即可启动核心并打开窗口（关闭窗口会停止核心）。Linux / macOS 使用上面的浏览器页面。
+
+### 设置与数据存放位置
+
+左侧栏最下方只有一项——**设置**。设置里有三节：
+
+- **远程服务器**（可选）：通过 SSH 隧道连接另一台机器上的 Partner 核心（`ssh -N -L 8766:127.0.0.1:8765 user@host`）。远程只是功能之一，不连时 Partner 在本机独立运行。
+- **API 配置**：与输入框旁「API 设置」同一张表单（默认 provider、模型、Key）；Key 只写不读，存在 `<工作区>/config/api.json`。
+- **安装与位置**：安装目录、工作区、桌面数据根目录、对话记录目录，带复制 / 打开文件夹（打开文件夹需要有图形界面的本机）。
+
+对话记录存放在 `<工作区>/conversations/` 下的 JSON 文件里（例如 Windows 的 `%LOCALAPPDATA%\Partner\workspace\conversations`，服务器上的 `~/partner_workspace/conversations`）；侧栏按最新排序，打开某条对话时才按需加载。
 
 ### 从源码运行
 

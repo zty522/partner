@@ -18,6 +18,44 @@ vi.mock("../lib/api", async (importOriginal) => {
     api: {
       ...actual.api,
       healthz: vi.fn(async () => ({ ok: true })),
+      apiConfig: vi.fn(async () => ({
+        default_provider: "deepseek",
+        providers: [
+          {
+            name: "deepseek",
+            base_url: "https://api.example/v1",
+            model: "deepseek-chat",
+            api_key_configured: true,
+          },
+        ],
+      })),
+      settingsOverview: vi.fn(async () => ({
+        ok: true,
+        version: "1.3.98",
+        platform: { os: "Linux", release: "6.8", python: "3.10.12" },
+        install_dir: "/opt/partner",
+        workspace: "/home/user/partner-workspace",
+        desktop_home: "",
+        conversations: { path: "/home/user/partner-workspace/conversations", count: 3, bytes: 2048 },
+        api_config: { path: "/home/user/partner-workspace/config/api.json", present: true },
+      })),
+      remoteStatus: vi.fn(async () => ({
+        ok: true,
+        remote: { state: "unconfigured", configured: false },
+      })),
+      openSettingsFolder: vi.fn(async () => ({
+        ok: true,
+        opened: true,
+        path: "/home/user/partner-workspace",
+      })),
+      remoteConnect: vi.fn(async () => ({
+        ok: true,
+        remote: { state: "connected", configured: true, label: "lab", base_url: "http://127.0.0.1:8766" },
+      })),
+      remoteDisconnect: vi.fn(async () => ({
+        ok: true,
+        remote: { state: "disconnected", configured: true },
+      })),
     },
   };
 });
@@ -65,17 +103,20 @@ afterEach(() => {
   window.history.replaceState({}, "", "/");
 });
 
-describe("Shell (只对话: sidebar 新对话 + 对话记录 + status, chat-only main)", () => {
-  it("renders only conversation entries in the sidebar — no old nav items or pages", async () => {
+describe("Shell (只对话: sidebar 新对话 + 对话记录 + 设置, chat-first main)", () => {
+  it("renders only conversation entries in the sidebar and 设置 at the bottom — no old nav items or backend label", async () => {
     renderShell();
     const sidebar = screen.getByLabelText("主导航");
     const text = sidebar.textContent || "";
-    // order: 新对话 before 对话记录
+    // order: 新对话 before 对话记录 before 设置
     const newChatIdx = text.indexOf("新对话");
     const convIdx = text.indexOf("对话记录");
+    const settingsIdx = text.indexOf("设置");
     expect(newChatIdx).toBeGreaterThanOrEqual(0);
     expect(convIdx).toBeGreaterThan(newChatIdx);
+    expect(settingsIdx).toBeGreaterThan(convIdx);
     expect(within(sidebar).getByTestId("new-chat")).toBeInTheDocument();
+    expect(within(sidebar).getByTestId("shell-settings")).toBeInTheDocument();
     for (const testId of GONE_NAV_TESTIDS) {
       expect(within(sidebar).queryByTestId(testId)).toBeNull();
       expect(screen.queryByTestId(testId)).toBeNull();
@@ -90,8 +131,13 @@ describe("Shell (只对话: sidebar 新对话 + 对话记录 + status, chat-only
     expect(within(sidebar).getByText("桌面文件")).toBeInTheDocument();
     expect(within(sidebar).getByText("运行中")).toBeInTheDocument();
     expect(within(sidebar).getByText("加载更多（剩余 2）")).toBeInTheDocument();
-    await waitFor(() => expect(within(sidebar).getByText("后端在线")).toBeInTheDocument());
-    expect(within(sidebar).getByText("CPU-3 · 服务器")).toBeInTheDocument();
+    // the old backend status footer is gone: 设置 is the only bottom entry,
+    // and the server label must not leak into the sidebar (local installs run
+    // without any remote server at all).
+    expect(within(sidebar).queryByTestId("shell-status")).toBeNull();
+    expect(within(sidebar).queryByText("后端在线")).toBeNull();
+    expect(within(sidebar).queryByText("后端离线")).toBeNull();
+    expect(within(sidebar).queryByText("CPU-3 · 服务器")).toBeNull();
 
     // main area is chat only: no 改进/系统/底座/子 Agent panes, iframes or tabs
     expect(screen.getByTestId("view-chat")).toHaveStyle({ display: "flex" });
@@ -158,6 +204,39 @@ describe("Shell (只对话: sidebar 新对话 + 对话记录 + status, chat-only
     }
     expect(screen.queryByTestId("improve-tabs")).toBeNull();
     expect(document.title).toBe("Partner · 对话");
+  });
+
+  it("opens the 设置 view from the sidebar footer and returns to 对话 on new chat / conversation click", async () => {
+    renderShell();
+    fireEvent.click(screen.getByTestId("shell-settings"));
+    expect(document.title).toBe("Partner · 设置");
+    expect(screen.getByTestId("view-settings")).toBeInTheDocument();
+    // the chat pane stays mounted (hidden) so switching back never loses state
+    expect(screen.getByTestId("view-chat")).toHaveStyle({ display: "none" });
+    await waitFor(() => expect(screen.getByTestId("settings-path-workspace")).toBeInTheDocument());
+    expect(screen.getByText("远程服务器")).toBeInTheDocument();
+    expect(screen.getByText("API 配置")).toBeInTheDocument();
+    expect(screen.getByText("安装与位置")).toBeInTheDocument();
+    expect(screen.getByTestId("settings-path-workspace")).toHaveTextContent("/home/user/partner-workspace");
+    expect(screen.getByTestId("settings-path-conversations")).toHaveTextContent(
+      "/home/user/partner-workspace/conversations",
+    );
+    expect(screen.getByTestId("settings-path-conversations-row")).toHaveTextContent("3 个对话 · 2.0 KB");
+    expect(screen.getByTestId("settings-path-install")).toHaveTextContent("/opt/partner");
+    expect(window.location.pathname).toBe("/");
+
+    // opening a conversation (or 新对话) switches back to the chat view
+    fireEvent.click(screen.getByText("桌面文件"));
+    expect(mocks.chatActions.open).toHaveBeenCalledWith("c2");
+    expect(document.title).toBe("Partner · 对话");
+    expect(screen.getByTestId("view-chat")).toHaveStyle({ display: "flex" });
+    expect(screen.queryByTestId("view-settings")).toBeNull();
+
+    fireEvent.click(screen.getByTestId("shell-settings"));
+    fireEvent.click(screen.getByTestId("new-chat"));
+    expect(mocks.chatActions.newChat).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId("view-chat")).toHaveStyle({ display: "flex" });
+    expect(screen.queryByTestId("view-settings")).toBeNull();
   });
 
   it("opens the narrow-screen sidebar drawer via ☰ and closes it from the backdrop", () => {

@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { BackendInfo, ConversationSummary } from "../lib/api";
-import { api } from "../lib/api";
 import { fmtStamp } from "../lib/labels";
 import { Chat } from "../pages/Chat";
 import { displayConversationTitle } from "../lib/turn";
 import { AppTopBar } from "./AppTopBar";
+import { SettingsView } from "./SettingsView";
 import { EMPTY_CHAT_SNAPSHOT, ShellBridgeContext } from "../lib/chatBridge";
 import type { ChatListActions, ChatListSnapshot, ShellBridge } from "../lib/chatBridge";
 
@@ -30,14 +30,17 @@ function sameSnapshot(a: ChatListSnapshot, b: ChatListSnapshot): boolean {
   );
 }
 
-// Chat-only shell (只对话 release): topbar + fixed sidebar + conversation main area.
-// The sidebar holds only 新对话 / 对话记录 / status footer — no other navigation
-// entries. The former 待办/改进/系统/底座/子 Agent views (and their embed iframes)
-// are no longer mounted or routed here; legacy deep links fall back to 对话.
+type ShellView = "chat" | "settings";
+
+// Chat-first shell: topbar + fixed sidebar + main area. The sidebar holds
+// 新对话 / 对话记录 / 设置 — no other navigation entries (the former
+// 待办/改进/系统/底座/子 Agent views are gone; legacy deep links fall back to
+// 对话). 设置 switches the right-hand main area: the chat pane stays mounted
+// (display:none) so switching back never loses the conversation state.
 export function Shell({ csrf, backend }: { csrf: string; backend?: BackendInfo }) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [snapshot, setSnapshot] = useState<ChatListSnapshot>(EMPTY_CHAT_SNAPSHOT);
-  const [healthOk, setHealthOk] = useState<boolean | null>(null);
+  const [view, setView] = useState<ShellView>("chat");
 
   const actionsRef = useRef<ChatListActions | null>(null);
   const convScrollRef = useRef<HTMLDivElement | null>(null);
@@ -53,42 +56,32 @@ export function Shell({ csrf, backend }: { csrf: string; backend?: BackendInfo }
   );
 
   // Chat-only entry: normalize legacy deep links (/improve, /todo, /system, ...)
-  // back to the conversation view and keep the window title fixed.
+  // back to the conversation view and keep the window title in sync with the view.
   useEffect(() => {
-    document.title = "Partner · 对话";
     if (window.location.pathname !== "/") {
       window.history.replaceState({}, "", "/");
     }
   }, []);
 
-  // Health/status line for the sidebar footer.
   useEffect(() => {
-    let cancelled = false;
-    const ping = () => {
-      api
-        .healthz()
-        .then((value) => {
-          if (!cancelled) setHealthOk(!!value.ok);
-        })
-        .catch(() => {
-          if (!cancelled) setHealthOk(false);
-        });
-    };
-    void ping();
-    const timer = window.setInterval(ping, 15000);
-    return () => {
-      cancelled = true;
-      window.clearInterval(timer);
-    };
-  }, []);
+    document.title = view === "settings" ? "Partner · 设置" : "Partner · 对话";
+  }, [view]);
 
+  // Back from 设置 lands on the conversation view (new chat or an existing one).
   const handleNewChat = () => {
+    setView("chat");
     actionsRef.current?.newChat();
     setSidebarOpen(false);
   };
 
   const handleOpenConversation = (conversationId: string) => {
+    setView("chat");
     actionsRef.current?.open(conversationId);
+    setSidebarOpen(false);
+  };
+
+  const handleOpenSettings = () => {
+    setView("settings");
     setSidebarOpen(false);
   };
 
@@ -101,7 +94,7 @@ export function Shell({ csrf, backend }: { csrf: string; backend?: BackendInfo }
   };
 
   return (
-    <div className="app-shell shell-root">
+    <div className="app-shell shell-root" data-backend={backend?.label || undefined}>
       <AppTopBar onOpenSidebar={() => setSidebarOpen(true)} onHome={() => setSidebarOpen(false)} />
       <div className="shell-body">
         <aside className={"sidebar shell-sidebar" + (sidebarOpen ? " open" : "")} aria-label="主导航">
@@ -195,19 +188,17 @@ export function Shell({ csrf, backend }: { csrf: string; backend?: BackendInfo }
             )}
           </div>
 
-          <div
-            className="sidebar-foot"
-            data-testid="shell-status"
-            title={
-              backend
-                ? `后端：${backend.label} · ${backend.hostname} · ${backend.os} · ${backend.address}`
-                : "后端位置由 /api/session 实时返回"
-            }
+          <button
+            type="button"
+            className={"sidebar-foot shell-settings-btn" + (view === "settings" ? " active" : "")}
+            data-testid="shell-settings"
+            aria-pressed={view === "settings"}
+            onClick={handleOpenSettings}
           >
-            <span className={"status-dot" + (healthOk === false ? " off" : "")} />
-            <span>{healthOk === null ? "连接中…" : healthOk ? "后端在线" : "后端离线"}</span>
-            {backend ? <span className="sidebar-backend">{backend.label}</span> : null}
-          </div>
+            <span className="settings-glyph" aria-hidden="true">⚙</span>
+            <span>设置</span>
+            <span className="settings-hint" aria-hidden="true">远程 · API · 位置</span>
+          </button>
         </aside>
 
         {sidebarOpen ? (
@@ -219,16 +210,22 @@ export function Shell({ csrf, backend }: { csrf: string; backend?: BackendInfo }
           />
         ) : null}
 
-        <div className="shell-main" data-view="chat">
+        <div className="shell-main" data-view={view} data-testid="shell-main">
           <div
             className="view-pane chat-pane"
             data-testid="view-chat"
-            style={{ display: "flex" }}
+            style={{ display: view === "chat" ? "flex" : "none" }}
+            aria-hidden={view !== "chat"}
           >
             <ShellBridgeContext.Provider value={bridge}>
               <Chat csrf={csrf} />
             </ShellBridgeContext.Provider>
           </div>
+          {view === "settings" ? (
+            <div className="view-pane settings-pane" data-testid="view-settings" style={{ display: "flex" }}>
+              <SettingsView csrf={csrf} />
+            </div>
+          ) : null}
         </div>
       </div>
     </div>

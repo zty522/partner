@@ -611,7 +611,7 @@ export function Chat({ csrf }: { csrf: string }) {
     void loadConversations();
     const refreshSidebar = window.setInterval(() => {
       if (document.visibilityState === "visible") void loadConversations();
-    }, 15000);
+    }, 30000);
     return () => {
       window.clearInterval(refreshSidebar);
     };
@@ -622,6 +622,26 @@ export function Chat({ csrf }: { csrf: string }) {
     [evolutionPending, expectReply, messages],
   );
 
+  // 设置 → API 配置（内嵌）保存后刷新模型选择器；页面不重载、设置视图保持不动。
+  useEffect(() => {
+    const onSaved = () => {
+      void reloadModels();
+    };
+    window.addEventListener("partner:api-config-saved", onSaved);
+    return () => window.removeEventListener("partner:api-config-saved", onSaved);
+  }, [reloadModels]);
+
+  // 轮询在空闲时保持收敛：只有在真的有事情发生时（回复/任务在跑、有待审批）
+  // 才每秒快轮询；否则放慢到 6–10 秒，避免一个开着的页面把服务端拖满。
+  const pollFast = useMemo(
+    () =>
+      needsPoll ||
+      approvals.length > 0 ||
+      cuaApprovals.length > 0 ||
+      cuaActions.some((row) => ["pending", "approved", "running"].includes(String(row.status || "").toLowerCase())),
+    [approvals, cuaActions, cuaApprovals, needsPoll],
+  );
+
   // One authoritative polling loop: GET /api/chat/<conv> every second while a
   // reply or a work job is pending.  New messages are appended by the server;
   // the UI only re-renders the list, it never rewrites old bubbles.
@@ -629,7 +649,7 @@ export function Chat({ csrf }: { csrf: string }) {
     if (!activeId) return;
     let cancelled = false;
     const tick = async () => {
-      if (cancelled || pollBusy.current) return;
+      if (cancelled || pollBusy.current || document.visibilityState !== "visible") return;
       pollBusy.current = true;
       try {
         const raw = await api.getConversation(activeId);
@@ -677,7 +697,7 @@ export function Chat({ csrf }: { csrf: string }) {
     };
     const timer = window.setInterval(() => {
       void tick();
-    }, needsPoll ? 1000 : 3000);
+    }, needsPoll ? 1000 : 6000);
     return () => {
       cancelled = true;
       window.clearInterval(timer);
@@ -694,7 +714,7 @@ export function Chat({ csrf }: { csrf: string }) {
     void sync();
     const timer = window.setInterval(() => {
       void sync();
-    }, 1000);
+    }, pollFast ? 1500 : 10000);
     const onVisibility = () => {
       if (document.visibilityState === "visible") void sync();
     };
@@ -703,7 +723,7 @@ export function Chat({ csrf }: { csrf: string }) {
       window.clearInterval(timer);
       document.removeEventListener("visibilitychange", onVisibility);
     };
-  }, [refreshApprovals]);
+  }, [pollFast, refreshApprovals]);
 
   useEffect(() => {
     const sync = async () => {
@@ -713,7 +733,7 @@ export function Chat({ csrf }: { csrf: string }) {
     void sync();
     const timer = window.setInterval(() => {
       void sync();
-    }, 1000);
+    }, pollFast ? 1500 : 10000);
     const onVisibility = () => {
       if (document.visibilityState === "visible") void sync();
     };
@@ -722,7 +742,7 @@ export function Chat({ csrf }: { csrf: string }) {
       window.clearInterval(timer);
       document.removeEventListener("visibilitychange", onVisibility);
     };
-  }, [refreshCua]);
+  }, [pollFast, refreshCua]);
 
   useEffect(() => {
     const element = textareaRef.current;
