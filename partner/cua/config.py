@@ -19,13 +19,13 @@ LOCAL_ALLOWED_ACTIONS = ("local_list", "local_read", "local_write", "local_run",
 DEFAULT_ALLOWED_ACTIONS = ("click", "type", "key", "scroll", "drag", "screenshot", "wait", "open") + LOCAL_ALLOWED_ACTIONS
 MAX_STEPS_ENV = "PARTNER_CUA_MAX_STEPS"
 MAX_STEPS_MIN = 8
-MAX_STEPS_MAX = 64
+MAX_STEPS_MAX = 400
 DEFAULTS: dict[str, Any] = {
     "enabled": False,
     "allowed_apps": [],
     "allowed_actions": list(DEFAULT_ALLOWED_ACTIONS),
     "auto_allow_from_request": True,
-    "max_steps": 16,
+    "max_steps": 64,
     "pairing_ttl_seconds": 300.0,
     "approval_timeout_seconds": 120.0,
     "action_timeout_seconds": 60.0,
@@ -39,7 +39,7 @@ DEFAULTS: dict[str, Any] = {
 
 
 def _coerce_max_steps(value: Any) -> int | None:
-    """Clamp a valid integer-like step budget to [8, 64]; None means invalid."""
+    """Clamp a valid integer-like step budget to [8, 400]; None means invalid."""
     if isinstance(value, bool) or value is None:
         return None
     if isinstance(value, int):
@@ -65,8 +65,8 @@ def cua_max_steps(workspace: str | Path, raw: Any = None) -> int:
     """Resolve the CUA AgentLoop step budget without ever raising.
 
     Precedence: explicit ``raw`` > ``PARTNER_CUA_MAX_STEPS`` > config file
-    ``max_steps`` > ``DEFAULTS["max_steps"]`` (16).  Valid values are clamped
-    to ``[8, 64]``; invalid values fall through to the next source.
+    ``max_steps`` > ``DEFAULTS["max_steps"]`` (64).  Valid values are clamped
+    to ``[8, 400]``; invalid values fall through to the next source.
     """
     for candidate in (raw, os.environ.get(MAX_STEPS_ENV)):
         steps = _coerce_max_steps(candidate)

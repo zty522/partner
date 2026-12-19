@@ -56,6 +56,7 @@ class AgentLoop:
         max_tokens: int = 2048,
         temperature: float = 0.0,
         timeout: float = 180.0,
+        max_seconds: float = 0.0,
     ) -> None:
         self.llm = llm
         self.tools = tools
@@ -66,6 +67,10 @@ class AgentLoop:
         self.max_tokens = int(max_tokens)
         self.temperature = float(temperature)
         self.timeout = float(timeout)
+        # Wall-clock budget for the whole turn; 0 disables it.  DSH's agent loop
+        # has no step cap and runs until the model answers (a 138-step run took
+        # ~18 min), so long CUA turns are bounded by time instead of steps.
+        self.max_seconds = max(0.0, float(max_seconds or 0.0))
 
     # ---- 内部辅助 -----------------------------------------------------
     def _append(self, event_type: str, data: Dict[str, Any], *, actor: str = "assistant", turn_id: str = "") -> Any:
@@ -95,7 +100,7 @@ class AgentLoop:
             return []
 
     async def _final_answer(self, messages: List[Dict[str, Any]], *, model: str,
-                            usage: Dict[str, Any]) -> Tuple[str, str]:
+                            usage: Dict[str, Any], stop_reason: str = "step") -> Tuple[str, str]:
         """One tool-free call after the step budget is exhausted.
 
         Returns ``(text, error)``: a non-empty ``text`` is a usable final answer;
@@ -103,11 +108,15 @@ class AgentLoop:
         caller keeps the ``max_steps`` result.  Tools are never offered here, so
         a model that still asks for tools cannot trigger further execution.
         """
+        if stop_reason == "time":
+            budget = f"你已达到本轮时间预算上限（约 {self.max_seconds:.0f} 秒）"
+        else:
+            budget = f"你已达到工具步数上限（{self.max_steps} 步）"
         messages.append(
             {
                 "role": "user",
                 "content": (
-                    f"你已达到工具步数上限（{self.max_steps} 步）；不要再调用任何工具。"
+                    f"{budget}；不要再调用任何工具。"
                     "基于上面已经执行的操作与已有输出给出最终答复：完成了什么、结果在哪"
                     "（路径/大小/内容等，仅写已有输出能确认的）、哪些没做或未确认。"
                     "不要声称没有验证过的事情。"
@@ -159,7 +168,12 @@ class AgentLoop:
         status = "done"
         error = ""
         try:
+            stop_reason = ""  # "" answered; "step" step budget used up; "time" wall-clock budget
+            answered = False
             for step_index in range(1, self.max_steps + 1):
+                if self.max_seconds > 0 and (time.monotonic() - started) >= self.max_seconds:
+                    stop_reason = "time"
+                    break
                 response = await self.llm.chat(
                     messages,
                     tools=self._tool_descriptors() or None,
@@ -175,6 +189,7 @@ class AgentLoop:
                             usage[k] = usage.get(k, 0) + v
                 if not response.tool_calls:
                     text = response.content or ""
+                    answered = True
                     break
 
                 messages.append(
@@ -246,18 +261,25 @@ class AgentLoop:
                             *pending_images,
                         ],
                     })
-            else:
-                # All max_steps iterations used tools.  Give the model one
-                # tool-free chance to turn what it already observed into the
-                # final answer instead of discarding a completed action.
+            if not answered:
+                stop_reason = stop_reason or "step"
+            # Every step used tools (or the wall-clock budget ran out).  Give
+            # the model one tool-free chance to turn what it already observed
+            # into the final answer instead of discarding a completed action.
+            if stop_reason:
                 forced_text, forced_error = await self._final_answer(
-                    messages, model=model, usage=usage)
+                    messages, model=model, usage=usage, stop_reason=stop_reason)
                 if forced_text:
                     status = "done"
                     text = forced_text
                 else:
-                    status = "max_steps"
-                    text = f"已达到工具调用上限（{self.max_steps} 步），先给出当前能确认的结论。"
+                    if stop_reason == "time":
+                        status = "time_budget"
+                        text = (f"已达到本轮时间上限（约 {self.max_seconds:.0f} 秒），"
+                                "先给出当前能确认的结论。")
+                    else:
+                        status = "max_steps"
+                        text = f"已达到工具调用上限（{self.max_steps} 步），先给出当前能确认的结论。"
                     error = forced_error or "final answer empty"
         except LLMError as exc:
             status = "error"
