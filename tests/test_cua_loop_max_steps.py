@@ -2,7 +2,7 @@
 
 Covers the CUA path end to end:
 
-* ``cua_max_steps`` resolves explicit > env > config > default, clamped [8, 64];
+* ``cua_max_steps`` resolves explicit > env > config > default, clamped [8, 400];
 * ``chat_runner.run_agent_turn`` passes that budget only on the CUA path;
 * a real CUA-configured AgentLoop that spends its whole budget on tools still
   ends with the model's tool-free final answer;
@@ -65,19 +65,19 @@ def _clean_cua_env(monkeypatch):
 
 
 def test_defaults_declare_cua_max_steps_16():
-    assert DEFAULTS["max_steps"] == 16
-    assert (MAX_STEPS_MIN, MAX_STEPS_MAX) == (8, 64)
+    assert DEFAULTS["max_steps"] == 64
+    assert (MAX_STEPS_MIN, MAX_STEPS_MAX) == (8, 400)
 
 
 def test_cua_max_steps_precedence_and_clamp(tmp_path, monkeypatch):
     # no config, no env -> default
-    assert cua_max_steps(tmp_path) == 16
+    assert cua_max_steps(tmp_path) == 64
     assert cua_max_steps(tmp_path, raw=12) == 12
     assert cua_max_steps(tmp_path, raw=" 12 ") == 12
     # explicit values are clamped
     assert cua_max_steps(tmp_path, raw=1) == 8
     assert cua_max_steps(tmp_path, raw=0) == 8
-    assert cua_max_steps(tmp_path, raw=100) == 64
+    assert cua_max_steps(tmp_path, raw=500) == 400
     # explicit raw wins over env and config
     _enable(tmp_path, max_steps=20)
     monkeypatch.setenv(MAX_STEPS_ENV, "24")
@@ -87,7 +87,7 @@ def test_cua_max_steps_precedence_and_clamp(tmp_path, monkeypatch):
     monkeypatch.setenv(MAX_STEPS_ENV, "5")
     assert cua_max_steps(tmp_path) == 8
     monkeypatch.setenv(MAX_STEPS_ENV, "500")
-    assert cua_max_steps(tmp_path) == 64
+    assert cua_max_steps(tmp_path) == 400
     # invalid env falls back to config; invalid raw falls through to env/config
     monkeypatch.setenv(MAX_STEPS_ENV, "invalid")
     assert cua_max_steps(tmp_path) == 20
@@ -96,8 +96,8 @@ def test_cua_max_steps_precedence_and_clamp(tmp_path, monkeypatch):
     # config is clamped as well
     _enable(tmp_path, max_steps=2)
     assert cua_max_steps(tmp_path) == 8
-    _enable(tmp_path, max_steps=100)
-    assert cua_max_steps(tmp_path) == 64
+    _enable(tmp_path, max_steps=500)
+    assert cua_max_steps(tmp_path) == 400
 
 
 def test_cua_max_steps_invalid_values_fall_back_without_raising(tmp_path, monkeypatch):
@@ -105,11 +105,11 @@ def test_cua_max_steps_invalid_values_fall_back_without_raising(tmp_path, monkey
     (tmp_path / "config").mkdir(parents=True, exist_ok=True)
     (tmp_path / "config/cua.json").write_text("{not-json", encoding="utf-8")
     monkeypatch.setenv(MAX_STEPS_ENV, "   ")
-    assert cua_max_steps(tmp_path) == 16
+    assert cua_max_steps(tmp_path) == 64
     # non-numeric / boolean / fractional config values -> default
     for invalid in ("abc", True, None, 12.5, [], {}):
         _enable(tmp_path, max_steps=invalid)
-        assert cua_max_steps(tmp_path) == 16, invalid
+        assert cua_max_steps(tmp_path) == 64, invalid
     # explicit raw invalid with valid env -> env
     monkeypatch.setenv(MAX_STEPS_ENV, "18")
     assert cua_max_steps(tmp_path, raw="nope") == 18
@@ -118,14 +118,14 @@ def test_cua_max_steps_invalid_values_fall_back_without_raising(tmp_path, monkey
 def test_load_config_normalizes_max_steps_and_stays_backwards_compatible(tmp_path):
     # A config without max_steps still loads (backward compatible) -> default.
     _enable(tmp_path)
-    assert load_config(tmp_path)["max_steps"] == 16
-    _enable(tmp_path, max_steps=100)
     assert load_config(tmp_path)["max_steps"] == 64
+    _enable(tmp_path, max_steps=500)
+    assert load_config(tmp_path)["max_steps"] == 400
     _enable(tmp_path, max_steps=2)
     assert load_config(tmp_path)["max_steps"] == 8
     _enable(tmp_path, max_steps="abc")
-    assert load_config(tmp_path)["max_steps"] == 16
-    assert load_config(tmp_path / "missing")["max_steps"] == 16
+    assert load_config(tmp_path)["max_steps"] == 64
+    assert load_config(tmp_path / "missing")["max_steps"] == 64
 
 
 # ---------------------------------------------------------------------------
@@ -157,16 +157,16 @@ def _capture_loop(monkeypatch):
 @pytest.mark.parametrize(
     "config_steps, env_value, expected",
     [
-        (None, None, 16),          # default
+        (None, None, 64),          # default
         (None, "24", 24),          # env override
-        (None, "999", 64),         # env clamp high
+        (None, "999", 400),        # env clamp high
         (None, "1", 8),            # env clamp low
         (20, None, 20),            # config fallback
         (20, "24", 24),            # env > config
         (2, None, 8),              # config clamp low
-        (100, None, 64),           # config clamp high
-        (None, "not-a-number", 16),  # invalid env -> default
-        ("abc", None, 16),         # invalid config -> default
+        (500, None, 400),          # config clamp high
+        (None, "not-a-number", 64),  # invalid env -> default
+        ("abc", None, 64),          # invalid config -> default
     ],
 )
 def test_run_agent_turn_passes_resolved_max_steps_to_cua_loop(
@@ -238,7 +238,7 @@ class _ExhaustedProvider:
 
 
 def test_cua_agent_loop_exhausts_16_steps_then_forces_final_answer(tmp_path, monkeypatch):
-    _enable(tmp_path)
+    _enable(tmp_path, max_steps=16)
     final = "已完成：列出了工作区目录 16 次；尚未创建用户要求的文件。"
     provider = _ExhaustedProvider(steps=16, final=final)
     monkeypatch.setattr(chat_runner, "build_provider", lambda *a, **k: provider)
@@ -255,6 +255,57 @@ def test_cua_agent_loop_exhausts_16_steps_then_forces_final_answer(tmp_path, mon
     assert forced["purpose"] == "agent_turn"
     assert forced["messages"][-1]["role"] == "user"
     assert "上限（16 步）" in forced["messages"][-1]["content"]
+
+
+
+class _SlowToolHelper:
+    """Fake tool registry used by the wall-clock budget test."""
+
+    def describe(self):
+        return [{"name": "fs_list", "description": "x", "parameters": {"type": "object"}}]
+
+    async def call(self, call):
+        return SimpleNamespace(ok=True, error="", content=[{"type": "text", "text": "ok"}], meta={})
+
+
+class _SlowToolProvider:
+    """Always asks for a tool after sleeping, until a tool-free call arrives."""
+
+    name = "fake"
+    model = "fake-model"
+
+    def __init__(self, final: str):
+        self.final = final
+        self.calls = 0
+
+    async def chat(self, messages, **kwargs):
+        import asyncio as _asyncio
+
+        self.calls += 1
+        await _asyncio.sleep(0.06)
+        if kwargs.get("tools"):
+            return LLMResponse(content="", tool_calls=[ToolCallRequest(
+                call_id=f"c{self.calls}", name="fs_list", arguments={"path": "."})])
+        return LLMResponse(content=self.final)
+
+
+def test_agent_loop_wall_clock_budget_forces_final_answer():
+    """A long turn stops by wall clock (not a hard step cut) with a conclusion."""
+    import asyncio
+
+    from partner.agent.loop import AgentLoop
+
+    async def _run():
+        provider = _SlowToolProvider("时间到：已看完全天消息。")
+        loop = AgentLoop(provider, _SlowToolHelper(), FakeSession(),
+                         max_steps=200, max_seconds=0.05)
+        return await loop.run_turn("看看微信", model="fake-model"), provider
+
+    result, provider = asyncio.run(_run())
+    assert result.status == "done"
+    assert result.text == "时间到：已看完全天消息。"
+    assert len(result.steps) < 200
+    assert provider.calls <= 4
 
 
 def test_projected_answer_maps_forced_done_and_max_steps_fallback():
