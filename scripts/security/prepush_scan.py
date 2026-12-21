@@ -46,6 +46,29 @@ def main(argv: list[str]) -> int:
         revs = [line for line in listed.stdout.decode().splitlines() if line.strip()]
     if not revs:
         return 0
+    # 0) A commit rewrite (e.g. a message-only history rewrite) makes old
+    #    commits look "outgoing" even though their tree content is already
+    #    public.  A tree that is byte-identical to a tree reachable from a
+    #    remote-tracking ref introduces no new content, so skip re-scanning it.
+    public_trees: set[str] = set()
+    pub = _git("log", "--format=%T", "--remotes")
+    if pub.returncode == 0:
+        public_trees = {line for line in pub.stdout.decode().splitlines() if line.strip()}
+    skipped_public = 0
+    if public_trees:
+        kept = []
+        for rev in revs:
+            tree_proc = _git("rev-parse", rev + "^{tree}")
+            tree_sha = tree_proc.stdout.decode().strip() if tree_proc.returncode == 0 else ""
+            if tree_sha and tree_sha in public_trees:
+                skipped_public += 1
+                continue
+            kept.append(rev)
+        if skipped_public:
+            print(f"prepush_scan: skipped {skipped_public} outgoing commit tree(s) byte-identical to already-published history")
+        revs = kept
+        if not revs:
+            return 0
     # 1) blobs actually present in the trees of the outgoing commits (exact
     # same scope as the old per-commit `git grep <commit>` loop).  Do NOT use
     # rev-list --objects: that also walks already-public ancestor history.
