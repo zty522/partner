@@ -533,6 +533,24 @@ def format_results(results: List[Dict], max_items: int = 10) -> str:
     return "\n\n".join(lines)
 
 
+def search_external(topic: str, *, sources=None, limit: int = 10, workspace: str = "", **kwargs):
+    """Run the multi-source external literature client (new public seam).
+
+    This is a thin, additive wrapper around
+    :func:`partner.knowledge.external_search.search_external`: it keeps the
+    legacy :func:`search` / :func:`format_results` behaviour untouched while
+    giving callers a single entry point for the reliable arXiv / Crossref /
+    OpenAlex / Semantic Scholar client (with optional web search, caching,
+    rate limiting, retries and offline fallback).  Returns a JSON-serializable
+    dict with ``results``, ``errors``, ``degraded`` and ``cache``.
+    """
+    from .external_search import search_external as _search_external
+
+    if sources is None:
+        sources = ("arxiv", "crossref", "openalex", "semantic_scholar")
+    return _search_external(topic, sources=sources, limit=limit, workspace=workspace, **kwargs)
+
+
 def _record_knowledge(workspace: str, topic: str, results: List[Dict], source: str) -> None:
     """Record search results into the Recorder system.
 
