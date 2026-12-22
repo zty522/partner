@@ -44,6 +44,7 @@ def create_app(*, workspace_root: str | None = None) -> Any:
     from partner.web.host_api import register_host_routes
     from partner.web.evolution_api import register_evolution_routes
     from partner.web.cua_api import register_cua_routes
+    from partner.web.cua_live_api import register_cua_live_routes
     from partner.web.review_api import register_protocol_approval_routes, register_review_routes
     from partner.web.improve_api import register_improve_routes
     from partner.web.subagent_api import register_subagent_routes
@@ -64,6 +65,7 @@ def create_app(*, workspace_root: str | None = None) -> Any:
     register_host_routes(app)
     register_evolution_routes(app)
     register_cua_routes(app)
+    register_cua_live_routes(app)
     register_review_routes(app)
     register_protocol_approval_routes(app)
     register_improve_routes(app)
