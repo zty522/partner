@@ -111,6 +111,34 @@ def _is_placeholder_done(text: str) -> bool:
         return True
     return t in _PLACEHOLDER_DONE
 
+
+_GENERIC_DONE_RE = re.compile(
+    r"(?:^|已)(?:经)?(?:打开|查看|阅读|看)(?:了)?.{0,24}(?:并|和|且)?(?:查看|阅读|看)(?:了)?.{0,14}"
+    r"(?:消息|聊天|内容|会话)"
+    r"|(?:已|已经)(?:打开|查看|阅读)(?:了)?.{0,26}(?:消息|聊天|会话|内容)",
+    re.IGNORECASE,
+)
+
+
+def _is_uninformative_done(text: str) -> bool:
+    """A `done` summary that only says "opened and looked" without content.
+
+    2026-12-23: the planner ended a 22-minute WeChat run with
+    "已打开微信文件传输助手并查看了今天的消息。" — clean, but it never told
+    the user what the messages were.  A short summary with no digits and no
+    concrete nouns is rejected; it must report the observed messages (titles,
+    times, senders) or state clearly that there is nothing new.
+    """
+    t = str(text or "").strip()
+    if not t:
+        return True
+    if len(t) > 60:
+        return False
+    if re.search(r"\d", t):
+        return False
+    return bool(_GENERIC_DONE_RE.search(t))
+
+
 _DONE_QUOTE_RE = re.compile(r'^done\s+["\u201c](?P<text>.*?)["\u201d]\s*$')
 
 
@@ -180,6 +208,7 @@ Apps and playbooks:
 - WeChat 文件传输助手: `open "wechat"` -> `screenshot` -> click the 「文件传输助手」 row in the left chat list (or press ctrl+f, type "文件传输助手", press enter).
 - 文件传输助手 must be opened by clicking the 「文件传输助手」 row in the left chat list; do NOT use ctrl+alt+w or other app shortcuts (the safety gate refuses close-window chords).
 - Self-check: if a window titled 「文件传输助手」 (or the target chat name) is visible with message cards, the chat IS open — read it with screenshot/inspect and report the cards; do NOT keep clicking the left list to "confirm". WeChat opens each chat in its OWN window, so a blank main-window panel does NOT mean the chat is not open: check the visible-window list / the full-screen screenshot (the chat window may sit on top of other apps, e.g. titled 文件传输助手 with rect like [973,400,1587,1048]).
+- The `done "..."` summary MUST report what you actually saw: each message's time label + title/content (e.g. `昨天 20:59 《Skydive 快得飞起…》`), or state explicitly「今天 0 点后没有新消息，最近的是…」. A generic sentence such as "已打开并查看了今天的消息" is rejected — always include the concrete messages (or that there are none).
 - Search box: click the search box at the top of the chat list (around x≈250, y≈465) or press ctrl+f, wait 0.6, then `type "文件传输助手"`, wait 1.5, then click the first result row or press enter. If `type` fails with GetWindowRect, fall back to clicking the 「文件传输助手」 row in the chat list.
 
 - WeChat chat-list click precision: each chat row is only ~24 SCREEN pixels tall — a click 20 px too high selects the PREVIOUS chat (e.g. y=890 opens the row above, while 「文件传输助手」 sits at y≈914; the chat-list window is around x 130–330). Before clicking a row: `inspect 120 840 500 220` to zoom the list, convert the zoomed pixels back to SCREEN coordinates (see the formula in the tool result), click ONCE, `wait 1.2`, then `screenshot`; if the chat did not open, adjust y by ±12 screen pixels and retry ONCE. Alternative: click the 搜索 box at the top of the chat list (magnifier icon, around x≈250, y≈465), type 文件传输助手, wait 1.5, then click the first result row or press ENTER.
@@ -793,7 +822,7 @@ class FreefallPlanner:
         if self._round_rejected or self._round_errors or self._round_had_command:
             return
         prose = _strip_markup("\n".join(line for line in self._round_prose if line))
-        if prose and _looks_like_answer(prose):
+        if prose and _looks_like_answer(prose) and not _is_uninformative_done(prose):
             # A model that answers in plain prose (no command lines at all) is
             # treated as an implicit done: the prose is the final answer.
             self._final_text = prose
@@ -927,6 +956,21 @@ class FreefallPlanner:
                                      "detail": "placeholder done summary"})
                 self._record_step({"tool": "rejected", "command": raw, "ok": False,
                                    "error": "placeholder done summary", "raw": raw},
+                                  round_no, label="拒绝")
+                return
+            if _is_uninformative_done(text):
+                # 2026-12-23: "已打开…并查看了今天的消息" is clean but tells the
+                # user nothing.  Require the conclusion to report what was seen
+                # (titles / times / senders) or state there is nothing new.
+                self.feedback.append(
+                    "done summary does not report what you actually saw: "
+                    f"{text!r}; list each message's time label and title/content you read, "
+                    "or state clearly that there are no new messages today"
+                )
+                self.history.append({"command": raw, "ok": False,
+                                     "detail": "uninformative done summary"})
+                self._record_step({"tool": "rejected", "command": raw, "ok": False,
+                                   "error": "uninformative done summary", "raw": raw},
                                   round_no, label="拒绝")
                 return
             self._done = True

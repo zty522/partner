@@ -674,10 +674,10 @@ def test_empty_rounds_degrade_to_an_honest_done_answer(tmp_path):
 def test_stray_prose_token_is_not_published_as_the_final_answer(tmp_path):
     """A stray token like "+screenshot" must not end the turn as the answer."""
 
-    llm = ScriptedLLM(["+screenshot", 'done "已打开微信并查看了今天的消息。"'])
+    llm = ScriptedLLM(["+screenshot", 'done "已打开微信，看到昨天 20:59 的 Skydive 卡片。"'])
     result, _, tool, *_ = _run(tmp_path, llm, max_steps=10)
     assert result.status == "done"
-    assert result.text == "已打开微信并查看了今天的消息。"
+    assert result.text == "已打开微信，看到昨天 20:59 的 Skydive 卡片。"
     assert "+screenshot" not in result.text
     assert len(llm.calls) == 2
     assert "ignored text" in llm.calls[1]["messages"][-1]["content"]
@@ -746,6 +746,35 @@ def test_is_placeholder_done_classifier():
     assert _is_placeholder_done("tbd")
     assert not _is_placeholder_done("typed")
     assert not _is_placeholder_done("已打开文件传输助手，看到今天 12:05 的 Skydive 卡片。")
+
+
+# ---------------------------------------------------------------------------
+# fix29: a generic "opened and looked" done summary is rejected too
+# ---------------------------------------------------------------------------
+
+
+def test_uninformative_done_is_rejected_and_the_round_continues(tmp_path):
+    llm = ScriptedLLM([
+        'done "已打开微信文件传输助手并查看了今天的消息。"',
+        'done "今天 0 点后没有新消息；最近的是昨天 20:59 的《Skydive 快得飞起》卡片。"',
+    ])
+    result, _, _, *_ = _run(tmp_path, llm, max_steps=6)
+    assert result.status == "done"
+    assert "没有新消息" in result.text
+    assert "并查看了" not in result.text
+    # the first (generic) round was rejected -> feedback asks for the messages
+    second = llm.calls[1]["messages"][-1]["content"]
+    assert "does not report what you actually saw" in second
+
+
+def test_is_uninformative_done_classifier():
+    from partner.cua.planner import _is_uninformative_done
+
+    assert _is_uninformative_done("已打开微信文件传输助手并查看了今天的消息。")
+    assert _is_uninformative_done("已查看消息")
+    assert not _is_uninformative_done("今天 0 点后没有新消息；最近的是昨天 20:59 的卡片。")
+    assert not _is_uninformative_done("读了 3 条消息：昨天 20:59 的 Skydive 卡片等。")
+    assert not _is_uninformative_done("今天暂无新消息。")
 
 
 def test_move_action_is_configured_and_mapped():
