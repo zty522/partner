@@ -127,6 +127,10 @@ release_v0.4.0.md
 
 # RSI public assets are tracked: docs/rsi/** and benchmark/** (public, sanitized).
 # Private working notes and recorded/large benchmark data stay local-only.
+# The bare `design/` rule above is for local scratch design notes; public RSI
+# design documents under docs/rsi/design/ are part of the tracked asset tree.
+!/docs/rsi/design/
+!/docs/rsi/design/**
 /docs-local
 /benchmark/local/
 /benchmark/.report/
