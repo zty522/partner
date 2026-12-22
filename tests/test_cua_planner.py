@@ -713,3 +713,32 @@ def test_normalize_conclusion_unwraps_done_quotes():
     assert _normalize_conclusion('done \u201c任务没有完成。\u201d') == "任务没有完成。"
     assert _normalize_conclusion("普通段落文本。") == "普通段落文本。"
     assert _normalize_conclusion("第一行\n第二行") == "第一行\n第二行"
+
+
+# ---------------------------------------------------------------------------
+# fix23: placeholder done summaries are rejected; real ones still finish
+# ---------------------------------------------------------------------------
+
+
+def test_placeholder_done_is_rejected_and_the_round_continues(tmp_path):
+    llm = ScriptedLLM(['done "placeholder"', 'say "real progress"', 'done "看了文件传输助手 12:05 的 Skydive 卡片"'])
+    result, _, _, *_ = _run(tmp_path, llm, max_steps=6)
+    assert result.status == "done"
+    assert "Skydive" in result.text and "placeholder" not in result.text
+    # the first round was rejected -> the feedback mentions the placeholder
+    second = llm.calls[1]["messages"][-1]["content"]
+    assert "placeholder" in second
+    from partner.cua.planner import _normalize_conclusion
+
+    assert _normalize_conclusion('done "placeholder"') == "placeholder"
+
+
+def test_is_placeholder_done_classifier():
+    from partner.cua.planner import _is_placeholder_done
+
+    assert _is_placeholder_done("placeholder")
+    assert _is_placeholder_done("  TODO ")
+    assert _is_placeholder_done("")
+    assert _is_placeholder_done("tbd")
+    assert not _is_placeholder_done("typed")
+    assert not _is_placeholder_done("已打开文件传输助手，看到今天 12:05 的 Skydive 卡片。")

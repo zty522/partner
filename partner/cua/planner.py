@@ -91,6 +91,26 @@ def _strip_markup(text: str) -> str:
     return "\n".join(lines).strip()
 
 
+
+_PLACEHOLDER_DONE = {
+    "placeholder", "todo", "tbd", "tba", "xxx", "lorem ipsum", "summary",
+    "result", "answer", "final answer", "test",
+    "\u7ed3\u8bba", "\u7b54\u6848", "\u5360\u4f4d", "\u5360\u4f4d\u7b26",
+    "\u5f85\u8865\u5145", "\u7565",
+}
+
+
+def _is_placeholder_done(text: str) -> bool:
+    """A `done "..."` summary that carries no real conclusion.
+
+    Only known placeholder words and empty summaries are rejected; short but
+    real summaries (e.g. "typed") stay valid.
+    """
+    t = str(text or "").strip().strip('."\'\u201c\u201d\u300c\u300d').casefold()
+    if not t:
+        return True
+    return t in _PLACEHOLDER_DONE
+
 _DONE_QUOTE_RE = re.compile(r'^done\s+["\u201c](?P<text>.*?)["\u201d]\s*$')
 
 
@@ -146,6 +166,7 @@ Apps and playbooks:
 - IMPORTANT before calling `open` for any app: first look at the screenshot. If the app window is already on screen (or its icon is on the taskbar), do NOT call `open` again — just click the window (or press alt+tab / click the taskbar icon) to bring it to the front. `open` on an already-open app starts a second copy or a login/仅传输文件 dialog and wastes steps.
 - WeChat 文件传输助手: `open "wechat"` -> `screenshot` -> click the 「文件传输助手」 row in the left chat list (or press ctrl+f, type "文件传输助手", press enter).
 - 文件传输助手 must be opened by clicking the 「文件传输助手」 row in the left chat list; do NOT use ctrl+alt+w or other app shortcuts (the safety gate refuses close-window chords).
+- WeChat chat-list click precision: each chat row is only ~24 SCREEN pixels tall — a click 20 px too high selects the PREVIOUS chat (e.g. y=890 opens the row above, while 「文件传输助手」 sits at y≈914; the chat-list window is around x 130–330). Before clicking a row: `inspect 120 840 500 220` to zoom the list, convert the zoomed pixels back to SCREEN coordinates (see the formula in the tool result), click ONCE, `wait 1.2`, then `screenshot`; if the chat did not open, adjust y by ±12 screen pixels and retry ONCE. Alternative: click the 搜索 box at the top of the chat list (magnifier icon, around x≈250, y≈465), type 文件传输助手, wait 1.5, then click the first result row or press ENTER.
 - If the WeChat main window (chat list on the left) is hidden behind other windows, call `open "wechat"` again: it brings the MAIN window to the front without starting a second copy.
 - Reader window = result: when you click a card and a big window appears showing the article/video page (a reader window, possibly a separate window), that IS the opened item. Take a full-screen `screenshot`, read it and report what it says. Do not keep searching for the chat list once the reader window is in front. The message panel lists the cards: click once inside the message panel, then `scroll X Y 0 500` scrolls down (positive DY; negative scrolls up / jumps back to the latest). Read what is on screen with `screenshot` / `inspect`; click a card to open it — articles open a reader window, video cards open a browser — then take a full-screen `screenshot` to read the new window (`app "edge"` for browser keys).
 - WeChat files: `open "D:\\wechat\\xwechat_files\\<wxid>\\msg\\file\\<YYYY-MM>\\<name>.docx"` opens the document in its default app; `open` a path like `D:\\wechat\\...\\<name>.zip` only if the app can handle it.
@@ -879,6 +900,19 @@ class FreefallPlanner:
                                "raw": raw}, round_no, label="笔记")
         elif name == "done":
             text = str(args.get("text") or "").strip()
+            if _is_placeholder_done(text):
+                # 2026-12-23: `done "placeholder"` (or an empty/too-short summary)
+                # is not a conclusion; feed it back and keep working.
+                self.feedback.append(
+                    "done summary is a placeholder / too short: "
+                    f"{text!r}; write the real conclusion (what you saw and read) or continue working"
+                )
+                self.history.append({"command": raw, "ok": False,
+                                     "detail": "placeholder done summary"})
+                self._record_step({"tool": "rejected", "command": raw, "ok": False,
+                                   "error": "placeholder done summary", "raw": raw},
+                                  round_no, label="拒绝")
+                return
             self._done = True
             self._done_summary = text
             self._final_text = text
