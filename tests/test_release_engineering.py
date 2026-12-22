@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import re
+import secrets
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -47,10 +48,14 @@ def test_release_check_fast_mode_passes(tmp_path, monkeypatch):
     # A clean public clone (e.g. GitHub Actions) has no ~/.partner_private_patterns.
     # The prepush gate deliberately refuses to run without a pattern list, so the
     # test supplies a hermetic dummy list instead of depending on the host file.
+    # Use an unguessable nonce: the prepush scan checks every outgoing commit
+    # tree, so a literal dummy value stored in this test would match its own
+    # source whenever local commits are not yet pushed.
+    nonce = secrets.token_hex(16)
     patterns = tmp_path / "private-patterns.txt"
     patterns.write_text(
-        "zzz-test-private-pattern-not-a-real-secret\n"
-        "zzz-test-private-token-not-a-real-secret\n",
+        f"zzz-test-private-pattern-not-a-real-secret-{nonce}\n"
+        f"zzz-test-private-token-not-a-real-secret-{nonce}\n",
         encoding="utf-8",
     )
     monkeypatch.setenv("PARTNER_PRIVATE_PATTERNS", str(patterns))
