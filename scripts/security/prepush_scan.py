@@ -51,9 +51,18 @@ def main(argv: list[str]) -> int:
     #    public.  A tree that is byte-identical to a tree reachable from a
     #    remote-tracking ref introduces no new content, so skip re-scanning it.
     public_trees: set[str] = set()
-    pub = _git("log", "--format=%T", "--remotes")
-    if pub.returncode == 0:
-        public_trees = {line for line in pub.stdout.decode().splitlines() if line.strip()}
+    # (2026-12-22) Resolve remote-tracking refs explicitly: on old git
+    # (1.8.x, the deployment host) `git log --remotes` falls back to HEAD when
+    # no remote exists, which would mark every tree as "already public" and
+    # skip all commits (prepush then reports 0 hits).  Only treat trees as
+    # public when there are real remote-tracking refs.
+    refs = _git("for-each-ref", "--format=%(refname)", "refs/remotes")
+    remote_refs = ([line.strip() for line in refs.stdout.decode().splitlines() if line.strip()]
+                   if refs.returncode == 0 else [])
+    if remote_refs:
+        pub = _git("log", "--format=%T", *remote_refs)
+        if pub.returncode == 0:
+            public_trees = {line for line in pub.stdout.decode().splitlines() if line.strip()}
     skipped_public = 0
     if public_trees:
         kept = []
