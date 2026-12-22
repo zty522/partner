@@ -303,7 +303,7 @@ documents:
   owner: partner
   schema_ref: ''
   max_chars: 30000
-  chars: 12017
+  chars: 13500
 - id: adr_0124_simulation_embedding_workbench
   path: docs/rsi/adr/0124-simulation-embedding-workbench.md
   title: 0124 — Embed Simulation as a Partner Workbench Capability
@@ -692,7 +692,7 @@ documents:
   owner: partner
   schema_ref: ''
   max_chars: 40000
-  chars: 32161
+  chars: 33716
 - id: rsi_evolution_rollout_auto_lab
   path: docs/rsi/evolution/rollout-and-auto-lab.md
   title: Feature flag/cohort 灰度、回滚演练与自动 lab
@@ -1064,7 +1064,7 @@ documents:
   owner: partner
   schema_ref: ''
   max_chars: 45000
-  chars: 41151
+  chars: 44284
 - id: rsi_interface_research_brief
   path: docs/rsi/interfaces/research_brief.md
   title: research_brief 研究简报 flow

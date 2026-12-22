@@ -112,6 +112,29 @@ with these rules:
    handler signatures. `review_external_fetch` and the existing research quality
    and admissibility gates remain in place.
 
+## Switches, safety boundary and verification limits
+
+This ADR does not introduce a user-visible research mode or a DSH-compatible
+`web_search`/`web_fetch` surface. `sources=None` means the four scholarly
+adapters; `web` requires both explicit source selection and a configured
+`PARTNER_WEB_SEARCH_URL`. `allow_network=False` is cache-only/offline and is
+reported as `offline=true`; the environment allow-network switch is used only
+by the Semantic Scholar fallback in `source_retrieve`. `PARTNER_EXTERNAL_SEARCH_LIVE`
+enables the opt-in network test, not normal operation. Timeout, retries, limit
+and cache variables are deployment controls.
+
+The mock-transport suite covers the deterministic client semantics and wiring.
+The live test is opt-in and may skip, so it is not an endpoint availability or
+performance guarantee. The DSH comparison is based on source inspection of the
+installed package; no DSH model/provider request was made, and no claim is made
+about deployments with different provider configuration. DSH's general web
+operations label results as untrusted and bound output, but its examined
+anonymous fetch can reach private/loopback destinations without per-call
+approval. Partner therefore keeps page retrieval on existing bounded paths and
+does not treat a configured web-search endpoint as proven safe or public.
+Research prompt fencing and the broader `source_evidence.fetch` destination
+policy remain known limitations/follow-ups, not completed protections.
+
 ## Alternatives considered
 
 - **Extend the inline provider code in `active_learning.py`.** Rejected: it

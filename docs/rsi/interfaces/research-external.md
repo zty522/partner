@@ -58,6 +58,57 @@ No full-text PDF download inside the search client. No crawl/fetch of arbitrary
 URLs by the search adapters. No writing to the public knowledge tree. No required
 API key for the four scholarly sources.
 
+## 1.1 Operational switches and verification boundary
+
+The client is library/API functionality, not a user-facing research switch. The
+following controls are explicit and must be set by the caller or environment:
+
+- `sources=None` selects the four scholarly adapters. The generic `web` adapter
+  is selected only when the caller includes `"web"` and a valid
+  `PARTNER_WEB_SEARCH_URL` (or `web_search_url=`) is supplied. `web` is not a
+  DSH `web_search` tool and does not fetch result pages.
+- `allow_network=False` is a cache-only/offline read; it starts no network
+  attempt and reports `offline=true`. The `PARTNER_EXTERNAL_SEARCH_ALLOW_NETWORK`
+  switch applies to the Semantic Scholar fallback in `source_retrieve`.
+- `PARTNER_EXTERNAL_SEARCH_LIVE=1` enables the opt-in live-network test; it is
+  not enabled by normal tests or by the production client.
+- Timeout, retry, result-limit, cache-TTL and cache-size environment variables
+  in section 4.6 are deployment knobs, not model/user arguments. The CLI's
+  `--offline` flag maps to `allow_network=False`.
+
+The mock-transport tests verify normalization, retry/cache/offline semantics and
+wiring. The live test is opt-in and may skip; it is not an availability or SLA
+claim. No live DSH `web_search`/`web_fetch` call was made for this comparison.
+The DSH behavior described in the companion methods report is source-verified
+from the installed package, not a claim about every deployment configuration.
+
+## 1.2 DSH comparison in one paragraph
+
+DSH provides general `web_search`/`web_fetch` operations with provider selection,
+bounded output and explicit untrusted-data/citation guidance. It does not ship
+this scholarly adapter set, DOI-first normalization, cross-request result cache,
+or per-source retry/failover contract. DSH's anonymous HTTP fetch also permits
+loopback/private destinations and does not require per-call approval in the
+examined preset; Partner deliberately does not copy that behavior. DSH's
+provider/tool switches and readiness rules therefore describe a useful
+comparison, not a compatibility promise for this API.
+
+## 1.3 Safety boundary and known limitations
+
+External titles, abstracts, snippets, URLs and provider summaries are data, not
+instructions. The search client never executes source text. Search adapters do
+not fetch arbitrary result URLs. The optional web adapter sends a query only to
+the configured `PARTNER_WEB_SEARCH_URL`; the URL is required to be HTTP(S), but
+this client does **not** prove that the configured endpoint is public or safe.
+Page retrieval must use an existing bounded/whitelisted fetch path. Research
+`source_read` prompt fencing remains incomplete (see section 12), and
+`source_evidence.fetch` has broader redirect/destination behavior than
+`review_external_fetch`; neither should be represented as SSRF protection.
+Provider availability, ranking quality, licensing and endpoint rate limits are
+not guaranteed. Semantic Scholar and arXiv can remain throttled; a stale cache
+is explicitly marked and may be the only fallback. No full-text, PDF extraction,
+or DSH live-provider behavior is claimed by this contract.
+
 ## 2. When to use external research
 
 External research is a bounded, evidence-producing step, not the default for a

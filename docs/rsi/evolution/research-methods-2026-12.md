@@ -274,6 +274,30 @@ synthesis files are the evidence surface.
   beyond what the docs and response headers state. The probe below is for
   Partner's public scholarly endpoints, not DSH's providers.
 
+### 2.8 Switches, safety, and what was not tested
+
+The DSH switches documented above are configuration controls for the examined
+packages, not Partner controls: DSH `search`/`fetch` enable tool registration,
+readiness can withhold a tool when its provider is not configured, and result,
+query, summary, output and timeout limits are deployment settings rather than
+model arguments. Partner's analogous controls are `sources`, `allow_network`,
+`PARTNER_WEB_SEARCH_URL`, `PARTNER_EXTERNAL_SEARCH_ALLOW_NETWORK`,
+`PARTNER_EXTERNAL_SEARCH_LIVE`, and the timeout/retry/limit/cache variables in
+the external-research interface. These switches were inspected in source and
+mock tests; the live test is opt-in.
+
+Both DSH `web_search` results and `web_fetch` bodies are explicitly labeled
+untrusted and require URL citations. That label is a prompt/data boundary, not
+network isolation. The examined anonymous DSH HTTP fetch accepts HTTP(S), but
+allows loopback/private/cloud-metadata destinations, follows only same-origin
+redirects, and is not per-call approved in the shipped preset. We did not probe
+those destinations, attempt SSRF, call a live DSH provider, or inspect a user's
+credentials/profile. Partner's optional web adapter only posts a query to a
+configured HTTP(S) endpoint and does not fetch result URLs; this inspection does
+not prove that endpoint is safe. Partner page retrieval must use the existing
+bounded/whitelisted path. `source_read` prompt fencing and the broader
+`source_evidence.fetch` destination policy remain incomplete follow-ups.
+
 ## 3. Partner's current research stack (before this change)
 
 | Component | Role | Current behavior |

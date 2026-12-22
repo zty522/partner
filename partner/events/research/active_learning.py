@@ -12,7 +12,8 @@ from partner.event_fabric.catalog import EventDefinition
 from partner.events._llm import call_model, json_object
 from .quality import build_claims_table, expand_queries, synthesize_research
 from partner.runtime.action_execution import write_json
-from partner.adapters.search_providers import receipt_from_stats
+from partner.adapters.search_providers import ProviderReceipt, configured_web_provider, receipt_from_stats
+from .web_evidence import fetch_web_source, safe_web_url
 
 
 def _semantic(params: dict[str, Any], *node_ids: str) -> dict[str, Any]:
@@ -1788,6 +1789,57 @@ def source_retrieve(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
                     'openalex_queries': 0, 'openalex_rows': 0, 'openalex_kept': 0,
                     'openalex_relevance_filtered': 0, 'openalex_seconds': 0.0,
                     'openalex_used': False}
+    # Optional generic web search provider. It is strictly opt-in: configuration
+    # alone is not enough unless the request explicitly asks for current/web
+    # material (or the flow sets web_search/use_web_search). Provider failures
+    # are isolated and recorded in the existing retrieval receipt structure.
+    _web_requested = bool(params.get('web_search') or params.get('use_web_search') or
+                         re.search(r'(?i)(最新|网页|web|互联网|在线资料|网上资料)', _request_text))
+    web_receipts: list[ProviderReceipt] = []
+    _web_stats = {'web_queries': 0, 'web_rows': 0, 'web_kept': 0,
+                  'web_seconds': 0.0, 'web_errors': []}
+    if not local_value and _web_requested and query_texts:
+        _web_started = _time.monotonic()
+        try:
+            _web_provider = configured_web_provider()
+            if _web_provider is not None and _web_provider.ready():
+                for _web_query in query_texts[:4]:
+                    _web_stats['web_queries'] += 1
+                    try:
+                        _hits = _web_provider.search(str(_web_query), limit=5)
+                    except Exception as _exc:  # noqa: BLE001 - provider isolation
+                        _web_stats['web_errors'].append(str(_exc)[:240])
+                        continue
+                    _web_stats['web_rows'] += len(_hits)
+                    for _hit in _hits:
+                        _url = str(getattr(_hit, 'url', '') or '')
+                        _title = str(getattr(_hit, 'title', '') or '')
+                        _snippet = str(getattr(_hit, 'snippet', '') or '')
+                        if _topic_terms_set:
+                            _haystack = (_title + ' ' + _snippet).lower()
+                            if not any(str(term).lower() in _haystack for term in _topic_terms_set if str(term).strip()):
+                                continue
+                        if not _url.startswith(('https://', 'http://')):
+                            continue
+                        sources.append({'url': _url,
+                                        'title': str(getattr(_hit, 'title', '') or ''),
+                                        'query': str(_web_query),
+                                        'snippet': str(getattr(_hit, 'snippet', '') or ''),
+                                        'provider': str(getattr(_hit, 'provider', '') or 'web'),
+                                        'score': float(getattr(_hit, 'score', 0.0) or 0.0),
+                                        'untrusted': True,
+                                        'source_kind': _classify_source_kind(_url)})
+                        _web_stats['web_kept'] += 1
+            elif _web_requested:
+                _web_stats['web_errors'].append('web provider unavailable or not configured')
+        except Exception as _exc:  # noqa: BLE001 - config/provider isolation
+            _web_stats['web_errors'].append(str(_exc)[:240])
+        _web_stats['web_seconds'] = round(_time.monotonic() - _web_started, 2)
+        _arxiv_stats.update(_web_stats)
+        _web_stats['web_kept'] = len({str(row.get('url') or '') for row in sources
+                                      if row.get('provider') == 'web' and row.get('url')})
+        if not any(r.provider == 'web' for r in web_receipts):
+            web_receipts.append(receipt_from_stats('web', _web_stats))
     if not local_value and query_texts and (not sources or _wants_papers):
         _arxiv_stats['forced_paper_search'] = bool(sources)
         _arxiv_started = _time.monotonic()
@@ -1929,7 +1981,10 @@ def source_retrieve(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
                                 "请检查项目书范围或换检索式")}
     from partner.runtime.source_evidence import fetch
     import hashlib
-    unique = {row["url"]: row for row in sources}
+    # Explicit user URLs take priority over duplicates from plans.
+    unique = {}
+    for row in sources:
+        unique.setdefault(row['url'], row)
     if not unique and not local_value and not local_proposed and not query_texts and not user_local_dirs:
         return {"ok": True, "status": "completed",
                 "semantic_output": {"sources": [], "empty": True,
@@ -2018,9 +2073,28 @@ def source_retrieve(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
     # (2026-10-15) Cap total downloads: 10 serial URL fetches (each arXiv PDF
     # expand + pdftotext can take 1-3 min) blew the 900s event timeout on
     # research/explain passes.  4 URLs keeps 2-3 real sources while bounded.
+    web_fetch_receipt = ProviderReceipt('web_fetch', status='empty')
     for row in ([] if declared_local_mode else list(unique.values())[:4]):
         url = row['url']
         kind = row.get('source_kind') or _classify_source_kind(url)
+        if row.get('user_requested') or row.get('untrusted') or row.get('controlled_web'):
+            # Never retry a denied URL via legacy HTTP, browser or snippet fallback.
+            if not web_fetch_receipt.rows:
+                web_receipts.append(web_fetch_receipt)
+            web_fetch_receipt.rows += 1
+            started = _time.monotonic()
+            try:
+                downloaded.append(fetch_web_source(row, directory, str(ctx.workspace)))
+                web_fetch_receipt.kept += 1
+                if not web_fetch_receipt.error:
+                    web_fetch_receipt.status = 'ready'
+            except Exception as exc:
+                web_fetch_receipt.status, web_fetch_receipt.error = 'error', type(exc).__name__
+                failures.append({'source_kind': kind, 'provider': 'web_fetch', 'error': type(exc).__name__,
+                                 'url_sha256': hashlib.sha256(url.encode()).hexdigest()})
+            finally:
+                web_fetch_receipt.seconds += _time.monotonic() - started
+            continue
         # arXiv: expand abs→pdf
         if kind == 'paper' and 'arxiv.org/abs/' in url:
             url = _expand_arxiv_url(url)
@@ -2228,6 +2302,7 @@ def source_retrieve(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
                 "summary": f"外部来源全部失败（{len(failures)} 条），本轮检索增强跳过；未以本地缓存冒充",
                 "semantic_output": {"sources": downloaded, "retrieval_failures": failures,
                                     "external_planned": len(unique), "external_fetched": 0,
+                                    "provider_receipts": [r.as_dict() for r in web_receipts],
                                     "retrieval_skipped": True},
                 "evidence_refs": []}
     # (2026-11-05) 全文精读：下载源通常只被 read_verified 截取前 16000 字符，
@@ -2241,7 +2316,7 @@ def source_retrieve(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
             _stub = [{'path': str(r.get('text_path') or ''),
                       'text': 'x' * max(12000, int(r.get('text_chars') or 0))}
                      for r in downloaded
-                     if str(r.get('text_path') or '') and
+                     if not r.get('untrusted') and str(r.get('text_path') or '') and
                      (int(r.get('text_chars') or 0) >= 12000 or
                       str(r.get('text_path') or '').lower().endswith('.pdf'))]
             # (2026-12-09) A 4-source research turn spent 707s in deep read (two
@@ -2303,6 +2378,7 @@ def source_retrieve(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
                                         'arxiv_seconds': _arxiv_stats['seconds']}).as_dict(),
                                     receipt_from_stats('openalex', _arxiv_stats).as_dict(),
                                     receipt_from_stats('crossref', _arxiv_stats).as_dict(),
+                                    *[r.as_dict() for r in web_receipts],
                                     *([receipt_from_stats('semantic_scholar', {
                                         'semantic_scholar_queries': _arxiv_stats.get('external_search_queries', 0),
                                         'semantic_scholar_rows': _arxiv_stats.get('external_search_rows', 0),
@@ -2419,6 +2495,17 @@ def source_read(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
             words = piece.split()
             spans.extend(' '.join(words[start:start+20]) for start in range(0, len(words), 20))
         excerpt['quote_spans'] = {f'q{i+1}': text for i, text in enumerate(spans)}
+    # Include duplicated quote spans, URLs and image transcripts in the fence;
+    # leave the original spans intact for deterministic validation.
+    from partner.evolution.review_curiosity import wrap_untrusted
+
+    def evidence_prompt(previous: str = '') -> str:
+        payload = ('可用 source_url 白名单：' + json.dumps([r['url'] for r in excerpts], ensure_ascii=False)
+                   + '\n实际原文=' + json.dumps(excerpts, ensure_ascii=False))
+        if previous:
+            payload += '\n上次输出=' + previous[:24000]
+        return wrap_untrusted(payload, max_chars=len(payload), sanitize=False)
+
     # v2 prompt: deep reading → borrowable_cards
     raw,usage=call_model(ctx,purpose='learning_source_read',prompt=(
         '你是深度阅读助手。针对学习问题：'+question+'，逐来源输出结构化借鉴卡片。\n'
@@ -2438,9 +2525,7 @@ def source_read(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
         '- 整个输出不超过 4000 汉字\n'
         '- 另含 unresolved:[] 字段（无法从来源直接得出的问题）\n'
         '- borrowable_cards 的 source_url 必须从"可用 source_url 白名单"中选择，禁止编造或引用白名单之外的 URL（否则整张卡片被程序拒绝）\n'
-        '可用 source_url 白名单：'
-        + json.dumps([r['url'] for r in excerpts], ensure_ascii=False) + '\n'
-        + json.dumps(excerpts,ensure_ascii=False)))
+        + evidence_prompt()))
     known={r['url']:r for r in excerpts}
     import unicodedata
     def normalized(text):
@@ -2486,8 +2571,7 @@ def source_read(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
                 '修正刚才的来源阅读：'+error+'。引文必须逐字复制所给正文的连续短片段，不能翻译、补写或用省略号拼接；'
                 '不能找到原句则将该结论列为 unresolved。返回 JSON borrowable_cards([...]),unresolved；quote_ids 只能选本来源 quote_spans 内存在的编号。\n'
                 'borrowable_cards 的 source_url 必须从"可用 source_url 白名单"中选择，禁止编造或引用白名单之外的 URL：'
-                + json.dumps([r['url'] for r in excerpts], ensure_ascii=False) + '\n'
-                +'上次输出='+raw[:24000]+'\n实际原文='+json.dumps(excerpts,ensure_ascii=False)))
+                + evidence_prompt(raw)))
             for key in ('prompt_tokens','completion_tokens','total_tokens'):
                 usage[key] = usage.get(key,0) + extra.get(key,0)
     audit_path=Path(sources[0]['text_path']).parent.parent/'reading_audit.json'
