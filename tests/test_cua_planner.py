@@ -742,3 +742,15 @@ def test_is_placeholder_done_classifier():
     assert _is_placeholder_done("tbd")
     assert not _is_placeholder_done("typed")
     assert not _is_placeholder_done("已打开文件传输助手，看到今天 12:05 的 Skydive 卡片。")
+
+
+def test_move_action_is_configured_and_mapped():
+    """The Freefall grammar emits `move`; the CUA allowlist/backend must know it."""
+    from partner.cua.commands import parse_line
+    from partner.cua.config import DEFAULT_ALLOWED_ACTIONS
+
+    assert "move" in DEFAULT_ALLOWED_ACTIONS
+    parsed = parse_line("move 300 400")
+    assert parsed.ok
+    call = parsed.command.to_tool(app="wechat")
+    assert call["action"] == "move" and call["params"] == {"x": 300, "y": 400}

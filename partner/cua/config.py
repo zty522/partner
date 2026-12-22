@@ -18,7 +18,7 @@ from .errors import CuaError
 
 LOCAL_ALLOWED_ACTIONS = ("local_list", "local_read", "local_write", "local_run",
                          "local_open", "local_view_image")
-DEFAULT_ALLOWED_ACTIONS = ("click", "type", "key", "scroll", "drag", "screenshot", "wait", "open") + LOCAL_ALLOWED_ACTIONS
+DEFAULT_ALLOWED_ACTIONS = ("click", "move", "type", "key", "scroll", "drag", "screenshot", "wait", "open") + LOCAL_ALLOWED_ACTIONS
 MAX_STEPS_ENV = "PARTNER_CUA_MAX_STEPS"
 MAX_STEPS_MIN = 8
 MAX_STEPS_MAX = 400
