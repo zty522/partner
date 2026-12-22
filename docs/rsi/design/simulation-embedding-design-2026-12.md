@@ -125,12 +125,14 @@ template to copy.
   example of the *inner-engine* category this design wants to host: a strong
   computational method should be usable without re-implementing Partner's
   runtime around it.
-- **CellCompass** couples a scientific agent with an extensible dynamical engine
-  and an independent reviewer for model construction and validation:
+- **CellCompass** couples a scientific agent with an extensible dynamical engine;
+  an author lecture abstract additionally reports a context-isolated reviewer for
+  model construction and validation:
   "Building virtual cell dynamics that evolve with biological measurements"
   ([DOI 10.64898/2026.10.23.761350](https://doi.org/10.64898/2026.10.23.761350)).
   We borrow two ideas: the agent/engine split, and a reviewer that is
-  context-isolated from the generator of a claim.
+  context-isolated from the generator of a claim (reported at abstract/lecture
+  level; the full provenance mechanics were not accessible).
 - **Biomni** is a general-purpose biomedical agent that combines retrieval-
   augmented planning with code-based execution over a large action space:
   "Autonomous biomedical research with an artificial intelligence agent",
@@ -138,15 +140,16 @@ template to copy.
   ([DOI 10.1126/science.adz4351](https://doi.org/10.1126/science.adz4351));
   predecessor bioRxiv (2025)
   ([DOI 10.1101/2025.05.30.656746](https://doi.org/10.1101/2025.05.30.656746)).
-  We borrow action discovery and explicit resources, while keeping Partner's
-  rule that a computed result only counts as evidence when it has a durable
-  receipt, a verified artifact hash and an arbitration record.
+  We borrow human-curated action discovery and explicit resources, while keeping
+  Partner's rule that a computed result only counts as evidence when it has a
+  durable receipt, a verified artifact hash and an arbitration record.
 
 What we do **not** borrow: autonomous, template-free production of papers;
 treating model-generated code execution as self-authenticating evidence; and
-replacing human scientific acceptance with a model's judgement. The literature
-brief written by the parallel simulation-literature workstream (if present at
-`simulation-literature-2026-12.md`) records the source-level survey.
+replacing human scientific acceptance with a model's judgement. The parallel
+simulation-literature brief
+([Simulation embedding literature landscape](simulation-literature-2026-12.md))
+records the source-level survey and distinguishes verified from reported claims.
 
 ## 4. Architecture
 
@@ -402,6 +405,7 @@ Purpose: a scientific statement and its evidence-grounded disposition.
 | `pre_registered` | object | yes | Frozen criterion, arms, metric and independent data references with hashes |
 | `arms` | object | yes | A/B/C references copied from the Experiment |
 | `evidence` | array | yes | `[{path, sha256, run_id, event_id, output_hash}]` |
+| `identifiability` | object | yes | `{status, rival_arm_ref, method, note}` — competition status for the claimed parameters |
 | `verdict` | enum | yes | `supported`, `challenged`, `inconclusive` |
 | `confidence` | enum | yes | `high`, `medium`, `low` |
 | `checks` | array | yes | Deterministic checks with `{name, status: pass/fail/missing, reason, details}` |
@@ -423,6 +427,9 @@ Claim verdict rules:
   of the executed arms and a human acceptance; `medium` requires all checks pass
   with a human acceptance but at least one non-critical reproducibility/metadata
   gap; `low` covers provisional or challenged/inconclusive outcomes.
+- Every claim records an `identifiability` object. A claim about a parameter's
+  identifiability must state its competition status and rival arm; a supported
+  claim that does not exclude a matching rival is not final.
 - The claim contract borrows the structure of the evidence-gate contract (same
   condition arms, held-out data, structured outcome, independent reviewer,
   evidence sha256, hash-chained ledger) but uses the scientific verdict
@@ -838,8 +845,10 @@ full scientific program.
 - Engine: existing NH passive myocardial forward capability. No solver is
   implemented in Partner.
 - Data: one ACDC case from the 100 labelled training cases, with the actual
-  access terms and de-identification/ethics provenance recorded. The raw data
-  stay in the workspace and are never committed.
+  access terms and de-identification/ethics provenance recorded. ACDC supplies
+  imaging and labels, not ground-truth mechanics; it is a data asset, not a
+  simulation validator. The raw data stay in the workspace and are never
+  committed.
 - Model: one frozen passive ModelSpec with a mesh derived from that case and an
   explicitly declared fiber field, boundary condition, load and solver version.
 - Runs: two independent invocations of the same frozen input manifest, with
@@ -1127,6 +1136,8 @@ citations below.
 
 ### Scientific and agent literature
 
+- [Simulation embedding literature landscape](simulation-literature-2026-12.md)
+  (parallel literature brief, reference authority).
 - J. M. Guccione, A. D. McCulloch and L. K. Waldman, "Passive Material
   Properties of Intact Ventricular Myocardium Determined From a Cylindrical
   Model", *Journal of Biomechanical Engineering* 113(1):42–55, 1991.
