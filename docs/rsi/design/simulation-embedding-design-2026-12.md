@@ -739,8 +739,9 @@ is being claimed and which is only assumed.
 - `project_iteration` and `research_brief` for conversation-driven planning and
   local evidence, and `active_learning.source_retrieve` for literature/URL
   retrieval ([research brief interface](../interfaces/research_brief.md)). The
-  parallel 2026-12-22 external-research workstream can supply W0 source metadata;
-  it does not replace quote/verification checks.
+  parallel 2026-12-22 external-research workstream
+  ([research-external interface](../interfaces/research-external.md)) can supply
+  W0 source metadata; it does not replace quote/verification checks.
 - The structured outcome helper
   (`partner.evolution.outcome_gate.outcome_gate`) for metric/artifact checks,
   and the deterministic evidence-gate *principles* in
