@@ -28,6 +28,7 @@ ENGINE_ENV = "PARTNER_CUA_ENGINE"
 ENGINE_MODE_ENV = "PARTNER_CUA_ENGINE_MODE"
 STREAM_ENV = "PARTNER_CUA_STREAM"
 MAX_SECONDS_ENV = "PARTNER_CUA_MAX_SECONDS"
+PLANNER_MODEL_ENV = "PARTNER_CUA_PLANNER_MODEL"
 ENGINES = ("freefall", "tool")
 DEFAULT_ENGINE = "freefall"
 ENGINE_MODES = ("drive", "dry_run", "guide", "background")
@@ -59,6 +60,7 @@ DEFAULTS: dict[str, Any] = {
     "max_screenshot_bytes": 5 * 1024 * 1024,
     "artifact_relative": "state/cua/artifacts",
     "model_fingerprint": "unknown",
+    "planner_model": "",
 }
 
 
@@ -209,6 +211,24 @@ def cua_max_seconds(workspace: str | Path, raw: Any = None) -> float:
     return seconds if seconds is not None else DEFAULT_MAX_SECONDS
 
 
+def cua_planner_model(workspace: str | Path, raw: Any = None) -> str:
+    """Resolve an optional model dedicated to the Freefall planner.
+
+    Empty means follow the caller's ordinary chat model.  Explicit arguments
+    take precedence over ``PARTNER_CUA_PLANNER_MODEL`` and ``cua.json``.
+    """
+    for candidate in (raw, os.environ.get(PLANNER_MODEL_ENV)):
+        if candidate is not None:
+            text = str(candidate).strip()
+            if text:
+                return text[:200]
+    try:
+        config = load_config(workspace)
+    except Exception:  # noqa: BLE001 - config errors fail closed to follow-chat
+        config = {}
+    return str(config.get("planner_model") or "").strip()[:200]
+
+
 def config_path(workspace: str | Path) -> Path:
     override = os.environ.get("PARTNER_CUA_CONFIG", "").strip()
     if override:
@@ -339,7 +359,7 @@ def add_allowed_apps(workspace: str | Path, apps: list[str] | tuple[str, ...]) -
 
 __all__ = ["DEFAULTS", "DEFAULT_ALLOWED_ACTIONS", "LOCAL_ALLOWED_ACTIONS", "MAX_STEPS_ENV",
            "MAX_STEPS_MIN", "MAX_STEPS_MAX", "ENGINE_ENV", "ENGINE_MODE_ENV", "STREAM_ENV",
-           "MAX_SECONDS_ENV", "ENGINES", "ENGINE_MODES", "DEFAULT_ENGINE", "DEFAULT_ENGINE_MODE",
+           "MAX_SECONDS_ENV", "PLANNER_MODEL_ENV", "ENGINES", "ENGINE_MODES", "DEFAULT_ENGINE", "DEFAULT_ENGINE_MODE",
            "BACKGROUND_MODE_UNAVAILABLE_CODE", "DEFAULT_MAX_SECONDS", "add_allowed_apps", "config_path", "load_config",
            "cua_enabled", "cua_max_steps", "cua_engine", "cua_engine_mode", "cua_stream",
-           "cua_max_seconds", "validate_action"]
+           "cua_max_seconds", "cua_planner_model", "validate_action"]

@@ -219,8 +219,10 @@ The lead must implement in the Windows bridge:
 - `background` is a reserved, contract-level engine mode. The server accepts and resolves it explicitly, then fails closed with `cua_background_unavailable` (HTTP 501) before any bridge/pipeline call. No Windows bridge implementation or accessibility backend is included here.
 - The core now provides an MCP stdio JSON-RPC server (`python -m partner.cua`) backed by `CuaService`; tools default to manual approval and `cua_run_task` remains explicitly unavailable without an entry executor.
 - Instant commands are wired at the CUA entry fast path only when `instant=true` is explicitly configured and mode is `drive`; unmatched or non-drive requests continue through the planner. Safety hooks, approval wrapper and audit remain in the ToolPipeline.
-- The server-side planner cannot verify the bridge's stop/yield side effects;
-  no real-machine Windows test is claimed here.
+- The internal web renderer now has an authenticated `/cua-live` projection with state JSON, SSE updates, CSRF-protected cancellation and an in-memory latest-frame endpoint. It projects `CuaService` state and does not create a second execution path.
+- `cua.planner_model` is an optional Freefall-only model override; empty follows the chat model and the legacy `tool` engine is unchanged.
+- `scripts/cua_bench.py` provides deterministic fake-bridge/scripted-model scenarios and explicitly does not claim provider latency unless a separately enabled live run records real responses.
+- A Windows bridge may later push low-resolution JPEG/PNG frames at roughly 4–5 fps; the server validates and retains only one frame in memory. Bridge implementation and real-machine validation remain out of scope.
 
 ## Related records
 

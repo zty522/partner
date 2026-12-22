@@ -72,6 +72,7 @@ def run_agent_turn(session: SessionLog, workspace: Path, provider: str,
                    engine: str = "", engine_mode: str = "",
                    stream: bool | None = None,
                    max_seconds: float | None = None,
+                   planner_model: str = "",
                    cancel_event: Any = None):
     """Build the three seams (LLM, tools, session) and run one synchronous turn.
 
@@ -84,19 +85,22 @@ def run_agent_turn(session: SessionLog, workspace: Path, provider: str,
 
     from partner.cua.config import (cua_enabled, cua_engine, cua_engine_mode,
                                     cua_max_seconds, cua_max_steps, cua_stream,
-                                    load_config)
+                                    cua_planner_model, load_config)
     from partner.cua.instant import _to_action, parse_instant
 
     config = load_config(workspace)
     use_cua = bool(cua and cua_enabled(workspace))
     selected_engine = cua_engine(workspace, raw=(engine or None)) if use_cua else "tool"
     selected_mode = cua_engine_mode(workspace, raw=(engine_mode or None)) if use_cua else "drive"
+    planner_model_name = (cua_planner_model(workspace, raw=(planner_model or None))
+                          if use_cua and selected_engine == "freefall" else "")
+    effective_model = planner_model_name or str(model or "")
     instant_command = None
     if use_cua and selected_mode == "drive" and bool(config.get("instant")):
         instant_command = parse_instant(str(user_text or ""))
     # The fast path is genuinely model-free: do not even construct a provider.
     llm = None if instant_command is not None else build_provider(
-        workspace, str(provider or ""), model=str(model or ""))
+        workspace, str(provider or ""), model=effective_model)
     registry = ToolRegistry()
     registry.register_many(builtin_tools(workspace, allow_workflow_run=True))
     from partner.cua.registration import register_cua_tool
@@ -105,7 +109,7 @@ def run_agent_turn(session: SessionLog, workspace: Path, provider: str,
     from partner.cua.approval import CuaApprovalProvider, wrap_approval_provider
 
     fingerprint = resolve_model_fingerprint(
-        workspace, requested_model=str(model or ""),
+        workspace, requested_model=effective_model,
         actual_model=str(getattr(llm, "model", "") or ""))
     if use_cua and selected_mode == "background":
         raise CuaError(
@@ -200,10 +204,10 @@ def run_agent_turn(session: SessionLog, workspace: Path, provider: str,
             stream=cua_stream(workspace, raw=stream),
             timeout=180.0,
             max_tokens=4096,
-            model=str(model or ""),
+            model=effective_model,
             cancel_event=cancel_event,
         )
-        return run_planner_sync(planner, str(user_text or ""), model=str(model or ""))
+        return run_planner_sync(planner, str(user_text or ""), model=effective_model)
     loop = AgentLoop(
         llm,
         pipeline,
@@ -249,6 +253,7 @@ def run_cua_turn(*, workspace: str | Path, session_id: str, provider: str,
                  engine: str = "", engine_mode: str = "",
                  stream: bool | None = None,
                  max_seconds: float | None = None,
+                 planner_model: str = "",
                  cancel_event: Any = None) -> Dict[str, Any]:
     """Open the pre-created session and run one computer_use turn.
 
@@ -268,7 +273,8 @@ def run_cua_turn(*, workspace: str | Path, session_id: str, provider: str,
                             extra_post_hooks=extra_post_hooks,
                             approval_wrapper=approval_wrapper,
                             engine=engine, engine_mode=engine_mode, stream=stream,
-                            max_seconds=max_seconds, cancel_event=cancel_event)
+                            max_seconds=max_seconds, planner_model=planner_model,
+                             cancel_event=cancel_event)
     text, status = projected_answer(session, result)
     return {"text": str(text or ""), "status": status, "session_id": session.session_id}
 

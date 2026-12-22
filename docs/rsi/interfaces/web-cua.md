@@ -329,7 +329,7 @@ resolve the same way with `PARTNER_CUA_STREAM` and `PARTNER_CUA_MAX_SECONDS`.
 | `engine_mode` | `drive` | `PARTNER_CUA_ENGINE_MODE` | `drive` / `dry_run` / `guide` / `background`; `dry-run` and `dry run` normalize to `dry_run`. `background` is accepted as a contract value but fails closed with `cua_background_unavailable` (HTTP 501) until the Windows accessibility bridge is available. |
 | `stream` | `true` | `PARTNER_CUA_STREAM` | Let the planner consume SSE chunks when the provider exposes a stream API. |
 | `max_steps` | `64`, clamp `[8, 400]` | `PARTNER_CUA_MAX_STEPS` | Planner rounds (each round may emit several command lines); for `engine: "tool"` it remains the AgentLoop tool-step budget. |
-| `max_seconds` | `1800`, clamp `[1, 86400]` | `PARTNER_CUA_MAX_SECONDS` | Planner wall-clock budget for one CUA turn. |
+| `planner_model` | empty | `PARTNER_CUA_PLANNER_MODEL` | Optional Freefall planner model override. Empty follows the chat model; it does not affect the legacy `tool` engine. The selected model is shown by the live console when available. |
 
 `max_steps` is reused, not duplicated. Invalid values fall through to the next source; no
 configuration error is raised by the resolver functions.
@@ -545,12 +545,42 @@ the `provider` argument (or `instant`), and `auto_apps` is passed as `extra_apps
 - The budget defaults here supersede the historical values in the 2026-12-16 section above
   (`max_steps` is now 64 / clamp [8,400], wall clock 1800 s by default).
 
-### Bridge-side contract (Windows bridge in `partner-win`; NOT in this repository)
+### CUA benchmark (2026-12-22)
+
+`scripts/cua_bench.py` runs fixed, reproducible Freefall planner scenarios against a fake
+bridge and emits `bench.json` plus `bench.md` under the selected output directory. The default
+scripted-model mode measures only planner/command/safety overhead and must **not** be compared
+as real provider latency. Live model probing is opt-in; unavailable/timeout models must be
+reported as such, never replaced with fabricated timing. Benchmarks use the Partner
+`chat/completions` planner path, so they are not directly comparable to external applications
+that use the Responses API. No model default is changed by the benchmark.
+
+
+The internal web renderer exposes an additive, authenticated live view at `/cua-live`.
+It does not create a second product entry point or execution path:
+
+- `GET /api/cua/live/state` returns the latest projected CUA actions, approval state, model/engine/mode, bridge status, and the latest in-memory frame.
+- `GET /api/cua/live/stream` emits `state` SSE events when the projection changes and comment heartbeats otherwise; clients should reconnect after disconnects.
+- `POST /api/cua/live/cancel` requires the existing web session and CSRF protection and cancels pending/active actions through `CuaService.cancel`.
+- A paired bridge may instead push to `POST /api/cua/bridge/live/frame` with `X-CUA-Bridge-Token`; the server validates the existing bridge token, refreshes heartbeat liveness, accepts at most one 2 MiB JPEG/PNG frame in memory, and does not ledger or persist it. The bridge should sample around 4–5 fps and may drop frames under backpressure; action screenshots remain the durable evidence source.
+The static page is a dependency-free HTML file with a frame viewer, model/engine/mode status,
+action timeline, connection indicator and stop button. A frame is evidence of the latest
+bridge submission only; it is not proof that a desktop side effect succeeded.
+
+The server-side live projection currently derives actions from the durable CUA service. Planner
+round text is optional and may be empty when not emitted by the planner.
+
 
 This repository implements the partner-side engine, state machine, approval/cancel paths
 and risk gate. The Windows input monitor and bridge behaviour below is **not implemented
 here and is not claimed to be implemented**; it is the contract the lead must implement
 locally in `partner-win` and wire to the partner side.
+
+**Live-frame push contract:** when supported, the bridge may POST low-resolution JPEG/data URLs
+to `/api/cua/live/frame` at roughly 4–5 fps while the console is being viewed. Include a source
+label and timestamp. The server accepts only JPEG/PNG up to 2 MiB and retains one latest frame
+in memory, without ledger/workspace persistence. Capture must stop on cancel, yield, disconnect,
+or when the live view is no longer subscribed.
 
 **Already implemented on the partner side (this repository):**
 
