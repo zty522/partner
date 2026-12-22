@@ -801,10 +801,12 @@ separate change with catalog/frozen-contract checks; this design modifies none.
 
 ### 10.4 Crash recovery at node granularity
 
-Recovery follows the existing `run_job_checkpoint` order: a terminal ledger
-summary and ready node settle directly; an existing `node_outputs` entry is
-projected; a durable background result is consumed; a non-idempotent event with
-no result is blocked rather than replayed. For simulation:
+Recovery follows the existing `run_job_checkpoint` order (implemented in
+`partner/runtime/worker_checkpoint.py` and `partner/runtime/worker_taskgraph.py`):
+a terminal ledger summary and ready node settle directly; an existing
+`node_outputs` entry is projected; a durable background result is consumed; a
+non-idempotent event with no result is blocked rather than replayed. For
+simulation:
 
 - if the worker dies while the engine runs, the durable action continues; a
   recovered worker inspects the task directory and waits for its terminal
