@@ -329,6 +329,48 @@ def test_provider_stream_chat_falls_back_to_chat_on_connect_failure():
     assert calls["chat"] == 1
 
 
+def test_provider_stream_chat_cancels_inflight_connect_without_waiting():
+    import asyncio
+    import threading
+    import time
+
+    from partner.llm.seam import OpenAICompatProvider
+
+    entered = threading.Event()
+    release = threading.Event()
+
+    def stream_transport(url, headers, payload, timeout):
+        entered.set()
+        release.wait(5)
+        return _StreamResponse([])
+
+    provider = OpenAICompatProvider(
+        "http://example.invalid/v1", "test-key", "test-model",
+        stream_transport=stream_transport)
+
+    async def collect():
+        cancel = asyncio.Event()
+        async def trigger():
+            while not entered.is_set():
+                await asyncio.sleep(0.001)
+            cancel.set()
+            release.set()
+        trigger_task = asyncio.create_task(trigger())
+        started = time.monotonic()
+        pieces = [piece async for piece in provider.stream_chat(
+            [{"role": "user", "content": "hi"}], cancel_event=cancel)]
+        elapsed = time.monotonic() - started
+        await trigger_task
+        return pieces, elapsed
+
+    try:
+        pieces, elapsed = asyncio.run(collect())
+    finally:
+        release.set()
+    assert pieces == []
+    assert elapsed < 1.0
+
+
 def test_supports_streaming_false_without_the_optional_method():
     from partner.llm.seam import supports_streaming
 

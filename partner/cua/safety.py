@@ -47,7 +47,7 @@ CATEGORIES: tuple[str, ...] = (
     "credential_input",
 )
 
-ENGINE_MODES: tuple[str, ...] = ("drive", "dry_run", "guide")
+ENGINE_MODES: tuple[str, ...] = ("drive", "dry_run", "guide", "background")
 
 #: Guide mode only shows and explains; it never acts.  Used when the command
 #: grammar module (``partner.cua.commands``) does not expose its own tuple.
@@ -391,6 +391,7 @@ _ENGINE_ALIASES: dict[str, str] = {
     "preview": "dry_run",
     "guide": "guide", "guided": "guide", "show": "guide", "observe": "guide",
     "demonstrate": "guide",
+    "background": "background", "accessibility": "background", "accessibility_background": "background",
 }
 
 _KEY_ALIASES: dict[str, str] = {

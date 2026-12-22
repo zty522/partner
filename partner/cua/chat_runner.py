@@ -7,10 +7,13 @@ runs one AgentLoop turn, and returns the projected answer plus CUA actions.
 """
 from __future__ import annotations
 
+import asyncio
+import time
+import uuid
 from pathlib import Path
 from typing import Any, Dict, Tuple
 
-from partner.agent.loop import AgentLoop, DEFAULT_SYSTEM_PROMPT, run_turn_sync
+from partner.agent.loop import AgentLoop, DEFAULT_SYSTEM_PROMPT, TurnResult, run_turn_sync
 
 # Wall-clock budget for one CUA turn.  DSH's agent loop has no step cap and
 # runs until the model answers (a 138-step DSH run took ~18 min); like DSH,
@@ -22,9 +25,11 @@ from partner.session.log import SessionLog
 from partner.session.projection import chat_bubbles
 from partner.tools.builtin import builtin_tools
 from partner.tools.hooks import PathGuard, ReadOnlyGuard
-from partner.tools.pipeline import ToolPipeline
+from partner.tools.pipeline import ToolCall, ToolPipeline, ToolResult
 from partner.tools.registry import ToolRegistry
 from partner.cua.fingerprint import model_fingerprint as resolve_model_fingerprint
+from partner.cua.config import BACKGROUND_MODE_UNAVAILABLE_CODE
+from partner.cua.errors import CuaError
 
 CUA_SYSTEM_PROMPT = (
     "你是 Partner 的研究助手。需要操作用户桌面应用时，调用 computer_use 工具（app 用允许的应用：desktop 整屏截图/屏幕坐标点击输入、notepad、excel、word、powerpoint、edge、wechat、calc、explorer、local；"
@@ -78,9 +83,20 @@ def run_agent_turn(session: SessionLog, workspace: Path, provider: str,
     """
 
     from partner.cua.config import (cua_enabled, cua_engine, cua_engine_mode,
-                                    cua_max_seconds, cua_max_steps, cua_stream)
+                                    cua_max_seconds, cua_max_steps, cua_stream,
+                                    load_config)
+    from partner.cua.instant import _to_action, parse_instant
 
-    llm = build_provider(workspace, str(provider or ""), model=str(model or ""))
+    config = load_config(workspace)
+    use_cua = bool(cua and cua_enabled(workspace))
+    selected_engine = cua_engine(workspace, raw=(engine or None)) if use_cua else "tool"
+    selected_mode = cua_engine_mode(workspace, raw=(engine_mode or None)) if use_cua else "drive"
+    instant_command = None
+    if use_cua and selected_mode == "drive" and bool(config.get("instant")):
+        instant_command = parse_instant(str(user_text or ""))
+    # The fast path is genuinely model-free: do not even construct a provider.
+    llm = None if instant_command is not None else build_provider(
+        workspace, str(provider or ""), model=str(model or ""))
     registry = ToolRegistry()
     registry.register_many(builtin_tools(workspace, allow_workflow_run=True))
     from partner.cua.registration import register_cua_tool
@@ -91,8 +107,12 @@ def run_agent_turn(session: SessionLog, workspace: Path, provider: str,
     fingerprint = resolve_model_fingerprint(
         workspace, requested_model=str(model or ""),
         actual_model=str(getattr(llm, "model", "") or ""))
-    use_cua = bool(cua and cua_enabled(workspace))
-    selected_engine = cua_engine(workspace, raw=(engine or None)) if use_cua else "tool"
+    if use_cua and selected_mode == "background":
+        raise CuaError(
+            BACKGROUND_MODE_UNAVAILABLE_CODE,
+            "background CUA mode requires the Windows accessibility bridge and is not available",
+            501,
+        )
     use_planner = bool(use_cua and selected_engine == "freefall")
     if use_planner:
         # Per-call approval router for the planner: a safety "confirm"
@@ -132,6 +152,41 @@ def run_agent_turn(session: SessionLog, workspace: Path, provider: str,
         hooks=hooks,
         approval=approval,
     )
+    # Conservative fast path: only an explicit config opt-in, one parsed command,
+    # and the normal drive engine qualify.  Dispatch still traverses ToolPipeline,
+    # preserving safety hooks, approval wrapper, action audit, and bridge receipt.
+    if instant_command is not None:
+        command = instant_command
+        app, action, params = _to_action(command)
+        call_id = "instant_" + uuid.uuid4().hex[:12]
+        call = ToolCall(call_id=call_id, name="computer_use",
+                        arguments={"app": app, "action": action, "params": params},
+                        turn_id="instant")
+        started = time.monotonic()
+        stopped = False
+        try:
+            checker = getattr(cancel_event, "is_set", None)
+            stopped = bool(checker()) if callable(checker) else False
+        except Exception:  # noqa: BLE001 - cancellation probes fail open only for dispatch setup
+            stopped = False
+        if stopped:
+            return TurnResult(text="本次电脑操作已取消。", status="cancelled", steps=[],
+                              tool_calls=[], usage={}, elapsed_seconds=0.0,
+                              turn_id="instant", error="cancelled")
+        try:
+            result = asyncio.run(pipeline.call(call))
+        except Exception as exc:  # noqa: BLE001 - preserve honest failure
+            result = ToolResult(call_id=call_id, name="computer_use", ok=False,
+                                content=[], error=f"ERR_CUA_INSTANT: {type(exc).__name__}: {exc}", meta={})
+        meta = result.meta.get("cua") if isinstance(result.meta, dict) else {}
+        detail = str((meta or {}).get("result") or result.error or "")
+        text = detail or ("已完成电脑操作。" if result.ok else "电脑操作未完成。")
+        status = "done" if result.ok else "error"
+        return TurnResult(text=text, status=status, steps=[],
+                          tool_calls=[{"call_id": call_id, "name": "computer_use",
+                                       "arguments": call.arguments}],
+                          usage={}, elapsed_seconds=time.monotonic() - started,
+                          turn_id="instant", error="" if result.ok else str(result.error or ""))
     if use_planner:
         planner = FreefallPlanner(
             llm,

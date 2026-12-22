@@ -326,7 +326,7 @@ resolve the same way with `PARTNER_CUA_STREAM` and `PARTNER_CUA_MAX_SECONDS`.
 | key | default / clamp | env | meaning |
 |---|---|---|---|
 | `engine` | `freefall` | `PARTNER_CUA_ENGINE` | `freefall` planner or `tool` AgentLoop. Invalid values fall through to the next source. |
-| `engine_mode` | `drive` | `PARTNER_CUA_ENGINE_MODE` | `drive` / `dry_run` / `guide`; `dry-run` and `dry run` normalize to `dry_run` in config. |
+| `engine_mode` | `drive` | `PARTNER_CUA_ENGINE_MODE` | `drive` / `dry_run` / `guide` / `background`; `dry-run` and `dry run` normalize to `dry_run`. `background` is accepted as a contract value but fails closed with `cua_background_unavailable` (HTTP 501) until the Windows accessibility bridge is available. |
 | `stream` | `true` | `PARTNER_CUA_STREAM` | Let the planner consume SSE chunks when the provider exposes a stream API. |
 | `max_steps` | `64`, clamp `[8, 400]` | `PARTNER_CUA_MAX_STEPS` | Planner rounds (each round may emit several command lines); for `engine: "tool"` it remains the AgentLoop tool-step budget. |
 | `max_seconds` | `1800`, clamp `[1, 86400]` | `PARTNER_CUA_MAX_SECONDS` | Planner wall-clock budget for one CUA turn. |
@@ -393,12 +393,7 @@ tuple lazily (fallback `{say, note, point, clear, done, open_links}` only when t
 module is unavailable). Unknown guide commands are refused (fail-closed). In `guide` and
 `dry_run`, the planner does not invoke the pipeline at all for action commands.
 
-Not implemented in this pass: Freefall's **Background** mode (silent accessibility/UI
-Automation operation without moving the real pointer) and its optional MCP server.
-Partner's bridge vocabulary is synthetic input through the existing `computer_use`
-app/action set, so a background mode would need new bridge actions and an accessibility
-backend. The no-model instant API is also not yet wired into `/api/turn`; see the instant
-section for its status.
+Background mode contract: `background` is parsed and preserved by configuration/env resolution, but execution is intentionally unavailable in this repository. `run_agent_turn` / `run_cua_turn` fail before constructing or calling a bridge with `CuaError(code="cua_background_unavailable", status=501)`. This is not a fallback to `drive`, and no Windows bridge or accessibility backend is implemented here. The optional MCP server remains unimplemented. The no-model instant API is also not yet wired into `/api/turn`; see the instant section for its status.
 
 ### Risk gate (`partner/cua/safety.py`)
 

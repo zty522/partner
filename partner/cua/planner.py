@@ -43,6 +43,7 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from partner.agent.loop import TurnResult
 from partner.tools.pipeline import ToolCall, ToolResult
+from .errors import CuaError
 
 from .commands import (
     COMMAND_NAMES,
@@ -127,12 +128,12 @@ def normalize_mode(value: Any) -> str:
         from partner.cua.safety import normalize_engine_mode  # type: ignore
 
         mode = normalize_engine_mode(value)
-        if mode in ("drive", "dry_run", "guide"):
+        if mode in ("drive", "dry_run", "guide", "background"):
             return str(mode)
     except Exception:  # noqa: BLE001 - safety module may not be landed yet
         pass
     text = str(value or "").strip().lower().replace("-", "_").replace(" ", "_")
-    return text if text in ("drive", "dry_run", "guide") else "drive"
+    return text if text in ("drive", "dry_run", "guide", "background") else "drive"
 
 
 def assess_action(app: str, action: str, params: Optional[Mapping[str, Any]] = None,
@@ -277,6 +278,12 @@ class FreefallPlanner:
         self.workspace = str(workspace or "")
         self.task = str(task or "")
         self.mode = normalize_mode(mode)
+        if self.mode == "background":
+            raise CuaError(
+                "cua_background_unavailable",
+                "background CUA mode requires the Windows accessibility bridge and is not available",
+                501,
+            )
         self.max_steps = max(1, int(max_steps))
         self.max_seconds = max(0.0, float(max_seconds or 0.0))
         self.stream = bool(stream)
@@ -588,8 +595,21 @@ class FreefallPlanner:
     async def _consume_stream(self, streamer: Any, messages: List[Dict[str, Any]],
                               round_no: int, started: float, model: str) -> None:
         parser = LineParser()
-        stream = streamer(messages, max_tokens=self.max_tokens, temperature=self.temperature,
-                          timeout=self.timeout, purpose="cua_planner", model=model)
+        stream_kwargs = {
+            "max_tokens": self.max_tokens, "temperature": self.temperature,
+            "timeout": self.timeout, "purpose": "cua_planner", "model": model,
+            "cancel_event": self.cancel_event,
+        }
+        try:
+            signature = inspect.signature(streamer)
+            accepts_cancel = ("cancel_event" in signature.parameters or
+                              any(p.kind == inspect.Parameter.VAR_KEYWORD
+                                  for p in signature.parameters.values()))
+        except (TypeError, ValueError):
+            accepts_cancel = True
+        if not accepts_cancel:
+            stream_kwargs.pop("cancel_event", None)
+        stream = streamer(messages, **stream_kwargs)
         completed = False
         try:
             async for chunk in stream:

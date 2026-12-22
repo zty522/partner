@@ -69,6 +69,7 @@ class LLMProvider(Protocol):
         timeout: float = 120.0,
         purpose: str = "chat",
         model: str = "",
+        cancel_event: Any = None,
     ) -> LLMResponse:
         ...
 
@@ -184,6 +185,54 @@ def supports_streaming(provider: Any) -> bool:
     return callable(getattr(provider, "stream_chat", None))
 
 
+def _cancel_requested(cancel_event: Any) -> bool:
+    if cancel_event is None:
+        return False
+    try:
+        checker = getattr(cancel_event, "is_set", None)
+        if callable(checker):
+            return bool(checker())
+        if callable(cancel_event):
+            return bool(cancel_event())
+    except Exception:  # noqa: BLE001 - cancellation is best effort
+        return False
+    return False
+
+
+def _close_task_result(task: "asyncio.Task[Any]") -> None:
+    try:
+        response = task.result()
+    except BaseException:  # noqa: BLE001 - cancelled/failed worker
+        return
+    close = getattr(response, "close", None)
+    if callable(close):
+        try:
+            close()
+        except Exception:  # noqa: BLE001 - best effort cleanup
+            pass
+
+
+async def _await_inflight(task: "asyncio.Task[Any]", cancel_event: Any) -> Any:
+    """Await a worker thread while keeping cancellation responsive.
+
+    ``asyncio.to_thread`` cannot stop the underlying socket, but cancelling the
+    await immediately lets callers stop.  The worker's eventual response is
+    closed by the caller when available, which aborts an established HTTP
+    stream on transports that support ``close``.
+    """
+    while not task.done():
+        if _cancel_requested(cancel_event):
+            task.add_done_callback(_close_task_result)
+            return None
+        try:
+            await asyncio.wait_for(asyncio.shield(task), timeout=0.05)
+        except asyncio.TimeoutError:
+            continue
+        except asyncio.CancelledError:
+            return None
+    return await task
+
+
 class OpenAICompatProvider:
     """OpenAI 兼容 ``/chat/completions`` 提供方（adream / deepseek / qwen 等共用）。"""
 
@@ -248,6 +297,7 @@ class OpenAICompatProvider:
         timeout: float = 120.0,
         purpose: str = "chat",
         model: str = "",
+        cancel_event: Any = None,
     ) -> LLMResponse:
         payload: Dict[str, Any] = {
             "model": model or self.model,
@@ -262,7 +312,11 @@ class OpenAICompatProvider:
         if self.api_key:
             headers["Authorization"] = f"Bearer {self.api_key}"
         started = time.monotonic()
-        raw = await asyncio.to_thread(self._post, self._url(), headers, payload, float(timeout or self.timeout))
+        request_task = asyncio.create_task(asyncio.to_thread(
+            self._post, self._url(), headers, payload, float(timeout or self.timeout)))
+        raw = await _await_inflight(request_task, cancel_event)
+        if raw is None:
+            raise LLMError("request cancelled", code="ERR_LLM_CANCELLED")
         elapsed_ms = int((time.monotonic() - started) * 1000)
         choices = raw.get("choices") or []
         message: Dict[str, Any] = (choices[0].get("message") if choices else {}) or {}
@@ -324,6 +378,7 @@ class OpenAICompatProvider:
         timeout: float = 120.0,
         purpose: str = "chat",
         model: str = "",
+        cancel_event: Any = None,
     ):
         """Stream one completion as an async generator of text deltas.
 
@@ -340,13 +395,18 @@ class OpenAICompatProvider:
         if self.api_key:
             headers["Authorization"] = f"Bearer {self.api_key}"
         try:
-            response = await asyncio.to_thread(
-                self._stream_post, self._url(), headers, payload, float(timeout or self.timeout))
+            request_task = asyncio.create_task(asyncio.to_thread(
+                self._stream_post, self._url(), headers, payload, float(timeout or self.timeout)))
+            response = await _await_inflight(request_task, cancel_event)
+            if response is None:
+                return
         except LLMError as exc:
+            if _cancel_requested(cancel_event):
+                return
             try:
                 fallback = await self.chat(
                     messages, tools=tools, max_tokens=max_tokens, temperature=temperature,
-                    timeout=timeout, purpose=purpose, model=model)
+                    timeout=timeout, purpose=purpose, model=model, cancel_event=cancel_event)
             except LLMError:
                 raise exc
             if fallback.content:
@@ -367,12 +427,34 @@ class OpenAICompatProvider:
                 except RuntimeError:
                     pass
 
+        cancel_watcher_stop = threading.Event()
+
+        def _watch_cancel() -> None:
+            while not cancel_watcher_stop.is_set() and not _cancel_requested(cancel_event):
+                time.sleep(0.02)
+            if cancel_watcher_stop.is_set():
+                return
+            close = getattr(response, "close", None)
+            if callable(close):
+                try:
+                    close()
+                except Exception:  # noqa: BLE001 - best effort abort
+                    pass
+            try:
+                loop.call_soon_threadsafe(queue.put_nowait, ("cancel", None))
+            except RuntimeError:
+                pass
+
+        if cancel_event is not None:
+            threading.Thread(target=_watch_cancel, name="llm-sse-cancel", daemon=True).start()
         threading.Thread(target=_pump, name="llm-sse-reader", daemon=True).start()
         try:
             while True:
                 kind, value = await queue.get()
                 if kind == "done":
                     break
+                if kind == "cancel":
+                    return
                 if kind == "error":
                     if isinstance(value, LLMError):
                         raise value
@@ -381,6 +463,7 @@ class OpenAICompatProvider:
                 for piece in _sse_text_deltas(value):
                     yield piece
         finally:
+            cancel_watcher_stop.set()
             close = getattr(response, "close", None)
             if callable(close):
                 try:

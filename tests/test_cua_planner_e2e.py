@@ -212,6 +212,40 @@ def test_planner_turn_through_approval_and_fake_bridge(web, monkeypatch):
     assert projected_answer(session, result) == (result.text, "done")
 
 
+def test_instant_fast_path_uses_manual_dock_and_fake_bridge(web, monkeypatch):
+    """An enabled instant command still waits in the normal approval dock."""
+    llm = ScriptedPlannerLLM()
+    monkeypatch.setattr(chat_runner, "build_provider", lambda *a, **k: llm)
+    monkeypatch.setattr(planner_module, "assess_action", lambda *a, **k: None)
+    _enable(web["ws"], instant=True)
+    with _live(web["app"]) as url:
+        bridge, bridge_thread, backend = _start_bridge(url, web["client"], actions=1)
+        session = SessionLog.create(web["ws"], title="instant", model="scripted-model")
+        out: dict = {}
+
+        def run():
+            out["result"] = chat_runner.run_agent_turn(
+                session, web["ws"], "fake", "screenshot", model="scripted-model",
+                cua=True, cua_session_id="cua:instant", approval_mode="manual",
+                engine="freefall", stream=False)
+
+        thread = threading.Thread(target=run, daemon=True)
+        thread.start()
+        approval = _wait(lambda: (web["client"].get("/api/cua/approvals").get_json() or {}).get("approvals"))
+        assert backend.executed == []
+        action_id = approval[0]["action_id"]
+        response = web["client"].post(f"/api/cua/approvals/{action_id}",
+                                       json={"allow": True, "reason": "instant test"})
+        assert response.status_code == 200
+        thread.join(15)
+        assert not thread.is_alive()
+        bridge_thread.join(10)
+    result = out["result"]
+    assert result.status == "done"
+    assert [row["action"] for row in backend.executed] == ["screenshot"]
+    assert llm.calls == []
+
+
 def test_planner_auto_approval_still_uses_the_service(web, monkeypatch):
     """Auto mode approves through CuaApprovalProvider then the bridge executes."""
 

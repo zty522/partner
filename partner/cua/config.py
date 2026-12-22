@@ -2,7 +2,9 @@
 
 The only source of truth is ``<workspace>/config/cua.json`` (or
 ``PARTNER_CUA_CONFIG``).  Missing file, malformed JSON, ``enabled != true`` or
-an empty ``allowed_apps`` all resolve to "disabled".  The CUA AgentLoop step
+an empty ``allowed_apps`` all resolve to "disabled".  The optional ``instant`` flag
+is also default-off; when enabled it only permits the conservative one-command
+fast path after the normal CUA safety and approval seams are assembled.  The CUA AgentLoop step
 budget additionally honors ``PARTNER_CUA_MAX_STEPS``; see ``cua_max_steps``.
 """
 from __future__ import annotations
@@ -28,8 +30,10 @@ STREAM_ENV = "PARTNER_CUA_STREAM"
 MAX_SECONDS_ENV = "PARTNER_CUA_MAX_SECONDS"
 ENGINES = ("freefall", "tool")
 DEFAULT_ENGINE = "freefall"
-ENGINE_MODES = ("drive", "dry_run", "guide")
+ENGINE_MODES = ("drive", "dry_run", "guide", "background")
 DEFAULT_ENGINE_MODE = "drive"
+# Background mode is a contract-only mode until the Windows accessibility bridge lands.
+BACKGROUND_MODE_UNAVAILABLE_CODE = "cua_background_unavailable"
 DEFAULT_MAX_SECONDS = 1800.0
 MAX_SECONDS_MIN = 1.0
 MAX_SECONDS_MAX = 86_400.0
@@ -37,6 +41,7 @@ _TRUE_VALUES = frozenset({"1", "true", "yes", "on"})
 _FALSE_VALUES = frozenset({"0", "false", "no", "off"})
 DEFAULTS: dict[str, Any] = {
     "enabled": False,
+    "instant": False,
     "allowed_apps": [],
     "allowed_actions": list(DEFAULT_ALLOWED_ACTIONS),
     "auto_allow_from_request": True,
@@ -224,6 +229,8 @@ def load_config(workspace: str | Path) -> dict[str, Any]:
                 value[key] = raw[key]
     value["enabled"] = bool(value.get("enabled") is True or
                             str(value.get("enabled")).strip().lower() in {"1", "true", "yes", "on"})
+    value["instant"] = bool(value.get("instant") is True or
+                             str(value.get("instant")).strip().lower() in {"1", "true", "yes", "on"})
     value["auto_allow_from_request"] = bool(
         value.get("auto_allow_from_request") is True
         or str(value.get("auto_allow_from_request")).strip().lower() in {"1", "true", "yes", "on"})
@@ -333,6 +340,6 @@ def add_allowed_apps(workspace: str | Path, apps: list[str] | tuple[str, ...]) -
 __all__ = ["DEFAULTS", "DEFAULT_ALLOWED_ACTIONS", "LOCAL_ALLOWED_ACTIONS", "MAX_STEPS_ENV",
            "MAX_STEPS_MIN", "MAX_STEPS_MAX", "ENGINE_ENV", "ENGINE_MODE_ENV", "STREAM_ENV",
            "MAX_SECONDS_ENV", "ENGINES", "ENGINE_MODES", "DEFAULT_ENGINE", "DEFAULT_ENGINE_MODE",
-           "DEFAULT_MAX_SECONDS", "add_allowed_apps", "config_path", "load_config",
+           "BACKGROUND_MODE_UNAVAILABLE_CODE", "DEFAULT_MAX_SECONDS", "add_allowed_apps", "config_path", "load_config",
            "cua_enabled", "cua_max_steps", "cua_engine", "cua_engine_mode", "cua_stream",
            "cua_max_seconds", "validate_action"]

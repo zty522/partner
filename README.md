@@ -82,7 +82,22 @@ Instant commands such as `open notepad`, `screenshot`, `type "hello"` or `scroll
 
 ## External literature research
 
-The knowledge layer can search arXiv, Crossref, OpenAlex and Semantic Scholar (with an optional web adapter that is off by default) through `partner.knowledge.search_external` / `searcher.search_external`. Results are deduplicated into one record shape with citation formatting, per-source rate limits, `Retry-After`/backoff, retries, timeouts, an on-disk cache and honest offline fallbacks. The research flow uses the client as a last literature fallback. See [docs/rsi/interfaces/research-external.md](docs/rsi/interfaces/research-external.md).
+The knowledge layer can search arXiv, Crossref, OpenAlex and Semantic Scholar (with
+an optional generic web adapter that is **off by default**) through
+`partner.knowledge.search_external` / `searcher.search_external`. Results are
+deduplicated into one record shape with citation formatting, per-source rate
+limits, bounded retries/timeouts, an optional bounded cache and explicit offline
+fallbacks. Pass `sources=("web",)` only with a configured
+`PARTNER_WEB_SEARCH_URL`; this search adapter does not fetch arbitrary result
+URLs. Pass `allow_network=False` for a cache-only read. `PARTNER_EXTERNAL_SEARCH_LIVE=1`
+enables the opt-in live test, not normal operation. Provider availability is
+best-effort (arXiv/Semantic Scholar may be throttled), and cached/degraded
+results are labeled rather than presented as fresh. Page retrieval and prompt
+handling remain subject to the bounded fetch path and documented follow-ups;
+this is not a claim of SSRF isolation or full-text retrieval. The research flow
+uses the client as a last literature fallback. See
+[docs/rsi/interfaces/research-external.md](docs/rsi/interfaces/research-external.md)
+and [ADR 0123](docs/rsi/adr/0123-external-research-adapters.md).
 
 ## Community and support
 

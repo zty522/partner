@@ -102,6 +102,7 @@ no-model instant-command API (`partner/cua/instant.py`).
 | `drive` | Execute command lines immediately through the pipeline. |
 | `dry_run` | Parse and record the planned call and a plan summary; never call the pipeline or bridge and never change the screenshot. |
 | `guide` | Only `GUIDE_ALLOWED_COMMANDS` (`say`, `note`, `point`, `clear`, `done`) pass. Action commands are refused with feedback and never dispatched; a dedicated guide prompt says the model did not perform the action. |
+| `background` | Reserved accessibility/background contract; rejected with `cua_background_unavailable` (HTTP 501) until the Windows bridge exists. |
 
 ### 5. Configuration
 
@@ -215,8 +216,8 @@ The lead must implement in the Windows bridge:
   `POST /api/cancel/<job_id>` now stop a planning turn through the `cua_run`
   cancel probe, and action-level cancel stops an in-flight action; a
   bridge-only stop report still needs section 7's wire signal.
-- Freefall's Background (accessibility) mode and optional MCP server are not
-  implemented; modes are drive, dry_run and guide.
+- `background` is a reserved, contract-level engine mode. The server accepts and resolves it explicitly, then fails closed with `cua_background_unavailable` (HTTP 501) before any bridge/pipeline call. No Windows bridge implementation or accessibility backend is included here.
+- Freefall's Background accessibility operation and optional MCP server are not implemented; `drive`, `dry_run` and `guide` remain the executable/planning modes.
 - Instant commands are not yet wired to a production entry; the internal API
   and its tests exist.
 - The server-side planner cannot verify the bridge's stop/yield side effects;
