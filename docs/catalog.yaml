@@ -344,7 +344,7 @@ documents:
   owner: partner
   schema_ref: ''
   max_chars: 30000
-  chars: 12260
+  chars: 12930
 - id: adr_0126_rsi_minimal_prototype
   path: docs/rsi/adr/0126-rsi-minimal-prototype.md
   title: '0126 — Minimal RSI Prototype: Candidate, Verifier, Human Gate, Promotion and Rollback'
@@ -1215,7 +1215,7 @@ documents:
   owner: partner
   schema_ref: ''
   max_chars: 60000
-  chars: 38935
+  chars: 39420
 - id: rsi_interface_web_evolution_console
   path: docs/rsi/interfaces/web-evolution-console.md
   title: 自进化控制台（用户可读记录）

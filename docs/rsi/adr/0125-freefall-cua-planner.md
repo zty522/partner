@@ -217,9 +217,8 @@ The lead must implement in the Windows bridge:
   cancel probe, and action-level cancel stops an in-flight action; a
   bridge-only stop report still needs section 7's wire signal.
 - `background` is a reserved, contract-level engine mode. The server accepts and resolves it explicitly, then fails closed with `cua_background_unavailable` (HTTP 501) before any bridge/pipeline call. No Windows bridge implementation or accessibility backend is included here.
-- Freefall's Background accessibility operation and optional MCP server are not implemented; `drive`, `dry_run` and `guide` remain the executable/planning modes.
-- Instant commands are not yet wired to a production entry; the internal API
-  and its tests exist.
+- The core now provides an MCP stdio JSON-RPC server (`python -m partner.cua`) backed by `CuaService`; tools default to manual approval and `cua_run_task` remains explicitly unavailable without an entry executor.
+- Instant commands are wired at the CUA entry fast path only when `instant=true` is explicitly configured and mode is `drive`; unmatched or non-drive requests continue through the planner. Safety hooks, approval wrapper and audit remain in the ToolPipeline.
 - The server-side planner cannot verify the bridge's stop/yield side effects;
   no real-machine Windows test is claimed here.
 

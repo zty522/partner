@@ -393,7 +393,7 @@ tuple lazily (fallback `{say, note, point, clear, done, open_links}` only when t
 module is unavailable). Unknown guide commands are refused (fail-closed). In `guide` and
 `dry_run`, the planner does not invoke the pipeline at all for action commands.
 
-Background mode contract: `background` is parsed and preserved by configuration/env resolution, but execution is intentionally unavailable in this repository. `run_agent_turn` / `run_cua_turn` fail before constructing or calling a bridge with `CuaError(code="cua_background_unavailable", status=501)`. This is not a fallback to `drive`, and no Windows bridge or accessibility backend is implemented here. The optional MCP server remains unimplemented. The no-model instant API is also not yet wired into `/api/turn`; see the instant section for its status.
+Background mode contract: `background` is parsed and preserved by configuration/env resolution, but execution is intentionally unavailable in this repository. `run_agent_turn` / `run_cua_turn` fail before constructing or calling a bridge with `CuaError(code="cua_background_unavailable", status=501)`. This is not a fallback to `drive`, and no Windows bridge or accessibility backend is implemented here. The core MCP server is available over stdio JSON-RPC (`python -m partner.cua`) and delegates to `CuaService`; `cua_run_task` returns an explicit 501 until an entry executor is provided. The no-model instant fast path is wired into the CUA entry only with explicit `instant=true` configuration and `drive` mode; it retains ToolPipeline safety hooks, approval and audit.
 
 ### Risk gate (`partner/cua/safety.py`)
 
