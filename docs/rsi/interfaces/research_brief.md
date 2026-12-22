@@ -44,7 +44,7 @@ v1.1.0（自进化闭环应用）：`critic` 被 canary 证据判定为最高延
 
 - 工作区文件契约、诚实失败（blocked + 原因）、消息 compose/critic、引用/模板门禁都保留；
 - 不改变审批/沙箱：写操作仍走工具流水线（审批 provider 照常生效）；
-- external/最新/arXiv 研究暂不进入该 flow，仍走完整项目流程（后续再扩展）。
+- external/最新/arXiv 研究暂不进入该 flow，仍走完整项目流程（后续再扩展）；外部资料检索的统一契约见 [research-external.md](research-external.md)。
 
 ## 验收
 
