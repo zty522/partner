@@ -393,6 +393,13 @@ tuple lazily (fallback `{say, note, point, clear, done, open_links}` only when t
 module is unavailable). Unknown guide commands are refused (fail-closed). In `guide` and
 `dry_run`, the planner does not invoke the pipeline at all for action commands.
 
+Not implemented in this pass: Freefall's **Background** mode (silent accessibility/UI
+Automation operation without moving the real pointer) and its optional MCP server.
+Partner's bridge vocabulary is synthetic input through the existing `computer_use`
+app/action set, so a background mode would need new bridge actions and an accessibility
+backend. The no-model instant API is also not yet wired into `/api/turn`; see the instant
+section for its status.
+
 ### Risk gate (`partner/cua/safety.py`)
 
 A pure, deterministic module: no model call, no I/O, no CUA-service import. The API is:

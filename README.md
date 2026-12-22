@@ -80,6 +80,10 @@ Computer Use is opt-in: `<workspace>/config/cua.json` must set `"enabled": true`
 
 Instant commands such as `open notepad`, `screenshot`, `type "hello"` or `scroll down 2` can run through the internal `partner.cua.instant` API without a model call, through the same service and risk gate. See [docs/rsi/interfaces/web-cua.md](docs/rsi/interfaces/web-cua.md) for the engine, modes, risk categories, instant API and the Windows bridge-side contract.
 
+## External literature research
+
+The knowledge layer can search arXiv, Crossref, OpenAlex and Semantic Scholar (with an optional web adapter that is off by default) through `partner.knowledge.search_external` / `searcher.search_external`. Results are deduplicated into one record shape with citation formatting, per-source rate limits, `Retry-After`/backoff, retries, timeouts, an on-disk cache and honest offline fallbacks. The research flow uses the client as a last literature fallback. See [docs/rsi/interfaces/research-external.md](docs/rsi/interfaces/research-external.md).
+
 ## Community and support
 
 - Submit feedback or bug reports through [GitHub Issues](https://github.com/zty522/partner/issues).

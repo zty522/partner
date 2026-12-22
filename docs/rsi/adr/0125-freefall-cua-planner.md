@@ -211,8 +211,12 @@ The lead must implement in the Windows bridge:
   is a deterministic extra layer, not a replacement for human approval in
   manual mode.
 - The Windows bridge behaviors in section 7 are required for a reliable
-  double-Esc/user-input stop; until they are implemented, action-level cancel
-  from the web is the only partner-side run-stop path.
+  double-Esc/user-input stop. On the partner side, the safety kill switch and
+  `POST /api/cancel/<job_id>` now stop a planning turn through the `cua_run`
+  cancel probe, and action-level cancel stops an in-flight action; a
+  bridge-only stop report still needs section 7's wire signal.
+- Freefall's Background (accessibility) mode and optional MCP server are not
+  implemented; modes are drive, dry_run and guide.
 - Instant commands are not yet wired to a production entry; the internal API
   and its tests exist.
 - The server-side planner cannot verify the bridge's stop/yield side effects;
