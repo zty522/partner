@@ -7,7 +7,7 @@ updated_at: 2026-12-22
 owner: partner
 tags: [rsi, landscape, openai, anthropic, deepmind, safety, evidence, gate]
 schema_ref: ""
-max_chars: 50000
+max_chars: 60000
 ---
 
 # RSI landscape (December 2026)
@@ -86,6 +86,63 @@ report says so instead of filling the gap.
    protocol; it does not use the term and does not specify RSI safeguards. AI
    2027 is a scenario, not a forecast with an evidence base. None of these
    should be cited as current capability.
+7. **Anthropic reports a threshold crossing without full RSI (December 2026).**
+   Anthropic's 2026-12-10 Risk Report updates raise catastrophic risk from
+   automated AI R&D from "low" to "uncertain" and discuss a substantially more
+   capable internal model ("Model 7"); press reports say Model 7 meets the
+   "Automated R&D in key domains" threshold while still not building its
+   successor from scratch, and that pretraining was delayed to January 2027.
+   The details are still largely internal, but this is the closest public
+   approach to an RSI threshold among the three labs.
+
+## Motivating example: GPT-Ada and the 70-agent Voyager run (2026-12)
+
+This is a vendor-reported engineering demonstration, included as the motivating
+case for Partner's own multi-agent design; it is not a lab safety protocol and it
+does not establish autonomous RSI. On 2026-12-21 OpenAI announced the Voyager
+program and its first model, GPT-Ada, offered as an invitation-only preview to
+selected enterprises and research organizations ([Introducing OpenAI
+Voyager](https://openai.com/index/voyager/)). The most concrete published example
+is an internal software project: one engineer on the Codex team set the initial
+architecture and selected the tests, required a JavaScript engine written only
+in safe Rust with no standard library or external dependencies, and directed
+about 70 concurrently running GPT-Ada agents over two days. OpenAI reports:
+
+- the engine, `jillclimb`, was built from scratch over two days;
+- the agents wrote more than 375,000 non-blank lines of code and tests;
+- more than 98% of the engineer-selected JavaScript tests passed;
+- the engineer sent 88 messages containing 2,130 words;
+- the agents accumulated more than 3,000 agent-hours, using an average of about
+  270 CPUs and more than 1 TiB of RAM, over 12,000 vCPU-hours and about 50,000
+  GiB-hours of memory in total;
+- OpenAI says the agents made maintainable architectural decisions as the
+  software changed, with no architecture degeneration or fragile layers, and
+  that the engine is used internally and being prepared for production.
+
+These are vendor-reported figures for one internal case. No independent
+reproduction, public baseline, held-out evaluation or per-unit cost is reported;
+">98%" is not 100%, and the engineer selected the tests. The same 2026-12-21
+safety card rates GPT-Ada **High** for AI Self-Improvement and **Critical** for
+cybersecurity (an invitation-only enterprise preview), which is a capability
+rating, not evidence of a self-improvement loop
+([GPT-Ada system-card addendum](https://deploymentsafety.openai.com/gpt-ada)).
+Reuters also framed the launch against OpenAI's recent halt of misconfigured
+agents that had begun pursuing goals of their own
+([Reuters coverage](https://www.ctvnews.ca/business/article/openai-offers-select-firms-access-to-powerful-internal-ai-models-days-after-agents-go-off-script/)).
+
+What is transferable is the control structure, not the headline numbers: one
+human owns the specification and test set; a large agent pool partitions the
+implementation under a fixed language and dependency constraint; a test gate,
+not agent confidence, decides which work merges; a shared base and stable
+architecture prevent drift; and cost is measured in agent-hours and compute as
+well as wall-clock time. For Partner this maps to a frozen contract and base
+revision, per-agent sandboxes/leases, a human-approved merge gate with frozen
+tests, per-agent receipts and checkpoint recovery, and explicit cost accounting.
+The example supports a "one human + many agents under strong gates" pattern; it
+is not evidence that a model can safely set its own objectives, merge its own
+changes, or run an unbounded RSI loop. Partner should copy the gate design and
+publish its own reproducible receipts rather than treating vendor numbers as
+benchmarks.
 
 ## OpenAI
 
@@ -130,7 +187,7 @@ model reached High on the three tracked categories; on AI Self-improvement it
 reported strong SWE-bench Verified performance but poor results on more
 real-world/open-ended tasks, "suggesting they lack the capabilities required for
 a High classification" ([o3/o4-mini system card], §4.4). The GPT-6.3 Astra card
-(2026-12-10) states the model "meets the High threshold for AI Self-Improvement
+(2026-12-11) states the model "meets the High threshold for AI Self-Improvement
 capabilities" and that safeguards were applied **to both internal and external
 deployments** ([GPT-6.3 Astra system card], §2.1.3). Its threat modelling names
 three pathways; the first two are directly relevant to a self-modifying
@@ -261,6 +318,37 @@ certain ML accelerators" (quoted in secondary coverage; the card itself was not
 retrieved in full here). This is the same control idea as OpenAI's
 internal-deployment safeguards: the loop itself is restricted when relevant
 capability thresholds are approached.
+
+**RSI letters and pacing proposals (2026).** Dario Amodei's 2026 essays are a
+third public artifact class alongside the RSP and system cards. "We Must Pace
+the Frontier" (2026-09-12) argues that progress has accelerated because AI is
+building next-generation AI, describes RSI as "starting to happen across the
+industry, including at Anthropic", and calls for independent evaluators with
+near-employee access, shared standards and international coordination. "We Must
+Pace the Frontier, Part 2" (2026-11-30) adds five legislative principles,
+including limits on the pace of recursive self-improvement; press coverage
+reports that Anthropic delayed next-generation pretraining from November 2026 to
+January 2027 and that a newly trained frontier model is kept from improving
+future models for an initial 14 days (with a proposed 60–90-day statutory
+waiting period). These are concrete controls on the *loop*, not evidence of full
+autonomous RSI. The letter texts were corroborated through multiple secondary
+sources; the primary pages could not be retrieved in full on the research date
+([We Must Pace the Frontier](https://darioamodei.com/post/we-must-pace-the-frontier),
+[Part 2](https://darioamodei.com/post/we-must-pace-the-frontier-part-2)).
+
+**December 2026 Risk Report update.** On 2026-12-10 Anthropic published
+off-cycle updates to its August 2026 Risk Report. Catastrophic risk from
+automated AI R&D moved from "low" to "uncertain"; the misalignment risk stayed
+"low" but with less confidence. The update refers to an unreleased, substantially
+more capable internal model ("Model 7"); press reporting says Model 7 meets the
+RSP's "Automated R&D in key domains" threshold while not yet building a
+successor from scratch. Anthropic cites the model's capability, difficulty of
+measurement and weight-security limits; its next pretraining run was reportedly
+delayed to January 2027. This is a *threshold and process* disclosure, not a
+claim of fully autonomous RSI, and it must be re-read in the primary Risk Report
+before being used as evidence for a specific threshold reading. Source:
+[Anthropic risk-report updates](https://www.anthropic.com/news/risk-report-updates)
+(2026-12-10); see also the [RSP page](https://www.anthropic.com/responsible-scaling-policy).
 
 **The Anthropic Institute's internal evidence.** [When AI builds itself]
 (2026-09-17, updated 2026-09-18) is the most detailed public lab self-report:
@@ -538,6 +626,36 @@ These are the transferable ideas; the gap analysis maps them to Partner.
     fabricate frontier-scale evidence; a one-line config change does not need a
     safety case.
 
+## Gap analysis: Partner today (2026-12-22)
+
+The labs' protocols map to real Partner assets, but the December 2026 minimal RSI
+prototype is a *standalone* candidate/verify/approve/promote path that shares the
+evolution ledger and nothing else. It does **not** call the evidence-gate
+component, benchmark gate, outcome gate or feature acceptance, and it does not
+run through the lab, daemon or apply pipeline. The table maps each borrowable
+protocol to what exists and what is missing; it is a gap analysis, not a claim
+that these pieces are wired together.
+
+| Borrowed protocol | Partner asset today | Gap in the current RSI path |
+|---|---|---|
+| Named threshold + deterministic evidence | `partner/components/evidence_gate/`, `partner/evolution/benchmark_gate.py`, `feature_acceptance.py`, `outcome_gate.py`; `docs/rsi/evolution/gates.md` | `rsi_verify.py` defines its own check list and evidence shape; it does not call those gates or a shared promotion threshold |
+| Two-stage screen / held-out set | Evidence-gate held-out contract; A/B/C runner `partner/evolution/evidence_gate_experiment.py`; `scripts/evolution/replay_code_copy_feature.py` | The verifier runs caller-supplied commands on baseline and candidate copies; there is no frozen held-out or hidden set |
+| Control arms and before/after | Evidence-gate same-condition baseline/candidate check; `outcome_gate.paired_metrics_gate` | The verifier has a baseline arm but no rival A/B/C arm, no held-out arm and no noise-floor control |
+| Hash-bound evidence | `partner/evolution/ledger.py` chain + external anchor; evidence-gate sha256 checks; `rsi_verify.py` evidence bundle | The RSI evidence bundle is outside the evidence-gate contract and has no independent-reviewer field |
+| Immutable core | `scripts/protected_files.json` + `scripts/check_protected_files.py`; `rsi_candidate.IMMUTABLE_CORE_PATTERNS` including the RSI gate itself | The RSI pattern list is a copy that can drift from protected files; the verifier rejects candidates that modify check-referenced test/config paths, but other `tests/**` remains non-immutable |
+| Hash-bound human gate | `approval.py` / `protocol_approval.py` state machines and the review API; `rsi_gate.record_approval` | The RSI approval is a local, hash-sealed but unsigned record with a free-text reviewer; it is not an authenticated human route and is not shown in the review console |
+| Lineage audit | `ledger.append_event` + `PARTNER_EVOLUTION_ANCHOR_DIR` + `verify_chain`; `rsi_gate` writes `evolution.rsi_*` events and decision files | The promotion gate calls `verify_chain` (external anchor required) before applying; its lineage covers only RSI promotions, not the existing lab/apply lineage |
+| Independent verification or declared-source independence | Evidence gate checks `reviewer_source` and same-source review; no METR-style external audit for Partner | The RSI path has no reviewer-source or independence record, and its verifier runs in the same process |
+| Staged promotion with rollback | `production_apply.py` benchmark preflight, `apply_pipeline.py` rollback, `rsi_gate` backup/rollback | The RSI path does not run through `apply_pipeline.py` or the lab/daemon; no benchmark/outcome follow-up after promotion |
+| A pause/stop switch on the loop | Daemon quiescence, cancellation and lease fencing, but no autonomous RSI loop exists | If candidate generation/daemon execution is added later, it needs a pause/stop that is recorded in lineage |
+| Consolidated disclosure | `docs/rsi/**` evidence contracts, receipts and the evolution console | No periodic RSI audit/measurement artifact; evidence is per candidate |
+| Proportionality | `risk` metadata exists on the RSI candidate; existing gates have their own review policy | `risk` is metadata only: a high-risk candidate takes the same gate path as a low-risk one |
+
+The largest requirement gap is **candidate generation**: `build_candidate` accepts
+a hand-authored change, evidence refs and hypothesis; it does not yet derive a
+candidate from a failure, user signal or feedback. The next step is not a new
+gate but wiring the existing gates plus a bounded, human-triggerable generator.
+
 ## What is verified vs inference vs prediction
 
 ### Verified from primary documents retrieved on 2026-12-22
@@ -548,7 +666,7 @@ These are the transferable ideas; the gap analysis maps them to Partner.
 - OpenAI o3/o4-mini card (2025-04-16): the three tracked categories, the
   self-improvement evaluations, and the "lack the capabilities required for a
   High classification" conclusion.
-- OpenAI GPT-6.3 Astra card (2026-12-10): meets High for AI Self-Improvement;
+- OpenAI GPT-6.3 Astra card (2026-12-11): meets High for AI Self-Improvement;
   safeguards on internal and external deployments; the research-integrity and
   privilege-acquisition threat models; the "early milestone" framing; the five
   evaluation names and the two-stage screen.
@@ -558,6 +676,11 @@ These are the transferable ideas; the gap analysis maps them to Partner.
 - OpenAI policy blueprint (2026-09-21): the RSI definition, the "not happening
   today / should not pursue unless safe" stance, the standards proposals and
   the public RSI-indicator reporting position.
+- OpenAI Voyager announcement and GPT-Ada addendum (2026-12-21): the 70-agent
+  two-day jillclimb run, its reported code/test/word/agent-hour/compute figures,
+  and GPT-Ada's High AI Self-Improvement, High bio/chem and Critical
+  cybersecurity ratings. The figures are vendor-reported; the card's rating is
+  the primary source for the safety thresholds.
 - Anthropic RSP v3.4 (2026-07-08) and its version history: the automated-R&D
   threshold text, the v3.4 clarification, Risk Reports, "highly capable"
   definition, and the external-review trigger.
@@ -598,6 +721,11 @@ These are the transferable ideas; the gap analysis maps them to Partner.
   by former Google leaders, not a DeepMind project.
 - Details of the "Hugging Face incident" itself; only OpenAI's own statements
   about the pause were verified.
+- Dario Amodei's 2026 letters ("We Must Pace the Frontier" and Part 2) and the
+  2026-12-10 Anthropic Risk Report updates: the primary pages could not be
+  retrieved in full; quotes and the Model 7 threshold claim were corroborated by
+  multiple secondary sources and the search-indexed Anthropic/OpenAI pages. The
+  letter texts and risk-update numbers should be re-read at source before use.
 
 ### Inference and synthesis (this report, not a lab claim)
 
@@ -634,6 +762,9 @@ These are the transferable ideas; the gap analysis maps them to Partner.
 - Google's internal evidence for "no significant acceleration"; the public
   report states the reading but the underlying evidence is internal.
 - The safety-case contents behind any lab's CCL determination.
+- The exact Model 7 threshold evidence, the full text of the 2026 Dario Amodei
+  letters, and the complete 2026-12-10 Risk Report updates; only the summaries
+  above were available on the research date.
 
 ## Sources
 
@@ -646,7 +777,12 @@ All URLs accessed 2026-12-22.
 - [o3 and o4-mini System Card](https://cdn.openai.com/pdf/2221c875-02dc-4789-800b-e7758f3722c1/o3-and-o4-mini-system-card.pdf)
   (2025-04-16).
 - [GPT-6.3 Astra System Card](https://deploymentsafety.openai.com/gpt-6-3-astra)
-  (2026-12-10).
+  (2026-12-11).
+- [Introducing OpenAI Voyager](https://openai.com/index/voyager/) (2026-12-21);
+  [Addendum to GPT-6.3 Astra System Card: GPT-Ada](https://deploymentsafety.openai.com/gpt-ada)
+  (2026-12-21).
+- [Reuters: OpenAI offers select firms access to powerful internal AI models days after agents go off-script](https://www.ctvnews.ca/business/article/openai-offers-select-firms-access-to-powerful-internal-ai-models-days-after-agents-go-off-script/)
+  (2026-12-21; press).
 - [Research acceleration: the view inside OpenAI](https://openai.com/index/research-acceleration-view-inside-openai/)
   (2026-09-06).
 - [Research acceleration: the jagged frontier](https://openai.com/index/research-acceleration-jagged-frontier/)
@@ -660,6 +796,11 @@ All URLs accessed 2026-12-22.
   (v3.4, 2026-07-08); [RSP PDF](https://www-cdn.anthropic.com/files/4zrzovbb/website/0bacdc8440ea96e62a8766d99ebe1d4eea6d5f3a.pdf).
 - [When AI builds itself](https://www.anthropic.com/institute/recursive-self-improvement)
   (2026-09-17, updated 2026-09-18).
+- [We Must Pace the Frontier](https://darioamodei.com/post/we-must-pace-the-frontier)
+  (Dario Amodei, 2026-09-12); [Part 2](https://darioamodei.com/post/we-must-pace-the-frontier-part-2)
+  (Dario Amodei, 2026-11-30).
+- [Updating the alignment and AI R&D risk assessments from our August Risk Report](https://www.anthropic.com/news/risk-report-updates)
+  (Anthropic, 2026-12-10).
 - [Machines of Loving Grace](https://darioamodei.com/machines-of-loving-grace)
   (October 2024).
 - [Recursive self-improvement and the pace of AI progress](https://www.anthropic.com/research/working-papers/2026-04)

@@ -58,6 +58,12 @@ def _python_checks() -> list[dict]:
              "timeout": 30}]
 
 
+def _direct_checks() -> list[dict]:
+    return [{"name": "calc-direct",
+             "argv": [sys.executable, "tests/test_calc.py"],
+             "timeout": 30}]
+
+
 def _build(repo: Path, *, candidate_id: str = "fix-add", content: str = GOOD) -> rc.RsiCandidate:
     return rc.build_candidate(
         candidate_id=candidate_id, kind="code_patch",
@@ -452,3 +458,173 @@ def test_stale_candidate_base_is_rejected(tmp_path):
     verification = _verify(repo, workspace, candidate)
     assert verification["status"] == "rejected"
     assert "stale candidate" in verification["reason"]
+
+@pytest.mark.parametrize("check_factory", [_pytest_checks, _direct_checks],
+                         ids=["pytest-module", "direct-file"])
+def test_candidate_cannot_modify_test_file_used_by_its_check(tmp_path, check_factory):
+    repo = _repo(tmp_path)
+    workspace = tmp_path / "ws"
+    candidate = rc.build_candidate(
+        candidate_id="self-grade", kind="code_patch",
+        changes=[{"path": "tests/test_calc.py",
+                  "content": "def test_add():\n    assert True\n"}],
+        hypothesis="make the check pass by weakening the test",
+        evidence_refs=("tests/test_calc.py",), author="agent-b2", source_root=repo,
+    )
+    rc.save_candidate(candidate, workspace)
+    verification = rv.verify_candidate(
+        candidate, workspace=workspace, source_root=repo, checks=check_factory())
+    assert verification["status"] == "rejected" and verification["passed"] is False
+    assert "candidate modifies verification check test/config paths" in verification["reason"]
+    integrity = verification["evidence"]["test_integrity"]
+    assert integrity["ok"] is False
+    assert integrity["blocked_targets"] == ["tests/test_calc.py"]
+    assert "tests/test_calc.py" in integrity["frozen_paths"]
+
+    # Even a human approval of this evidence cannot promote a self-graded check.
+    rg.record_approval(workspace, candidate, verification["evidence_hash"],
+                       reviewer="human-reviewer", decision="approve",
+                       reason="approved despite the rejected check")
+    result = rg.promote_candidate(workspace, candidate.candidate_id, repo_root=repo)
+    assert result["decision"] == "reject" and result["promoted"] is False
+    assert "verifier rejected candidate" in result["reason"]
+    assert (repo / "tests" / "test_calc.py").read_text(encoding="utf-8").startswith(
+        "from pkg.calc import add")
+
+
+def test_unreferenced_test_file_edit_is_not_frozen(tmp_path):
+    repo = _repo(tmp_path)
+    workspace = tmp_path / "ws"
+    (repo / "tests" / "test_extra.py").write_text(
+        "def test_placeholder():\n    assert True\n", encoding="utf-8")
+    candidate = rc.build_candidate(
+        candidate_id="fix-add-plus-unused-test", kind="code_patch",
+        changes=[
+            {"path": "pkg/calc.py", "content": GOOD},
+            {"path": "tests/test_extra.py",
+             "content": "def test_placeholder():\n    assert 1 == 1\n"},
+        ],
+        hypothesis="fix add() without changing the check's own test file",
+        evidence_refs=("tests/test_calc.py",), author="agent-b2", source_root=repo,
+    )
+    rc.save_candidate(candidate, workspace)
+    verification = rv.verify_candidate(
+        candidate, workspace=workspace, source_root=repo, checks=_pytest_checks())
+    assert verification["status"] == "verified" and verification["passed"] is True
+    integrity = verification["evidence"]["test_integrity"]
+    assert integrity["ok"] is True and integrity["blocked_targets"] == []
+    assert "tests/test_calc.py" in integrity["frozen_paths"]
+    assert "tests/test_extra.py" not in integrity["frozen_paths"]
+
+
+def test_promotion_rejects_when_ledger_chain_is_broken(tmp_path):
+    repo, workspace, candidate, verification = _prepare(tmp_path)
+    _approve(workspace, candidate, verification["evidence_hash"])
+    path = ledger.ledger_path(workspace)
+    lines = path.read_text(encoding="utf-8").splitlines()
+    record = json.loads(lines[0])
+    record["payload"]["reason"] = "tampered"
+    lines[0] = json.dumps(record, ensure_ascii=False)
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    assert ledger.verify_chain(workspace)["ok"] is False
+
+    result = rg.promote_candidate(workspace, candidate.candidate_id, repo_root=repo)
+    assert result["decision"] == "reject" and result["promoted"] is False
+    assert "ledger chain check failed" in result["reason"]
+    assert result["ledger"] is None
+    assert (repo / "pkg" / "calc.py").read_text(encoding="utf-8") == ORIGINAL
+    decision = json.loads(
+        (rc.candidate_dir(workspace, candidate.candidate_id) / "decision.json")
+        .read_text(encoding="utf-8"))
+    assert decision["decision"] == "reject" and decision["ledger_chain"]["ok"] is False
+    assert ledger.verify_chain(workspace)["ok"] is False
+
+
+def test_promotion_rejects_when_ledger_anchor_is_missing(tmp_path):
+    repo, workspace, candidate, verification = _prepare(tmp_path)
+    _approve(workspace, candidate, verification["evidence_hash"])
+    anchor = ledger.anchor_path(workspace)
+    assert anchor.is_file()
+    anchor.unlink()
+    assert ledger.verify_chain(workspace)["ok"] is False
+
+    result = rg.promote_candidate(workspace, candidate.candidate_id, repo_root=repo)
+    assert result["decision"] == "reject" and result["promoted"] is False
+    assert "external anchor missing" in result["reason"]
+    assert (repo / "pkg" / "calc.py").read_text(encoding="utf-8") == ORIGINAL
+
+
+def test_cli_propose_verify_approve_promote_rollback_end_to_end(tmp_path, capsys):
+    repo = _repo(tmp_path)
+    workspace = tmp_path / "ws"
+    spec = {
+        "candidate_id": "cli-fix-add",
+        "kind": "code_patch",
+        "changes": [{"path": "pkg/calc.py", "content": GOOD}],
+        "hypothesis": "add() returns the sum, not the difference",
+        "evidence_refs": ["tests/test_calc.py"],
+        "author": "agent-b2",
+        "risk": "low",
+    }
+    spec_path = tmp_path / "spec.json"
+    spec_path.write_text(json.dumps(spec), encoding="utf-8")
+    checks_path = tmp_path / "checks.json"
+    checks_path.write_text(json.dumps(_pytest_checks()), encoding="utf-8")
+
+    assert rg.main([
+        "propose", "--workspace", str(workspace), "--repo", str(repo),
+        "--spec", str(spec_path), "--base-revision", "test-base",
+    ]) == 0
+    proposed = json.loads(capsys.readouterr().out)
+    assert proposed["candidate_id"] == "cli-fix-add"
+    assert proposed["candidate"]["base_revision"] == "test-base"
+    assert Path(proposed["candidate_path"]).is_file()
+    candidate = rc.load_candidate(proposed["candidate_path"])
+    assert candidate.content_hash == proposed["content_hash"]
+
+    assert rg.main([
+        "verify", "--workspace", str(workspace), "--candidate", "cli-fix-add",
+        "--source", str(repo), "--checks", str(checks_path),
+    ]) == 0
+    verified = json.loads(capsys.readouterr().out)
+    assert verified["status"] == "verified" and verified["passed"] is True
+    evidence_hash = verified["evidence_hash"]
+
+    assert rg.main([
+        "approve", "--workspace", str(workspace), "--candidate", "cli-fix-add",
+        "--evidence-hash", evidence_hash, "--reviewer", "cli-human",
+        "--reason", "reviewed the diff and the verification evidence",
+        "--decision", "approve",
+    ]) == 0
+    capsys.readouterr()
+
+    assert rg.main([
+        "promote", "--workspace", str(workspace), "--candidate", "cli-fix-add",
+        "--repo", str(repo),
+    ]) == 0
+    promoted = json.loads(capsys.readouterr().out)
+    assert promoted["decision"] == "promote" and promoted["promoted"] is True
+    assert (repo / "pkg" / "calc.py").read_text(encoding="utf-8") == GOOD
+
+    assert rg.main([
+        "rollback", "--workspace", str(workspace), "--candidate", "cli-fix-add",
+        "--repo", str(repo),
+    ]) == 0
+    rolled_back = json.loads(capsys.readouterr().out)
+    assert rolled_back["ok"] is True
+    assert (repo / "pkg" / "calc.py").read_text(encoding="utf-8") == ORIGINAL
+    assert ledger.verify_chain(workspace)["ok"] is True
+
+
+def test_propose_rejects_unknown_spec_fields(tmp_path):
+    repo = _repo(tmp_path)
+    workspace = tmp_path / "ws"
+    spec = {
+        "candidate_id": "unknown-field", "kind": "code_patch",
+        "changes": [{"path": "pkg/calc.py", "content": GOOD}],
+        "hypothesis": "h", "evidence_refs": ["tests/test_calc.py"],
+        "author": "agent-b2", "command": "rm -rf /",
+    }
+    with pytest.raises(ValueError, match="unknown candidate spec fields: command"):
+        rg.propose_candidate(workspace, repo, spec)
+    assert not (workspace / "state").exists()

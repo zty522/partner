@@ -25,17 +25,20 @@ isolated copy and writes hash-bound evidence, a human approval must name the
 same candidate and evidence hashes, and only then can files change. Promotion
 writes a durable ledger event, a rollback backup and a parent/rollback pointer.
 
+The decision record is [ADR 0126 — Minimal RSI Prototype](../adr/0126-rsi-minimal-prototype.md).
+
 ## Modules
 
 | Module | Responsibility |
 |---|---|
 | `partner/evolution/rsi_candidate.py` | Immutable candidate record, input validation, immutable-core list, candidate/base hashing, replacement/diff changes, workspace persistence |
 | `partner/evolution/rsi_verify.py` | Isolated deterministic verifier (baseline vs candidate temp copies), command allowlist/timeouts, before/after evidence bundle with hashes |
-| `partner/evolution/rsi_gate.py` | Human approval / rejection, protected-file review, promotion gate, rollback, lookup and the CLI helper |
+| `partner/evolution/rsi_gate.py` | Candidate proposal intake from a JSON spec, human approval / rejection, protected-file review, promotion gate, rollback, lookup and the CLI helper |
 
-All three are new `rsi_*.py` files. Existing protected gates
-(`ledger.py`, `outcome_gate.py`, `review_policy.py`, `feature_acceptance.py`)
-are used read-only and were not modified.
+All three are new `rsi_*.py` files. Of the existing protected gates, only
+`ledger.py` is called by this prototype; `outcome_gate.py`, `review_policy.py`,
+`feature_acceptance.py`, the evidence-gate component and its experiment runner
+are not called by it and were not modified.
 
 ## Lifecycle and decisions
 
@@ -144,6 +147,12 @@ Verification behavior:
   is `rejected` ("stale candidate").
 - Changes are applied only to the candidate copy; a diff must match exactly one
   location (no fuzz).
+- Verification checks are not self-graded. The verifier derives a frozen path
+  set from the check argv: explicitly named test files, test directories, the
+  pytest `conftest.py` chain and pytest configuration files. A candidate that
+  targets any of those paths is `rejected` before the checks run, and the
+  evidence records the frozen and blocked paths. Source files and unreferenced
+  test files are not frozen.
 - The same command list runs against baseline and candidate. Commands are argv
   lists (never a shell), have per-command timeouts, and are limited to the
   executable allowlist `python` / `python3` / `pytest` (and `.exe` variants).
@@ -186,6 +195,8 @@ same mechanism for protected non-core candidates.
 The small CLI exposes the same operations for a human:
 
 ```bash
+python -m partner.evolution.rsi_gate propose --workspace <ws> --repo <repo> \
+  --spec <spec.json> [--base-revision <rev>]
 python -m partner.evolution.rsi_gate approve --workspace <ws> --candidate <id> \
   --evidence-hash <hash> --reviewer <name> --reason <text> [--decision approve|reject]
 python -m partner.evolution.rsi_gate protected-review --workspace <ws> \
@@ -197,9 +208,14 @@ python -m partner.evolution.rsi_gate rollback --workspace <ws> --candidate <id> 
 python -m partner.evolution.rsi_gate status --workspace <ws> --candidate <id>
 ```
 
-`checks.json` is a JSON list of `{"name", "argv", "timeout"}` objects. The
-candidate or verifier cannot call the approval API or bypass it; the promotion
-gate always reads the durable approval record and checks the hash binding.
+`checks.json` is a JSON list of `{"name", "argv", "timeout"}` objects.
+`spec.json` is a JSON object with the candidate fields (`candidate_id`, `kind`,
+`changes`, `hypothesis`, `evidence_refs`, `author`, and optional `risk`,
+`base_revision`, `created_at`). `propose` validates the spec, reads base hashes
+from `--repo` and saves a content-hashed candidate; it runs no shell, network
+or git command and rejects unknown spec fields. The candidate or verifier
+cannot call the approval API or bypass it; the promotion gate always reads the
+durable approval record and checks the hash binding.
 
 ## Promotion gate, lineage and rollback
 
@@ -240,12 +256,18 @@ files created by the promotion, appends a rollback record (`rollbacks.jsonl`,
 
 ## Integration with existing evidence/ledger
 
-- **Ledger**: uses `partner.evolution.ledger.append_event` /
-  `read_events` / `verify_chain` read-only. Event types added as payloads are
-  `evolution.rsi_approval`, `evolution.rsi_protected_review`,
+- **Ledger**: `rsi_gate` appends through
+  `partner.evolution.ledger.append_event`; the tests use `read_events` and
+  `verify_chain` to check the chain and external anchor. Event types added as
+  payloads are `evolution.rsi_approval`, `evolution.rsi_protected_review`,
   `evolution.rsi_promotion` and `evolution.rsi_rollback`. They are ledger
   events, not new event-flow definitions, and do not change handler signatures.
-  The existing external anchor (`PARTNER_EVOLUTION_ANCHOR_DIR`) applies.
+  Before applying a promotion, the gate calls `ledger.verify_chain` read-only
+  with its default external-anchor requirement. A broken chain or a
+  missing/unmatched anchor fails closed: the gate records a `reject` decision
+  in its local decision log without appending an event to the compromised
+  ledger, and the live tree is unchanged. Tests direct the existing external
+  anchor (`PARTNER_EVOLUTION_ANCHOR_DIR`) to a temporary directory.
 - **Evidence gate**: the external evidence-gate adapter slot is empty in this
   version (`partner/evolution/evidence_gate_adapter.py` returns `inconclusive`),
   so the prototype does not fabricate a verdict from it. The evidence bundle is self-contained and can later be adapted into
@@ -255,9 +277,12 @@ files created by the promotion, appends a rollback record (`rollbacks.jsonl`,
   consumes candidates without a hash-bound human approval record. The prototype
   therefore implements its own durable approval record and reuses the ledger
   rather than modifying those protected modules.
-- **Outcome/benchmark gates**: `outcome_gate.py` and `paired_metrics_gate`
+- **Outcome/benchmark gates**: `outcome_gate.py`, `paired_metrics_gate`,
+  `benchmark_gate.py`, `feature_acceptance.py` and the evidence-gate component
   remain authoritative for their existing flows and were not changed. The RSI
-  prototype is a separate candidate path with its own deterministic checks.
+  prototype is a separate candidate path with its own deterministic checks; it
+  does not call those gates and is not wired into `lab.py`, `daemon.py`,
+  `apply_pipeline.py` or `production_apply.py`.
 
 ## Tests
 
@@ -268,12 +293,33 @@ failure -> reject; human rejection; missing human approval; tampered candidate
 and tampered evidence hashes; approval bound to old evidence; immutable-core
 candidate; protected-file review requirement; inconclusive without evidence or
 with no checks; two-step parent lineage and rollback restore; CLI approval;
-unified-diff candidate; executable allowlist; stale base; and input/path
-validation.
+unified-diff candidate; executable allowlist; stale base; input/path validation;
+self-graded check rejection for both pytest-module and direct-file check argv;
+unreferenced test-file edit allowed; broken ledger chain and missing external
+anchor rejected; CLI `propose -> verify -> approve -> promote -> rollback`
+end-to-end; and unknown spec field rejection. 23 tests pass on 2026-12-22.
 
 ```bash
 PYTHONPATH=. python -m pytest tests/test_evolution_rsi.py -q
 ```
+
+## Coverage of the 2026-12 brief
+
+| Brief item | Status | Where / reason |
+|---|---|---|
+| OpenAI, Anthropic and Google DeepMind RSI landscape with sources | Done | [RSI landscape](rsi-landscape-2026-12.md) |
+| Borrowable protocols (evidence, control arm, immutable core, human gate, lineage audit) | Done | [RSI landscape](rsi-landscape-2026-12.md) "Protocols worth borrowing" |
+| Gap analysis against current `partner/evolution/**` and `docs/rsi/**` | Done, with open gaps | [RSI landscape](rsi-landscape-2026-12.md) "Gap analysis"; prototype gaps below |
+| No cf-gate | Done | No cf-gate import, path or verdict; the external evidence-gate adapter remains the empty slot |
+| Candidate generation | Partial | `build_candidate` and the `propose` CLI accept a hand-authored hypothesis, change and evidence refs; there is no generator from failures or feedback |
+| Deterministic verifier | Done | `rsi_verify.py` runs real commands on isolated baseline/candidate copies |
+| Existing evidence gate / benchmark / outcome gates | Not wired | Only `ledger.py` is called; the evidence-gate component and its A/B/C runner are not |
+| Evolution ledger | Wired | `rsi_gate.py` appends `evolution.rsi_*` events through `ledger.append_event` |
+| Human gate | Done | Hash-bound approval record; local and unsigned (see limitations) |
+| Promotion gate | Done | `promote_candidate` requires verified evidence plus bound approval and writes a rollback pointer |
+| Tests | Done | 23 tests pass on 2026-12-22 |
+| Frozen event/flow contracts | Unchanged | No event or flow definitions were added or modified |
+| Dedicated ADR | Done | [ADR 0126 — Minimal RSI Prototype](../adr/0126-rsi-minimal-prototype.md); ADR 0124 covers the separate simulation workbench and ADR 0117 is the earlier RSI goals/roadmap |
 
 ## Limitations and what remains
 
@@ -287,6 +333,23 @@ PYTHONPATH=. python -m pytest tests/test_evolution_rsi.py -q
   allowlisted commands with a sanitized environment, but a Python command could
   still open a socket. Production should run verification in an OS/container
   network-isolated sandbox.
+- **Test integrity is argv-derived**: the verifier freezes only test
+  files/directories, the pytest `conftest.py` chain and pytest configuration
+  that the supplied check argv references. It does not freeze all of
+  `tests/` or arbitrary helper modules imported by a test. A held-out
+  evaluation needs an isolated evaluation checkout or a stronger freeze
+  policy.
+- **Ledger chain check requires the external anchor**: promotion calls
+  `ledger.verify_chain` with its default anchor requirement, so the workspace
+  ledger must have a matching anchor under `PARTNER_EVOLUTION_ANCHOR_DIR`.
+  Tests direct the anchor to a temporary directory. A broken chain or a
+  missing/unmatched anchor fails closed; it is not silently treated as a
+  local-only check.
+- **No pipeline wiring**: the prototype is not called by `lab.py`, `daemon.py`,
+  `apply_pipeline.py` or `production_apply.py`, and it does not call the
+  evidence-gate component, `benchmark_gate.py`, `outcome_gate.py` or
+  `feature_acceptance.py`. It is a standalone minimal path, not the production
+  evolution loop.
 - **Cost**: verification copies the workspace twice per run. Targeting the
   copied subtree instead of the whole repo is future work for large trees.
 - **LLM candidate generation** (turning failures/feedback into hypotheses,
@@ -298,7 +361,9 @@ PYTHONPATH=. python -m pytest tests/test_evolution_rsi.py -q
 - **Diff scope**: unified diffs support modifications with exactly one matching
   context block; new files should use replacement `content`. Rename/mode
   changes are not supported.
-- **Durability scope**: non-promotion decisions live in local append-only files
-  (plus the evolution ledger); they are not independently anchored or backed up
-  the way target-file rollbacks are.
+- **Durability scope**: the local approval/decision JSONL copies are not
+  independently anchored or backed up the way target-file rollbacks are; their
+  ledger events are covered by the ledger chain and external anchor. A local
+  record and its ledger event are written separately, so an interrupted write
+  can leave one without the other; promotion checks the local records.
 - **No external causal-gate integration**, by design for this version.

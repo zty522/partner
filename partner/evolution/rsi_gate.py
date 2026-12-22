@@ -2,7 +2,7 @@
 
 Lifecycle (all durable under ``<workspace>/state/evolution/rsi/``):
 
-    candidate -> deterministic verification evidence
+    JSON spec -> candidate -> deterministic verification evidence
               -> explicit human approval (or rejection) bound to
                  candidate_hash + evidence_hash
               -> promotion decision promote | reject | inconclusive
@@ -15,8 +15,9 @@ protected-file review record.  Promotion writes backups and a rollback pointer
 before changing the live tree; ``rollback_promotion`` restores them.
 
 The existing evolution ledger is reused read-only: its hash chain and external
-anchor apply to the events appended here.  No event/flow definitions and no
-user navigation are added.
+anchor apply to the events appended here, and promotion verifies that chain
+before applying a change.  No event/flow definitions and no user navigation are
+added.
 """
 from __future__ import annotations
 
@@ -32,8 +33,8 @@ from typing import Any, Iterable, Mapping
 from partner.evolution import ledger
 from partner.evolution.rsi_candidate import (
     CandidateIntegrityError, RsiCandidate, apply_change_text, assert_candidate_integrity,
-    candidate_dir, candidate_path, immutable_violations, load_candidate, protected_review_paths,
-    rsi_state_root, sha256_file,
+    build_candidate, candidate_dir, candidate_path, candidate_to_dict, immutable_violations,
+    load_candidate, protected_review_paths, rsi_state_root, save_candidate, sha256_file,
 )
 from partner.evolution.rsi_verify import (
     EvidenceIntegrityError, evidence_path, load_evidence, verify_candidate,
@@ -44,6 +45,10 @@ DECISION_SCHEMA_VERSION = 1
 ROLLBACK_SCHEMA_VERSION = 1
 VALID_APPROVAL_DECISIONS = ("approve", "reject")
 VALID_PROMOTION_DECISIONS = ("promote", "reject", "inconclusive")
+PROPOSE_SPEC_FIELDS = (
+    "candidate_id", "kind", "changes", "hypothesis", "evidence_refs", "author",
+    "risk", "base_revision", "created_at",
+)
 
 
 class GateIntegrityError(ValueError):
@@ -288,7 +293,8 @@ def _record_orphan_decision(ws: Path, candidate_id: str, *, decision: str, reaso
 def _write_decision(ws: Path, candidate: RsiCandidate, *, decision: str, reason: str,
                     actor: str, lineage: Mapping[str, Any],
                     extra: Mapping[str, Any] | None = None,
-                    evidence_refs: Iterable[str] = ()) -> dict[str, Any]:
+                    evidence_refs: Iterable[str] = (),
+                    write_ledger: bool = True) -> dict[str, Any]:
     body = {"schema_version": DECISION_SCHEMA_VERSION, "kind": "promotion_decision",
             "candidate_id": candidate.candidate_id, "candidate_hash": candidate.content_hash,
             "decision": decision, "reason": str(reason or ""), "actor": str(actor or "system"),
@@ -297,8 +303,9 @@ def _write_decision(ws: Path, candidate: RsiCandidate, *, decision: str, reason:
     for key, value in lineage.items():
         body.setdefault(key, value)
     record = _seal(body, "decision_hash")
-    event = _ledger_event(ws, "evolution.rsi_promotion", candidate.candidate_id, actor=actor,
-                          payload=record, evidence_refs=evidence_refs)
+    event = (_ledger_event(ws, "evolution.rsi_promotion", candidate.candidate_id, actor=actor,
+                           payload=record, evidence_refs=evidence_refs)
+             if write_ledger else None)
     _append_jsonl(decisions_path(ws), record)
     _write_json(candidate_dir(ws, candidate.candidate_id) / "decision.json", record)
     return {"decision": decision, "promoted": decision == "promote", "reason": reason,
@@ -470,6 +477,23 @@ def promote_candidate(workspace: str | Path, candidate_id: str, *, repo_root: st
                 evidence_refs=refs + (str(_record_paths(ws, candidate.candidate_id)["protected_reviews"]),),
                 reason="protected-file review is not bound to the current candidate/evidence")
         refs = refs + (str(_record_paths(ws, candidate.candidate_id)["protected_reviews"]),)
+
+    try:
+        chain = ledger.verify_chain(ws)
+    except Exception as exc:  # noqa: BLE001 - fail closed on any chain-check error
+        chain = {"ok": False, "errors": [f"{type(exc).__name__}: {exc}"],
+                 "events": 0, "anchor_ok": False}
+    if not chain.get("ok"):
+        chain_errors = [str(error) for error in (chain.get("errors") or ["unknown error"])]
+        return _write_decision(
+            ws, candidate, decision="reject", actor=actor, lineage=lineage,
+            evidence_refs=refs, write_ledger=False,
+            extra={"ledger_chain": {
+                "ok": False, "errors": chain_errors,
+                "events": chain.get("events", 0),
+                "anchor_ok": chain.get("anchor_ok", False),
+            }},
+            reason="ledger chain check failed; refusing to promote: " + "; ".join(chain_errors))
 
     pre_hashes = _target_hashes(repo, candidate.targets)
     stale = [path for path, digest in candidate.base_hash_map.items()
@@ -701,6 +725,59 @@ def candidate_status(workspace: str | Path, candidate_id: str) -> dict[str, Any]
 
 
 # ---------------------------------------------------------------------------
+# Proposal intake (JSON spec -> content-hashed candidate)
+# ---------------------------------------------------------------------------
+def propose_candidate(workspace: str | Path, repo_root: str | Path, spec: Any, *,
+                      base_revision: str = "") -> dict[str, Any]:
+    """Validate a JSON spec against a repo and save a content-hashed candidate.
+
+    ``spec`` is a JSON file path or a mapping with the candidate fields.  Base
+    hashes are always read from ``repo_root``; ``base_revision`` (or the spec's
+    own field) is recorded as metadata.  No shell, network or git command runs.
+    """
+
+    if isinstance(spec, (str, Path)):
+        path = Path(spec)
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            raise ValueError(f"candidate spec unreadable: {exc}") from exc
+    else:
+        data = spec
+    if not isinstance(data, Mapping):
+        raise ValueError("candidate spec must be a JSON object")
+    unknown = sorted(set(data) - set(PROPOSE_SPEC_FIELDS))
+    if unknown:
+        raise ValueError("unknown candidate spec fields: " + ", ".join(unknown))
+    changes = data.get("changes")
+    if not isinstance(changes, list) or not changes:
+        raise ValueError("candidate spec requires a non-empty changes list")
+    evidence_refs = data.get("evidence_refs")
+    if isinstance(evidence_refs, str) or not isinstance(evidence_refs, (list, tuple)) \
+            or not evidence_refs:
+        raise ValueError("candidate spec requires a non-empty evidence_refs list")
+    spec_base = str(data.get("base_revision") or "").strip()
+    cli_base = str(base_revision or "").strip()
+    if spec_base and cli_base and spec_base != cli_base:
+        raise ValueError("base_revision in the spec and --base-revision disagree")
+    candidate = build_candidate(
+        candidate_id=data.get("candidate_id"),
+        kind=data.get("kind"),
+        changes=changes,
+        hypothesis=data.get("hypothesis"),
+        evidence_refs=evidence_refs,
+        author=data.get("author"),
+        source_root=repo_root,
+        base_revision=cli_base or spec_base,
+        risk=data.get("risk", "low"),
+        created_at=data.get("created_at", ""),
+    )
+    path = save_candidate(candidate, workspace)
+    return {"candidate": candidate_to_dict(candidate), "candidate_id": candidate.candidate_id,
+            "candidate_path": str(path), "content_hash": candidate.content_hash}
+
+
+# ---------------------------------------------------------------------------
 # CLI helper (human-operated; tests drive the same functions)
 # ---------------------------------------------------------------------------
 def _print(value: Any) -> None:
@@ -713,6 +790,13 @@ def main(argv: list[str] | None = None) -> int:
         description="Human approval / promotion / rollback for the minimal RSI prototype.",
     )
     sub = parser.add_subparsers(dest="command", required=True)
+
+    propose = sub.add_parser(
+        "propose", help="validate a JSON candidate spec and save a content-hashed candidate")
+    propose.add_argument("--workspace", required=True)
+    propose.add_argument("--repo", "--repo-root", "--source", dest="repo", required=True)
+    propose.add_argument("--spec", required=True, help="JSON file with the candidate fields")
+    propose.add_argument("--base-revision", "--base", dest="base_revision", default="")
 
     approve = sub.add_parser("approve", help="record a human approval or rejection")
     approve.add_argument("--workspace", required=True)
@@ -754,7 +838,12 @@ def main(argv: list[str] | None = None) -> int:
 
     args = parser.parse_args(argv)
     try:
-        if args.command == "approve":
+        if args.command == "propose":
+            result = propose_candidate(args.workspace, args.repo, args.spec,
+                                       base_revision=args.base_revision)
+            _print({key: result[key] for key in
+                    ("candidate", "candidate_id", "candidate_path", "content_hash")})
+        elif args.command == "approve":
             result = record_approval(
                 args.workspace, args.candidate, args.evidence_hash, reviewer=args.reviewer,
                 decision=args.decision, reason=args.reason)
@@ -791,6 +880,7 @@ __all__ = [
     "GateIntegrityError", "record_approval", "record_protected_review",
     "latest_approval", "latest_protected_review", "promote_candidate", "rollback_lookup",
     "rollback_promotion", "candidate_status", "decisions_path", "rollbacks_path", "main",
+    "propose_candidate", "PROPOSE_SPEC_FIELDS",
 ]
 
 if __name__ == "__main__":  # pragma: no cover - manual CLI entry

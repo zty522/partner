@@ -10,7 +10,9 @@ Pass rule (deterministic):
   * every candidate command exits 0 and does not time out, and
   * no command that passed on the baseline fails on the candidate (no regression).
 A candidate command failure/timeout is a ``rejected`` result; missing checks or
-other incomplete evidence is ``inconclusive``.  The evidence hash is bound to
+other incomplete evidence is ``inconclusive``.  A candidate may not modify test
+files, ``conftest.py`` files or pytest configuration used by a supplied check:
+that overlap is rejected before any check runs.  The evidence hash is bound to
 the candidate content hash so a later human approval can be tied to both.
 """
 from __future__ import annotations
@@ -28,11 +30,15 @@ from typing import Any, Iterable, Mapping, Sequence
 
 from partner.evolution.rsi_candidate import (
     RsiCandidate, apply_change_text, assert_candidate_integrity,
-    candidate_dir, immutable_violations, sha256_file,
+    candidate_dir, immutable_violations, normalize_target, sha256_file,
 )
 
 VERIFIER_VERSION = "rsi-verifier-v1"
 DEFAULT_CHECK_TIMEOUT = 60
+CHECK_INTEGRITY_RULE = (
+    "verification checks are not self-graded: a candidate may not modify test "
+    "files, conftest.py files or pytest configuration used by a check command"
+)
 ALLOWED_EXECUTABLES = ("python", "python.exe", "python3", "python3.exe", "pytest", "pytest.exe")
 _COPY_IGNORE = shutil.ignore_patterns(
     ".git", "__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache",
@@ -167,6 +173,92 @@ def _run(argv: Sequence[str], *, cwd: Path, timeout: int) -> dict[str, Any]:
     }
 
 
+def _is_pytest_invocation(argv: Sequence[str]) -> bool:
+    program = Path(str(argv[0])).name.lower()
+    if program in {"pytest", "pytest.exe"}:
+        return True
+    if program in {"python", "python.exe", "python3", "python3.exe"}:
+        return len(argv) >= 3 and str(argv[1]) == "-m" and Path(str(argv[2])).name.lower() == "pytest"
+    return False
+
+
+def _looks_like_test_file(path: str) -> bool:
+    """Whether a repo-relative path is a test file, fixture or test helper."""
+
+    parts = path.split("/")
+    name = parts[-1]
+    if name in {"conftest.py", "test.py"}:
+        return True
+    if name.startswith("test_") and name.endswith(".py"):
+        return True
+    if name.endswith("_test.py"):
+        return True
+    return any(part in {"test", "tests"} for part in parts[:-1])
+
+
+def _argv_path(token: str, root: Path) -> str:
+    """Return a repo-relative path for an argv token that names an existing path."""
+
+    text = str(token or "").strip().strip("\"'")
+    if not text or text.startswith("-") or "://" in text:
+        return ""
+    if "::" in text:
+        text = text.split("::", 1)[0]
+    try:
+        relative = normalize_target(text)
+    except ValueError:
+        return ""
+    target = root / relative
+    if target.is_file() or target.is_dir():
+        return relative
+    return ""
+
+
+def check_integrity_paths(checks: Iterable[Mapping[str, Any]], root: Path) -> list[str]:
+    """Paths a verification check relies on; a candidate may not modify them.
+
+    The frozen set is derived from the check argv, not from all of ``tests/``:
+    explicit test file args, recursive test directories, the ``conftest.py``
+    chain for pytest checks, and pytest configuration files.  Source files named
+    by a check are not frozen.
+    """
+
+    frozen: set[str] = set()
+    for check in checks:
+        argv = [str(part) for part in check.get("argv") or []]
+        if not argv:
+            continue
+        pytest = _is_pytest_invocation(argv)
+        explicit: list[str] = []
+        for token in argv[1:]:
+            relative = _argv_path(token, root)
+            if relative and relative not in explicit:
+                explicit.append(relative)
+        if pytest and not explicit:
+            explicit.append(".")
+        for relative in explicit:
+            target = root / relative
+            if target.is_dir():
+                for child in target.rglob("*.py"):
+                    child_relative = child.relative_to(root).as_posix()
+                    if _looks_like_test_file(child_relative):
+                        frozen.add(child_relative)
+            elif _looks_like_test_file(relative):
+                frozen.add(relative)
+        if pytest:
+            for relative in explicit:
+                target = root / relative
+                current = Path(relative if target.is_dir() else Path(relative).parent)
+                while True:
+                    frozen.add((current / "conftest.py").as_posix())
+                    if current == Path("."):
+                        break
+                    current = current.parent
+            for name in ("pytest.ini", "pyproject.toml", "setup.cfg", "tox.ini"):
+                frozen.add(name)
+    return sorted(frozen)
+
+
 def _ok(result: Mapping[str, Any] | None) -> bool:
     return bool(result) and result.get("exit_code") == 0 and not result.get("timed_out")
 
@@ -251,6 +343,12 @@ def verify_candidate(candidate: RsiCandidate, *, workspace: str | Path,
         "created_at": _now(),
         "isolation": "temporary copy of source_root; live tree untouched",
         "network": "verifier makes no network calls; commands are expected to be offline",
+        "test_integrity": {
+            "rule": CHECK_INTEGRITY_RULE,
+            "frozen_paths": [],
+            "blocked_targets": [],
+            "ok": None,
+        },
     }
 
     violations = immutable_violations(candidate.targets)
@@ -292,6 +390,22 @@ def verify_candidate(candidate: RsiCandidate, *, workspace: str | Path,
                     "status": "rejected", "passed": False,
                     "before_hashes": base_hashes,
                     "reason": "stale candidate: base hash mismatch for " + ", ".join(stale),
+                })
+                return _finish(evidence, workspace=ws, candidate=candidate, save=save)
+            frozen = check_integrity_paths(normalized, base)
+            blocked = sorted(set(candidate.targets).intersection(frozen))
+            evidence["test_integrity"] = {
+                "rule": CHECK_INTEGRITY_RULE,
+                "frozen_paths": frozen,
+                "blocked_targets": blocked,
+                "ok": not blocked,
+            }
+            if blocked:
+                evidence.update({
+                    "status": "rejected", "passed": False,
+                    "before_hashes": base_hashes,
+                    "reason": "candidate modifies verification check test/config paths: "
+                              + ", ".join(blocked),
                 })
                 return _finish(evidence, workspace=ws, candidate=candidate, save=save)
             _apply_to_copy(candidate, work)
@@ -342,5 +456,5 @@ def verify_candidate(candidate: RsiCandidate, *, workspace: str | Path,
 __all__ = [
     "VERIFIER_VERSION", "DEFAULT_CHECK_TIMEOUT", "ALLOWED_EXECUTABLES",
     "EvidenceIntegrityError", "evidence_path", "evidence_hash", "load_evidence",
-    "normalize_checks", "verify_candidate",
+    "normalize_checks", "verify_candidate", "check_integrity_paths", "CHECK_INTEGRITY_RULE",
 ]
