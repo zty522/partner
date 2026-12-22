@@ -40,8 +40,12 @@ def test_api_turn_research_probe_isolated(tmp_path):
     assert '"event": "source_snapshot"' in live_log
 
     # Preserve a compact, local-only evidence copy for the research round.
-    EVIDENCE.mkdir(parents=True, exist_ok=True)
-    (EVIDENCE / "pytest_probe_result.json").write_text(
-        json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
-    )
-    (EVIDENCE / "pytest_probe_live.log").write_text(live_log, encoding="utf-8")
+    # Only when the private docs-local tree already exists: a clean public
+    # checkout (GitHub CI) must not end up with a half-populated docs-local,
+    # which would trip the docs contract that requires docs-local/current_status.md.
+    if (ROOT / "docs-local").is_dir():
+        EVIDENCE.mkdir(parents=True, exist_ok=True)
+        (EVIDENCE / "pytest_probe_result.json").write_text(
+            json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+        )
+        (EVIDENCE / "pytest_probe_live.log").write_text(live_log, encoding="utf-8")
