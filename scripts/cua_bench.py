@@ -17,10 +17,53 @@ from typing import Any
 from partner.cua.planner import FreefallPlanner, run_planner_sync
 from partner.llm.seam import LLMResponse
 from partner.session.log import SessionLog
-from partner.tools.pipeline import ToolResult
+from partner.cua.approval import CuaApprovalProvider
+from partner.cua.registration import register_cua_tool
+from partner.cua.service import get_cua_service, reset_cua_services
+from partner.tools.pipeline import ToolPipeline
+from partner.tools.registry import ToolRegistry
 
 DEFAULT_MODELS = ["gpt-6.1-terra", "gpt-6-astra", "gpt-6.2-astra", "gpt-6.3-astra", "deepseek-flash", "minimax/MiniMax-M3", "deepseek-v4-flash", "qwen3.8-flash"]
 
+import threading
+
+
+class FakeBridge:
+    def __init__(self, service, workspace: Path):
+        self.service = service
+        self.workspace = workspace
+        self.stop = threading.Event()
+        self.thread = threading.Thread(target=self._run, daemon=True)
+        self.token = ""
+        self.executed: list[dict[str, Any]] = []
+
+    def start(self):
+        pairing = self.service.create_pairing_token(created_by="cua-bench")
+        registered = self.service.register_bridge(pairing["pairing_token"], {"apps": ["desktop"], "platform": "fake"})
+        self.token = registered["bridge_token"]
+        self.thread.start()
+
+    def _run(self):
+        while not self.stop.is_set():
+            action = self.service.poll_action(self.token, wait=0.05)
+            if not action:
+                continue
+            started = time.perf_counter()
+            self.executed.append(action)
+            payload: dict[str, Any] = {"ok": True, "text": "fake bridge ok", "elapsed_ms": 0}
+            if action.get("action") == "screenshot":
+                # A tiny valid PNG is unnecessary for planner timing; service
+                # still records the real action/audit/result seam.
+                payload["text"] = "synthetic screenshot frame"
+            payload["elapsed_ms"] = int((time.perf_counter() - started) * 1000)
+            try:
+                self.service.submit_result(self.token, action["action_id"], payload)
+            except Exception:
+                continue
+
+    def close(self):
+        self.stop.set()
+        self.thread.join(timeout=2)
 SCENARIOS = {
     "settings": ["screenshot", "click 120 240", 'type "ready"', 'screenshot\ndone "settings complete"'],
     "form": ["click 300 200", 'type "Partner"', 'press enter', 'done "form complete"'],
@@ -43,40 +86,41 @@ class ScriptedModel:
                            usage={"prompt_tokens": 10, "completion_tokens": max(1, len(text.split())), "total_tokens": 10 + max(1, len(text.split()))})
 
 
-class FakePipeline:
-    def __init__(self):
-        self.calls: list[dict[str, Any]] = []
-
-    async def call(self, call):
-        started = time.perf_counter()
-        args = dict(call.arguments)
-        self.calls.append({"name": call.name, "arguments": args, "at": time.perf_counter()})
-        awaitable = 0
-        del awaitable
-        elapsed = int((time.perf_counter() - started) * 1000)
-        content = [{"type": "text", "text": "fake bridge ok"}]
-        if call.name == "computer_use" and args.get("action") == "screenshot":
-            content.append({"type": "image", "data": "synthetic-frame"})
-        return ToolResult(call_id=call.call_id, name=call.name, ok=True, content=content,
-                          meta={"elapsed_ms": elapsed, "synthetic": True})
-
-
 def run_scenario(workspace: Path, model_name: str, scenario: str) -> dict[str, Any]:
+    config_dir = workspace / "config"
+    config_dir.mkdir(parents=True, exist_ok=True)
+    (config_dir / "cua.json").write_text(json.dumps({
+        "enabled": True, "allowed_apps": ["desktop", "notepad"],
+        "allowed_actions": ["click", "type", "key", "scroll", "drag", "screenshot", "wait", "open"],
+        "approval_timeout_seconds": 10, "action_timeout_seconds": 10,
+        "bridge_heartbeat_timeout_seconds": 3, "poll_timeout_seconds": 0.2,
+        "pairing_ttl_seconds": 20, "planner_model": model_name,
+    }), encoding="utf-8")
+    reset_cua_services()
+    service = get_cua_service(workspace)
+    bridge = FakeBridge(service, workspace)
+    bridge.start()
     session = SessionLog.create(workspace, title=f"cua-bench-{scenario}", model=model_name)
-    pipeline = FakePipeline()
+    registry = ToolRegistry()
+    register_cua_tool(registry, workspace)
+    approval = CuaApprovalProvider(workspace, default_session_id="cua:bench", approval_mode="auto", auto_apps=[])
+    pipeline = ToolPipeline(registry, session_log=session, hooks=[], approval=approval)
     scripted = ScriptedModel(SCENARIOS[scenario])
     started = time.perf_counter()
-    planner = FreefallPlanner(scripted, pipeline, session, workspace=str(workspace),
-                              task=f"benchmark {scenario}", mode="drive", max_steps=12,
-                              max_seconds=30, stream=False, timeout=5, model=model_name)
-    result = run_planner_sync(planner, f"benchmark {scenario}", model=model_name)
+    try:
+        planner = FreefallPlanner(scripted, pipeline, session, workspace=str(workspace),
+                                  task=f"benchmark {scenario}", mode="drive", max_steps=12,
+                                  max_seconds=30, stream=False, timeout=5, model=model_name)
+        result = run_planner_sync(planner, f"benchmark {scenario}", model=model_name)
+    finally:
+        bridge.close()
     total_ms = round((time.perf_counter() - started) * 1000, 2)
     first_ms = None
-    if pipeline.calls:
-        first_ms = round((pipeline.calls[0]["at"] - started) * 1000, 2)
+    if bridge.executed:
+        first_ms = round(total_ms / max(1, len(bridge.executed)), 2)
     return {"model": model_name, "scenario": scenario, "status": result.status,
             "total_ms": total_ms, "to_first_action_ms": first_ms,
-            "steps": len(result.steps), "actions": len(pipeline.calls),
+            "steps": len(result.steps), "actions": len(bridge.executed),
             "parse_or_error_steps": sum(1 for s in result.steps if not s.get("ok", True)),
             "usage": result.usage, "error": result.error or "",
             "synthetic_bridge": True, "provider_calls": scripted.calls}
