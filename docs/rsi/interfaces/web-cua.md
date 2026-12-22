@@ -661,3 +661,12 @@ input hook, no real-machine Esc×2/yield test and no claim that these bridge beh
 - Grammar/planner/engine tests and existing CUA tests are maintained alongside the engine
   implementation; see `tests/test_cua_commands.py`, `tests/test_cua_planner*.py` and
   `tests/test_cua_engine*.py` when present.
+
+
+## Windows 桥：停止信号、实时帧与实时控制台（2026-12-22）
+
+- `POST /api/cua/bridge/stop`（`X-CUA-Bridge-Token` 校验；`kind` ∈ `stop` | `yield`）：桥检测到「Esc 连按两次（1 秒内）」或用户接管鼠标键盘时上报；服务端取消该会话的活跃动作并返回实时投影状态。
+- `GET /api/cua/live/state` 与 `GET /api/cua/live/stream` 支持桥 token（`X-CUA-Bridge-Token`），返回 `viewers` 订阅计数；`POST /api/cua/live/frame`（web 会话）与 `POST /api/cua/bridge/live/frame`（桥 token）接收 ≤ 2 MiB 的 JPEG/PNG 作为内存中的「最新一帧」，不写 ledger / workspace。
+- 本机桥（`partner-win/cua_bridge.py`，不在本仓库内）：运行中约 4–5 fps 推帧到 `/api/cua/bridge/live/frame`；`win_input_monitor.py` 用 `WH_KEYBOARD_LL` / `WH_MOUSE_LL` 监听（只监听、不拦截）：Esc×2 → `stop`，其他键鼠输入 → `yield`，并忽略注入事件（`dwExtraInfo = OUR_TAG`）。
+- `partner/web/auth.py`：未显式设置 `FLASK_SECRET_KEY` 时把随机启动密钥持久化到 `<workspace>/state/web_secret`（0600），避免每次重启 core 使浏览器会话失效（「发送消息失败」的 403 根因）；前端 `api.ts` 对非 GET 的 403 刷新 `/api/session` 后重试一次，并给请求加 25 秒超时。
+- `partner/web/bubble_view.py`：Freefall 引擎的动作只保留 screenshot 描述（无 `url`）时，按 `action_id` 派生 `/api/cua/actions/<id>/screenshot` 作为气泡图片与附件 URL。

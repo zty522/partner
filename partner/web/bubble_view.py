@@ -562,6 +562,12 @@ def _collect_images(attachments: list[dict[str, Any]], artifacts: list[dict[str,
             shot = action.get("screenshot")
             if isinstance(shot, Mapping):
                 url = _text(_first(shot.get("url"), shot.get("download_url")))
+        if not url and action.get("action_id") and (action.get("screenshot_sha256") or action.get("screenshot")):
+            # 2026-12-22: actions recorded by the Freefall engine keep only the
+            # screenshot descriptor (path/bytes/sha); derive the served URL from
+            # the action id so the bubble still shows the image.
+            base = _text(action.get("action_id")).strip()
+            url = f"/api/cua/actions/{base}/screenshot?ts={_first(action.get('screenshot_sha256'), base)}"
         if url:
             add(_image_entry(url, f"{_text(action.get('app'))}-{_text(action.get('action'))}.png", "cua",
                              sha256=action.get("screenshot_sha256"), action_id=action.get("action_id")))
@@ -620,6 +626,9 @@ def _cua_screenshot_attachments(cua: Mapping[str, Any] | None) -> list[dict[str,
         shot = action.get("screenshot") if isinstance(action.get("screenshot"), Mapping) else {}
         if not url and isinstance(shot, Mapping):
             url = _text(_first(shot.get("url"), shot.get("download_url"))).strip()
+        if not url and action.get("action_id") and (action.get("screenshot_sha256") or shot):
+            base = _text(action.get("action_id")).strip()
+            url = f"/api/cua/actions/{base}/screenshot?ts={_first(action.get('screenshot_sha256'), base)}"
         if not url or url in seen:
             continue
         seen.add(url)

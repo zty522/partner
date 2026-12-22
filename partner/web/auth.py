@@ -132,9 +132,48 @@ def verify_token(token: str) -> dict | None:
     }
 
 
+_WS_SECRET_REL = ("state", "web_secret")
+
+
+def _persisted_secret(workspace: str) -> str:
+    """Return a stable boot secret stored inside the workspace (0600).
+
+    2026-12-22: a random per-process bootstrap secret invalidated every browser
+    session on each core restart ("发送消息失败 / 403" after a restart).  Keep it
+    in the workspace so a restarted local core keeps existing sessions valid.
+    """
+    try:
+        from pathlib import Path
+
+        ws = Path(str(workspace)).expanduser()
+        path = ws.joinpath(*_WS_SECRET_REL)
+        if path.is_file():
+            value = path.read_text(encoding="utf-8").strip()
+            if len(value) >= 32:
+                return value
+        value = secrets.token_hex(32)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_name(path.name + f".{os.getpid()}.tmp")
+        tmp.write_text(value, encoding="utf-8")
+        try:
+            os.chmod(tmp, 0o600)
+        except OSError:
+            pass
+        os.replace(tmp, path)
+        return value
+    except Exception:
+        return ""
+
+
 def install_auth(app: Any) -> None:
     if not _HAVE_FLASK:
         return
+    if not (os.environ.get("FLASK_SECRET_KEY") or os.environ.get("PARTNER_WEB_AUTH_SECRET")):
+        workspace = str(app.config.get("PARTNER_WORKSPACE") or os.environ.get("PARTNER_WORKSPACE") or "")
+        if workspace:
+            persisted = _persisted_secret(workspace)
+            if persisted:
+                os.environ["FLASK_SECRET_KEY"] = persisted
     # Flask's Config pre-populates SECRET_KEY with None, so setdefault()
     # never overwrites it — the session then reports "no secret key was
     # set".  Assign explicitly (and only when unset) instead.

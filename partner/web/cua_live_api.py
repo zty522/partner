@@ -6,6 +6,7 @@ action/audit state and never creates a second execution or approval path.
 from __future__ import annotations
 
 import base64
+import json
 import threading
 import time
 from pathlib import Path
@@ -18,6 +19,8 @@ from partner.cua.service import get_cua_service
 _LOCK = threading.RLock()
 _FRAMES: dict[str, dict[str, Any]] = {}
 _MAX_ACTIONS = 100
+# number of open /api/cua/live/stream subscribers (live console viewers)
+_VIEWERS = {"n": 0}
 
 
 def _workspace() -> Path:
@@ -39,6 +42,34 @@ def _service():
 
 def _frame_key(workspace: Path) -> str:
     return str(workspace.resolve())
+
+
+def _job_for_cua_session(workspace: Path, session_id: str) -> str:
+    """Resolve the owning job for a CUA session id (``cua:job:<id>`` or ``cua:msg_<mid>``)."""
+    sid = str(session_id or "").strip()
+    if not sid:
+        return ""
+    if sid.startswith("cua:job:"):
+        return sid[len("cua:job:"):]
+    if not sid.startswith("cua:"):
+        return ""
+    message_id = sid[4:]
+    try:
+        conv_dir = workspace / "conversations"
+        for path in sorted(conv_dir.glob("conv_*.json")):
+            try:
+                data = json.loads(path.read_text(encoding="utf-8"))
+            except Exception:  # noqa: BLE001 - skip unreadable conversations
+                continue
+            for message in data.get("messages") or []:
+                if str(message.get("message_id") or "") == message_id:
+                    extra = message.get("extra") or {}
+                    job_id = str(extra.get("job_id") or "")
+                    if job_id:
+                        return job_id
+    except OSError:
+        return ""
+    return ""
 
 
 def _screenshot_url(action: Mapping[str, Any]) -> str:
@@ -101,6 +132,7 @@ def _snapshot() -> dict[str, Any]:
         "frame": dict(frame) if frame else None,
         "last_frame": dict(frame) if frame else None,
         "bridge": service.status().get("bridge"),
+        "viewers": int(_VIEWERS["n"]),
         "updated_at": time.time(),
     }
 
@@ -120,7 +152,11 @@ def register_cua_live_routes(app: Any) -> None:
 
     @app.get("/api/cua/live/state")
     def cua_live_state():
-        _subject()
+        bridge_token = str(request.headers.get("X-CUA-Bridge-Token") or "").strip()
+        if bridge_token:
+            _service()._bridge_for(bridge_token)
+        else:
+            _subject()
         return jsonify(_snapshot())
 
     @app.get("/api/cua/live/stream")
@@ -128,10 +164,11 @@ def register_cua_live_routes(app: Any) -> None:
         _subject()
         def stream():
             previous = ""
+            with _LOCK:
+                _VIEWERS["n"] += 1
             try:
                 while True:
                     state = _snapshot()
-                    import json
                     digest = json.dumps(state, ensure_ascii=False, sort_keys=True, default=str)
                     if digest != previous:
                         previous = digest
@@ -141,6 +178,9 @@ def register_cua_live_routes(app: Any) -> None:
                     time.sleep(0.75)
             except GeneratorExit:
                 return
+            finally:
+                with _LOCK:
+                    _VIEWERS["n"] = max(0, _VIEWERS["n"] - 1)
         return Response(stream_with_context(stream()), mimetype="text/event-stream",
                         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
@@ -193,6 +233,57 @@ def register_cua_live_routes(app: Any) -> None:
         with _LOCK:
             _FRAMES[_frame_key(_workspace())] = frame
         return jsonify({"ok": True, "at": now})
+
+    @app.post("/api/cua/bridge/stop")
+    def cua_bridge_stop():
+        """Bridge-authenticated user stop (Esc×2) / yield (real user input).
+
+        Cancels the in-flight/queued action(s) so the planner stops on a
+        cancelled action, and requests the job cancel so a turn between rounds
+        (or waiting on the model) also stops.  The bridge holds no web session
+        and authenticates with its bridge token only.
+        """
+        bridge_token = str(request.headers.get("X-CUA-Bridge-Token") or "").strip()
+        if not bridge_token:
+            raise CuaError("bridge_auth_required", "bridge token required", 401)
+        service = _service()
+        service._bridge_for(bridge_token)
+        try:
+            service.heartbeat(bridge_token, {})
+        except Exception:  # noqa: BLE001 - liveness refresh is best effort
+            pass
+        payload = request.get_json(silent=True) or {}
+        kind = str(payload.get("kind") or "stop").strip().lower()
+        if kind not in {"stop", "yield"}:
+            raise CuaError("invalid_stop_kind", "kind must be 'stop' or 'yield'", 400)
+        reason = str(payload.get("reason") or ("user_stop: Esc x2" if kind == "stop" else "user_yield: real user input"))[:160]
+        action_id = str(payload.get("action_id") or "").strip()
+        session_id = str(payload.get("session_id") or "").strip()
+        rows = service.list_actions(limit=_MAX_ACTIONS)
+        active = [row for row in rows if row.get("status") in {"pending_approval", "approved", "queued", "running"}]
+        cancelled = []
+        for row in active:
+            row_id = str(row.get("action_id") or "")
+            row_session = str(row.get("session_id") or "")
+            if action_id and row_id != action_id:
+                continue
+            if not action_id and session_id and row_session != session_id:
+                continue
+            try:
+                cancelled.append(_project_action(service.cancel(row_id, actor="bridge:" + kind, reason=reason)))
+            except Exception:  # noqa: BLE001 - keep cancelling the rest
+                continue
+        effective_session = session_id or str((active[-1] if active else {}).get("session_id") or "")
+        job_id = str(payload.get("job_id") or "").strip() or _job_for_cua_session(_workspace(), effective_session)
+        job_cancelled = False
+        if job_id:
+            try:
+                from partner.index.job_repository import init as _init_repo
+                job_cancelled = bool(_init_repo(_workspace()).request_cancel(job_id, actor="bridge:" + kind))
+            except Exception:  # noqa: BLE001 - optional turn-level stop
+                job_cancelled = False
+        return jsonify({"ok": True, "kind": kind, "cancelled": cancelled, "job_id": job_id,
+                        "job_cancel_requested": job_cancelled, "state": _snapshot()})
 
 
 __all__ = ["register_cua_live_routes"]

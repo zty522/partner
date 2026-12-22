@@ -749,27 +749,45 @@ export interface TaskGraphDetail {
 
 async function request<T = unknown>(path: string, init: RequestInit = {}): Promise<T> {
   const isForm = typeof FormData !== "undefined" && init.body instanceof FormData;
-  // A hung connection (tunnel blip / laptop sleep) must not wedge the polling
-  // loops: abort after 25s so the next tick retries instead of waiting forever.
-  const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
-  const timer = controller ? window.setTimeout(() => controller.abort(), 25000) : null;
-  let response: Response;
-  try {
-    response = await fetch(path, {
+  const send = (extra: Record<string, string> = {}): Promise<Response> => {
+    // A hung connection (tunnel blip / laptop sleep) must not wedge the polling
+    // loops: abort after 25s so the next tick retries instead of waiting forever.
+    const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+    const timer = controller ? window.setTimeout(() => controller.abort(), 25000) : null;
+    return fetch(path, {
       credentials: "include",
       ...init,
       signal: init.signal || (controller ? controller.signal : undefined),
       headers: isForm
-        ? { ...(init.headers || {}) }
-        : { "Content-Type": "application/json", ...(init.headers || {}) },
-    });
-  } catch (err) {
-    if (controller && controller.signal.aborted && !init.signal) {
-      throw new Error("请求超时（25 秒）：服务暂时不可达，稍后自动重试");
+        ? { ...(init.headers || {}), ...extra }
+        : { "Content-Type": "application/json", ...(init.headers || {}), ...extra },
+    })
+      .catch((err) => {
+        if (controller && controller.signal.aborted && !init.signal) {
+          throw new Error("请求超时（25 秒）：服务暂时不可达，稍后自动重试");
+        }
+        throw err;
+      })
+      .finally(() => {
+        if (timer !== null) window.clearTimeout(timer);
+      });
+  };
+  let response = await send();
+  // A core restart or an expired cookie invalidates the web session; a POST then
+  // fails with 403.  Refresh /api/session once and retry instead of surfacing a
+  // confusing "发送失败" to the user.
+  const method = String(init.method || "GET").toUpperCase();
+  if (response.status === 403 && method !== "GET") {
+    try {
+      const session = (await fetch("/api/session", { credentials: "include" }).then((r) => r.json())) as {
+        csrf_token?: string;
+      };
+      if (session && session.csrf_token) {
+        response = await send({ "X-CSRF": session.csrf_token });
+      }
+    } catch {
+      /* keep the original 403 response */
     }
-    throw err;
-  } finally {
-    if (timer !== null) window.clearTimeout(timer);
   }
   if (!response.ok) {
     let message = response.statusText;
