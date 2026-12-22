@@ -802,11 +802,12 @@ separate change with catalog/frozen-contract checks; this design modifies none.
 ### 10.4 Crash recovery at node granularity
 
 Recovery follows the existing `run_job_checkpoint` order (implemented in
-`partner/runtime/worker_checkpoint.py` and `partner/runtime/worker_taskgraph.py`):
-a terminal ledger summary and ready node settle directly; an existing
-`node_outputs` entry is projected; a durable background result is consumed; a
-non-idempotent event with no result is blocked rather than replayed. For
-simulation:
+`partner/runtime/worker_checkpoint.py`, with the task-graph/lease helpers in
+`partner/runtime/worker_taskgraph.py`): a waiting background action whose task
+is terminal is projected and completed first; then a terminal ledger summary for
+a ready node settles it; then an existing `node_outputs` entry is projected; an
+interrupted non-idempotent event with no result is blocked rather than replayed.
+For simulation:
 
 - if the worker dies while the engine runs, the durable action continues; a
   recovered worker inspects the task directory and waits for its terminal
@@ -851,10 +852,12 @@ full scientific program.
   imaging and labels, not ground-truth mechanics; it is a data asset, not a
   simulation validator. The raw data stay in the workspace and are never
   committed.
-- Model: one frozen passive ModelSpec with a mesh derived from that case and an
-  explicitly declared fiber field, boundary condition, load and solver version.
+- Model: one frozen passive ModelSpec with one mesh/grid derived from that case
+  and an explicitly declared fiber field, boundary condition, load and solver
+  version.
 - Runs: two independent invocations of the same frozen input manifest, with
-  matching canonical output hashes.
+  matching canonical output-manifest hashes; each Run also retains its own
+  EventLedger `output_hash`, which is a different value and is not substituted.
 - Claim: one synthetic-ground-truth identifiability/compensation arbitration
   using A/B/C arms, held-out synthetic frames, a deterministic verdict and a
   human Review.
@@ -963,6 +966,8 @@ keeps C-MVP-2's contract ready so the next stage does not re-invent it.
 | Criterion | Test | Evidence |
 | --- | --- | --- |
 | Parameter traceability 100% | Every free parameter in the executed ModelSpec resolves to at least one ParameterEvidence with required source fields and explicit verification; fixed numerical assumptions are declared | Traceability report; entity files; hashes |
+| Two or three real parameter-evidence records | At least two (target: three) real ParameterEvidence entries for the executed model carry DOI/URL, a locator and a quote, with applicability and identifiability notes; an assumed/unverified value is never the sole evidence for a free parameter | W0 entity files; traceability report; source hashes |
+| One frozen mesh/grid | The executed ModelSpec uses exactly one mesh/grid DataAsset and one declared fiber field; both hashes are in the input manifest | ModelSpec; DataAsset records; manifest hash |
 | Reproducible runs | Two independent invocations of the same frozen manifest have equal canonical output manifest hashes and `reproducible: true` | Two Run records; EventLedger summaries; comparison artifact |
 | ≥1 claim arbitrated with independent data | C-MVP-1 has a frozen independent data set, all deterministic checks executed, and a verdict recorded with evidence | Claim record; checks; ledger; review |
 | Review recorded | At least one Review with target, reviewer, decision, comment and UTC time; the final claim has an independent human accept | Review ledger; Review record |

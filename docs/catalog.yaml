@@ -1,5 +1,5 @@
 version: 1
-updated_at: '2026-12-17'
+updated_at: '2026-12-22'
 authority_order:
 - canonical
 - current
@@ -20,11 +20,11 @@ documents:
   - rsi
   - docs
   - index
-  updated_at: '2026-12-10'
+  updated_at: '2026-12-22'
   owner: partner
   schema_ref: ''
   max_chars: 40000
-  chars: 1145
+  chars: 1992
 - id: rsi_autonomy
   path: docs/rsi/autonomy.md
   title: 后台自主进化：触发、静默、预算与恢复
@@ -282,7 +282,89 @@ documents:
   owner: partner
   schema_ref: ''
   max_chars: 30000
-  chars: 1870
+  chars: 2095
+- id: adr_0123_external_research_adapters
+  path: docs/rsi/adr/0123-external-research-adapters.md
+  title: 0123 — External research adapters, unified records and reliability controls
+  tier: L2
+  authority: canonical
+  tags:
+  - adr
+  - architecture
+  - research
+  - external
+  - arxiv
+  - crossref
+  - openalex
+  - semantic-scholar
+  - cache
+  - safety
+  updated_at: '2026-12-22'
+  owner: partner
+  schema_ref: ''
+  max_chars: 30000
+  chars: 12017
+- id: adr_0124_simulation_embedding_workbench
+  path: docs/rsi/adr/0124-simulation-embedding-workbench.md
+  title: 0124 — Embed Simulation as a Partner Workbench Capability
+  tier: L2
+  authority: canonical
+  tags:
+  - adr
+  - architecture
+  - simulation
+  - workbench
+  - reproducibility
+  - identifiability
+  - evidence
+  - human-gate
+  updated_at: '2026-12-22'
+  owner: partner
+  schema_ref: ''
+  max_chars: 30000
+  chars: 11673
+- id: adr_0125_freefall_cua_planner
+  path: docs/rsi/adr/0125-freefall-cua-planner.md
+  title: 0125 — Freefall-style CUA planner as the default engine, with risk gate and bridge stop contract
+  tier: L2
+  authority: canonical
+  tags:
+  - adr
+  - architecture
+  - cua
+  - planner
+  - streaming
+  - freefall
+  - risk-gate
+  - engine-mode
+  - bridge
+  - approval
+  - instant
+  updated_at: '2026-12-22'
+  owner: partner
+  schema_ref: ''
+  max_chars: 30000
+  chars: 11978
+- id: adr_0126_rsi_minimal_prototype
+  path: docs/rsi/adr/0126-rsi-minimal-prototype.md
+  title: '0126 — Minimal RSI Prototype: Candidate, Verifier, Human Gate, Promotion and Rollback'
+  tier: L2
+  authority: canonical
+  tags:
+  - adr
+  - architecture
+  - rsi
+  - evolution
+  - verifier
+  - human-gate
+  - promotion
+  - rollback
+  - ledger
+  updated_at: '2026-12-22'
+  owner: partner
+  schema_ref: ''
+  max_chars: 30000
+  chars: 10772
 - id: rsi_adr_index
   path: docs/rsi/adr/README.md
   title: 公开 ADR 索引
@@ -291,11 +373,48 @@ documents:
   tags:
   - adr
   - decisions
-  updated_at: '2026-12-10'
+  updated_at: '2026-12-22'
   owner: partner
   schema_ref: ''
   max_chars: 40000
-  chars: 562
+  chars: 1016
+- id: rsi_design_simulation_embedding_2026_12
+  path: docs/rsi/design/simulation-embedding-design-2026-12.md
+  title: 'Simulation Embedding Design: A Discussion-First Scientific Workbench'
+  tier: L2
+  authority: canonical
+  tags:
+  - rsi
+  - design
+  - simulation
+  - workbench
+  - biomechanics
+  - reproducibility
+  - identifiability
+  - evidence
+  updated_at: '2026-12-22'
+  owner: partner
+  schema_ref: ''
+  max_chars: 75000
+  chars: 71094
+- id: rsi_design_simulation_literature_2026_12
+  path: docs/rsi/design/simulation-literature-2026-12.md
+  title: Simulation embedding literature landscape (2026-12)
+  tier: L2
+  authority: reference
+  tags:
+  - rsi
+  - simulation
+  - scientific-agent
+  - virtual-cell
+  - provenance
+  - reproducibility
+  - literature
+  updated_at: '2026-12-22'
+  owner: partner
+  schema_ref: ''
+  max_chars: 60000
+  chars: 53002
 - id: rsi_evidence
   path: docs/rsi/evidence/receipts.md
   title: 证据与回执引用规范
@@ -553,6 +672,27 @@ documents:
   schema_ref: ''
   max_chars: 9000
   chars: 1020
+- id: rsi_evolution_research_methods_2026_12
+  path: docs/rsi/evolution/research-methods-2026-12.md
+  title: External research methods — DSH study, Partner stack and network probe (2026-12)
+  tier: L2
+  authority: canonical
+  tags:
+  - rsi
+  - research
+  - dsh
+  - external
+  - literature
+  - arxiv
+  - crossref
+  - openalex
+  - semantic-scholar
+  - network
+  updated_at: '2026-12-22'
+  owner: partner
+  schema_ref: ''
+  max_chars: 40000
+  chars: 32161
 - id: rsi_evolution_rollout_auto_lab
   path: docs/rsi/evolution/rollout-and-auto-lab.md
   title: Feature flag/cohort 灰度、回滚演练与自动 lab
@@ -569,6 +709,44 @@ documents:
   schema_ref: ''
   max_chars: 9000
   chars: 1241
+- id: rsi_landscape_2026_12
+  path: docs/rsi/evolution/rsi-landscape-2026-12.md
+  title: 'RSI landscape 2026-12: how OpenAI, Anthropic and Google DeepMind measure and gate self-improvement'
+  tier: L2
+  authority: canonical
+  tags:
+  - rsi
+  - landscape
+  - openai
+  - anthropic
+  - deepmind
+  - safety
+  - evidence
+  - gate
+  updated_at: '2026-12-22'
+  owner: partner
+  schema_ref: ''
+  max_chars: 60000
+  chars: 55568
+- id: rsi_evolution_rsi_prototype_2026_12
+  path: docs/rsi/evolution/rsi-prototype-2026-12.md
+  title: RSI minimal prototype — candidate, deterministic verifier, human gate, promotion
+  tier: L2
+  authority: canonical
+  tags:
+  - rsi
+  - evolution
+  - prototype
+  - verifier
+  - human-gate
+  - promotion
+  - rollback
+  - ledger
+  updated_at: '2026-12-22'
+  owner: partner
+  schema_ref: ''
+  max_chars: 40000
+  chars: 21173
 - id: rsi_evolution_runtime_wiring
   path: docs/rsi/evolution/runtime-wiring.md
   title: 用户信号/偏好/灰度/自动 lab 的运行时接线
@@ -865,6 +1043,28 @@ documents:
   schema_ref: ''
   max_chars: 10000
   chars: 1869
+- id: rsi_interface_research_external
+  path: docs/rsi/interfaces/research-external.md
+  title: External research interface — multi-source scholarly retrieval
+  tier: L2
+  authority: canonical
+  tags:
+  - rsi
+  - research
+  - external
+  - retrieval
+  - arxiv
+  - crossref
+  - openalex
+  - semantic-scholar
+  - caching
+  - rate-limit
+  - citations
+  updated_at: '2026-12-22'
+  owner: partner
+  schema_ref: ''
+  max_chars: 45000
+  chars: 41151
 - id: rsi_interface_research_brief
   path: docs/rsi/interfaces/research_brief.md
   title: research_brief 研究简报 flow
@@ -880,7 +1080,7 @@ documents:
   owner: partner
   schema_ref: ''
   max_chars: 12000
-  chars: 1607
+  chars: 1665
 - id: rsi_interface_research_quality
   path: docs/rsi/interfaces/research_quality.md
   title: 研究回复质量流水线（检索 fan-out / claims / 引用门禁）
@@ -1008,11 +1208,14 @@ documents:
   - cua
   - approval
   - bridge
-  updated_at: '2026-12-16'
+  - planner
+  - risk-gate
+  - engine-mode
+  updated_at: '2026-12-22'
   owner: partner
   schema_ref: ''
-  max_chars: 40000
-  chars: 15152
+  max_chars: 60000
+  chars: 38480
 - id: rsi_interface_web_evolution_console
   path: docs/rsi/interfaces/web-evolution-console.md
   title: 自进化控制台（用户可读记录）

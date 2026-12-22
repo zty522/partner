@@ -3,7 +3,7 @@ id: rsi_docs_index
 title: partner RSI 文档入口
 tier: L1
 authority: canonical
-updated_at: 2026-12-10
+updated_at: 2026-12-22
 owner: partner
 tags: [rsi, docs, index]
 schema_ref: ""
@@ -26,6 +26,21 @@ max_chars: 40000
 7. [证据规范](rsi/evidence/receipts.md)：job/artifact/sha256/benchmark 引用方式。
 8. [公开 ADR](rsi/adr/)：已脱敏的架构决策。
 9. `benchmark/`：RSI 的可复现评测与门禁任务集（见 `benchmark/README.md`）。
+
+## 2026-12 新增资产
+
+- [RSI 现状与实验室做法（2026-12）](rsi/evolution/rsi-landscape-2026-12.md)：
+  OpenAI / Anthropic / Google DeepMind 的 RSI 公开材料、可借鉴协议、与 Partner 现状的差距分析，
+  以及 GPT-Ada 70-agent 运行这一动机案例。
+- [RSI 最小原型](rsi/evolution/rsi-prototype-2026-12.md)：候选 -> 确定性验证 -> 人类闸门 -> promotion/rollback。
+- [外部资料检索接口](rsi/interfaces/research-external.md)：arXiv / Crossref / OpenAlex / Semantic Scholar
+  多源检索、统一记录、缓存与退避；[ADR 0123](rsi/adr/0123-external-research-adapters.md)。
+- [CUA 接口与 Freefall 风格引擎](rsi/interfaces/web-cua.md)：逐行命令 planner、风险闸、模式与桥侧契约；
+  [ADR 0125](rsi/adr/0125-freefall-cua-planner.md)。
+- [仿真嵌入设计](rsi/design/simulation-embedding-design-2026-12.md) 与
+  [文献图景](rsi/design/simulation-literature-2026-12.md)（讨论优先的数字器官科研工作台）；
+  [ADR 0124](rsi/adr/0124-simulation-embedding-workbench.md)。
+- [RSI 原型 ADR 0126](rsi/adr/0126-rsi-minimal-prototype.md)。
 
 ## 约定
 
