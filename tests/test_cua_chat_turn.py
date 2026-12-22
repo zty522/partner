@@ -51,6 +51,10 @@ def _enable(ws: Path, **overrides):
     (ws / "config").mkdir(parents=True, exist_ok=True)
     config = {
         "enabled": True, "allowed_apps": ["fake"],
+        # Scripted providers below answer with native computer_use tool calls
+        # and this file verifies the unified entry over the legacy AgentLoop
+        # (the planner has its own e2e tests).  Pin the engine explicitly.
+        "engine": "tool",
         "approval_timeout_seconds": 4.0, "action_timeout_seconds": 4.0,
         "bridge_heartbeat_timeout_seconds": 1.0, "bridge_heartbeat_interval_seconds": 0.05,
         "poll_timeout_seconds": 0.2, "pairing_ttl_seconds": 10.0,

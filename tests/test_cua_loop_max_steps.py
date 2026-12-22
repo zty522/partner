@@ -48,7 +48,10 @@ class FakeSession:
 
 def _enable(ws: Path, **overrides):
     (ws / "config").mkdir(parents=True, exist_ok=True)
-    config = {"enabled": True, "allowed_apps": ["fake"]}
+    # These tests exercise the legacy tool-calling AgentLoop path (the
+    # scripted providers answer with computer_use tool_calls).  Pin the engine
+    # so the freefall default in cua.json does not reroute them.
+    config = {"enabled": True, "allowed_apps": ["fake"], "engine": "tool"}
     config.update(overrides)
     (ws / "config/cua.json").write_text(json.dumps(config), encoding="utf-8")
 

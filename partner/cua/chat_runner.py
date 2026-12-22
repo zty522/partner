@@ -16,6 +16,7 @@ from partner.agent.loop import AgentLoop, DEFAULT_SYSTEM_PROMPT, run_turn_sync
 # runs until the model answers (a 138-step DSH run took ~18 min); like DSH,
 # we bound the turn by time (~30 min) rather than cutting the step count hard.
 CUA_TURN_MAX_SECONDS = 1800.0
+from partner.cua.planner import FreefallPlanner, RiskApproval, run_planner_sync
 from partner.llm.seam import build_provider
 from partner.session.log import SessionLog
 from partner.session.projection import chat_bubbles
@@ -62,10 +63,22 @@ def run_agent_turn(session: SessionLog, workspace: Path, provider: str,
                    auto_apps: list[str] | tuple[str, ...] | None = None,
                    extra_pre_hooks: list | tuple | None = None,
                    extra_post_hooks: list | tuple | None = None,
-                   approval_wrapper: Any = None):
-    """Build the three seams (LLM, tools, session) and run one synchronous turn."""
+                   approval_wrapper: Any = None,
+                   engine: str = "", engine_mode: str = "",
+                   stream: bool | None = None,
+                   max_seconds: float | None = None,
+                   cancel_event: Any = None):
+    """Build the three seams (LLM, tools, session) and run one synchronous turn.
 
-    from partner.cua.config import cua_enabled, cua_max_steps
+    ``engine`` selects the CUA engine (``freefall`` = the streaming line-command
+    planner, ``tool`` = the original tool-calling AgentLoop).  Empty means
+    resolve from config/env (``cua.json`` ``engine``, ``PARTNER_CUA_ENGINE``),
+    whose default is ``freefall``.  The planner-only knobs (``engine_mode``,
+    ``stream``, ``max_seconds``, ``cancel_event``) also fall back to config/env.
+    """
+
+    from partner.cua.config import (cua_enabled, cua_engine, cua_engine_mode,
+                                    cua_max_seconds, cua_max_steps, cua_stream)
 
     llm = build_provider(workspace, str(provider or ""), model=str(model or ""))
     registry = ToolRegistry()
@@ -73,15 +86,35 @@ def run_agent_turn(session: SessionLog, workspace: Path, provider: str,
     from partner.cua.registration import register_cua_tool
 
     register_cua_tool(registry, workspace)
-    from partner.cua.approval import wrap_approval_provider
+    from partner.cua.approval import CuaApprovalProvider, wrap_approval_provider
 
     fingerprint = resolve_model_fingerprint(
         workspace, requested_model=str(model or ""),
         actual_model=str(getattr(llm, "model", "") or ""))
-    approval = wrap_approval_provider(workspace, None, model_fingerprint=fingerprint,
-                                      default_session_id=str(cua_session_id or ""),
-                                      approval_mode=str(approval_mode or "manual"),
-                                      auto_apps=list(auto_apps or ()))
+    use_cua = bool(cua and cua_enabled(workspace))
+    selected_engine = cua_engine(workspace, raw=(engine or None)) if use_cua else "tool"
+    use_planner = bool(use_cua and selected_engine == "freefall")
+    if use_planner:
+        # Per-call approval router for the planner: a safety "confirm"
+        # decision uses a manual CuaApprovalProvider even in auto mode; every
+        # other call uses the user-selected provider.  The caller's
+        # approval_wrapper (unified safety gate from events/entry.py) still
+        # wraps this router, so the existing safety hooks/audit keep applying.
+        manual_provider = CuaApprovalProvider(
+            workspace, fallback=None, model_fingerprint=fingerprint,
+            default_session_id=str(cua_session_id or ""), approval_mode="manual",
+            auto_apps=list(auto_apps or ()))
+        base_provider = CuaApprovalProvider(
+            workspace, fallback=None, model_fingerprint=fingerprint,
+            default_session_id=str(cua_session_id or ""),
+            approval_mode=str(approval_mode or "manual"),
+            auto_apps=list(auto_apps or ()))
+        approval = RiskApproval(base_provider, manual_provider, task=str(user_text or ""))
+    else:
+        approval = wrap_approval_provider(workspace, None, model_fingerprint=fingerprint,
+                                          default_session_id=str(cua_session_id or ""),
+                                          approval_mode=str(approval_mode or "manual"),
+                                          auto_apps=list(auto_apps or ()))
     # 2026-12-17: safety policy/approval/output-guard hooks are injected by the
     # caller (events/entry.py) so the CUA package does not import the safety
     # package (that would create a cua <-> safety import cycle).  Manual mode
@@ -99,7 +132,23 @@ def run_agent_turn(session: SessionLog, workspace: Path, provider: str,
         hooks=hooks,
         approval=approval,
     )
-    use_cua = bool(cua and cua_enabled(workspace))
+    if use_planner:
+        planner = FreefallPlanner(
+            llm,
+            pipeline,
+            session,
+            workspace=str(workspace),
+            task=str(user_text or ""),
+            mode=cua_engine_mode(workspace, raw=(engine_mode or None)),
+            max_steps=cua_max_steps(workspace),
+            max_seconds=cua_max_seconds(workspace, raw=max_seconds),
+            stream=cua_stream(workspace, raw=stream),
+            timeout=180.0,
+            max_tokens=4096,
+            model=str(model or ""),
+            cancel_event=cancel_event,
+        )
+        return run_planner_sync(planner, str(user_text or ""), model=str(model or ""))
     loop = AgentLoop(
         llm,
         pipeline,
@@ -141,8 +190,17 @@ def run_cua_turn(*, workspace: str | Path, session_id: str, provider: str,
                  auto_apps: list[str] | tuple[str, ...] | None = None,
                  extra_pre_hooks: list | tuple | None = None,
                  extra_post_hooks: list | tuple | None = None,
-                 approval_wrapper: Any = None) -> Dict[str, Any]:
-    """Open the pre-created session and run one computer_use AgentLoop turn."""
+                 approval_wrapper: Any = None,
+                 engine: str = "", engine_mode: str = "",
+                 stream: bool | None = None,
+                 max_seconds: float | None = None,
+                 cancel_event: Any = None) -> Dict[str, Any]:
+    """Open the pre-created session and run one computer_use turn.
+
+    The engine (planner or legacy AgentLoop) is selected from config/env as
+    described in :func:`run_agent_turn`; the signature stays backward
+    compatible for ``events/entry.py`` and the web chat loop.
+    """
 
     ws = Path(workspace)
     session = SessionLog.open(ws, str(session_id))
@@ -153,7 +211,9 @@ def run_cua_turn(*, workspace: str | Path, session_id: str, provider: str,
                             auto_apps=list(auto_apps or ()),
                             extra_pre_hooks=extra_pre_hooks,
                             extra_post_hooks=extra_post_hooks,
-                            approval_wrapper=approval_wrapper)
+                            approval_wrapper=approval_wrapper,
+                            engine=engine, engine_mode=engine_mode, stream=stream,
+                            max_seconds=max_seconds, cancel_event=cancel_event)
     text, status = projected_answer(session, result)
     return {"text": str(text or ""), "status": status, "session_id": session.session_id}
 

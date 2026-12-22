@@ -14,6 +14,10 @@ max_chars: 30000
 
 > 状态：decision（2026-12-16）
 > 触发：用户 18:02「让他在桌面建一个表格结果失败了」；桌面上文件其实已建成。
+>
+> 2026-12-22 更新：CUA 默认引擎已改为 Freefall 行命令 planner；其步数默认 64、clamp [8, 400]，
+> 墙钟预算默认 1800 秒。本文的 AgentLoop 强制结论、非幂等回执与租约心跳决定在 `engine: "tool"`
+> 路径和恢复路径继续有效。见 [0125 — Freefall-style CUA planner](0125-freefall-cua-planner.md)。
 
 ## 背景
 

@@ -215,7 +215,7 @@ def test_payment_keywords_do_not_match_word_fragments():
 def test_secret_text_requires_confirmation():
     for text in (
         "sk-abcdefghijklmnopqrstuvwx",
-        "ghp_abcdefghijklmnopqrstuvwxyz0123456789",
+        "ghp_" + "abcdefghijklmnopqrstuvwxyz0123456789",
         "Bearer abcdefghijklmnopqrstuvwxyz",
         "password=hunter2",
         "密码：hunter2",

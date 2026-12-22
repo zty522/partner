@@ -3,11 +3,11 @@ id: rsi_interface_web_cua
 title: Computer Use (CUA) 本地桥与审批接口
 tier: L2
 authority: canonical
-updated_at: 2026-12-16
+updated_at: 2026-12-22
 owner: partner
-tags: [rsi, interface, computer-use, cua, approval, bridge]
+tags: [rsi, interface, computer-use, cua, approval, bridge, planner, risk-gate, engine-mode]
 schema_ref: ""
-max_chars: 40000
+max_chars: 60000
 ---
 
 # Computer Use（CUA）接口
@@ -36,9 +36,17 @@ CUA 让 Agent 通过 `computer_use` 工具操作**显式允许的本地应用**�
   "max_screenshot_bytes": 5242880,
   "artifact_relative": "state/cua/artifacts",
   "model_fingerprint": "unknown",
-  "max_steps": 16
+  "max_steps": 64,
+  "engine": "freefall",
+  "engine_mode": "drive",
+  "stream": true,
+  "max_seconds": 1800
 }
 ```
+
+> 2026-12-22: the engine keys above are documented in the "Freefall-style engine" section below. The older
+> `max_steps` values (16 / clamp [8,40]) mentioned in the historical 2026-12-16 section are superseded:
+> the current default is 64 with clamp [8,400].
 
 缺少文件、`enabled != true` 或 `allowed_apps` 为空时，CUA 不可用：`computer_use` 不在工具注册表中，
 配对/桥接口返回 404。`allowed_actions` 之外的 action、allowlist 之外的 app 一律拒绝。
@@ -270,3 +278,336 @@ Windows 启动/配对/验证细节见本地设计文档。确定性全链路测�
   `add_allowed_apps` 幂等、auto/unnamed 审批、`cua_prepare` 自动允许/静态应用/开关关闭/功能关闭、`cua_run` 透传）。
 - **验证（2026-12-17）**：`把word打开截张图给我`（`word` 不在静态 `allowed_apps`）→ `cua_prepare` 自动允许并写入
   `cua.json`；动作 `allow_via=turn_request`；真实桌面打开 `演示文档.docx`（2.8s，窗口标题含「演示文档」）并返回截图。
+
+## Freefall-style engine (2026-12-22)
+
+Status: the **partner (server) side** engine is implemented in this repository. It adds no
+new user-visible page, route or navigation entry. The Windows bridge lives in the local
+`partner-win` repository, which is **not** part of this repository; the bridge-side contract
+below states what must still be implemented there. Nothing in this section claims the
+Windows side is implemented. The decision record is
+[ADR 0125](../adr/0125-freefall-cua-planner.md).
+
+### Files and selection
+
+- `partner/cua/commands.py` — Freefall-style line-command grammar shared by the planner,
+  the risk gate and the instant API.
+- `partner/cua/planner.py` — the streaming line-command planner (`FreefallPlanner`).
+- `partner/cua/config.py` — engine/engine-mode/stream/max-seconds configuration.
+- `partner/cua/chat_runner.py` — engine selection and seam wiring.
+- `partner/cua/safety.py` — deterministic risk gate (message / deletion / payment /
+  credentials / exit / system / credential-input categories, mode helpers).
+- `partner/cua/instant.py` — no-model direct commands through the same service and gate.
+
+`engine` selects the path:
+
+| value | behavior |
+|---|---|
+| `freefall` (default) | `FreefallPlanner`: the model streams line commands that are parsed, gated and dispatched through the existing `computer_use` ToolPipeline. |
+| `tool` | The previous tool-calling `AgentLoop` path, unchanged. Existing `computer_use` tool, approval and safety hooks are preserved. |
+
+Selection precedence for `engine`: explicit call argument > `PARTNER_CUA_ENGINE` env >
+`<workspace>/config/cua.json` `engine` > `freefall`. Selection precedence for `engine_mode`:
+explicit argument > `PARTNER_CUA_ENGINE_MODE` > config > `drive`. `stream` and `max_seconds`
+resolve the same way with `PARTNER_CUA_STREAM` and `PARTNER_CUA_MAX_SECONDS`.
+
+### Configuration
+
+```json
+{
+  "engine": "freefall",
+  "engine_mode": "drive",
+  "stream": true,
+  "max_steps": 64,
+  "max_seconds": 1800
+}
+```
+
+| key | default / clamp | env | meaning |
+|---|---|---|---|
+| `engine` | `freefall` | `PARTNER_CUA_ENGINE` | `freefall` planner or `tool` AgentLoop. Invalid values fall through to the next source. |
+| `engine_mode` | `drive` | `PARTNER_CUA_ENGINE_MODE` | `drive` / `dry_run` / `guide`; `dry-run` and `dry run` normalize to `dry_run` in config. |
+| `stream` | `true` | `PARTNER_CUA_STREAM` | Let the planner consume SSE chunks when the provider exposes a stream API. |
+| `max_steps` | `64`, clamp `[8, 400]` | `PARTNER_CUA_MAX_STEPS` | Planner rounds (each round may emit several command lines); for `engine: "tool"` it remains the AgentLoop tool-step budget. |
+| `max_seconds` | `1800`, clamp `[1, 86400]` | `PARTNER_CUA_MAX_SECONDS` | Planner wall-clock budget for one CUA turn. |
+
+`max_steps` is reused, not duplicated. Invalid values fall through to the next source; no
+configuration error is raised by the resolver functions.
+
+### Streaming line commands
+
+The planner prompt asks for one command per line and no prose. SSE chunks are fed to
+`LineParser` as they arrive, and each complete line is executed immediately, in order,
+inside the current round. A round ends at `done`, a step/time budget, a cancel signal, a
+round-level refusal, or a model failure.
+
+Grammar (all commands are English words; coordinates are raw screen pixels and the
+attached screenshot carries a red 100-pixel grid):
+
+```text
+move X Y            click X Y [left|right|middle] [xN]     double X Y
+drag X1 Y1 X2 Y2    scroll X Y DX DY (DY > 0 scrolls down)  inspect X Y W H
+screenshot [window] type "text"                             press KEY[+KEY]
+key KEY[+KEY]       paste (ctrl+v)                          wait MS (0-10000)
+say "text"          note "text"                             done "summary"
+point "label" | point X Y "label"                           clear
+task add "..." | task done ID                               app "name" (alias: use)
+open "app-or-path"  (app id, file path, or URL)
+```
+
+`move`, `click`, `double`, `drag`, `scroll`, `inspect`, `screenshot`, `type`, `press`,
+`key`, `paste`, `wait` and `open` map to existing `computer_use` app/action/params
+(`double` is a `click` with `count=2`; `inspect` is a screenshot with `params.region`;
+`scroll` sends `x`, `y`, `dx`, `dy` and `delta`; `paste` is `key ctrl+v`). `say`, `note`,
+`done`, `point`, `clear`, `task`, `app`/`use` are handled by the planner itself and never
+dispatch a CUA action.
+
+Parsing is lenient about what models actually write (bullets, numbering, inline backticks,
+code fences, smart quotes, commas between numbers, `click(10, 20)`) but strict about
+unclosed quotes, unknown verbs, over-long lines, out-of-range waits, negative/non-numeric
+coordinates and bad key combinations. Lines that are plain prose are collected as prose
+(they are not errors) so a turn can still finish with an answer.
+
+Streaming behavior: when `stream` is true and the provider exposes a callable
+`stream_chat`, the planner uses it. If streaming fails **before any command of the round
+ran**, the planner retries the round once non-streaming. If commands already ran, the
+reply is never replayed through a second request; the round ends with failure feedback.
+Providers without a stream API use the non-streaming path directly.
+
+Every dispatched line is a `computer_use` `ToolCall` through the caller's `ToolPipeline`,
+so existing pre/post hooks, `PathGuard`/`ReadOnlyGuard`, the CUA approval provider,
+session logging, audit, ledger and screenshots-as-model-images keep applying. The planner
+never bypasses approval and never calls the bridge directly.
+
+### Modes: drive / dry_run / guide
+
+| mode | behavior |
+|---|---|
+| `drive` | Execute commands through the pipeline as above. |
+| `dry_run` | Parse and record the planned `computer_use` calls (and a plan summary); never call the pipeline, never dispatch a bridge action. The screenshot does not change. |
+| `guide` | Explain and point only: only `GUIDE_ALLOWED_COMMANDS` are accepted. Action commands are refused with feedback and never dispatched; a dedicated guide prompt tells the model it did not perform the action. |
+
+The current guide set is `GUIDE_ALLOWED_COMMANDS = ("say", "note", "point", "clear",
+"done")` from `partner/cua/commands.py`. `partner.cua.safety.mode_allows` reads that same
+tuple lazily (fallback `{say, note, point, clear, done, open_links}` only when the grammar
+module is unavailable). Unknown guide commands are refused (fail-closed). In `guide` and
+`dry_run`, the planner does not invoke the pipeline at all for action commands.
+
+### Risk gate (`partner/cua/safety.py`)
+
+A pure, deterministic module: no model call, no I/O, no CUA-service import. The API is:
+
+```python
+RiskDecision(decision, category, reason, rule)        # frozen dataclass
+classify_tool_action(app, action, params, *, task="", recent=())
+classify_command(name, args=None, *, task="")
+requires_confirmation(name, args=None, *, task="")    # True only for "confirm"
+normalize_engine_mode(value)                          # drive | dry_run | guide
+mode_allows(mode, command_name)                       # guide-safe filter
+```
+
+Decisions:
+
+- `allow` — proceed under the normal approval mode;
+- `confirm` — **must** be shown as a manual approval even when the approval mode is
+  `auto`. The planner's `RiskApproval` routes such a call to a manual
+  `CuaApprovalProvider` (`no_approval_expiry=True`), so the action stays pending until the
+  user decides;
+- `deny` — never dispatch; the pipeline is not invoked and the refusal reason is fed back
+  to the model.
+
+The planner calls `classify_tool_action` for every action before dispatch (including
+`open`, `local_*`). A classifier exception is treated as a refusal by the planner's
+`assess_action` (fail-closed). The instant API uses the same function.
+
+Categories (English + Chinese keywords; `task` and `recent` refine decisions):
+
+| category | examples | default |
+|---|---|---|
+| `message` | Enter after a preceding `type`; Ctrl/Cmd+Enter, Alt+S, Cmd+Shift+D; Enter in a messaging app; clicking Send/Submit/Reply/发送; `local_run` sendmail / mailto / HTTP POST; messaging-app clicks during a send task | `confirm` |
+| `delete` | Shift+Delete / Cmd+Delete; bare Delete in a file-manager app or delete task; BackSpace in a destructive task; `local_write` without `append: true`; clicking Delete/Remove/删除; `rm` / `del` / `Remove-Item` on ordinary targets | `confirm` |
+| `payment` | clicking Pay/Checkout/支付/确认支付/转账; typing a card-like 13-19 digit number; typing/clicking/`local_run` during a payment task | `confirm` |
+| `credentials` | typing `sk-...`, `ghp_...`, `Bearer ...`, a password/secret assignment (`password` followed by `=` or `:`), `密码：...`, `验证码是...`; typing during a credential task | `confirm` |
+| `credential_input` | typing into / clicking a field labelled password/token/验证码/密码 | `confirm` |
+| `exit` | Alt+F4, Ctrl+W, Ctrl+Q, Ctrl+F4, Cmd+Q/Cmd+W; clicking Close/Quit/关闭/退出; shell `shutdown` / `reboot` / `logoff` / `exit` / `quit` | `confirm` |
+| `system` | Win+R, Win+L, Ctrl+Alt+Delete; clicking Registry Editor/Format disk/注册表; `reg add|delete`, `sc stop`, `net stop`, `taskkill`/`Stop-Process`, `chkdsk`, `sudo`, `powershell -EncodedCommand`, `iex`/`Invoke-Expression`, `diskpart` scripts, `format` without a target | `confirm` |
+
+`deny` (category `system`) is reserved for operations that cannot be undone:
+
+- formatting a disk/device (`format C:`, `format /fs:ntfs D:`, `format.com E:`), `mkfs`;
+- writing raw data to a device (`dd if=... of=/dev/...`, `of=C:` or `\\.\PhysicalDriveN`);
+- `rm` with recursive flags on a filesystem root/system directory (`/`, `/*`, `~`,
+  `$HOME`, `/home`, `/etc`, `/usr`, `/var`, `/bin`, `/dev`, `/boot`, a drive root);
+- `del`/`erase`/`rd`/`rmdir` (and recursive `Remove-Item`) on a drive root or Windows
+  system/user trees (`C:\`, `C:\*`, `C:\Windows`, `C:\Users`, `%SystemDrive%`, ...);
+- `diskpart ... clean`, `vssadmin delete shadows`, `wmic shadowcopy delete`;
+- **typed text** that spells one of the above commands (for example `type "rm -rf /"` or
+  `type "format C:"`), because typing it into a terminal would execute it.
+
+`shutdown`/`reboot`/`logoff` and `taskkill` are `confirm`, not `deny`: they can lose
+unsaved work but the machine/filesystem is recoverable. Registry edits and service changes
+are also `confirm`. `requires_confirmation` returns `True` only for `confirm`; a `deny` is
+a hard refusal and callers must check `classify_command(...).decision == "deny"`.
+
+`normalize_engine_mode` maps missing/empty and unrecognized values to the default `drive`
+and accepts aliases such as `dry-run`, `dry run`, `plan`, `live`, `show`. `mode_allows`
+allows everything in `drive` and `dry_run`; in `guide` it allows only guide-safe command
+names.
+
+### Instant commands (`partner/cua/instant.py`)
+
+A small no-model grammar matched before any LLM call. It is an **internal API** (no web
+route, page or navigation entry). Wiring status (2026-12-22): the API is implemented and
+tested here, but **no production entry currently calls it** — `/api/turn` still routes CUA
+intents to the planner/AgentLoop. A chat-entry fast path must pass the caller's safety hooks
+and approval wrapper; wiring it in a layer that would bypass them is not acceptable. See
+[ADR 0125](../adr/0125-freefall-cua-planner.md).
+
+```python
+InstantCommand(name, args, raw)
+parse_instant(line) -> InstantCommand | None
+is_instant(line) -> bool
+run_instant(workspace, line, *, session_id="", provider="", approval_mode="manual",
+            auto_apps=(), service=None) -> dict
+```
+
+Supported lines:
+
+| line | CUA action | notes |
+|---|---|---|
+| `open <app or path>` | app `open` or `local` `local_open` | known aliases (excel, word, wechat, 微信, ...) resolve to app ids; a path-like target (separator, drive, `./`, known file extension) uses `local_open`. URLs and folder names are intentionally left to the planner. |
+| `launch <app>` | app `open` | explicit app launch. |
+| `screenshot`, `take a screenshot` | desktop `screenshot` | returns the action view, including `screenshot` path/sha256 when the bridge produced one. |
+| `wait <ms|seconds>` | desktop `wait` | bare numbers are milliseconds; range 0-60000 ms. |
+| `scroll up|down [N]` | desktop `scroll` | `{"delta": N*120, "direction": ...}`, default 3 notches. |
+| `scroll X Y DX DY` | desktop `scroll` | vertical only (`DX` must be 0); `{"x","y","delta","direction"}`. |
+| `press <chord>`, `key <chord>` | desktop `key` | e.g. `press ctrl+c`, `press alt+f4`; chord normalized. |
+| `type <text>`, `paste <text>` | desktop `type` | `paste` uses the same type action (Partner has no separate paste action). Quote task-like text. |
+| `click [X Y] [left|right|middle] [xN]`, `double [X Y]`, `right click [X Y]`, `double click [X Y]` | desktop `click` | `double` uses `count=2`. |
+
+Anything that only looks like a command (`open the settings and turn on dark mode`,
+`type a reply to Anna`, URLs, shell commands) returns `None` and goes to the planner.
+
+`run_instant` maps the parsed command to one `computer_use` action, calls
+`classify_tool_action` (so the same risk categories apply), then
+`service.request_action(...)` and `service.wait_for_result(...)`:
+
+- `allow` + `approval_mode="auto"` → `auto_approve=True` (the row is written already
+  approved, `decided_by="auto"`); otherwise manual with `no_approval_expiry=True`;
+- `confirm` → always manual pending (`auto_approve=False`, `no_approval_expiry=True`),
+  even in auto mode;
+- `deny` → `status="refused"`, no service call, no action created;
+- an unparsed line → `status="unparsed"`.
+
+Return shape: `{"ok", "status", "text", "action", "error"}` plus a `"risk"` dict
+(`decision` / `category` / `reason` / `rule`). `status` is the CUA action status
+(`done`, `pending_approval`, `failed`, `cancelled`, `timed_out`, ...) or the synthetic
+`unparsed` / `refused` / `error`. A manual pending action is surfaced honestly as
+`ok=False, status="pending_approval"`; the existing web approval dock decides it. Service
+errors (`CuaError`) are returned as `status="error"` with the code in `error`. The
+instant path has no shell-execution command and no model call.
+
+Default app for pointer/keyboard/screenshot commands is `desktop`; `open`/`launch` target
+the named app or `local`. `session_id` defaults to `cua:instant`, `model_fingerprint` to
+the `provider` argument (or `instant`), and `auto_apps` is passed as `extra_apps`.
+
+### Budgets, result statuses and cancel
+
+- The planner enforces `max_steps` rounds and `max_seconds` wall clock. On exhaustion it
+  makes one tool-free forced final-answer call; a non-empty answer becomes `done`, an empty
+  or failed one becomes `max_steps` / `time_budget` with an honest error. Repeated rounds
+  with no commands or text end with `ERR_CUA_PLANNER_EMPTY` (`error`).
+- Planner result statuses: `done`, `cancelled`, `time_budget`, `max_steps`, `error`.
+  `turn/ended.reason` is `answered` only for `done`.
+- Cancel hooks on the server: `FreefallPlanner` takes `cancel_event` (a duck-typed event
+  with `is_set()` or a callable) and checks it between streamed chunks and before each
+  round; `run_cua_turn(...)` forwards `cancel_event`. If any CUA action returns status
+  `cancelled`, the planner sets its own cancelled flag and ends with `status="cancelled"`.
+- Existing per-action cancel: `POST /api/cua/actions/<action_id>/cancel` (Web session) /
+  `CuaService.cancel(...)` marks the action cancelled and sets `cancel_requested`; the
+  bridge heartbeat returns the cancelled ids; late results are rejected with 409. The
+  planner then stops on the `cancelled` action status.
+- Honest gap: no production entry currently supplies `cancel_event`, and there is no
+  bridge-initiated stop request in the bridge protocol. The web cancel endpoint is the
+  current run-stop path. See the bridge-side contract below.
+- The budget defaults here supersede the historical values in the 2026-12-16 section above
+  (`max_steps` is now 64 / clamp [8,400], wall clock 1800 s by default).
+
+### Bridge-side contract (Windows bridge in `partner-win`; NOT in this repository)
+
+This repository implements the partner-side engine, state machine, approval/cancel paths
+and risk gate. The Windows input monitor and bridge behaviour below is **not implemented
+here and is not claimed to be implemented**; it is the contract the lead must implement
+locally in `partner-win` and wire to the partner side.
+
+**Already implemented on the partner side (this repository):**
+
+- CUA approval/state machine and audit: actions are created/approved/queued/running/
+  terminal on the server; bridge tokens can register/heartbeat/poll/submit results but
+  cannot approve.
+- Per-action cancel: `POST /api/cua/actions/<action_id>/cancel`, terminal `cancelled`
+  state, `cancel_requested` in heartbeat responses, late-result rejection.
+- Planner stop on a cancelled action (`status="cancelled"`) and the caller-supplied
+  `cancel_event` checks between streamed chunks and rounds. A cancelled action is never
+  retried/replayed.
+- Risk gate: `confirm` forces the manual approval provider even in auto mode; `deny` is
+  short-circuited before the pipeline/bridge; the planner feeds refusals back to the model.
+- Screenshot results carry `screenshot.path` and `screenshot_sha256` for honest surfacing.
+
+**The lead must implement locally in `partner-win` (bridge; not in this repo):**
+
+1. **Listen-only user input monitor** (e.g. Windows low-level keyboard/mouse hooks).
+   It must ignore events injected by the bridge itself, must not block or consume user
+   input, and should run while the bridge/desktop shell is active.
+2. **Esc pressed twice → stop.** Two Esc key-downs within about 1 second (the Freefall
+   reference window is 1.0 s) must mean stop: stop/release any synthetic input the bridge
+   is holding, stop acting, stop taking new actions for the current run, and report the
+   stop to the partner. Contract: the current action must end without being executed
+   further and the run must stop; the user must see an honest cancelled/stopped result.
+3. **User keyboard/mouse input → yield.** Any real user input while the bridge is acting
+   stops the bridge immediately and is reported as a yield (the bridge is no longer
+   driving); it must not continue with the next queued/planned action until the partner
+   resumes with a new turn or an explicit resume. Do not swallow the user's input.
+4. **Honor `cancel_requested`.** A heartbeat response listing the current action id means
+   the partner already cancelled it: stop the action at once, release held keys/buttons,
+   and do not execute the rest of that run. Submit a terminal result where the protocol
+   allows; the server rejects late results after cancellation by design.
+5. **Stop/yield wire signal.** The bridge has no web approval/cancel session; its token
+   may only register/heartbeat/poll/result. The current server does **not** special-case a
+   bridge "yield" or "stop" marker and has no bridge-authenticated stop endpoint. The lead
+   must choose and implement one of:
+   - (A) the `partner-win` desktop shell (which can hold a web session) calls the existing
+     `POST /api/cua/actions/<action_id>/cancel` when Esc×2/yield is detected; the server
+     already cancels the action and the planner already stops on the cancelled status; or
+   - (B) add a bridge-authenticated stop/yield report (for example a reserved result error
+     `user_stop` / `user_yield` and/or a heartbeat state) and teach the partner side to
+     treat it as stop/yield instead of ordinary feedback (server change; not implemented
+     here).
+   The recommended minimal local change is (A): the bridge/desktop shell remembers the
+   action id it is executing and, on Esc×2 or real user input, aborts locally and calls the
+   existing cancel endpoint. Limitation: when no action is in flight (the model is streaming
+   and no CUA action is running), an action-level cancel has no target; stopping that turn
+   needs (B) or a session/turn stop signal, neither of which exists today.
+   Until one is wired, a local bridge stop alone does not reliably stop the partner run.
+6. **Pointer fallback for instant commands.** Instant `click` / `scroll up|down` without
+   explicit coordinates send no `x`/`y`; the bridge should use the current cursor position
+   (`GetCursorPos`) when `x`/`y` are absent, or return an explicit error. This
+   pointer-fallback behavior is also not implemented in this repository. The planner's
+   coordinate commands always include `x`/`y`.
+7. **No new user-visible route/navigation.** Stop/yield is bridge/desktop-shell behavior;
+   it must not add a second page or entry. Approvals remain web-session/server-side only.
+
+**Non-goals / not verified:** this repository contains no Windows bridge code, no Windows
+input hook, no real-machine Esc×2/yield test and no claim that these bridge behaviors exist.
+
+### Tests (2026-12-22)
+
+- `tests/test_cua_safety.py` — risk categories, Chinese/English keywords, deny list,
+  confirm-in-context, `requires_confirmation` semantics, mode normalization and guide
+  filtering.
+- `tests/test_cua_instant.py` — instant grammar valid/invalid lines, command→action
+  mapping, auto/manual/confirm/deny execution through a fake service, result text and
+  screenshot surfacing.
+- Grammar/planner/engine tests and existing CUA tests are maintained alongside the engine
+  implementation; see `tests/test_cua_commands.py`, `tests/test_cua_planner*.py` and
+  `tests/test_cua_engine*.py` when present.

@@ -72,6 +72,14 @@ Change the install paths with `--dir` / `-InstallDir` and `--bin-dir` / `-BinDir
 Windows, `~/.local/share/partner-desktop` elsewhere) also holds `config/`, `run/` and `logs/`.
 API keys live in `<workspace>/config/api.json` and never leave your machine. On Windows the desktop shell lives in `<install>\app\` (see `desktop/windows/app/README.md`).
 
+## Computer Use (CUA)
+
+Computer Use is opt-in: `<workspace>/config/cua.json` must set `"enabled": true` and list the allowed apps. The default CUA engine is the Freefall-style line-command planner: the model streams short command lines (`screenshot`, `click X Y`, `type "text"`, `press ctrl+l`, ...), and each line is validated and executed through the normal `computer_use` approval, audit and bridge path. Set `"engine": "tool"` to fall back to the original tool-calling agent loop.
+
+`engine_mode` selects the behavior: `drive` executes, `dry_run` plans and records without dispatching, and `guide` only explains and points (no action commands). `stream`, `max_seconds` (default 1800) and the step budget bound a run. A deterministic risk gate in `partner/cua/safety.py` gates sensitive actions: message sending, deletion/overwrite, payments, credentials, exit/close, system/registry commands and destructive shell text. A `confirm` action is always shown as a manual approval, even in automatic approval mode; an unrecoverable `deny` is refused before dispatch.
+
+Instant commands such as `open notepad`, `screenshot`, `type "hello"` or `scroll down 2` can run through the internal `partner.cua.instant` API without a model call, through the same service and risk gate. See [docs/rsi/interfaces/web-cua.md](docs/rsi/interfaces/web-cua.md) for the engine, modes, risk categories, instant API and the Windows bridge-side contract.
+
 ## Community and support
 
 - Submit feedback or bug reports through [GitHub Issues](https://github.com/zty522/partner/issues).

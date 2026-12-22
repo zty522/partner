@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import threading
 import time
 from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, List, Optional, Protocol, Sequence, runtime_checkable
@@ -140,6 +141,49 @@ def _parse_tool_calls(payload: Dict[str, Any]) -> List[ToolCallRequest]:
     return calls
 
 
+def _sse_response_lines(response: Any) -> Any:
+    """Return an iterable of SSE lines from a response/transport object."""
+    iter_lines = getattr(response, "iter_lines", None)
+    if callable(iter_lines):
+        try:
+            return iter_lines(decode_unicode=True)
+        except TypeError:
+            return iter_lines()
+    if isinstance(response, (str, bytes)):
+        return [response]
+    return response
+
+
+def _sse_text_deltas(line: Any) -> List[str]:
+    """Extract ``choices[].delta.content`` text from one SSE line."""
+    text = str(line or "").strip()
+    if not text or text.startswith(":") or text.startswith("event:"):
+        return []
+    if text.startswith("data:"):
+        text = text[5:].strip()
+    if not text or text == "[DONE]" or not text.startswith("{"):
+        return []
+    try:
+        chunk = json.loads(text)
+    except (TypeError, ValueError):
+        return []
+    out: List[str] = []
+    for choice in chunk.get("choices") or []:
+        if not isinstance(choice, dict):
+            continue
+        delta = choice.get("delta") or {}
+        if isinstance(delta, dict):
+            piece = delta.get("content")
+            if isinstance(piece, str) and piece:
+                out.append(piece)
+    return out
+
+
+def supports_streaming(provider: Any) -> bool:
+    """True when the provider exposes the optional ``stream_chat`` method."""
+    return callable(getattr(provider, "stream_chat", None))
+
+
 class OpenAICompatProvider:
     """OpenAI 兼容 ``/chat/completions`` 提供方（adream / deepseek / qwen 等共用）。"""
 
@@ -152,6 +196,7 @@ class OpenAICompatProvider:
         name: str = "openai-compat",
         timeout: float = 120.0,
         transport: Optional[Callable[[str, Dict[str, str], Dict[str, Any], float], Dict[str, Any]]] = None,
+        stream_transport: Optional[Callable[[str, Dict[str, str], Dict[str, Any], float], Any]] = None,
     ) -> None:
         self.base_url = str(base_url or "").rstrip("/")
         self.api_key = str(api_key or "")
@@ -159,6 +204,10 @@ class OpenAICompatProvider:
         self.name = name
         self.timeout = float(timeout)
         self._transport = transport
+        # Optional injectable streaming transport for tests: called with
+        # (url, headers, payload, timeout) and returns an object with
+        # ``iter_lines(decode_unicode=True)`` or any iterable of SSE lines.
+        self._stream_transport = stream_transport
 
     def _url(self) -> str:
         base = self.base_url
@@ -227,6 +276,117 @@ class OpenAICompatProvider:
             finish_reason=str(choices[0].get("finish_reason") or "") if choices else "",
             raw=raw,
         )
+
+    # -- streaming ---------------------------------------------------------
+
+    def _stream_post(self, url: str, headers: Dict[str, str], payload: Dict[str, Any],
+                     timeout: float) -> Any:
+        if self._stream_transport is not None:
+            return self._stream_transport(url, headers, payload, timeout)
+        import requests  # 延迟导入，便于无网络环境做单元测试
+
+        try:
+            resp = requests.post(url, headers=headers, json=payload, timeout=timeout, stream=True)
+        except Exception as exc:  # noqa: BLE001 - network errors are wrapped
+            raise LLMError(f"stream request failed: {type(exc).__name__}: {exc}",
+                           code="ERR_LLM_NETWORK", retriable=True) from exc
+        if resp.status_code >= 400:
+            raise LLMError(
+                f"HTTP {resp.status_code}: {getattr(resp, 'text', '')[:400]}",
+                code="ERR_LLM_HTTP",
+                status=resp.status_code,
+                retriable=resp.status_code >= 500 or resp.status_code == 429,
+            )
+        return resp
+
+    def _stream_payload(self, messages: Sequence[Dict[str, Any]],
+                        tools: Optional[Sequence[Dict[str, Any]]],
+                        max_tokens: int, temperature: float, model: str) -> Dict[str, Any]:
+        payload: Dict[str, Any] = {
+            "model": model or self.model,
+            "messages": _normalise_messages(messages),
+            "max_tokens": int(max_tokens),
+            "temperature": float(temperature),
+            "stream": True,
+        }
+        if tools:
+            payload["tools"] = _normalise_tools(tools)
+            payload["tool_choice"] = "auto"
+        return payload
+
+    async def stream_chat(
+        self,
+        messages: Sequence[Dict[str, Any]],
+        *,
+        tools: Optional[Sequence[Dict[str, Any]]] = None,
+        max_tokens: int = 2048,
+        temperature: float = 0.0,
+        timeout: float = 120.0,
+        purpose: str = "chat",
+        model: str = "",
+    ):
+        """Stream one completion as an async generator of text deltas.
+
+        OpenAI-compatible ``/chat/completions`` with ``stream: true``.  If the
+        streaming request cannot be established at all (network error, HTTP
+        error), the provider falls back to the ordinary non-streaming ``chat``
+        call and yields its content as one delta; if that also fails the
+        original streaming error is raised.  A failure *mid-stream* surfaces as
+        :class:`LLMError` so the caller decides whether to keep what already
+        ran.  Tool-call deltas are not surfaced (the planner consumes text).
+        """
+        payload = self._stream_payload(messages, tools, max_tokens, temperature, model)
+        headers = {"Content-Type": "application/json"}
+        if self.api_key:
+            headers["Authorization"] = f"Bearer {self.api_key}"
+        try:
+            response = await asyncio.to_thread(
+                self._stream_post, self._url(), headers, payload, float(timeout or self.timeout))
+        except LLMError as exc:
+            try:
+                fallback = await self.chat(
+                    messages, tools=tools, max_tokens=max_tokens, temperature=temperature,
+                    timeout=timeout, purpose=purpose, model=model)
+            except LLMError:
+                raise exc
+            if fallback.content:
+                yield fallback.content
+            return
+
+        queue: "asyncio.Queue[tuple[str, Any]]" = asyncio.Queue()
+        loop = asyncio.get_running_loop()
+
+        def _pump() -> None:
+            try:
+                for raw in _sse_response_lines(response):
+                    loop.call_soon_threadsafe(queue.put_nowait, ("line", raw))
+                loop.call_soon_threadsafe(queue.put_nowait, ("done", None))
+            except Exception as exc:  # noqa: BLE001 - surfaced in the consumer
+                try:
+                    loop.call_soon_threadsafe(queue.put_nowait, ("error", exc))
+                except RuntimeError:
+                    pass
+
+        threading.Thread(target=_pump, name="llm-sse-reader", daemon=True).start()
+        try:
+            while True:
+                kind, value = await queue.get()
+                if kind == "done":
+                    break
+                if kind == "error":
+                    if isinstance(value, LLMError):
+                        raise value
+                    raise LLMError(f"stream failed: {type(value).__name__}: {value}",
+                                   code="ERR_LLM_STREAM", retriable=True)
+                for piece in _sse_text_deltas(value):
+                    yield piece
+        finally:
+            close = getattr(response, "close", None)
+            if callable(close):
+                try:
+                    close()
+                except Exception:  # noqa: BLE001 - closing is best effort
+                    pass
 
 
 def resolve_config(workspace: str = "", provider: str = "") -> Dict[str, Any]:
