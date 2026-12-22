@@ -8,7 +8,7 @@ format into callers.
 
 Public API
 ----------
-``search_external(query, *, sources=None, limit=10, workspace="", allow_network=True,
+``search_external(query, *, sources=None, limit=None, workspace="", allow_network=True,
 timeout=None, user_agent=None, retries=None, cache_ttl=None, year_from=None,
 year_to=None, transport=None)`` -> JSON-serializable dict with
 ``results`` (unified records), ``errors`` (per source), ``degraded``,
@@ -42,7 +42,8 @@ Environment variables (all optional, no hardcoded credentials):
 ``OPENALEX_MAILTO``, ``CROSSREF_MAILTO``, ``PARTNER_WEB_SEARCH_URL``,
 ``PARTNER_WEB_SEARCH_KEY``, ``PARTNER_EXTERNAL_SEARCH_TIMEOUT`` (default 20s),
 ``PARTNER_EXTERNAL_SEARCH_RETRIES`` (default 2 -> up to 3 attempts),
-``PARTNER_EXTERNAL_SEARCH_LIMIT`` (default 10, max 50),
+``PARTNER_EXTERNAL_SEARCH_LIMIT`` (default 10, max 50; used when ``limit`` is
+not passed),
 ``PARTNER_EXTERNAL_SEARCH_CACHE_TTL`` (default 86400s),
 ``PARTNER_EXTERNAL_SEARCH_CACHE_MAX_ENTRIES`` (default 200).
 
@@ -403,6 +404,8 @@ def _fetch_with_retry(
                     attempts=attempts,
                 )
             last_error = error
+        if last_error is not None and not last_error.retryable:
+            break
         if attempt >= max(0, int(retries)):
             break
         wait = delay
@@ -929,6 +932,7 @@ def _finalize_results(
                 existing["citation_count"] = record["citation_count"]
             if not existing.get("doi") and record.get("doi"):
                 existing["doi"] = record["doi"]
+                existing["id"] = "doi:" + str(record["doi"])
                 seen_doi.setdefault(str(record["doi"]), existing)
             continue
         deduped.append(record)
@@ -1232,19 +1236,37 @@ def _search_semantic_scholar(
     params["limit"] = str(max(1, min(int(limit), 50)))
     params["fields"] = ("title,authors,year,url,abstract,externalIds,venue,citationCount,"
                         "publicationTypes,openAccessPdf")
-    headers = _base_headers(user_agent)
-    if api_key:
-        headers["x-api-key"] = api_key
-    data, attempts = _fetch_json(
-        "semantic_scholar",
-        SEMANTIC_SCHOLAR_URL,
-        params,
-        headers,
-        transport=transport,
-        timeout=timeout,
-        retries=retries,
-        max_retry_after=max_retry_after,
-    )
+
+    def _fetch(api_key_value: str) -> tuple[Any, int]:
+        headers = _base_headers(user_agent)
+        if api_key_value:
+            headers["x-api-key"] = api_key_value
+        return _fetch_json(
+            "semantic_scholar",
+            SEMANTIC_SCHOLAR_URL,
+            params,
+            headers,
+            transport=transport,
+            timeout=timeout,
+            retries=retries,
+            max_retry_after=max_retry_after,
+        )
+
+    attempts = 0
+    try:
+        data, used = _fetch(api_key)
+        attempts += used
+    except SourceError as exc:
+        # A rejected optional key must not hide the keyless pool.  Retry once
+        # without the key; this is per call and never persisted.
+        if not api_key or exc.status not in (401, 403):
+            raise
+        try:
+            data, used = _fetch("")
+        except SourceError as retry_exc:
+            retry_exc.attempts += exc.attempts
+            raise
+        attempts += used + exc.attempts
     rows = data.get("data") if isinstance(data, Mapping) else None
     records: list[dict[str, Any]] = []
     for paper in rows or []:
@@ -1358,7 +1380,8 @@ def _search_source(
     user_agent: str,
     retries: int,
     max_retry_after: float,
-    contact_email: str,
+    crossref_email: str,
+    openalex_email: str,
     s2_api_key: str,
     web_config: Mapping[str, str] | None,
 ) -> tuple[list[dict[str, Any]], int]:
@@ -1370,12 +1393,12 @@ def _search_source(
     if source == "crossref":
         return _search_crossref(
             plan, limit, timeout=timeout, transport=transport, user_agent=user_agent,
-            retries=retries, max_retry_after=max_retry_after, contact_email=contact_email,
+            retries=retries, max_retry_after=max_retry_after, contact_email=crossref_email,
         )
     if source == "openalex":
         return _search_openalex(
             plan, limit, timeout=timeout, transport=transport, user_agent=user_agent,
-            retries=retries, max_retry_after=max_retry_after, contact_email=contact_email,
+            retries=retries, max_retry_after=max_retry_after, contact_email=openalex_email,
         )
     if source == "semantic_scholar":
         return _search_semantic_scholar(
@@ -1494,24 +1517,24 @@ def _cache_store(
         trimmed = dict(_trim_entries(_PROCESS_CACHE, max_entries))
         _PROCESS_CACHE.clear()
         _PROCESS_CACHE.update(trimmed)
-    if not workspace:
-        return
-    try:
-        data = _read_disk_cache(workspace)
-        entries = data.get("entries") if isinstance(data.get("entries"), dict) else {}
-        entries = dict(entries)
-        entries[key] = entry
-        entries = _trim_entries(entries, max_entries)
-        path = _cache_path(workspace)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        temp = path.with_name(path.name + f".{os.getpid()}.tmp")
-        temp.write_text(
-            json.dumps({"version": 1, "entries": entries}, ensure_ascii=False),
-            encoding="utf-8",
-        )
-        os.replace(temp, path)
-    except (OSError, ValueError, TypeError) as exc:  # noqa: BLE001 - cache is best effort
-        logger.debug("external_search disk cache write failed: %s", str(exc)[:160])
+        if not workspace:
+            return
+        try:
+            data = _read_disk_cache(workspace)
+            entries = data.get("entries") if isinstance(data.get("entries"), dict) else {}
+            entries = dict(entries)
+            entries[key] = entry
+            entries = _trim_entries(entries, max_entries)
+            path = _cache_path(workspace)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            temp = path.with_name(path.name + f".{os.getpid()}.tmp")
+            temp.write_text(
+                json.dumps({"version": 1, "entries": entries}, ensure_ascii=False),
+                encoding="utf-8",
+            )
+            os.replace(temp, path)
+        except (OSError, ValueError, TypeError) as exc:  # noqa: BLE001 - cache is best effort
+            logger.debug("external_search disk cache write failed: %s", str(exc)[:160])
 
 
 # ---------------------------------------------------------------------------
@@ -1558,12 +1581,28 @@ def _resolve_int(value: Any, env_name: str, default: int, low: int, high: int) -
     return max(low, min(high, number))
 
 
+def _valid_email(value: Any) -> str:
+    text = str(value or "").strip()
+    return text if text and "@" in text and " " not in text else ""
+
+
+def _research_email() -> str:
+    """General research contact (``PARTNER_RESEARCH_EMAIL``), safe for any provider."""
+    return _valid_email(os.environ.get("PARTNER_RESEARCH_EMAIL", ""))
+
+
+def _crossref_contact() -> str:
+    """Crossref polite-pool contact: ``CROSSREF_MAILTO`` then the general contact."""
+    return _valid_email(os.environ.get("CROSSREF_MAILTO", "")) or _research_email()
+
+
+def _openalex_contact() -> str:
+    """OpenAlex polite-pool contact: ``OPENALEX_MAILTO`` then the general contact."""
+    return _valid_email(os.environ.get("OPENALEX_MAILTO", "")) or _research_email()
+
+
 def _contact_email() -> str:
-    for name in ("PARTNER_RESEARCH_EMAIL", "OPENALEX_MAILTO", "CROSSREF_MAILTO"):
-        value = os.environ.get(name, "").strip()
-        if value and "@" in value and " " not in value:
-            return value
-    return ""
+    return _research_email()
 
 
 def _s2_api_key() -> str:
@@ -1701,7 +1740,7 @@ def search_external(
     query: Any,
     *,
     sources: Sequence[str] | str | None = None,
-    limit: int = 10,
+    limit: int | None = None,
     workspace: str = "",
     allow_network: bool = True,
     timeout: float | None = None,
@@ -1814,8 +1853,9 @@ def search_external(
             cache=cache_info, offline=True, fallback="", retrieved_at=retrieved_at, started=started,
         )
 
-    contact_email = _contact_email()
     s2_api_key = _s2_api_key()
+    crossref_email = _crossref_contact()
+    openalex_email = _openalex_contact()
     web_config = _web_search_config(web_search_url, web_search_key) if "web" in requested else None
 
     raw_records: list[dict[str, Any]] = []
@@ -1855,7 +1895,8 @@ def search_external(
                 user_agent=agent,
                 retries=retries_n,
                 max_retry_after=MAX_RETRY_AFTER,
-                contact_email=contact_email,
+                crossref_email=crossref_email,
+                openalex_email=openalex_email,
                 s2_api_key=s2_api_key,
                 web_config=web_config,
             )
@@ -2025,7 +2066,7 @@ def format_citation(record: Mapping[str, Any], style: str = "apa") -> str:
 
     if style == "mla":
         author_text = _authors_mla(authors)
-        title_part = _end_period(f'"{title}."')
+        title_part = f'"{_end_period(title)}"'
         venue_part = f"{venue}, {year_text}" if venue else year_text
         parts = [part for part in (author_text, title_part, _end_period(venue_part), link) if part]
         return " ".join(parts)
@@ -2078,42 +2119,29 @@ def search_and_record(
     *,
     workspace: str,
     sources: Sequence[str] | str | None = None,
-    limit: int = 10,
+    limit: int | None = None,
     **search_kwargs: Any,
 ) -> dict[str, Any]:
     """``search_external`` plus recording top results into the dialogue Recorder.
 
     Recording happens only when ``workspace`` is non-empty and results exist;
-    failures are non-fatal.  Nothing is written under ``docs/rsi`` or
-    ``docs/rsi/knowledge`` and no separate evidence file is produced.
+    failures are non-fatal.  The Recorder adapter lives in
+    :mod:`partner.knowledge.searcher` (its single legacy ``dialogue`` importer),
+    so this module does not add a second direct dependency on that package.
+    Nothing is written under ``docs/rsi`` or ``docs/rsi/knowledge`` and no
+    separate evidence file is produced.
     """
     response = search_external(
         query, sources=sources, limit=limit, workspace=workspace, **search_kwargs
     )
     if workspace and response.get("results"):
         try:
-            from ..dialogue.recorder import Recorder
+            from . import searcher
 
-            recorder = Recorder(workspace)
-            project = str(query or "external_search")[:60]
-            for record in response["results"][:5]:
-                parts = [str(record.get("title") or "")]
-                authors = record.get("authors") or []
-                if authors:
-                    parts.append("Authors: " + ", ".join(str(a) for a in authors[:3]))
-                if record.get("year"):
-                    parts.append(f"Year: {record['year']}")
-                if record.get("abstract"):
-                    parts.append("Abstract: " + str(record["abstract"])[:300])
-                if record.get("url"):
-                    parts.append("URL: " + str(record["url"]))
-                recorder.add_knowledge(
-                    project=project,
-                    entry_type="search_result",
-                    content=" | ".join(part for part in parts if part),
-                    source="external_search",
-                    confidence=0.7,
-                )
+            searcher._record_knowledge(
+                workspace, str(query or "external_search"), response["results"][:5],
+                "external_search",
+            )
         except Exception as exc:  # noqa: BLE001 - recording is best effort
             logger.debug("external_search record failed: %s", str(exc)[:160])
     return response

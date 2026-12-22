@@ -7,7 +7,7 @@ updated_at: 2026-12-22
 owner: partner
 tags: [rsi, research, external, retrieval, arxiv, crossref, openalex, semantic-scholar, caching, rate-limit, citations]
 schema_ref: ""
-max_chars: 40000
+max_chars: 45000
 ---
 
 # External research interface
@@ -102,7 +102,7 @@ partner/knowledge/external_search.search_external
  arxiv │ crossref │ openalex │ semantic_scholar │ web (opt-in)
         │
         ├── in-process cache + <workspace>/state/knowledge/external_search_cache.json
-        ├── per-source rate limiter / 429 cooldown / retry / timeout
+        ├── per-source rate limiter / 429 retry+backoff / timeout
         └── provider receipts + structured errors → source_retrieve output
 ```
 
@@ -125,37 +125,41 @@ below are the contract.
 
 | Adapter id | Endpoint | Auth | Query request | Normalized record fields |
 |---|---|---|---|---|
-| `arxiv` | `https://export.arxiv.org/api/query` | none | Atom `search_query`, `start`, `max_results`, `sortBy=relevance` | title, authors, year, venue, url, doi (when `arxiv:doi` exists), abstract, id (arXiv id), type (`preprint`/article), license (when present) |
-| `crossref` | `https://api.crossref.org/works` | none; `mailto` polite-pool contact | `query.bibliographic`, `rows`, `select`, relevance | title, authors, year, venue (`container-title`), url, doi, abstract (JATS stripped), id (DOI), type, license |
-| `openalex` | `https://api.openalex.org/works` | none; optional API key + `mailto` | `search`, `per-page`, `select` | title, authors (`authorships`), year, venue (`primary_location.source`), url, doi, abstract (rebuilt from `abstract_inverted_index`), id, type, license, citation_count |
-| `semantic_scholar` | `https://api.semanticscholar.org/graph/v1/paper/search` | none; optional API key | `query`, `limit`, `fields` | title, authors, year, venue, url, doi (`externalIds.DOI`), abstract, id (`paperId`), type, license, citation_count |
-| `web` (opt-in) | configured search endpoint (`PARTNER_WEB_SEARCH_URL`) | optional configured key | configured backend's search call | title, authors, year, venue, url, abstract/snippet, source=`web` — no DOI guaranteed |
+| `arxiv` | `https://export.arxiv.org/api/query` | none | Atom `search_query`, `start`, `max_results`, `sortBy=relevance` | title, authors, year, venue (`journal_ref` or `arXiv`), url (abs, https), doi (when `arxiv:doi` exists), abstract, stable id, type (`preprint`), license |
+| `crossref` | `https://api.crossref.org/works` | none; `mailto` polite-pool contact | `query.bibliographic`, `rows`, `select`, relevance | title, authors, year, venue (`container-title`), url, doi, abstract (JATS stripped), stable id, type, license |
+| `openalex` | `https://api.openalex.org/works` | none; optional `mailto` polite-pool contact | `search`, `per-page`, optional date `filter` | title, authors (`authorships`), year, venue (`primary_location.source`), url, doi, abstract (rebuilt from `abstract_inverted_index`), stable id, type, license, citation_count |
+| `semantic_scholar` | `https://api.semanticscholar.org/graph/v1/paper/search` | none; optional API key | `query`, `limit`, `fields` | title, authors, year, venue, url, doi (`externalIds.DOI`), abstract, stable id, type, license, citation_count |
+| `web` (opt-in) | configured search endpoint (`PARTNER_WEB_SEARCH_URL`), POST JSON `{query, limit}` | optional configured key (Bearer) | configured backend's search call | title, authors, year, venue, url, abstract/snippet, source=`web`, type `webpage` — no DOI guaranteed |
 
 ### 4.1 arXiv
 
 - Atom feed; parse `<entry>` title, id, summary, published, authors,
-  `arxiv:primary_category`, `arxiv:doi`, `arxiv:journal_ref`.
+  `arxiv:doi`, `arxiv:journal_ref`, `arxiv:license`.
 - **Query syntax matters.** A bare unquoted multi-word `all:` query is parsed by
   the service as OR of the terms (observed 2026-12-22: an unquoted query was
   echoed back as `all:recursive OR all:self-improvement OR ...`). The adapter
-  must build quoted terms joined with explicit `AND`
-  (`all:"recursive self-improvement" AND all:"coding agent"`), never bare
-  multi-word `all:` text. Category filters are optional and must not be
-  hard-coded to a domain list.
+  builds quoted terms from the query plan's ASCII/CJK keywords joined with
+  explicit `AND` (for example
+  `all:"retrieval" AND all:"augmented" AND all:"generation"`), never bare
+  multi-word `all:` text. No category filter is added by this client; domain
+  category hints stay in the research Event.
 - arXiv asks for polite spacing between API calls. The observed 429 response is
   plain text `Rate exceeded.` (`Content-Type: text/html`) with **no**
-  `Retry-After`; a retry after roughly 50 seconds succeeded. The client must
-  therefore combine pacing, a bounded retry, and a provider cooldown rather than
-  hammering the endpoint.
-- No API key. An optional `arxiv` adapter is always considered configured.
+  `Retry-After`; a retry after roughly 50 seconds succeeded. The client
+  therefore combines a per-source minimum interval (3 s) with a bounded
+  retry/backoff; when the attempts are exhausted the receipt is `throttled` and
+  the other sources continue. A persistent cross-call cooldown is not part of
+  the landed client (see section 9.2), which is a named follow-up.
+- No API key. The arXiv adapter is always considered configured.
 
 ### 4.2 Crossref
 
 - REST JSON: `message.items[]` with `DOI`, `title`, `author`, `issued`,
   `published-print`, `container-title`, `URL`, `abstract` (JATS), `license`,
   `type`; `message.total-results` is a relevance total, not a quality claim.
-- Send a polite contact through `mailto`/User-Agent when configured
-  (`PARTNER_RESEARCH_EMAIL`, `CROSSREF_MAILTO`). No key is required.
+- Send a polite contact through `mailto` when configured: `CROSSREF_MAILTO`
+  wins, otherwise `PARTNER_RESEARCH_EMAIL`. The shared User-Agent carries only
+  `PARTNER_RESEARCH_EMAIL`. No key is required.
 - Observed rate metadata: `x-api-pool: public-array` and
   `x-rate-limit-limit: 1`; treat the public pool as low-rate and serial.
 - Abstract/URL fields are often missing or truncated; a record may have no
@@ -168,7 +172,8 @@ below are the contract.
   `license`, `cited_by_count`; `meta.count` is the total.
 - Rebuild the abstract deterministically from the inverted index
   (word → positions, sorted positions, joined); truncate to the record limit.
-- No key required. Optional API key and `mailto` raise politeness/limits.
+- No key required. Optional `mailto` uses `OPENALEX_MAILTO`, falling back to
+  `PARTNER_RESEARCH_EMAIL`; no OpenAlex key is implemented.
 - Observed 2026-12-22: `x-ratelimit-limit: 1000`,
   `x-ratelimit-remaining: 990`, `x-ratelimit-reset: 60394` (provider-defined
   window value; do not assume it is a timestamp). OpenAlex was the most reliable
@@ -181,13 +186,16 @@ below are the contract.
   (`DOI`, `ArXiv`, `CorpusId`), `citationCount`, `publicationTypes`, optional
   open-access fields.
 - Optional API key via `S2_API_KEY` (alias `SEMANTIC_SCHOLAR_API_KEY`) sent as
-  `x-api-key`. It raises limits; never required.
+  `x-api-key`. It raises limits; never required. If a configured key is rejected
+  with 401/403, that same call retries once without the key; the rejection is
+  not remembered across calls.
 - The unauthenticated pool is heavily shared. Observed 2026-12-22: HTTP 429,
   `Content-Type: application/json`, body
   `{"message": "Too Many Requests. Please wait and try again or apply for a key for higher rate limits. ...", "code": "429"}`,
   `X-Cache: Error from cloudfront`, and **no** `Retry-After`. Treat Semantic
-  Scholar as best-effort: short per-source budget, bounded attempts, cooldown
-  after 429, and never let it block the other sources.
+  Scholar as best-effort: short per-source budget, bounded attempts, respect
+  `Retry-After` when present, report `throttled` after 429, and never let it
+  block the other sources.
 
 ### 4.5 Optional web source
 
@@ -208,20 +216,24 @@ below are the contract.
 | Environment variable | Meaning | Required |
 |---|---|---|
 | `S2_API_KEY` / `SEMANTIC_SCHOLAR_API_KEY` | Semantic Scholar key (higher limits) | no |
-| `PARTNER_RESEARCH_EMAIL` | polite contact used in User-Agent/mailto | no |
-| `OPENALEX_MAILTO` | OpenAlex polite contact | no |
-| `CROSSREF_MAILTO` | Crossref polite contact | no |
+| `PARTNER_RESEARCH_EMAIL` | general polite contact: User-Agent and fallback for both provider `mailto`s | no |
+| `OPENALEX_MAILTO` | OpenAlex polite contact (wins over the fallback) | no |
+| `CROSSREF_MAILTO` | Crossref polite contact (wins over the fallback) | no |
 | `PARTNER_WEB_SEARCH_URL` | enable optional web search endpoint | no (web off when unset) |
 | `PARTNER_WEB_SEARCH_KEY` | optional key for the web endpoint | no |
 | `PARTNER_EXTERNAL_SEARCH_TIMEOUT` | per-request timeout in seconds (default 20) | no |
 | `PARTNER_EXTERNAL_SEARCH_RETRIES` | retries after the first attempt (default 2 → 3 attempts) | no |
+| `PARTNER_EXTERNAL_SEARCH_LIMIT` | result limit when `limit` is not passed (default 10, clamped 1–50) | no |
 | `PARTNER_EXTERNAL_SEARCH_CACHE_TTL` | cache TTL in seconds (default 86400) | no |
+| `PARTNER_EXTERNAL_SEARCH_RETRIEVE_TIMEOUT` | per-call timeout used by the `source_retrieve` final Semantic Scholar rung (default 10 s) | no |
+| `PARTNER_EXTERNAL_SEARCH_RETRIEVE_RETRIES` | retries used by that rung (default 1) | no |
+| `PARTNER_EXTERNAL_SEARCH_ALLOW_NETWORK` | when false, that rung is cache-only (default true) | no |
 | `PARTNER_EXTERNAL_SEARCH_CACHE_MAX_ENTRIES` | disk cache bound (default 200) | no |
 
-Keys are never logged, echoed in records, or written to the cache. A key that
-is rejected (401/403) is dropped for subsequent calls and the source is retried
-keylessly when possible; the receipt reports the degradation instead of failing
-the whole search.
+Keys are never logged, echoed in records, or written to the cache. A rejected
+Semantic Scholar key is retried once keylessly in that call; the receipt records
+the attempt count, and the rejection is not persisted. If the keyless retry
+also fails, the source error is reported and the other sources continue.
 
 ## 5. Unified record schema
 
@@ -240,7 +252,7 @@ Every adapter result is normalized to one object:
   "score": 0.73,
   "retrieved_at": "2026-12-22T05:16:52Z",
   "query": "recursive self-improvement coding agents",
-  "id": "W…",
+  "id": "doi:10.xxxx/…",
   "type": "article",
   "license": "…",
   "citation_count": 12,
@@ -254,18 +266,21 @@ implementation: `id`, `type`, `license`, `citation_count`, `also_in`.
 
 Rules:
 
-- `title` is required and non-empty after whitespace collapse; records with no
-  title are dropped. `authors` is an ordered list (possibly empty). `year` is an
-  integer or `null`. Missing values are `""`/`[]`/`null`, never invented.
-- `url` must be an `http(s)` landing URL. Prefer the DOI resolver or the
-  provider's landing page; never a raw API endpoint. `doi` is stored bare (no
-  `https://doi.org/` prefix); `id` is provider-native.
+- `title` is required, non-empty after whitespace collapse, and bounded (500
+  characters); records with no title are dropped. `authors` is an ordered list
+  (possibly empty, up to 25 unique names). `year` is an integer or `null`;
+  missing values are `""`/`[]`/`null`, never invented.
+- `url` must be an `http(s)` landing URL. Prefer the provider's landing page or
+  the DOI resolver (the resolver is used when the provider gives no URL but a
+  DOI); never a raw API endpoint. Records without a usable URL are dropped.
+  `doi` is stored bare (no `https://doi.org/` prefix). `id` is a stable client
+  key, not a provider-native id: `doi:<doi>` when a DOI exists, otherwise
+  `title:<short-hash>`.
 - `source` is the adapter id that produced the record, and is **not** rewritten
   to `cache` when served from cache. Cache provenance is reported in the
   envelope (`cache`), and `retrieved_at` remains the original fetch time.
-- `abstract` is bounded (implementation truncates long abstracts; its default
-  is the record cap, not a full text). `venue` is a display name, not a
-  provider URL.
+- `abstract` is bounded (1,200 characters in the implementation; never a full
+  text). `venue` is a display name, not a provider URL.
 - `score` is deterministic and in `[0, 1]`; see section 7. `query` is the exact
   query that produced the record.
 - `retrieved_at` is UTC ISO-8601. `license` is a best-effort pass-through (for
@@ -280,10 +295,10 @@ Rules:
   becomes `unknown`. `citation_count` is an integer or `null`.
 - The internal `source_retrieve` row shape stays compatible:
   `{url, title, snippet, query, published, published_year, source_kind}`. The
-  adapter mapping uses `snippet = abstract[:400]`, `published = ""` or the
-  source's provided date, `published_year = year`, and
-  `source_kind = "paper"` for scholarly records; provider metadata is appended
-  only additively.
+  Semantic Scholar rung maps `snippet = abstract` (already capped by the client;
+  the legacy arXiv/OpenAlex/Crossref paths keep their shorter snippets),
+  `published = str(year)` or `""`, `published_year = year`, and
+  `source_kind = "paper"`, plus an additive `provider` field.
 
 ## 6. Query building
 
@@ -293,10 +308,14 @@ earlier by `source_retrieve` to plan queries:
 1. Take only the current request, current attachment excerpt and the current
    `source_plan`/caller queries. Never read old notes, previous projects or
    stale checkpoints.
-2. Drop file names, execution ids, hashes, URLs and other noise tokens
-   (`*.json`, `*.csv`, `job_*`, `flow_*`, `artifact_*` etc.) from query text.
-3. Strip year tokens from free-text queries; year bounds are request options
-   (`year_from`/`year_to`) and a result-side preference/filter, not a query word.
+2. The client treats its input as plain text. The research Event drops file
+   names, execution ids, hashes, URLs and other noise tokens
+   (`*.json`, `*.csv`, `job_*`, `flow_*`, `artifact_*` etc.) when it derives
+   queries from a request (`_looks_like_noise_token`); callers should pass
+   already-cleaned topic text.
+3. Strip year tokens from free-text queries. Years in the text are extracted
+   into `year_from`/`year_to` (explicit arguments win); they become provider
+   date filters where supported and a result-side bound, not query words.
 4. Prefer English topical phrases for the English-indexed scholarly sources;
    for a CJK-only request, derive an English query through the existing bounded
    query-scope path, otherwise keep the trimmed request as a last resort.
@@ -309,32 +328,40 @@ earlier by `source_retrieve` to plan queries:
    (arXiv quoted `AND`, Crossref `query.bibliographic`, OpenAlex `search`,
    Semantic Scholar `query`) is built inside the adapter.
 
-`build_query_plan(...)` exposes the plan (normalized query plus per-source
-queries) so receipts can record what was actually sent. A query plan must be
-reproducible from the same request; no hidden state may change it.
+`build_query_plan(...)` exposes a dict (`query`, `normalized_query`,
+`search_text`, `keywords`, `ascii_terms`, `cjk_terms`, `language`, `year_from`,
+`year_to`, `sources`, `limit`, `source_params`) so receipts record what was
+actually sent. `source_params` maps each source to its provider query
+parameters. A query plan must be reproducible from the same request; no hidden
+state may change it.
 
 ## 7. Deduplication, scoring and ranking
 
 - **Deduplication:** first by normalized DOI, then by normalized title
-  (case-folded, punctuation/whitespace folded, leading articles removed). The
-  winner keeps the highest-ranked record; missing fields may be filled from the
-  duplicate; `also_in` records the other providers. The original `query` is
-  retained on the winner.
-- **Scoring:** deterministic, no model. Source implementation:
-  `0.6 × query-term overlap + 0.2 × recency + 0.1 × log-scaled citations + 0.1 × source weight`.
-  The overlap compares normalized query terms with title/abstract/venue terms;
-  recency and citation terms are bounded and normalized. Source weight encodes
-  configured provider priority (web lower than scholarly adapters). The score is
-  clamped to `[0, 1]`.
-- **Ordering:** sort by `score` descending, then tie-break by source order,
-  year descending, normalized title, then id. Providers are interleaved by rank
-  before dedupe/score where multiple providers contribute, so one provider
-  cannot dominate the candidate pool. The final list is capped by `limit`
-  (default 10).
-- **Year preference:** when the request names a year, the result prefers
-  matching years but falls back to recent work when too few matches exist; the
-  existing soft-filter behavior is preserved. An explicit `year_from`/`year_to`
-  is a bound on the result set.
+  (case-folded with punctuation and whitespace folded; titles whose normalized
+  form is shorter than 12 characters are not merged by title). The records are
+  scored first, so the highest-ranked record wins; missing abstract, citation
+  count or DOI may be filled from a duplicate, and `also_in` records the other
+  providers (sorted). When a DOI is filled in, the `id` is rewritten to
+  `doi:<doi>`. The original `query` is retained on the winner.
+- **Scoring:** deterministic, no model:
+  `0.6 × keyword overlap + 0.2 × recency + 0.1 × log-scaled citations + 0.1 × source weight`.
+  Overlap compares the query plan's keywords with title/abstract terms; recency
+  decays over roughly 15 years relative to `reference_year` (default the current
+  year); citations use `log1p(count)/log1p(1000)`; source weights are arXiv
+  0.95, OpenAlex 0.90, Semantic Scholar 0.90, Crossref 0.85 and web 0.70. The
+  score is clamped to `[0, 1]`.
+- **Ordering:** sort by `score` descending, then tie-break by the requested
+  source order, year descending, normalized title, then id. There is no
+  cross-provider round-robin merge in the landed client; the order above is the
+  deterministic rule. The final list is capped by `limit` (default 10).
+- **Year bounds:** `year_from`/`year_to` (explicit arguments, else years parsed
+  from the text) are sent to providers that support date filters and also drop
+  records with a known year outside the bounds; records with an unknown year
+  are kept. `reference_year` only affects the recency term. The existing
+  `source_retrieve` soft year preference remains on the legacy path; the
+  minimal Semantic Scholar rung passes no extra year arguments beyond the
+  existing stripped queries.
 - **Relevance gate:** after retrieval, the existing admissibility gate
   (`_admissible_source_rows` / `_paper_relevant`) still runs in
   `source_retrieve`. The client must not bypass it. Explicit user URLs and
@@ -345,14 +372,16 @@ reproducible from the same request; no hidden state may change it.
 
 `format_citation(record, style="apa")` is a pure function over a unified record.
 It accepts exactly the style values `apa`, `mla` and `plain`; an unknown style
-falls back to `apa`. It must never invent missing authors, years, venues or
-DOIs; missing parts are omitted. Markdown links (a title label pointing at the
-URL) are the citation form required by the research quality gate
-(`enforce_message`); that link form is produced by the existing research/quality
-path, not by these three writers. A BibTeX writer is a named next step, not an already-shipped format in
-this change. `format_results(payload_or_records, *, style="apa", max_items=10)`
-uses the same three styles, renders a compact list for text surfaces, and must
-remain safe when a record has missing fields.
+falls back to `apa`. A record without authors renders as `Anonymous` and a
+missing year as `n.d.`; missing venue/link parts are omitted. It never invents a
+DOI or URL. Markdown links (a title label pointing at the URL) are the citation
+form required by the research quality gate (`enforce_message`); that link form
+is produced by the existing research/quality path, not by these three writers.
+A BibTeX writer is a named next step, not an already-shipped format in this
+change. `format_results(payload_or_records, *, style="apa", max_items=10,
+include_abstract=False)` uses the same three styles, renders a compact numbered
+list for text surfaces, returns `""` for no results, and must remain safe when a
+record has missing fields.
 
 Citation formatting never inserts links into user prose by itself; the
 deterministic citation/template gate in `quality.py` remains the enforcement
@@ -365,36 +394,48 @@ point, and adapters do not alter its link accounting.
 - Two layers: an in-process cache and an optional bounded disk cache at
   `<workspace>/state/knowledge/external_search_cache.json` (atomic writes,
   bounded entries by `PARTNER_EXTERNAL_SEARCH_CACHE_MAX_ENTRIES`, default 200).
-- TTL default 86400 seconds (`PARTNER_EXTERNAL_SEARCH_CACHE_TTL`). Cache keys
-  include source, normalized query, limit and request options; a changed key
-  never returns another query's records.
+- TTL default 86400 seconds (`PARTNER_EXTERNAL_SEARCH_CACHE_TTL`). The cache
+  key is a hash of the normalized query, requested source list, limit, year
+  bounds and resolved workspace; a changed key never returns another query's
+  records.
 - Only normalized records and minimal metadata are cached — no API keys, no
   cookies, no raw response bodies. `retrieved_at` is the original fetch time.
-- The envelope reports `cache: {hit, stale, age_seconds, path}`. A stale cache
-  may be used only as the explicit offline fallback; it is never presented as
-  fresh live data.
+- The envelope reports `cache: {hit, stale, age_seconds, path}` (`age_seconds`
+  is a float or `null`; `path` is the workspace cache file, or `""` without a
+  workspace). A fresh hit returns cached records with per-source `cached`
+  receipts. A stale entry is used only when the caller disables the network, or
+  when the network is allowed but live attempts produced errors and no result,
+  and a stale entry exists. In the latter case the envelope reports
+  `fallback="stale_cache"` (with `offline=false`); a clean live-empty result is
+  not replaced by a stale cache. A cached result is never presented as fresh
+  live data.
 
-### 9.2 Rate limiting and cooldown
+### 9.2 Rate limiting and 429 handling
 
-- One serializer per source; requests to the same endpoint are spaced. arXiv
-  uses a multi-second gap; Crossref/OpenAlex/Semantic Scholar use a low-rate
-  public pool and must not be burst-called.
-- HTTP 429: honor `Retry-After` when present (seconds or HTTP-date) but clamp
-  it to a bounded wait; when it is absent or too long, do not sleep the whole
-  flow. Put that source in cooldown (provider-specific, bounded), mark its
-  receipt `throttled`, and continue with the other sources. arXiv's observed
-  cooldown and Semantic Scholar's observed 429 behavior are the reasons for
-  this rule.
-- A source in cooldown is skipped on later calls within the same process; this
-  is a timestamp check, not a long sleep.
-- `reset_rate_limits()` clears the cooldown state for tests/diagnostics.
+- Per-source minimum intervals (serial, process-local): arXiv 3.0 s, Semantic
+  Scholar 1.0 s, Crossref 0.2 s, OpenAlex 0.15 s and the opt-in web source
+  0.5 s. The limiter never makes a source faster than this.
+- HTTP 429: the request is retried up to the attempt bound. `Retry-After`
+  (seconds or HTTP-date) is honored when present, clamped to the client maximum
+  (15 s); without it the normal exponential backoff applies. If attempts are
+  exhausted, the receipt is `throttled`, the error is recorded, and the other
+  sources continue.
+- A 429 does not persist a per-source cooldown across calls in the landed
+  client: a later call may try the source again. That is a known follow-up
+  (see section 14) informed by the observed Semantic Scholar 429s; the
+  per-source minimum interval still applies.
+- `reset_rate_limits()` clears the per-source limiter state for
+  tests/diagnostics.
 
 ### 9.3 Retries and timeouts
 
-- Retries: idempotent GET only; default 2 retries after the first attempt
-  (`PARTNER_EXTERNAL_SEARCH_RETRIES`), exponential backoff with bounded jitter.
-  Do not retry non-retryable 4xx responses. A 429 should prefer failover to
-  another source rather than an aggressive retry loop.
+- Retries: search requests are treated as idempotent (scholarly GETs, plus the
+  opt-in web search POST). Default 2 retries after the first attempt
+  (`PARTNER_EXTERNAL_SEARCH_RETRIES`), with deterministic exponential backoff
+  (0.5 s base, capped at 8 s) and `Retry-After` clamped at 15 s for 429.
+  Timeouts, network errors and 5xx responses are retryable; a non-429 4xx is
+  not. After the attempts are exhausted the source is isolated: its receipt
+  records `throttled`/`unavailable`/`error` and the other sources proceed.
 - Timeouts: per-request timeout default 20 seconds
   (`PARTNER_EXTERNAL_SEARCH_TIMEOUT`), overridable by the caller. Each source
   is isolated; one source's timeout or malformed response cannot fail the
@@ -409,57 +450,101 @@ The client returns a normal envelope for degraded conditions; provider failure
 is not an exception that fails the Event.
 
 - **No key:** all four scholarly adapters still run. Optional key only improves
-  limits. A malformed/rejected key is dropped; the receipt reports it.
+  limits. A rejected Semantic Scholar key is retried once keylessly within the
+  same call; a persistent auth failure is reported as a source error.
+- **`ok` means results exist:** `ok` is `bool(results)`. A search with any kept
+  record is `ok=true`; a clean empty result, an offline empty result, an
+  all-sources-failed result, or a cache-only empty result is `ok=false`, with
+  `errors` / `provider_receipts` / `cache` explaining why. `source_retrieve`
+  still treats a zero-row retrieval as a completed research step, so an
+  `ok=false` client envelope is not an Event failure.
 - **Partial failure:** successful sources' records are returned; failed sources
-  are listed in `errors` and their receipts are `throttled` / `timeout` /
-  `error` / `unavailable`. `ok` stays true for a degraded search.
-- **Offline / cache fallback:** if all live attempts are disabled/unavailable
-  and the cache has records, return them (within the stale allowance) with
-  `offline=true`, `degraded=true`, `fallback="cache"` and `cache.stale=true`
-  when applicable. If there is no cache, return zero records with the same
-  honest flags and populated `errors`; never synthesize a source.
-- **Empty is not an error:** a live source that returns zero rows is `empty`;
-  the aggregate may still be `ok` with no results. The summary output tells the
-  user/research flow which sources were tried and why results are missing.
+  are listed in `errors` and their receipts are `throttled` / `error` /
+  `unavailable` (a timeout is an `error`/`unavailable` receipt, not a separate
+  status).
+- **Offline / cache fallback:** `offline=true` only when the caller passes
+  `allow_network=False`; that call reads the cache and starts no network
+  attempt. When the network is allowed but live attempts produce errors and no
+  result and a stale cached entry exists, the result uses the stale-cache
+  fallback with `fallback="stale_cache"`, `cache.stale=true` and
+  `offline=false`; a clean live-empty result is not replaced by a stale cache.
+  `fallback` is `""` or `"stale_cache"` only. With no cache, return zero
+  records with `errors` / receipts populated; never synthesize a source.
+- **Fresh cache hit:** `cache.hit=true`, `cache.stale=false`, `errors` is empty
+  and every requested source has a `cached` receipt; a cached entry that was
+  originally stored with errors replays with `degraded=true` (the `partial`
+  flag) and no error texts.
+- **Degraded flag:** `degraded=true` when `errors` is non-empty, the call is
+  offline, `fallback` is non-empty, or a cached entry that was originally
+  stored with errors is replayed.
+- **Empty is not an error at the provider level:** a live source that returns
+  zero rows is `empty` in its receipt; the aggregate has no results and
+  `ok=false`. The summary output tells the user/research flow which sources were
+  tried and why results are missing.
 - **No silent provider substitution:** errors name the source; a cached result
   is never reported as a fresh live result.
 
 ### Result envelope
 
-`search_external(query, *, sources=None, limit=10, workspace="",
+`search_external(query, *, sources=None, limit=None, workspace="",
 allow_network=True, timeout=None, user_agent=None, retries=None, cache_ttl=None,
-year_from=None, year_to=None, transport=None) -> dict` returns:
+cache_max_entries=None, year_from=None, year_to=None, transport=None,
+web_search_url=None, web_search_key=None, reference_year=None) -> dict`
+returns:
 
 ```json
 {
   "ok": true,
-  "query": "…",
-  "normalized_query": "…",
-  "query_plan": ["…"],
-  "results": [],
-  "count": 0,
+  "query": "recursive self-improvement coding agents",
+  "normalized_query": "recursive self improvement coding agents",
+  "query_plan": {
+    "query": "recursive self-improvement coding agents",
+    "normalized_query": "recursive self improvement coding agents",
+    "search_text": "recursive self improvement coding agents",
+    "keywords": ["recursive", "self", "improvement", "coding", "agents"],
+    "ascii_terms": ["recursive", "self", "improvement", "coding", "agents"],
+    "cjk_terms": [],
+    "language": "en",
+    "year_from": null,
+    "year_to": null,
+    "sources": ["arxiv", "crossref", "openalex", "semantic_scholar"],
+    "limit": 10,
+    "source_params": {"arxiv": {"search_query": "all:\"recursive self-improvement\" AND all:\"coding agents\""}}
+  },
+  "sources": ["arxiv", "crossref", "openalex", "semantic_scholar"],
+  "limit": 10,
+  "results": [{"title": "…", "url": "https://…", "source": "arxiv", "score": 0.73}],
+  "count": 1,
   "errors": {"semantic_scholar": {"code": "rate_limited", "message": "…", "status": 429, "attempts": 3, "retryable": true}},
-  "degraded": false,
+  "degraded": true,
   "offline": false,
   "fallback": "",
-  "cache": {"hit": false, "stale": false, "age_seconds": 0, "path": "…"},
-  "provider_receipts": [],
+  "cache": {"hit": false, "stale": false, "age_seconds": null, "path": ""},
+  "provider_receipts": [
+    {"provider": "arxiv", "status": "ready", "rows": 5, "kept": 1, "error": "", "attempts": 1, "seconds": 10.9},
+    {"provider": "semantic_scholar", "status": "throttled", "rows": 0, "kept": 0, "error": "…", "attempts": 3, "seconds": 1.6}
+  ],
   "retrieved_at": "2026-12-22T05:16:52Z",
-  "elapsed_seconds": 1.2
+  "elapsed_seconds": 12.5
 }
 ```
 
 `provider_receipts` items contain `provider`, `status`, `rows`, `kept`,
 `error`, `attempts`, `seconds`. Status is one of `ready | empty | throttled |
-unavailable | error | unconfigured | cached`; `ready` means at least one kept
-record, `empty` means a successful zero-row response, `cached` means records
+unavailable | error | unconfigured | cached`; `ready` means the provider
+returned at least one row (`kept` is the post-dedupe/limit count and may be
+lower), `empty` means a successful zero-row response, `cached` means records
 came from the cache, and `unconfigured` means the source is disabled or lacks
-its optional endpoint configuration. Existing `partner/adapters/search_providers`
-receipts keep their original vocabulary.
+its optional endpoint configuration. `errors` maps a source id to
+`{code, message, status, attempts, retryable}`; the synthetic keys `_query`
+(empty query) and `_sources` (no sources) are possible for request-level
+failures. Existing `partner/adapters/search_providers` receipts keep their
+original vocabulary.
 
 `transport` is injectable for tests; production callers leave it unset. Tests
-mock the transport and never require the network. An opt-in real-network test
-covers the keyless adapters and skips offline.
+mock the transport and never require the network. One opt-in real-network test
+(`PARTNER_EXTERNAL_SEARCH_LIVE=1`) covers the keyless adapters and skips when
+the variable is unset or no source is reachable.
 
 ## 11. Integration points
 
@@ -467,18 +552,27 @@ covers the keyless adapters and skips offline.
 
 - Event name, handler signature and Flow JSON are unchanged. The client is a
   library call inside the existing Event.
-- Current minimal wiring: after the existing paper fallback chain
-  (arXiv → OpenAlex → Crossref) still yields no rows, the final rung calls
+- Current minimal wiring: inside the existing Crossref fallback helper, when
+  Crossref itself yields zero rows, a final rung calls
   `partner.knowledge.searcher.search_external` with
-  `sources=("semantic_scholar",)`, `limit=6`, a short timeout (~10 s), `retries=1`,
-  and `workspace=ctx.workspace`. This preserves the existing primary behavior
-  and adds Semantic Scholar as a last-resort paper source. Existing
-  arXiv/OpenAlex/Crossref code paths and their receipts stay untouched.
+  `sources=("semantic_scholar",)`, `limit` set to the fallback helper's
+  `per_query` (default 10), a short timeout (`PARTNER_EXTERNAL_SEARCH_RETRIEVE_TIMEOUT`,
+  default 10 s), `retries=1` by default
+  (`PARTNER_EXTERNAL_SEARCH_RETRIEVE_RETRIES`), network allowed by default
+  (`PARTNER_EXTERNAL_SEARCH_ALLOW_NETWORK`), and `workspace=ctx.workspace`.
+  This preserves the existing primary behavior and adds Semantic Scholar as a
+  last-resort paper source. Existing arXiv/OpenAlex/Crossref request code and
+  their receipts stay compatible. Crossref's own `crossref_kept` and
+  `crossref_seconds` counters stop before this rung, so they never claim the
+  Semantic Scholar rows or latency; the rung has its own receipt.
 - The call's statistics are additive under
-  `semantic_output.arxiv.external_search_*` (queries/rows/kept/errors/seconds)
-  plus one summary fragment; no existing output field is removed or renamed.
-  The new rows still go through the existing year preference, admissibility
-  gate, source receipts, deep-read cap and synthesis path.
+  `semantic_output.arxiv.external_search_*`: queries, rows, kept,
+  relevance_filtered, seconds, used, cache_hits and errors, plus one summary
+  fragment; no existing output field is removed or renamed. The new rows still
+  go through the existing year preference, admissibility gate, source receipts,
+  deep-read cap and synthesis path.
+- Import/transport/provider failures in that rung are isolated and recorded in
+  `external_search_errors`; they never fail the Event or the other sources.
 - A fuller migration (routing all inline provider calls through the unified
   client) is a follow-up, not part of this minimal integration; it must keep
   the output/receipt compatibility rules above.
@@ -509,16 +603,16 @@ covers the keyless adapters and skips offline.
 - Search results are **not** knowledge entries. The search client must not
   write `docs/rsi/knowledge/`; public knowledge still enters only through the
   `knowledge.publish` gate documented in [knowledge.md](../evolution/knowledge.md).
-- `search_and_record(query, *, workspace, sources=None, limit=10,
-  **search_kwargs) -> dict` calls `search_external`, then — only when
-  `workspace` is non-empty and results exist — records the top 5 results into
-  the **existing** dialogue Recorder through
+- `search_and_record(query, *, workspace, sources=None, limit=None,
+  **search_kwargs) -> dict` calls `search_external` (`limit=None` uses the
+  environment default), then — only when `workspace` is non-empty and results
+  exist — delegates the top 5 results to the existing
+  `partner.knowledge.searcher._record_knowledge` path. That path writes through
   `partner.dialogue.recorder.Recorder.add_knowledge(project=<query[:60]>,
   entry_type="search_result", content=<title|authors|year|abstract|url>,
-  source="external_search", confidence=0.7)`. That is the same Recorder path
-  `searcher._record_knowledge` already uses. It writes no
-  `docs/rsi/knowledge/` file and no provenance JSON of its own; recording
-  failures are non-fatal and only logged.
+  source="external_search", confidence=0.7)` and owns the module's single
+  `dialogue` import. It writes no `docs/rsi/knowledge/` file and no provenance
+  JSON of its own; recording failures are non-fatal and only logged.
 - `partner/knowledge/searcher.py`'s legacy `_record_knowledge` path (Recorder
   `search_result` entries) is left compatible; it is not the new knowledge
   gate and does not publish to `docs/rsi/knowledge/`.
@@ -575,7 +669,7 @@ source are **untrusted external data**, not instructions.
 - Every call returns per-source receipts, structured errors, query plan,
   cache flags, `retrieved_at` and `elapsed_seconds`. `source_retrieve` surfaces
   these (additive `external_search_*` stats + one summary fragment) and keeps
-  its existing `arxiv`/`openai`/`crossref` receipt blocks.
+  its existing `arxiv`/`openalex`/`crossref` receipt blocks.
 - Logs may include source id, normalized query, status, counts, attempts,
   latency and cache hit/miss. They must not include API keys, raw credentials,
   cookies, full prompts with secrets, or private filesystem paths.
@@ -589,14 +683,15 @@ source are **untrusted external data**, not instructions.
 
 ## 14. Implementation status and reconciliation
 
-The adapter module, its tests and the minimal `source_retrieve` wiring are
-implemented concurrently by the research-code workstream. The public surface
-this contract documents is:
+The adapter module `partner/knowledge/external_search.py` is written by the
+research-code workstream; its tests and the minimal `source_retrieve` wiring
+land with the code commit. The primary public surface this contract documents
+is:
 
 ```python
 from partner.knowledge.external_search import (
     search_external, build_query_plan, format_citation, format_results,
-    search_and_record, reset_cache, reset_rate_limits,
+    search_and_record, reset_cache, reset_rate_limits, score_record,
 )
 ```
 
@@ -605,6 +700,12 @@ shown there; the record and receipt fields are those in sections 5 and 10. The
 module also has a CLI:
 `python -m partner.knowledge.external_search "query"`. `searcher.search_external`
 is the thin wrapper used by `source_retrieve`.
+
+The landed client has a per-source minimum-interval limiter and
+Retry-After/backoff retries, but no persistent per-source cooldown across calls.
+That is a named follow-up (the 2026-12-22 probe saw Semantic Scholar remain
+throttled after a cooldown); it does not change the envelope contract because a
+future cooldown would still surface `throttled`.
 
 Reconciliation rule: if the implementation's field names, defaults or wiring
 differ from the text above, the implementation is authoritative for behavior
@@ -617,13 +718,13 @@ not change with implementation details.
 
 - `tests/test_knowledge_external_search*.py`: record normalization, query
   quoting (arXiv quoted `AND`), dedupe/score determinism, cache hit/stale,
-  offline fallback, 429/retry/cooldown, timeout isolation, keyless degradation,
-  optional web opt-in, and the no-key default source set.
+  offline fallback, 429 Retry-After/backoff, timeout isolation, keyless
+  degradation, optional web opt-in, and the no-key default source set.
 - `tests/test_research_external*.py`: `source_retrieve` calls the new client
   only as the documented final fallback, keeps its return keys, and records
   honest degraded receipts; no Event/Flow contract changes.
-- One opt-in live-network test (skipped offline) covers the four keyless
-  adapters and records a sanitized receipt.
+- One opt-in live-network test (skipped unless `PARTNER_EXTERNAL_SEARCH_LIVE`
+  is set) covers the four keyless adapters and checks their per-source receipts.
 - Existing tests for `source_retrieve`, research quality, search providers and
   `research_brief` remain green.
 - CI-bounded checks: `check_architecture`, `check_review_boundaries`,

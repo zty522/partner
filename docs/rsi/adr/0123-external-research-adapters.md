@@ -68,20 +68,26 @@ with these rules:
    into Events.
 3. **Deterministic querying, dedupe and ranking.** Build provider-specific
    queries (arXiv quoted terms joined by `AND`, year bounds as filters rather
-   than query words), deduplicate by normalized DOI then title, interleave
-   providers, and score deterministically
-   (`0.6 × query-term overlap + 0.2 × recency + 0.1 × log-scaled citations +
-   0.1 × source weight`, with documented tie-breaks). No LLM scoring.
+   than query words), deduplicate by normalized DOI then title, use the
+   requested source order as the deterministic tie-break, and score
+   deterministically (`0.6 × query-term overlap + 0.2 × recency + 0.1 ×
+   log-scaled citations + 0.1 × source weight`, with documented tie-breaks).
+   No LLM scoring.
 4. **Reliability controls.** In-process plus bounded workspace disk cache at
    `state/knowledge/external_search_cache.json`; per-source serial pacing;
-   HTTP 429 handling with `Retry-After` clamping, provider cooldown and failover;
-   bounded retries with exponential backoff; per-source timeouts; and
-   source-isolated errors that never fail the other sources or the Event.
-5. **Honest degradation.** Missing keys, partial failures, timeouts, 429s and
-   offline mode are reported in per-source receipts and structured errors. A
-   stale cache may be returned only as an explicit offline fallback with
-   `offline`/`degraded`/`cache` flags; with no cache the result is an honest
-   empty list. No fabricated sources, no silent live/cache confusion.
+   HTTP 429 handling with `Retry-After` clamping, bounded retry/backoff and
+   per-source failover; per-source timeouts; and source-isolated errors that
+   never fail the other sources or the Event. The landed client does not
+   persist a per-source cooldown across calls; that is a named follow-up (the
+   2026-12-22 probe saw Semantic Scholar stay throttled after a cooldown).
+5. **Honest degradation.** Optional-key absence is normal (the keyless sources
+   still run); rejected keys, partial failures, timeouts, 429s and offline mode
+   are reported in per-source receipts and structured errors. A
+   stale cache may be returned only as an explicit `stale_cache` fallback (or
+   when the caller disables the network), with `degraded`/`fallback`/`cache`
+   flags; `offline` is true only for a caller-disabled-network read. With no
+   cache the result is an honest empty list (`ok=false`) with errors. No
+   fabricated sources, no silent live/cache confusion.
 6. **Minimal integration, additive only.** `source_retrieve` keeps its Event
    name, signature, Flow definition and existing output keys. The first
    integration adds the new client as the final fallback rung after
@@ -147,8 +153,8 @@ Costs and trade-offs:
 
 - The adapter module adds a second code path next to the existing inline
   provider calls until a fuller migration; both must be kept behavior-compatible.
-- A bounded cache can serve stale metadata in offline mode; callers must surface
-  the flags rather than treating it as fresh.
+- A bounded cache can serve stale metadata as an explicit `stale_cache`
+  fallback; callers must surface the flags rather than treating it as fresh.
 - Semantic Scholar/keyless limits and arXiv throttling can still reduce recall;
   the receipt semantics make that visible instead of pretending.
 - Per-source serial pacing and retries add latency in exchange for reliability;
@@ -161,8 +167,8 @@ Costs and trade-offs:
 
 | Risk | Mitigation |
 |---|---|
-| Vendor terms/rate limits change | Keyless defaults + cooldown/failover; per-source receipts; opt-in live test; no dependency on one source |
-| One source hangs or 429s | Per-source timeout and isolation; cooldown; continue other sources; honest `throttled` receipt |
+| Vendor terms/rate limits change | Keyless defaults + bounded retries/failover; per-source receipts; opt-in live test; no dependency on one source |
+| One source hangs or 429s | Per-source timeout and isolation; bounded retry/backoff; continue other sources; honest `throttled` receipt |
 | Stale cache presented as fresh | Envelope `cache.stale`/`offline`/`degraded`; `retrieved_at` keeps original fetch time; offline only as explicit fallback |
 | Provider prompt injection in titles/abstracts | Untrusted data labeling; reuse `wrap_untrusted` in research prompts (follow-up); URL whitelist; no tool execution from source text |
 | SSRF via optional web source | Web source off by default; configured search endpoint only; page fetch stays with `review_external_fetch` (trusted host, HTTPS, redirect re-check) |

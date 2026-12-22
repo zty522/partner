@@ -527,11 +527,19 @@ def _openalex_fallback_rows(query_texts: list[str], topic_terms: set[str],
 
 
 def _crossref_fallback_rows(query_texts: list[str], topic_terms: set[str],
-                            max_queries: int = 2, per_query: int = 10) -> tuple[list[dict], dict]:
+                            max_queries: int = 2, per_query: int = 10,
+                            *, workspace: str = "") -> tuple[list[dict], dict]:
     """Crossref fallback for literature turns when arXiv/OpenAlex are empty.
 
     Returns DOI landing URLs plus real metadata; failures are reported in stats
     instead of being silently treated as zero results.
+
+    Last rung (2026-12-22): when Crossref itself yields zero rows, the
+    multi-source client in ``partner.knowledge.external_search`` is queried
+    through ``partner.knowledge.searcher.search_external`` with Semantic
+    Scholar (the one scholarly source the arXiv/OpenAlex/Crossref chain does
+    not cover).  The delegation lives inside this helper so callers and tests
+    that stub ``_crossref_fallback_rows`` stay untouched.
     """
 
     import html as _html
@@ -590,9 +598,123 @@ def _crossref_fallback_rows(query_texts: list[str], topic_terms: set[str],
         collected.extend(rows[:5])
         if collected:
             break
+    # Crossref's own receipt must not claim rows that came from the final
+    # Semantic Scholar rung: record its counters before delegating.
     stats["crossref_kept"] = len(collected)
     stats["crossref_used"] = bool(collected)
     stats["crossref_seconds"] = round(time.monotonic() - started, 2)
+    if not collected and stats.get("crossref_rows", 0) == 0:
+        _external_rows, _external_stats = _external_search_fallback_rows(
+            [str(q) for q in query_texts if str(q).strip()][:max_queries],
+            topic_terms, max_queries=max_queries, per_query=per_query,
+            workspace=workspace)
+        stats.update(_external_stats)
+        collected.extend(_external_rows)
+    return collected, stats
+
+
+def _external_search_fallback_rows(query_texts: list[str], topic_terms: set[str],
+                                   *, max_queries: int = 1, per_query: int = 6,
+                                   workspace: str = "") -> tuple[list[dict], dict]:
+    """Final literature fallback via the multi-source external search client.
+
+    This is the only place the research Event calls
+    ``partner.knowledge.external_search``.  Failure is isolated: any import,
+    transport or provider error is recorded in the stats (never raised) and the
+    caller simply keeps its existing empty result.  Results pass through the
+    same topic relevance gate as the arXiv/OpenAlex/Crossref rows so a fallback
+    can never smuggle off-topic papers into a research turn.
+    """
+
+    import time
+
+    stats = {
+        "external_search_queries": 0,
+        "external_search_rows": 0,
+        "external_search_kept": 0,
+        "external_search_relevance_filtered": 0,
+        "external_search_seconds": 0.0,
+        "external_search_used": False,
+        "external_search_cache_hits": 0,
+        "external_search_errors": [],
+    }
+    started = time.monotonic()
+    collected: list[dict] = []
+    try:
+        from partner.knowledge.searcher import search_external
+    except Exception as exc:  # noqa: BLE001 - retrieval enhancement is optional
+        stats["external_search_errors"].append(f"import: {str(exc)[:160]}")
+        stats["external_search_seconds"] = round(time.monotonic() - started, 2)
+        return collected, stats
+
+    try:
+        timeout = float(os.environ.get("PARTNER_EXTERNAL_SEARCH_RETRIEVE_TIMEOUT", "10") or 10)
+    except ValueError:
+        timeout = 10.0
+    try:
+        retries = int(os.environ.get("PARTNER_EXTERNAL_SEARCH_RETRIEVE_RETRIES", "1") or 1)
+    except ValueError:
+        retries = 1
+    allow_network = str(os.environ.get("PARTNER_EXTERNAL_SEARCH_ALLOW_NETWORK", "1")).strip().lower() not in (
+        "0", "false", "no", "off")
+
+    for query in [str(q) for q in query_texts if str(q).strip()][:max(1, max_queries)]:
+        stats["external_search_queries"] += 1
+        try:
+            response = search_external(
+                query,
+                sources=("semantic_scholar",),
+                limit=max(1, int(per_query)),
+                workspace=str(workspace or ""),
+                allow_network=allow_network,
+                timeout=timeout,
+                retries=retries,
+            )
+        except Exception as exc:  # noqa: BLE001 - one provider must not fail the Event
+            stats["external_search_errors"].append(f"{type(exc).__name__}: {str(exc)[:160]}")
+            continue
+        if not isinstance(response, dict):
+            continue
+        cache = response.get("cache") if isinstance(response.get("cache"), dict) else {}
+        if cache.get("hit"):
+            stats["external_search_cache_hits"] += 1
+        errors_obj = response.get("errors")
+        if isinstance(errors_obj, dict):
+            for source, error in errors_obj.items():
+                if isinstance(error, dict):
+                    stats["external_search_errors"].append(
+                        f"{source}: {str(error.get('code') or 'error')}")
+        results_obj = response.get("results")
+        if not isinstance(results_obj, (list, tuple)):
+            results_obj = []
+        rows: list[dict] = []
+        for record in results_obj:
+            if not isinstance(record, dict):
+                continue
+            url = str(record.get("url") or "")
+            if not url.startswith(("https://", "http://")):
+                continue
+            year = record.get("year")
+            rows.append({
+                "title": str(record.get("title") or ""),
+                "url": url,
+                "snippet": str(record.get("abstract") or ""),
+                "published": str(year or ""),
+                "published_year": year if isinstance(year, int) else None,
+                "source_kind": "paper",
+                "provider": str(record.get("source") or "external_search"),
+            })
+        stats["external_search_rows"] += len(rows)
+        if topic_terms:
+            relevant = [row for row in rows if _paper_relevant(row, topic_terms)]
+            stats["external_search_relevance_filtered"] += len(rows) - len(relevant)
+            rows = relevant
+        collected.extend(rows[: max(1, int(per_query))])
+        if collected:
+            break
+    stats["external_search_kept"] = len(collected)
+    stats["external_search_used"] = bool(collected)
+    stats["external_search_seconds"] = round(time.monotonic() - started, 2)
     return collected, stats
 
 
@@ -1712,14 +1834,15 @@ def source_retrieve(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
             collected.extend(_openalex_rows_found)
         if not collected and _wants_papers and query_texts:
             _crossref_rows, _crossref_stats = _crossref_fallback_rows(
-                query_texts, _topic_terms_set)
+                query_texts, _topic_terms_set, workspace=str(getattr(ctx, 'workspace', '') or ''))
             _arxiv_stats.update(_crossref_stats)
             collected.extend(_crossref_rows)
         elif collected and len(collected) < 3 and _wants_papers and query_texts:
             # Complement a thin result set rather than presenting 1-2 papers as
             # a systematic review.
             _crossref_rows, _crossref_stats = _crossref_fallback_rows(
-                query_texts[:1], _topic_terms_set, max_queries=1)
+                query_texts[:1], _topic_terms_set, max_queries=1,
+                workspace=str(getattr(ctx, 'workspace', '') or ''))
             _arxiv_stats.update(_crossref_stats)
             _collected_urls = {str(row.get("url") or "") for row in collected}
             collected.extend(row for row in _crossref_rows
@@ -2180,6 +2303,14 @@ def source_retrieve(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
                                         'arxiv_seconds': _arxiv_stats['seconds']}).as_dict(),
                                     receipt_from_stats('openalex', _arxiv_stats).as_dict(),
                                     receipt_from_stats('crossref', _arxiv_stats).as_dict(),
+                                    *([receipt_from_stats('semantic_scholar', {
+                                        'semantic_scholar_queries': _arxiv_stats.get('external_search_queries', 0),
+                                        'semantic_scholar_rows': _arxiv_stats.get('external_search_rows', 0),
+                                        'semantic_scholar_kept': _arxiv_stats.get('external_search_kept', 0),
+                                        'semantic_scholar_errors': _arxiv_stats.get('external_search_errors') or [],
+                                        'semantic_scholar_seconds': _arxiv_stats.get('external_search_seconds', 0.0),
+                                    }).as_dict()] if (_arxiv_stats.get('external_search_queries')
+                                                      or _arxiv_stats.get('external_search_errors')) else []),
                                 ],
                                 'query_texts': query_texts[:6],
                                 'timings': {'total_seconds': round(_time.monotonic() - _t0, 2),
@@ -2195,6 +2326,8 @@ def source_retrieve(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
                         + (f"；arXiv {'被限流(429)' if _arxiv_stats.get('throttled') else '零命中'}，OpenAlex 兜底 {_arxiv_stats['openalex_queries']} 次查询、保留 {_arxiv_stats['openalex_kept']} 篇" if _arxiv_stats.get('openalex_queries') and not _arxiv_stats.get('arxiv_kept') else "")
                         + (f"；Crossref 保留 {_arxiv_stats.get('crossref_kept', 0)} 篇"
                            if _arxiv_stats.get('crossref_queries') else "")
+                        + (f"；Semantic Scholar 外部检索兜底保留 {_arxiv_stats.get('external_search_kept', 0)} 篇"
+                           if _arxiv_stats.get('external_search_queries') else "")
                         + f"；耗时 {round(_time.monotonic() - _t0, 2)}s")}
 
 

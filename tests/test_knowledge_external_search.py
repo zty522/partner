@@ -10,6 +10,7 @@ CJK/English queries.
 from __future__ import annotations
 
 import json
+import os
 import urllib.parse
 
 import pytest
@@ -931,6 +932,8 @@ def test_format_citation_apa_mla_plain_and_fallback():
         "Journal of Agents. https://example.org/rag")
     mla = es.format_citation(record, style="mla")
     assert 'Doe, Jane, and Smith, John "Retrieval Augmented Generation."' in mla
+    assert 'Generation." Journal of Agents' in mla
+    assert '.".' not in mla
     assert "Journal of Agents, 2024." in mla
     assert mla.endswith("https://example.org/rag")
     assert es.format_citation(record, style="plain") == (
@@ -1014,3 +1017,262 @@ def test_searcher_search_external_wrapper_routes_to_adapters(monkeypatch):
     assert captured["sources"] == ("arxiv", "crossref", "openalex", "semantic_scholar")
     assert captured["limit"] == 3
     assert captured["workspace"] == "/tmp/ws"
+
+
+# ---------------------------------------------------------------------------
+# Review follow-ups (2026-12-22): env limits, bounded retries, credentials,
+# per-source contacts, cache replay and MLA punctuation
+# ---------------------------------------------------------------------------
+
+
+def test_env_limit_is_used_when_limit_is_not_passed(monkeypatch):
+    monkeypatch.setenv("PARTNER_EXTERNAL_SEARCH_LIMIT", "3")
+    calls: list[dict] = []
+    transport = _transport({"api.openalex.org": _http(OPENALEX_PAYLOAD)}, calls)
+    es.search_external(
+        "retrieval augmented generation", sources=("openalex",),
+        transport=transport, retries=0, reference_year=2026,
+    )
+    params = urllib.parse.parse_qs(urllib.parse.urlparse(calls[0]["url"]).query)
+    assert params["per-page"] == ["3"]
+
+    # An explicit limit wins over the environment default.
+    es.reset_cache()
+    calls.clear()
+    es.search_external(
+        "retrieval augmented generation", sources=("openalex",), limit=2,
+        transport=transport, retries=0, reference_year=2026,
+    )
+    params = urllib.parse.parse_qs(urllib.parse.urlparse(calls[0]["url"]).query)
+    assert params["per-page"] == ["2"]
+
+
+def test_searcher_wrapper_honours_env_limit(monkeypatch):
+    from partner.knowledge import searcher
+
+    monkeypatch.setenv("PARTNER_EXTERNAL_SEARCH_LIMIT", "2")
+    calls: list[dict] = []
+    transport = _transport({"api.openalex.org": _http(OPENALEX_PAYLOAD)}, calls)
+    response = searcher.search_external(
+        "retrieval augmented generation", sources=("openalex",),
+        transport=transport, retries=0, reference_year=2026,
+    )
+    assert response["ok"] is True
+    params = urllib.parse.parse_qs(urllib.parse.urlparse(calls[0]["url"]).query)
+    assert params["per-page"] == ["2"]
+
+
+def test_429_retry_after_http_date_is_honoured(monkeypatch):
+    monkeypatch.setitem(es.SOURCE_MIN_INTERVALS, "crossref", 0.0)
+    sleeps: list[float] = []
+    monkeypatch.setattr(es, "_sleep", lambda seconds: sleeps.append(seconds))
+    transport = _transport(
+        {"api.crossref.org": _sequence(
+            _http("", status=429,
+                  headers={"Retry-After": "Tue, 14 Nov 2023 22:13:30 GMT"}),
+            _http(CROSSREF_PAYLOAD),
+        )}
+    )
+    response = es.search_external(
+        "retrieval augmented generation", sources=("crossref",),
+        transport=transport, retries=1, reference_year=2026,
+    )
+    assert response["ok"] is True
+    assert sleeps == [10.0]
+
+
+def test_5xx_is_retried_then_succeeds(monkeypatch):
+    monkeypatch.setitem(es.SOURCE_MIN_INTERVALS, "crossref", 0.0)
+    sleeps: list[float] = []
+    monkeypatch.setattr(es, "_sleep", lambda seconds: sleeps.append(seconds))
+    calls: list[dict] = []
+    transport = _transport(
+        {"api.crossref.org": _sequence(
+            _http("", status=503), _http(CROSSREF_PAYLOAD))},
+        calls,
+    )
+    response = es.search_external(
+        "retrieval augmented generation", sources=("crossref",),
+        transport=transport, retries=1, reference_year=2026,
+    )
+    assert len(calls) == 2
+    assert sleeps == [0.5]
+    assert response["ok"] is True
+    assert response["provider_receipts"][0]["attempts"] == 2
+
+
+def test_non_retryable_transport_error_is_not_retried(monkeypatch):
+    monkeypatch.setitem(es.SOURCE_MIN_INTERVALS, "openalex", 0.0)
+    calls: list[str] = []
+
+    def boom(url, headers, timeout, body=None):
+        calls.append(url)
+        raise RuntimeError("boom")
+
+    transport = _transport({"api.openalex.org": boom})
+    response = es.search_external(
+        "retrieval augmented generation", sources=("openalex",),
+        transport=transport, retries=2,
+    )
+    assert len(calls) == 1
+    error = response["errors"]["openalex"]
+    assert error["code"] == "transport_error"
+    assert error["attempts"] == 1
+    assert error["retryable"] is False
+
+
+def test_rejected_optional_semantic_scholar_key_falls_back_to_keyless(monkeypatch):
+    monkeypatch.setenv("S2_API_KEY", "bad-key-value")
+    calls: list[dict] = []
+
+    def handler(url, headers, timeout, body=None):
+        calls.append(dict(headers))
+        if headers.get("x-api-key"):
+            return _http('{"error": "unauthorized"}', status=401)
+        return _http(S2_PAYLOAD)
+
+    transport = _transport({"api.semanticscholar.org": handler})
+    response = es.search_external(
+        "retrieval augmented generation", sources=("semantic_scholar",),
+        transport=transport, retries=0, reference_year=2026,
+    )
+    assert len(calls) == 2
+    assert calls[0]["x-api-key"] == "bad-key-value"
+    assert "x-api-key" not in calls[1]
+    assert response["ok"] is True
+    assert response["errors"] == {}
+    assert response["provider_receipts"][0]["status"] == "ready"
+    assert response["provider_receipts"][0]["attempts"] == 2
+    assert "bad-key-value" not in json.dumps(response)
+
+
+def test_provider_specific_polite_contacts_do_not_leak(monkeypatch):
+    monkeypatch.setenv("CROSSREF_MAILTO", "crossref@example.org")
+    monkeypatch.setenv("OPENALEX_MAILTO", "openalex@example.org")
+    calls: list[dict] = []
+    transport = _transport(
+        {
+            "api.crossref.org": _http(CROSSREF_PAYLOAD),
+            "api.openalex.org": _http(OPENALEX_PAYLOAD),
+        },
+        calls,
+    )
+    es.search_external(
+        "retrieval augmented generation", sources=("crossref", "openalex"),
+        transport=transport, retries=0, reference_year=2026,
+    )
+    by_host = {urllib.parse.urlparse(call["url"]).netloc: call for call in calls}
+    crossref_params = urllib.parse.parse_qs(
+        urllib.parse.urlparse(by_host["api.crossref.org"]["url"]).query)
+    openalex_params = urllib.parse.parse_qs(
+        urllib.parse.urlparse(by_host["api.openalex.org"]["url"]).query)
+    assert crossref_params["mailto"] == ["crossref@example.org"]
+    assert openalex_params["mailto"] == ["openalex@example.org"]
+    for call in calls:
+        assert "crossref@example.org" not in call["headers"]["User-Agent"]
+        assert "openalex@example.org" not in call["headers"]["User-Agent"]
+
+
+def test_title_dedupe_fills_doi_and_rewrites_id():
+    openalex = {
+        "results": [{
+            "id": "https://openalex.org/W7",
+            "title": "Deep Learning for Cardiac Mechanics",
+            "publication_year": 2024,
+            "authorships": [{"author": {"display_name": "Ada Lovelace"}}],
+            "primary_location": {"landing_page_url": "https://example.org/cardiac"},
+            "cited_by_count": 0,
+            "type": "article",
+        }]
+    }
+    crossref = {
+        "message": {"items": [{
+            "DOI": "10.1234/cardiac", "title": ["Deep Learning for Cardiac Mechanics"],
+            "author": [{"given": "Ada", "family": "Lovelace"}],
+            "issued": {"date-parts": [[2024]]},
+            "URL": "https://doi.org/10.1234/cardiac",
+            "container-title": ["Journal of Cardiac Mechanics"],
+            "type": "journal-article",
+        }]}}
+    transport = _transport({
+        "api.openalex.org": _http(openalex),
+        "api.crossref.org": _http(crossref),
+    })
+    response = es.search_external(
+        "cardiac mechanics", sources=("openalex", "crossref"),
+        transport=transport, retries=0, reference_year=2026,
+    )
+    assert response["count"] == 1
+    record = response["results"][0]
+    assert record["source"] == "openalex"
+    assert record["doi"] == "10.1234/cardiac"
+    assert record["id"] == "doi:10.1234/cardiac"
+    assert "crossref" in record["also_in"]
+
+
+def test_offline_uses_fresh_cache_without_network(tmp_path):
+    calls: list[dict] = []
+    transport = _transport({"api.openalex.org": _http(OPENALEX_PAYLOAD)}, calls)
+    kwargs = dict(sources=("openalex",), workspace=str(tmp_path), transport=transport,
+                  retries=0, reference_year=2026)
+    es.search_external("retrieval augmented generation", **kwargs)
+    assert len(calls) == 1
+    offline = es.search_external("retrieval augmented generation", allow_network=False, **kwargs)
+    assert offline["offline"] is True
+    assert offline["cache"]["hit"] is True and offline["cache"]["stale"] is False
+    assert offline["fallback"] == ""
+    assert offline["errors"] == {}
+    assert len(calls) == 1
+
+
+def test_cached_partial_result_replays_degraded(tmp_path):
+    calls: list[dict] = []
+    transport = _transport(
+        {
+            "api.crossref.org": _http("boom", status=503),
+            "api.openalex.org": _http(OPENALEX_PAYLOAD),
+        },
+        calls,
+    )
+    kwargs = dict(sources=("crossref", "openalex"), workspace=str(tmp_path),
+                  transport=transport, retries=0, reference_year=2026)
+    first = es.search_external("retrieval augmented generation", **kwargs)
+    assert first["ok"] is True and first["degraded"] is True
+    assert "crossref" in first["errors"]
+    assert len(calls) == 2
+
+    second = es.search_external("retrieval augmented generation", **kwargs)
+    assert second["cache"]["hit"] is True and second["cache"]["stale"] is False
+    assert second["degraded"] is True
+    assert second["errors"] == {}
+    assert all(row["status"] == "cached" for row in second["provider_receipts"])
+    assert len(calls) == 2
+
+
+@pytest.mark.skipif(
+    not os.environ.get("PARTNER_EXTERNAL_SEARCH_LIVE"),
+    reason="opt-in live network test; set PARTNER_EXTERNAL_SEARCH_LIVE=1",
+)
+def test_live_keyless_scholarly_sources_opt_in():
+    """One opt-in live probe of the four keyless scholarly adapters.
+
+    CI skips this unless PARTNER_EXTERNAL_SEARCH_LIVE is set.  It asserts the
+    per-source receipt vocabulary rather than results: Semantic Scholar (and
+    sometimes arXiv) legitimately return 429 from the shared keyless pools.
+    """
+    response = es.search_external(
+        "recursive self-improvement coding agents",
+        sources=("arxiv", "crossref", "openalex", "semantic_scholar"),
+        limit=3,
+        timeout=20,
+        retries=1,
+        reference_year=2026,
+    )
+    receipts = {row["provider"]: row for row in response["provider_receipts"]}
+    assert set(receipts) == {"arxiv", "crossref", "openalex", "semantic_scholar"}
+    for receipt in receipts.values():
+        assert receipt["status"] in {"ready", "empty", "throttled", "unavailable", "error"}
+        assert "error" in receipt
+    if not response["ok"]:
+        pytest.skip("live scholarly sources unavailable: "
+                    + ",".join(sorted(response["errors"])))

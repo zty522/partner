@@ -25,10 +25,12 @@ is [0123-external-research-adapters.md](../adr/0123-external-research-adapters.m
   bundle on 2026-12-22: package READMEs, bundled docs (web subsystem, tool
   catalog, configuration catalog, session/workflow references) and bundled
   TypeScript sources for the web tools, providers, fetch provider and timeout
-  policy. No DSH runtime data, credentials or private profile files were read or
-  modified, and no DSH model endpoint was called. References below use package
-  and source names (all shipped in the public npm package), not installation
-  paths.
+  policy. The installed bundle ships readable (non-minified) TypeScript sources
+  and generated reference docs, so the findings below are source-verified rather
+  than inferred from a minified bundle. No DSH runtime data, credentials or
+  private profile files were read or modified, and no DSH model endpoint was
+  called. References below use package and source names (all shipped in the
+  public npm package), not installation paths.
 - **Partner:** read `partner/events/research/active_learning.py`,
   `partner/events/research/quality.py`, `partner/knowledge/searcher.py`,
   `partner/evolution/review_external_fetch.py`, `partner/evolution/review_curiosity.py`,
@@ -123,7 +125,11 @@ arguments. Search guidance (with fetch enabled):
 Fetch guidance says the same for page content and requires citing the URL as a
 markdown link. When fetch is disabled, search guidance still requires citing
 URLs and using snippets. The tool set and guidance are assembled per model step
-from the admitted tools.
+from the admitted tools. Readiness is evaluated for each step: a step whose
+selected provider is not ready carries neither the tool schema nor its
+guidance, and a direct call then fails as an unknown tool. The per-source
+summary cap also bounds total summary text (at most `searchMaxResults ×
+searchSummaryMaxChars`, 8,000 characters with defaults).
 
 **Multi-query behavior (verified in `src/search.ts`):** exact duplicate queries
 collapse to first occurrence; multiple queries run concurrently; a failure
@@ -228,10 +234,12 @@ because they avoid model-only discovery and keep receipts reproducible.
   argument.
 
 **Lessons for Partner:** Partner's search path must do better than DSH for
-flaky public sources: bounded cache, per-source pacing/cooldown, Retry-After,
-bounded retries, per-source timeouts and failover. These are exactly the
-requirements adopted in the new contract. DSH is a useful reference for
-bounded/cooperative timeouts and config-only budgets.
+flaky public sources: bounded cache, per-source pacing, Retry-After/backoff
+retries, per-source timeouts and failover. These are the requirements adopted
+in the new contract; a persistent cross-call cooldown after repeated 429s is a
+follow-up because the landed client retries within a call but does not remember
+throttling across calls. DSH is a useful reference for bounded/cooperative
+timeouts and config-only budgets.
 
 ### 2.6 Session artifacts and evidence
 
@@ -295,8 +303,8 @@ Semantic Scholar fallback, optional web source and a public contract.
 | Scholarly sources | none (general web only) | arXiv/OpenAlex/Crossref (+ PubMed/S2 in legacy `searcher.py`, not in the main fallback chain) | Add Semantic Scholar as a keyless final fallback; unify all four under one record |
 | Record shape | `WebSearchSource` with URL/title/snippet/summary/publishedAt only | `{url,title,snippet,query,published,published_year,source_kind}` rows plus provider-specific fields | Unified scholarly record (authors/year/venue/DOI/abstract/source/score/retrieved_at/query) |
 | Query building | Model supplies 1–10 queries; round-robin merge; no scholarly syntax handling | LLM/deterministic planning with topic anchors; arXiv category lists; unquoted multi-word query hits OR semantics; year words stripped | Quoted `AND` for arXiv; provider-specific syntax; reproducible plan; year bounds not query words |
-| Dedupe/ranking | URL dedupe in `web_search`; round-robin by rank | Title dedupe in legacy searcher; URL dedupe + year preference in `source_retrieve`; no unified score | DOI-first dedupe, provider interleaving, deterministic score/ties |
-| Reliability | 5 QPS pacer; no retries/fallback; 429 fails call | arXiv retry/cooldown only; OpenAlex/Crossref/S2 no retry/cache; 20–30 s per-call timeouts | Per-source limiter, Retry-After, bounded retries, cooldown, per-source timeout, failover |
+| Dedupe/ranking | URL dedupe in `web_search`; round-robin by rank | Title dedupe in legacy searcher; URL dedupe + year preference in `source_retrieve`; no unified score | DOI-first dedupe, source-order tie-break, deterministic score/ties |
+| Reliability | 5 QPS pacer; no retries/fallback; 429 fails call | arXiv retry/cooldown only; OpenAlex/Crossref/S2 no retry/cache; 20–30 s per-call timeouts | Per-source limiter, Retry-After/backoff retries, per-source timeout, failover; persistent cross-call cooldown is still a follow-up |
 | Caching/offline | no cross-request result cache | no cache | In-process + bounded workspace disk cache; explicit stale/offline fallback |
 | Credentials | optional keys; readiness gate | none for scholarly APIs | Optional keys only for higher limits; keyless by default; no-key degradation |
 | Citations | markdown links required by prompt; no formatter | markdown link gate; no citation formatter | `apa`/`mla`/`plain` formatters; link gate unchanged; BibTeX next step |
@@ -325,8 +333,10 @@ load. Headers are quoted as observed; no private paths or credentials appear.
 Sanitized observations that affected the design:
 
 1. **arXiv can 429 an ordinary keyless query and give no retry hint.** The
-   adapter needs polite spacing, a bounded retry, and a cooldown — not a tight
-   retry loop. A 200 response can still take tens of seconds.
+   adapter needs polite spacing and a bounded retry/backoff — not a tight retry
+   loop. A 200 response can still take tens of seconds. A cross-call cooldown
+   would help under sustained bursts; the landed client does not persist one
+   yet.
 2. **arXiv query syntax is semantic.** Unquoted multi-word `all:` text becomes
    OR of terms (the feed echoed the OR expression). Quoted phrases with explicit
    `AND` are required for meaningful topical queries. This is a concrete bug
@@ -344,14 +354,23 @@ Sanitized observations that affected the design:
 
 This probe complements the existing tests; it is not a performance guarantee or
 an SLA. For reproducibility, the opt-in live test introduced with the new
-module exercises the same keyless sources and skips when offline.
+module exercises the same keyless sources and skips unless
+`PARTNER_EXTERNAL_SEARCH_LIVE` is set (and skips if no source is reachable).
+
+A second keyless run of the shipped client on the same day (05:39–05:40 UTC,
+limit 5, one retry) confirmed the degradation contract: both cardiac topics
+returned 5 kept records with arXiv, Crossref and OpenAlex `ready`; Semantic
+Scholar was throttled (HTTP 429 after two attempts, no `Retry-After`). Offline
+mode with a warm cache returned the cached records with `offline=true` and
+`cache.hit=true`; offline without a cache returned `offline_no_cache` for all
+four sources and zero rows, with no network attempt.
 
 ## 6. Recommendations
 
 1. **Adopt the unified server-side client (this change).** Keep it internal:
    the four keyless scholarly sources plus an opt-in web source, one record
    schema, deterministic dedupe/score, bounded cache, per-source limits,
-   Retry-After/cooldown/retry/timeout, honest no-key/offline degradation.
+   Retry-After/backoff retries and timeouts, honest no-key/offline degradation.
 2. **Keep the minimal `source_retrieve` integration; do not rewrite the
    pipeline at once.** The current change adds Semantic Scholar as the final
    fallback after arXiv/OpenAlex/Crossref and additive stats. A later change can
@@ -391,6 +410,8 @@ module exercises the same keyless sources and skips when offline.
 | Reconcile implementation names/defaults into the interface doc | research-design / lead | Implementation is authoritative for behavior; design constraints remain fixed |
 | Regenerate docs catalog and run docs check | lead | `docs/catalog.yaml` is lead-owned; new docs need catalog rows |
 | Fence source text in research prompts | follow-up | Reuse `wrap_untrusted`/injection stripping; add a research-path test |
+| Persist a per-source cooldown after exhausted 429 retries | follow-up | Current client retries within a call and reports `throttled`; a short cross-call cooldown would reduce repeat pressure, especially for Semantic Scholar |
+| Harden page-fetch extraction for research | follow-up | `source_evidence.fetch` follows redirects and strips only script/style; align it with the bounded/whitelist policy if research needs arbitrary page text |
 | Route the remaining inline providers through the unified client | follow-up | Preserve `source_retrieve` output/receipts; delete duplicated provider code later, carefully |
 | Optional key/politeness configuration in docs/config | follow-up if needed | Current env names are documented in the interface contract; no secret committed |
 | Citation format expansion (BibTeX) and tests | follow-up | Only needed if a consumer asks; keep deterministic and field-safe |

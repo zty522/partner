@@ -533,7 +533,7 @@ def format_results(results: List[Dict], max_items: int = 10) -> str:
     return "\n\n".join(lines)
 
 
-def search_external(topic: str, *, sources=None, limit: int = 10, workspace: str = "", **kwargs):
+def search_external(topic: str, *, sources=None, limit=None, workspace: str = "", **kwargs):
     """Run the multi-source external literature client (new public seam).
 
     This is a thin, additive wrapper around
@@ -543,6 +543,9 @@ def search_external(topic: str, *, sources=None, limit: int = 10, workspace: str
     OpenAlex / Semantic Scholar client (with optional web search, caching,
     rate limiting, retries and offline fallback).  Returns a JSON-serializable
     dict with ``results``, ``errors``, ``degraded`` and ``cache``.
+
+    ``limit=None`` uses the client's environment default
+    (``PARTNER_EXTERNAL_SEARCH_LIMIT``, else 10).
     """
     from .external_search import search_external as _search_external
 
