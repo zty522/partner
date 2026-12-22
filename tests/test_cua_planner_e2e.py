@@ -284,8 +284,14 @@ def test_planner_auto_approval_still_uses_the_service(web, monkeypatch):
     assert any(row.get("decided_by") == "auto" for row in rows)
 
 
-def test_risk_confirm_forces_manual_approval_even_in_auto_mode(web, monkeypatch):
-    """A risk-gate confirm must reach the web dock despite approval_mode=auto."""
+def test_risk_confirm_is_auto_approved_in_auto_mode(web, monkeypatch):
+    """2026-12-23: in auto mode the user pre-authorized every action.
+
+    A risk-gate confirm is auto-approved by the CUA provider instead of being
+    routed to the manual dock: the old behaviour created a pending approval
+    that never expires in auto mode and hung a run for ~27 minutes on a
+    ctrl+alt+w risk confirm (user report: "选了自动审批还是报未审批并卡住").
+    """
 
     class ConfirmLLM:
         name = "scripted"
@@ -306,35 +312,20 @@ def test_risk_confirm_forces_manual_approval_even_in_auto_mode(web, monkeypatch)
     # Do NOT stub assess_action: this test exercises the real risk classifier.
     with _live(web["app"]) as url:
         bridge, bridge_thread, backend = _start_bridge(url, web["client"], actions=1)
-        session = SessionLog.create(web["ws"], title="planner-confirm", model="scripted-model")
-        out: dict = {}
-
-        def run():
-            out["result"] = chat_runner.run_agent_turn(
-                session, web["ws"], "fake", "输入密码字段的值", model="scripted-model",
-                cua=True, cua_session_id="cua:msg_confirm", approval_mode="auto",
-                engine="freefall", stream=False)
-
-        thread = threading.Thread(target=run, daemon=True)
-        thread.start()
-        approval = _wait(
-            lambda: (web["client"].get("/api/cua/approvals").get_json() or {}).get("approvals"))
-        assert backend.executed == [], "auto mode must not execute a risk-confirm action"
-        action_id = approval[0]["action_id"]
-        response = web["client"].post(
-            f"/api/cua/approvals/{action_id}", json={"allow": True, "reason": "confirm ok"})
-        assert response.status_code == 200
-        thread.join(15)
-        assert not thread.is_alive(), "planner turn did not finish"
+        session = SessionLog.create(web["ws"], title="planner-confirm-auto", model="scripted-model")
+        result = chat_runner.run_agent_turn(
+            session, web["ws"], "fake", "输入密码字段的值", model="scripted-model",
+            cua=True, cua_session_id="cua:msg_confirm_auto", approval_mode="auto",
+            engine="freefall", stream=False)
         bridge_thread.join(10)
 
-    result = out["result"]
     assert result.status == "done" and result.text == "typed"
     assert [row["action"] for row in backend.executed] == ["type"]
     rows = [json.loads(line) for line in
             (web["ws"] / "state/cua/audit.jsonl").read_text(encoding="utf-8").splitlines()
             if line.strip()]
-    decided = [row for row in rows if row.get("action_id") == action_id]
-    assert any(row.get("event") == "approved" and row.get("reason") == "confirm ok"
-               for row in decided)
-    assert not any(row.get("decided_by") == "auto" for row in decided)
+    approved = [row for row in rows if row.get("event") == "approved"]
+    assert approved, "the risk-confirm action must be auto-approved in auto mode"
+    assert all(row.get("decided_by") == "auto" for row in approved)
+    pending = (web["client"].get("/api/cua/approvals").get_json() or {}).get("approvals") or []
+    assert pending == [], "auto mode must not leave a pending manual approval"
