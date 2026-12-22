@@ -133,7 +133,14 @@ def run_agent_turn(session: SessionLog, workspace: Path, provider: str,
             default_session_id=str(cua_session_id or ""),
             approval_mode=str(approval_mode or "manual"),
             auto_apps=list(auto_apps or ()))
-        approval = RiskApproval(base_provider, manual_provider, task=str(user_text or ""))
+        if str(approval_mode or "manual") == "auto":
+            # 2026-12-22: in auto mode the user pre-authorized every action; a
+            # risk "confirm" routed to the manual provider would create a
+            # pending approval that never expires (the run hung 27 minutes on
+            # ctrl+alt+w).  Auto mode simply uses the auto provider.
+            approval = base_provider
+        else:
+            approval = RiskApproval(base_provider, manual_provider, task=str(user_text or ""))
     else:
         approval = wrap_approval_provider(workspace, None, model_fingerprint=fingerprint,
                                           default_session_id=str(cua_session_id or ""),

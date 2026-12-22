@@ -143,13 +143,29 @@ def _parse_tool_calls(payload: Dict[str, Any]) -> List[ToolCallRequest]:
 
 
 def _sse_response_lines(response: Any) -> Any:
-    """Return an iterable of SSE lines from a response/transport object."""
+    """Return an iterable of SSE lines from a response/transport object.
+
+    2026-12-22: requests maps any ``text/*`` Content-Type without a charset to
+    ISO-8859-1, so a gateway that answers ``Content-Type: text/event-stream``
+    makes ``iter_lines(decode_unicode=True)`` decode UTF-8 bytes as latin-1 --
+    every Chinese chunk becomes mojibake.  Read raw bytes and decode SSE
+    lines as UTF-8 ourselves; str lines (test fakes) pass through unchanged.
+    """
     iter_lines = getattr(response, "iter_lines", None)
     if callable(iter_lines):
         try:
-            return iter_lines(decode_unicode=True)
+            raw = iter_lines(decode_unicode=False)
         except TypeError:
-            return iter_lines()
+            raw = iter_lines()
+
+        def _decoded() -> Any:
+            for line in raw:
+                if isinstance(line, bytes):
+                    yield line.decode("utf-8", errors="replace")
+                else:
+                    yield line
+
+        return _decoded()
     if isinstance(response, (str, bytes)):
         return [response]
     return response

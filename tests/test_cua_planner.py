@@ -654,3 +654,62 @@ def test_native_tool_calls_are_dispatched_through_the_pipeline(tmp_path):
     assert any(m.get("role") == "tool" and m.get("tool_call_id") == "call_cua_1"
                for m in second)
     assert any(m.get("role") == "assistant" and m.get("tool_calls") for m in second)
+
+
+def test_empty_rounds_degrade_to_an_honest_done_answer(tmp_path):
+    """Repeated empty model replies must not end the turn as an error."""
+
+    llm = ScriptedLLM(["click 10 20", "", "", "", ""])
+    result, _, tool, *_ = _run(tmp_path, llm, max_steps=20)
+    assert result.status == "done"
+    assert "电脑操作" in result.text
+    assert "没有返回新的指令" in result.text or "请查看步骤与截图" in result.text
+    assert len(tool.calls) == 1
+    assert "ERR_CUA_PLANNER_EMPTY" not in (result.error or "")
+    # 1 command round + 3 empty rounds + 1 forced tool-free conclusion call.
+    assert len(llm.calls) == 5
+    assert "连续多轮" in llm.calls[-1]["messages"][-1]["content"]
+
+
+def test_stray_prose_token_is_not_published_as_the_final_answer(tmp_path):
+    """A stray token like "+screenshot" must not end the turn as the answer."""
+
+    llm = ScriptedLLM(["+screenshot", 'done "已打开微信并查看了今天的消息。"'])
+    result, _, tool, *_ = _run(tmp_path, llm, max_steps=10)
+    assert result.status == "done"
+    assert result.text == "已打开微信并查看了今天的消息。"
+    assert "+screenshot" not in result.text
+    assert len(llm.calls) == 2
+    assert "ignored text" in llm.calls[1]["messages"][-1]["content"]
+
+
+def test_plain_chinese_prose_is_still_an_implicit_done(tmp_path):
+    """Real prose answers keep the implicit-done behaviour."""
+
+    llm = ScriptedLLM(["我看了截图，微信里最近的是几条分享卡片，暂时没有更多内容。"])
+    result, _, tool, *_ = _run(tmp_path, llm, max_steps=10)
+    assert result.status == "done"
+    assert "分享卡片" in result.text
+    assert len(llm.calls) == 1
+
+
+# ---------------------------------------------------------------------------
+# conclusion normalisation (2026-12-23: raw `done "..."` leaked into the bubble)
+# ---------------------------------------------------------------------------
+
+
+def test_forced_final_answer_unwraps_a_done_command_line(tmp_path):
+    llm = ScriptedLLM(['say "1"', 'say "2"', 'done "任务没有完成：微信停在扫码登录窗口。"'])
+    result, _, _, *_ = _run(tmp_path, llm, max_steps=2)
+    assert result.status == "done"
+    assert result.text == "任务没有完成：微信停在扫码登录窗口。"
+    assert 'done "' not in result.text
+
+
+def test_normalize_conclusion_unwraps_done_quotes():
+    from partner.cua.planner import _normalize_conclusion
+
+    assert _normalize_conclusion('done "任务没有完成。"') == "任务没有完成。"
+    assert _normalize_conclusion('done \u201c任务没有完成。\u201d') == "任务没有完成。"
+    assert _normalize_conclusion("普通段落文本。") == "普通段落文本。"
+    assert _normalize_conclusion("第一行\n第二行") == "第一行\n第二行"

@@ -59,6 +59,21 @@ from .commands import (
 logger = logging.getLogger(__name__)
 
 
+def _looks_like_answer(text: str) -> bool:
+    """Whether free prose is a real user-facing answer, not a stray token.
+
+    2026-12-23: a model went quiet mid-run and emitted a single mangled token
+    ("+screenshot"); the old implicit-done rule published that as the final
+    bubble.  Require either CJK text or a multi-word / punctuated sentence.
+    """
+    t = str(text or "").strip()
+    if len(t) < 8:
+        return False
+    if any("\u4e00" <= ch <= "\u9fff" for ch in t):
+        return True
+    return len(t.split()) >= 3 or any(p in t for p in ".!?;:")
+
+
 def _strip_markup(text: str) -> str:
     """Remove DSML/XML tool-call markup from a model answer.
 
@@ -74,6 +89,30 @@ def _strip_markup(text: str) -> str:
         if cleaned:
             lines.append(cleaned)
     return "\n".join(lines).strip()
+
+
+_DONE_QUOTE_RE = re.compile(r'^done\s+["\u201c](?P<text>.*?)["\u201d]\s*$')
+
+
+def _normalize_conclusion(text: str) -> str:
+    """Unwrap a stray ``done "<summary>"`` line from a conclusion answer.
+
+    2026-12-23: after the step/time budget ran out, the command-free conclusion
+    call still answered in command form (``done "任务没有完成。..."``) and the
+    raw line leaked into the bubble.  Extract the quoted summary instead.
+    """
+    lines: List[str] = []
+    for line in str(text or "").splitlines():
+        stripped = line.strip()
+        if not stripped:
+            continue
+        match = _DONE_QUOTE_RE.match(stripped)
+        if match and match.group("text").strip():
+            lines.append(match.group("text").strip())
+        else:
+            lines.append(stripped)
+    return "\n".join(lines).strip()
+
 
 PLANNER_SYSTEM_PROMPT = """You are Partner's computer-use planner. You operate the user's computer by emitting short command lines. Each complete line is executed immediately, in order, while you keep writing.
 
@@ -93,7 +132,7 @@ Commands (coordinates are RAW SCREEN PIXELS of the whole screen, origin top-left
   key KEY[+KEY]                 same as press
   paste                         ctrl+v
   wait MS                       wait 0-10000 milliseconds
-  open "app-or-path"            open an allowed app (excel, word, powerpoint, notepad, edge, ...), a file path or a URL
+  open "app-or-path"            open an allowed app (wechat, excel, word, powerpoint, notepad, edge, explorer, calc), a file path or a URL
   app "name"                    route later actions to this Partner CUA app (default: desktop)
   say "short reply"             a short user-facing line
   note "text"                   remember something for the following rounds
@@ -101,6 +140,18 @@ Commands (coordinates are RAW SCREEN PIXELS of the whole screen, origin top-left
   clear                         clear the annotations for the user
   task add "text" | task done ID      keep a small task list
   done "summary"                the task is complete; this is your final reply to the user
+
+Apps and playbooks:
+- `open "wechat"` brings the WeChat window (微信) to the front; `app "wechat"` then routes later actions to it (each action activates that window first). Swap back with `app "desktop"` for full-screen work.
+- IMPORTANT before calling `open` for any app: first look at the screenshot. If the app window is already on screen (or its icon is on the taskbar), do NOT call `open` again — just click the window (or press alt+tab / click the taskbar icon) to bring it to the front. `open` on an already-open app starts a second copy or a login/仅传输文件 dialog and wastes steps.
+- WeChat 文件传输助手: `open "wechat"` -> `screenshot` -> click the 「文件传输助手」 row in the left chat list (or press ctrl+f, type "文件传输助手", press enter).
+- 文件传输助手 must be opened by clicking the 「文件传输助手」 row in the left chat list; do NOT use ctrl+alt+w or other app shortcuts (the safety gate refuses close-window chords).
+- If the WeChat main window (chat list on the left) is hidden behind other windows, call `open "wechat"` again: it brings the MAIN window to the front without starting a second copy.
+- Reader window = result: when you click a card and a big window appears showing the article/video page (a reader window, possibly a separate window), that IS the opened item. Take a full-screen `screenshot`, read it and report what it says. Do not keep searching for the chat list once the reader window is in front. The message panel lists the cards: click once inside the message panel, then `scroll X Y 0 500` scrolls down (positive DY; negative scrolls up / jumps back to the latest). Read what is on screen with `screenshot` / `inspect`; click a card to open it — articles open a reader window, video cards open a browser — then take a full-screen `screenshot` to read the new window (`app "edge"` for browser keys).
+- WeChat files: `open "D:\\wechat\\xwechat_files\\<wxid>\\msg\\file\\<YYYY-MM>\\<name>.docx"` opens the document in its default app; `open` a path like `D:\\wechat\\...\\<name>.zip` only if the app can handle it.
+- If many windows overlap, bring the target to the front first (`open "<app>"` or `press alt+tab`); do not click desktop icons you did not mean to click.
+- When the user says "打开看看": open each item and report only what you actually saw; do not claim something was opened if you only saw its card.
+- WeChat login-window trap: a small window titled 微信 showing a QR code and 「扫码登录 / 仅传输文件」 is NOT the main WeChat window. The main window has the chat list (文件传输助手, 公众号, ...). If you see only the QR small window, close it (click its × at the top-right of that small window) or click the main WeChat window / the WeChat icon on the taskbar, then `screenshot` again. Only say "WeChat is not logged in" if the main chat-list window itself shows a QR code; never conclude that from the small 仅传输文件 window.
 
 How to work:
 - Read the red grid over the screenshot: one red line every 100 screen pixels; a click uses the target's screen coordinates.
@@ -487,13 +538,18 @@ class FreefallPlanner:
             elif stop_reason == "cancel":
                 status = "cancelled"
                 text = "本次电脑操作已取消。"
-            elif stop_reason in ("step", "time"):
+            elif stop_reason in ("step", "time", "empty"):
                 forced_text, forced_error = await self._final_answer(started, model, stop_reason)
                 if forced_text:
                     # The forced tool-free conclusion is the final answer (the
                     # same honesty rule as AgentLoop's budget conclusion).
                     status = "done"
                     text = forced_text
+                elif stop_reason == "empty":
+                    # The model kept returning empty rounds: still end as a
+                    # readable done turn that lists the actions that ran.
+                    status = "done"
+                    text = self._empty_round_answer()
                 elif stop_reason == "time":
                     status = "time_budget"
                     text = (f"已达到本轮时间上限（约 {self.max_seconds:.0f} 秒），"
@@ -583,9 +639,13 @@ class FreefallPlanner:
                 empty_rounds += 1
                 self.feedback.append(_EMPTY_ROUND_FEEDBACK)
                 if empty_rounds >= _MAX_EMPTY_ROUNDS:
+                    # 2026-12-22: an empty model reply is not a crash.  Do not
+                    # append an error event or fail the turn; fall through to
+                    # the forced tool-free conclusion (or the honest fallback)
+                    # so the user still gets a report built from the actions
+                    # that actually ran before the model went quiet.
                     self._last_error = "模型连续多轮没有返回命令或文本"
-                    self._append_error("ERR_CUA_PLANNER_EMPTY", self._last_error)
-                    return "error"
+                    return "empty"
         return "step"
 
     async def _execute_round(self, round_no: int, started: float, model: str) -> None:
@@ -696,10 +756,18 @@ class FreefallPlanner:
         if self._round_rejected or self._round_errors or self._round_had_command:
             return
         prose = _strip_markup("\n".join(line for line in self._round_prose if line))
-        if prose:
+        if prose and _looks_like_answer(prose):
             # A model that answers in plain prose (no command lines at all) is
             # treated as an implicit done: the prose is the final answer.
             self._final_text = prose
+        elif prose:
+            # 2026-12-23: a stray token ("+screenshot") is not an answer --
+            # feed it back and let the model emit a real command or done "..." .
+            self._round_prose = []
+            self.feedback.append(
+                "ignored text that is not a valid command: "
+                f"{prose[:80]!r}; emit a command line (for example: screenshot) or done \"summary\""
+            )
 
     # ---- command handling ------------------------------------------------
 
@@ -1003,11 +1071,29 @@ class FreefallPlanner:
             "detail": str(detail)[:2000],
         }, actor="assistant")
 
+    def _empty_round_answer(self) -> str:
+        """Honest readable fallback when the model kept returning empty rounds."""
+        spoken = "\n".join(part for part in self.spoken if str(part).strip()).strip()
+        if spoken:
+            return spoken
+        counts: dict[str, int] = {}
+        for step in self.steps:
+            label = str(step.get("label") or step.get("command") or "电脑操作").strip() or "电脑操作"
+            counts[label] = counts.get(label, 0) + 1
+        top = "、".join(f"{name}×{n}" for name, n in sorted(counts.items(), key=lambda kv: -kv[1])[:6])
+        if self.steps:
+            detail = f"已执行 {len(self.steps)} 个电脑操作" + (f"（{top}）" if top else "")
+            return (detail + "；模型连续多轮没有返回新的指令，因此提前结束。"
+                    "请查看步骤与截图确认结果；如果还没做完，请再发一次或把要求说得更具体。")
+        return "电脑操作没有执行任何动作：模型没有返回可用的指令，请稍后重试。"
+
     async def _final_answer(self, started: float, model: str,
                             stop_reason: str) -> Tuple[str, str]:
         """One command-free call after the step/time budget is exhausted."""
         if stop_reason == "time":
             budget = f"你已达到本轮时间预算上限（约 {self.max_seconds:.0f} 秒）"
+        elif stop_reason == "empty":
+            budget = "你连续多轮没有返回任何命令或文本"
         else:
             budget = f"你已达到工具步数上限（{self.max_steps} 步）"
         instruction = (
@@ -1028,7 +1114,9 @@ class FreefallPlanner:
         _add_usage(self.usage, response)
         content = getattr(response, "content", "") or ""
         if isinstance(content, str) and content.strip():
-            return content, ""
+            conclusion = _normalize_conclusion(content)
+            if conclusion:
+                return conclusion, ""
         return "", "final answer empty"
 
     def _format_plan(self) -> str:
@@ -1043,7 +1131,7 @@ class FreefallPlanner:
         return "\n".join(lines)
 
     def _compose_answer(self, base: str) -> str:
-        text = _strip_markup(str(base or ""))
+        text = _normalize_conclusion(_strip_markup(str(base or "")))
         if self.mode == "guide":
             # In guide mode `say` is the explanation, `done` the sign-off; the
             # final bubble must carry both so the user actually sees the steps.
