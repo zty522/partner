@@ -687,10 +687,26 @@ def commitment_reply_reconcile(ctx, params):
                 "files": [], "evidence_refs": [], "token_usage": {}}
     draft = _reconcile_draft(params)
     contradiction, hits = draft_contradicts(draft, settlement)
+    # (2026-12-22 user report) A read-only answer ("看看…/读一下…/总结…") is not
+    # an experiment claim: the settlement footer ("【结算】支持…适用范围：仅隔离
+    # 样本…") and contradiction notes must not be appended to it.
+    try:
+        from partner.routing import request_is_read_only
+        _ic = params.get("intent_contract") if isinstance(params.get("intent_contract"), dict) else {}
+        _ctx_ic = getattr(ctx, "intent_contract", None)
+        _req_text = str(_ic.get("original_request") or params.get("request")
+                        or (getattr(_ctx_ic, "get", lambda *_: "")("original_request") if isinstance(_ctx_ic, dict) else "")
+                        or getattr(ctx, "request", "") or "")
+        _read_only_request = request_is_read_only(_req_text)
+    except Exception:  # noqa: BLE001 - never fail the reconcile on a helper
+        _read_only_request = False
+    if _read_only_request:
+        contradiction, hits = False, []
     # (2026-12-09) Draft first: the execution note carries the real measurements, so it
     # is the body of the reply; the settlement verdict becomes one footer line.  Only a
     # draft that contradicts the verdict is downgraded to an appendix after the verdict.
-    body = _compose_reconciliation_body(settlement, draft, contradiction)
+    body = (draft if (_read_only_request and draft)
+            else _compose_reconciliation_body(settlement, draft, contradiction))
     mentions = any(str(settlement.get(field)) in draft
                     for field in ("settlement_class", "supported_claim")) or \
         str(settlement.get("settlement_class")) in draft

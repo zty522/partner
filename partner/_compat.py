@@ -148,6 +148,102 @@ def _install_fcntl_shim() -> None:
     sys.modules["fcntl"] = mod
 
 
+def find_posix_shell() -> "str | None":
+    """Locate a POSIX shell for child commands on Windows.
+
+    The runtime executes project actions through ``bash -c``.  Windows has no
+    ``/bin/bash``: prefer a real Git Bash / Git ``sh`` installation and skip
+    the Windows Store ``WindowsApps\\bash.exe`` stub (it only launches WSL).
+    ``PARTNER_BASH`` overrides the search; ``None`` means no POSIX shell is
+    available and callers should fall back to PowerShell.
+    """
+    if not IS_WINDOWS:
+        return None
+    import shutil
+
+    override = os.environ.get("PARTNER_BASH", "").strip()
+    candidates: list[str] = [override] if override else []
+    for env_name in ("ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA", "USERPROFILE"):
+        base = os.environ.get(env_name, "")
+        if not base:
+            continue
+        candidates += [
+            os.path.join(base, "Git", "bin", "bash.exe"),
+            os.path.join(base, "Git", "usr", "bin", "bash.exe"),
+            os.path.join(base, "Git", "usr", "bin", "sh.exe"),
+            os.path.join(base, "Programs", "Git", "bin", "bash.exe"),
+            os.path.join(base, "partner-win", "tools", "minigit", "usr", "bin", "sh.exe"),
+            os.path.join(base, "partner-win", "tools", "minigit", "usr", "bin", "bash.exe"),
+        ]
+    # Relocatable MinGit / Git shipped next to the installed product or venv.
+    try:
+        from pathlib import Path
+
+        here = Path(sys.executable).resolve()
+        for parent in list(here.parents)[:4]:
+            candidates += [
+                str(parent / "tools" / "minigit" / "usr" / "bin" / "sh.exe"),
+                str(parent / "MinGit" / "usr" / "bin" / "sh.exe"),
+                str(parent / "Git" / "bin" / "bash.exe"),
+            ]
+    except Exception:
+        pass
+    for name in ("bash", "sh"):
+        found = shutil.which(name)
+        if found and "WindowsApps" not in found:
+            candidates.append(found)
+    seen: set[str] = set()
+    for candidate in candidates:
+        if not candidate or candidate in seen:
+            continue
+        seen.add(candidate)
+        if os.path.isfile(candidate):
+            return candidate
+    return None
+
+
+def posix_shell_argv(command: str, shell: "str | None" = None) -> list[str]:
+    """Build the argv for one shell command executed through a POSIX shell.
+
+    Returns an empty list when no POSIX shell is available.
+    """
+    exe = shell or find_posix_shell()
+    if not exe:
+        return []
+    name = os.path.basename(exe).lower()
+    if name.startswith("sh"):
+        # Git's ``sh`` is bash in POSIX mode and supports pipefail; tolerate
+        # minimal shells that do not.
+        script = "set -o pipefail 2>/dev/null || true\n" + command
+    else:
+        script = "set -o pipefail\n" + command
+    return [exe, "-c", script]
+
+
+def ensure_python_alias() -> None:
+    """On Windows, expose the running interpreter as ``python3.exe``.
+
+    Model-authored commands routinely call ``python3``.  A venv only ships
+    ``python.exe``; copying the (small) redirector stub next to it keeps the
+    venv resolution working because the alias sits in the same directory.
+    """
+    if not IS_WINDOWS:
+        return
+    from pathlib import Path
+
+    exe = Path(sys.executable)
+    if exe.name.lower() not in ("python.exe", "pythonw.exe"):
+        return
+    alias = exe.with_name("python3.exe")
+    try:
+        if not alias.exists():
+            import shutil
+
+            shutil.copyfile(exe, alias)
+    except OSError:
+        pass
+
+
 def _install_popen_shim() -> None:
     original = subprocess.Popen.__init__
     if getattr(original, "_partner_compat", False):

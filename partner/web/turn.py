@@ -761,6 +761,7 @@ def _flow_entry_reply(workspace: Path, record: dict) -> tuple[str, dict, str]:
 
 def work_result(workspace: Path, job_id: str) -> dict:
     """Summary + artifacts for one work job (used by the bubble and the API)."""
+    from partner.routing import request_is_read_only
     record = _record(workspace, job_id)
     status = str(record.get("status") or "")
     metadata = record.get("metadata") if isinstance(record.get("metadata"), dict) else {}
@@ -802,6 +803,7 @@ def work_result(workspace: Path, job_id: str) -> dict:
         "route": str(record.get("route") or ""),
         "cua": cua or {},
         "protocol_version": int(((record.get("intent_contract") or {}).get("protocol_version") or 0)),
+        "read_only": request_is_read_only(str(record.get("request") or "")),
     }
 
 
@@ -849,7 +851,7 @@ def compose_work_text(result: dict) -> str:
                 lines.append(f"- [{name}]({url})")
             else:
                 lines.append(f"- {name}")
-    elif status == "completed" and not _body_declares_output(body):
+    elif status == "completed" and not _body_declares_output(body) and not result.get("read_only"):
         lines.append("")
         lines.append("本次运行没有登记产物。")
     return "\n".join(lines)

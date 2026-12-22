@@ -197,7 +197,22 @@ class EventFlowStore:
         target = self.path(state.flow_id)
         temporary = target.with_suffix(f".tmp.{os.getpid()}")
         temporary.write_text(json.dumps(state.to_dict(), ensure_ascii=False, indent=2), encoding="utf-8")
-        temporary.replace(target)
+        # (2026-12-22) Windows: a concurrent reader (web monitor / status API)
+        # holding the target open makes os.replace fail with WinError 5/32
+        # (PermissionError) -> the job crashed with "checkpoint_crashed".
+        # Retry briefly instead of failing the whole run.
+        import time as _time
+        _last_error: PermissionError | None = None
+        for _attempt in range(40):
+            try:
+                temporary.replace(target)
+                _last_error = None
+                break
+            except PermissionError as exc:  # WinError 5 / 32 share violation
+                _last_error = exc
+                _time.sleep(0.02 if _attempt < 10 else 0.08)
+        if _last_error is not None:
+            raise _last_error
         from partner.kernel import storage as _storage
         _storage.register_runtime(target, state.to_dict())
         return target

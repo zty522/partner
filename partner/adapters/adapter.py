@@ -506,23 +506,82 @@ class AgentAdapter(ABC):
             if command_envelope:
                 block=command_envelope.group(1)
             commands.append(block.strip())
-        for invoke in ([] if commands else re.findall(
-                r'<invoke name="exec_command">(.*?)</invoke>', raw, flags=re.DOTALL)):
+        # (2026-12-22) Any native invoke whose parameters carry a "command"
+        # (exec_command, exec, shell, run_command, bash, ...) is a shell call.
+        # Models switch names between turns; matching only "exec_command"
+        # dropped the call to prose and leaked the raw DSML block to the user.
+        # The prose dialect prefixes tags with the DSML marker
+        # ("<｜｜DSML｜｜ invoke name=...>"), so allow an optional tag prefix.
+        _tag_prefix = r'[^<>\n]{0,40}?'
+        for _invoke_name, invoke in ([] if commands else re.findall(
+                r'<' + _tag_prefix + r'invoke\s+name="([A-Za-z0-9_]+)"[^<>]*>(.*?)'
+                r'</' + _tag_prefix + r'invoke>',
+                raw, flags=re.DOTALL)):
             for cmd in re.findall(
-                    r'<parameter name="command"[^>]*>(.*?)</parameter>',
+                    r'<' + _tag_prefix + r'parameter\s+name="command"[^>]*>(.*?)'
+                    r'</' + _tag_prefix + r'parameter>',
                     invoke, flags=re.DOTALL):
                 commands.append(cmd.strip())
         # JSON is parsed only as a complete tool object, never by scanning
         # strings inside shell scripts or returned data for "command" fields.
         if not commands:
             import json
-            try:
-                value = json.loads(raw.strip().removeprefix('```json').removesuffix('```').strip())
-                if isinstance(value, dict) and value.get('tool') in ('execute_command', 'exec_command', 'bash'):
-                    command = (value.get('arguments') or {}).get('command')
-                    if isinstance(command, str): commands.append(command)
-            except (ValueError, TypeError):
-                pass
+
+            def _json_command(value):
+                if not isinstance(value, dict):
+                    return ""
+                tool = value.get('tool') or value.get('name') or value.get('action')
+                if tool in ('execute_command', 'exec_command', 'bash', 'shell',
+                            'run_command', 'terminal', 'run'):
+                    args = value.get('arguments') if isinstance(value.get('arguments'), dict) else value
+                    candidate = args.get('command') if isinstance(args, dict) else None
+                    if isinstance(candidate, str) and candidate.strip():
+                        return candidate
+                # DeepSeek/OpenAI-style: the reply is a bare {"command": "..."} /
+                # {"cmd": "..."} object (often inside a ```json fence).  Models
+                # emit this as a "tool call" even though the executor only runs
+                # <bash> blocks; treat it as one shell command.
+                for key in ('command', 'cmd'):
+                    candidate = value.get(key)
+                    if isinstance(candidate, str) and candidate.strip():
+                        return candidate
+                return ""
+
+            candidates = []
+            stripped = raw.strip()
+            if stripped.startswith('```'):
+                candidates.append(stripped.removeprefix('```json').removeprefix('```').removesuffix('```').strip())
+            candidates.append(stripped)
+            for block in re.findall(r'```(?:json|JSON)?\s*\n(.*?)\n\s*```', raw, flags=re.DOTALL):
+                candidates.append(block.strip())
+            for candidate in candidates:
+                try:
+                    value = json.loads(candidate)
+                except (ValueError, TypeError):
+                    continue
+                command = _json_command(value)
+                if command:
+                    commands.append(command)
+                    break
+            if not commands:
+                # (2026-12-22) Models also emit a complete JSON tool object
+                # wrapped in DSML-ish noise, e.g.
+                #   "to=project.action_execute\n{\"command\": \"...\"}\n</... parameter>"
+                # Scan for an embedded complete JSON object instead of dropping
+                # the whole reply as prose (that leaked the raw tool-call text
+                # into the user-facing answer).
+                decoder = json.JSONDecoder()
+                for index, char in enumerate(raw):
+                    if char != '{':
+                        continue
+                    try:
+                        value, _end = decoder.raw_decode(raw[index:])
+                    except (ValueError, TypeError):
+                        continue
+                    command = _json_command(value)
+                    if command:
+                        commands.append(command)
+                        break
         # unescape common XML entities inside a command
         cleaned = []
         for cmd in commands:

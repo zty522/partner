@@ -198,13 +198,47 @@ def run_command(command: str, cwd: str, seconds: float, output_path: Path | None
     # few model turns.  Put the interpreter that runs the product first on PATH.
     env = dict(os.environ)
     interpreter_dir = str(Path(sys.executable).parent)
-    path_entries = [entry for entry in env.get('PATH', '').split(':') if entry]
+    sep = os.pathsep
+    path_entries = [entry for entry in env.get('PATH', '').split(sep) if entry]
     if interpreter_dir and interpreter_dir not in path_entries:
-        env['PATH'] = ':'.join([interpreter_dir, *path_entries])
+        path_entries = [interpreter_dir, *path_entries]
+    if os.name == 'nt':
+        # Windows has no /bin/bash and no python3.exe: use Git Bash / Git sh
+        # (with its usr\bin coreutils on PATH) and a python3 alias so the
+        # model-authored POSIX commands actually run.  PowerShell is the
+        # last-resort fallback when no POSIX shell is installed.
+        from partner._compat import ensure_python_alias, find_posix_shell, posix_shell_argv
+
+        ensure_python_alias()
+        shell = find_posix_shell()
+        if shell:
+            shell_dir = str(Path(shell).parent)
+            extra = [shell_dir]
+            for sibling in ('cmd', 'mingw64/bin', 'usr/local/bin'):
+                candidate = str((Path(shell_dir) / '..' / sibling).resolve())
+                if os.path.isdir(candidate) and candidate not in extra:
+                    extra.append(candidate)
+            for item in reversed(extra):
+                if item and item not in path_entries:
+                    path_entries.insert(0, item)
+            env['PATH'] = sep.join(path_entries)
+            argv = posix_shell_argv(command, shell)
+            popen_kwargs = {'cwd': cwd, 'stdout': capture, 'stderr': subprocess.STDOUT,
+                            'start_new_session': True, 'env': env}
+        else:
+            env['PATH'] = sep.join(path_entries)
+            argv = ['powershell', '-NoProfile', '-NonInteractive', '-Command',
+                    "$ErrorActionPreference='Continue'; " + command]
+            popen_kwargs = {'cwd': cwd, 'stdout': capture, 'stderr': subprocess.STDOUT,
+                            'start_new_session': True, 'env': env}
+    else:
+        env['PATH'] = ':'.join(path_entries)
+        argv = 'set -o pipefail\n' + command
+        popen_kwargs = {'shell': True, 'executable': '/bin/bash', 'cwd': cwd,
+                        'stdout': capture, 'stderr': subprocess.STDOUT,
+                        'start_new_session': True, 'env': env}
     with capture:
-        proc = subprocess.Popen('set -o pipefail\n'+command, shell=True, executable='/bin/bash', cwd=cwd,
-                                stdout=capture, stderr=subprocess.STDOUT, start_new_session=True,
-                                env=env)
+        proc = subprocess.Popen(argv, **popen_kwargs)
         timed_out = False
         try:
             proc.wait(timeout=seconds)
@@ -536,7 +570,11 @@ def execute(adapter, prompt: str, *, seconds: float = 480, max_turns: int | None
         '\n其余业务动作必须用 <bash>...</bash> 命令执行并检查退出码。'
         '确定性动作执行后直接读取其生成的文件继续下一步。'
         '每次只输出一个 JSON 动作或一条 <bash> 命令，不要输出 thought/plan/多个动作；'
+        '命令必须用 <bash>...</bash> 包裹（系统也会识别 {"command": "<shell 命令>"} 形式的 JSON 代码块，但优先用 <bash>）；'
         '不要输出原生工具调用标记（DSML/invoke/parameter/function_calls）；'
+        '读取 .zstd 压缩文件（如 DSH 会话 session.v4.jsonl.zstd）可用 python3 的 zstandard 模块'
+        '（zstandard.ZstdDecompressor().decompress(bytes)，环境已装）；'
+        '命令若包含中文，把脚本写成文件（python3 - <<\'EOF\'）并在脚本首行 sys.stdout.reconfigure(encoding="utf-8", errors="replace")；'
         '当前 cwd 已是本动作的执行工作目录，直接用相对路径或绝对路径读写，'
         '不要 cd 占位路径（如 工作区/state/event_runtime/work/[任务]/[流程]/execute）；'
         '输出超过 3000 字符时，先输出最关键的落盘动作。'

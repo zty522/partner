@@ -2077,6 +2077,26 @@ def outcome_verify(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
         r"当前工作区|工作区根目录|当前目录|根目录|新建.{0,8}文件|创建.{0,8}文件|列出.{0,8}条目|"
         r"README|workspace root|current workspace|create.{0,20}file|list.{0,20}(entries|directory)|write.{0,20}file",
         _request_text, re.IGNORECASE))
+    # (2026-12-22 user report) Read-only requests ("看看…/读一下…/总结…") are
+    # answered by the answer itself.  Judging them with the write-task evidence
+    # gate (new artifact + business_delta) forced every such reply to end with
+    # "未获得可验证的业务数据，不计为推进" + "本次运行没有登记产物".
+    from partner.routing import request_is_read_only
+    _execute_out = ((params.get('flow_outputs') or {}).get('execute') or {})
+    if not isinstance(_execute_out, dict):
+        _execute_out = {}
+    _read_request = request_is_read_only(_request_text)
+    _read_answer = str(_execute_out.get('outcome') or _execute_out.get('summary')
+                       or sem.get('result') or '').strip()
+    _unparsed_call_markers = ('\uff5c\uff5cDSML\uff5c\uff5c', '</invoke>', '</parameter>',
+                              '<invoke ', '<parameter ', 'to=project.', 'function_calls')
+    read_task_verified = bool(
+        _read_request
+        and str(_execute_out.get('status') or 'completed') == 'completed'
+        and _execute_out.get('ok', True) is not False
+        and _read_answer
+        and not any(marker in _read_answer for marker in _unparsed_call_markers)
+    )
     _file_evidence = [row for row in evidence
                       if Path(str(row.get('path') or '')).suffix.lower()
                       in {'.md', '.markdown', '.txt', '.json', '.yaml', '.yml'}]
@@ -2088,7 +2108,7 @@ def outcome_verify(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
         # simulated measured result and must not invalidate a file task.
         and all(row['valid'] and row['sha256'] == expected.get(row['path'])
                 for row in _file_evidence))
-    execution_verified = file_task_verified or bool(
+    execution_verified = read_task_verified or file_task_verified or bool(
         sem.get('business_delta') and evidence and novel and contract_ok and root_ok
         and not foreign_job_refs and not scientific_contract_violations
         and not provenance_suspected and not _goal_blocked and all(
@@ -2141,7 +2161,9 @@ def outcome_verify(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
         'comparison_complete': comparison_complete,
         'scientific_claim_supported': scientific_claim_supported,
         'file_task_verified': file_task_verified,
-        'task_kind': 'file_task' if _file_task else 'result_task',
+        'read_task_verified': read_task_verified,
+        'task_kind': ('read_task' if _read_request else
+                      ('file_task' if _file_task else 'result_task')),
     }
     
     # v2: 添加 verdict_report
@@ -2211,6 +2233,8 @@ def outcome_verify(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
     progress_note = '本轮无显著进展'
     if evidence:
         progress_note = f'本轮验证了 {len(evidence)} 个产物'
+    if read_task_verified:
+        progress_note = '本轮完成只读阅读并给出回答'
     
     # Gap ledger: persist the round's unmet requirements as a durable file so
     # the next round's design MUST consume it (gap-driven iteration).
@@ -2245,8 +2269,10 @@ def outcome_verify(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
     
     return {"ok": True, "status": "completed", "business_delta":execution_verified,
             "semantic_output":{"verified":execution_verified, "scientific_claim_supported": scientific_claim_supported,
-                "task_kind": 'file_task' if _file_task else 'result_task',
+                "task_kind": ('read_task' if _read_request else
+                              ('file_task' if _file_task else 'result_task')),
                 "file_task_verified": file_task_verified,
+                "read_task_verified": read_task_verified,
                 "verification_layers": layers, "evidence":evidence, "implementation_evidence":implementations,
                 "execution":sem, "new_content":novel,
                 "execution_contract": contract, "execution_contract_ok": contract_ok,
@@ -2258,7 +2284,8 @@ def outcome_verify(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
                 "learning_matched_evidence": learning_matched,
                 "limitation":"执行与产物核验不等于输入合格、比较完成或科学主张成立", "verdict_report": verdict_report},
             "evidence_refs":[r['path'] for r in evidence if r['valid']],
-            "summary":("文件任务已完成并通过核验" if file_task_verified else
+            "summary":("只读任务已完成（已读取并作答，无需登记产物）" if read_task_verified else
+                       "文件任务已完成并通过核验" if file_task_verified else
                        "科学主张已通过分层核验" if scientific_claim_supported else
                        "执行产物已核验，但输入资格、匹配比较或科学主张仍未通过")
                       if execution_verified else "未获得可验证的业务数据，不计为推进"}
