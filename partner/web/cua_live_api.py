@@ -147,14 +147,21 @@ def register_cua_live_routes(app: Any) -> None:
     @app.post("/api/cua/live/cancel")
     def cua_live_cancel():
         _subject()
-        reason = str((request.get_json(silent=True) or {}).get("reason") or "cancelled from live console")
+        payload = request.get_json(silent=True) or {}
+        reason = str(payload.get("reason") or "cancelled from live console")
+        rows = _service().list_actions(limit=_MAX_ACTIONS)
+        active_rows = [row for row in rows if row.get("status") in {"pending_approval", "approved", "queued", "running"}]
+        target_session = str(payload.get("session_id") or "")
+        if not target_session and active_rows:
+            target_session = str(active_rows[-1].get("session_id") or "")
         cancelled = []
-        for row in _service().list_actions(limit=_MAX_ACTIONS):
-            if row.get("status") in {"pending_approval", "approved", "queued", "running"}:
-                try:
-                    cancelled.append(_service().cancel(str(row.get("action_id") or ""), actor="web-live", reason=reason))
-                except Exception:
-                    continue
+        for row in active_rows:
+            if target_session and str(row.get("session_id") or "") != target_session:
+                continue
+            try:
+                cancelled.append(_service().cancel(str(row.get("action_id") or ""), actor="web-live", reason=reason))
+            except Exception:
+                continue
         return jsonify({"ok": True, "cancelled": [_project_action(row) for row in cancelled], "state": _snapshot()})
 
     @app.post("/api/cua/live/frame")
