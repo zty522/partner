@@ -159,16 +159,21 @@ The lead must implement in the Windows bridge:
    submit stale results (the server rejects late results after cancellation).
 5. **Report the stop to the partner.** Recommended minimal change: the
    `partner-win` desktop shell (which can hold a web session) calls the
-   existing `POST /api/cua/actions/<action_id>/cancel` for the action the
-   bridge is executing; the server cancels it and the planner stops on the
-   cancelled status. The bridge must also keep its own stop flag so it does not
-   poll/execute further. If the bridge cannot reach a web session, adding a
-   bridge-authenticated stop/yield report requires a partner-side route/state
-   change that is **not** implemented here.
-6. **Gap for idle/model-streaming turns.** Action-level cancel only covers a
-   turn with an in-flight action. Esc×2 or user input while the model is
-   streaming and no action is running needs a session/turn stop signal or the
-   bridge-authenticated report above; that path is not wired yet.
+   turn-level `POST /api/cancel/<job_id>` when it knows the job (this now stops
+   the planning turn mid-flight via the cancel probe), and
+   `POST /api/cua/actions/<action_id>/cancel` for the action the bridge is
+   executing; the server cancels it and the planner stops on the cancelled
+   status. The bridge must also keep its own stop flag so it does not
+   poll/execute further. If the bridge cannot reach a web session or job id,
+   adding a bridge-authenticated stop/yield report requires a partner-side
+   route/state change that is **not** implemented here.
+6. **Idle/model-streaming turns.** `cua_run` now passes a cancel probe backed
+   by the safety kill switch and the job's `cancel_requested` flag
+   (`tests/test_cua_cancel.py`), and the planner checks it between streamed
+   chunks and rounds. A stop that arrives while a single model request is in
+   flight takes effect when that request returns. A bridge that can only call
+   the CUA action endpoints still cannot stop a turn with no in-flight action;
+   that needs the turn-level channel or the bridge-authenticated report above.
 7. **Pointer fallback for instant commands.** Instant `click` / `scroll up|down`
    without coordinates send no `x`/`y`; the bridge must use the current cursor
    position or return an explicit error.
@@ -189,6 +194,8 @@ The lead must implement in the Windows bridge:
   AgentLoop routing, provider streaming seam (SSE deltas and fallback).
 - `tests/test_cua_instant.py`, `tests/test_cua_safety.py` — instant grammar and
   risk categories.
+- `tests/test_cua_cancel.py` — the production cancel probe (safety kill
+  switch, job `cancel_requested`, error tolerance) and the `cua_run` wiring.
 - Legacy `AgentLoop` CUA tests (`test_cua_chat_turn.py`,
   `test_cua_loop_max_steps.py`) pin `engine: "tool"` so they keep testing the
   original path; the default freefall path has its own tests.

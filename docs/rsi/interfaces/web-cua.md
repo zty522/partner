@@ -527,9 +527,19 @@ the `provider` argument (or `instant`), and `auto_apps` is passed as `extra_apps
   `CuaService.cancel(...)` marks the action cancelled and sets `cancel_requested`; the
   bridge heartbeat returns the cancelled ids; late results are rejected with 409. The
   planner then stops on the `cancelled` action status.
-- Honest gap: no production entry currently supplies `cancel_event`, and there is no
-  bridge-initiated stop request in the bridge protocol. The web cancel endpoint is the
-  current run-stop path. See the bridge-side contract below.
+- Production probe (2026-12-22): `cua_run` in `partner/events/entry.py` builds a
+  read-only `_cua_cancel_probe` and passes it as `cancel_event`. It reads the safety kill
+  switch for the job scope and the durable job's `cancel_requested` flag (the existing
+  `POST /api/cancel/<job_id>` endpoint), at most once every 0.5 s, and the planner checks
+  it between streamed chunks and before each round. `tests/test_cua_cancel.py` covers the
+  kill switch, job cancel, probe-error tolerance and the `cua_run` wiring. A stopped turn
+  returns `status="cancelled"` and `cua_run` reports it as a failed (never successful)
+  CUA result.
+- Honest gap: there is no bridge-initiated stop request in the bridge protocol. The local
+  bridge/desktop shell must route Esc×2/yield into the action cancel endpoint or the
+  turn-level `POST /api/cancel/<job_id>` (see the bridge-side contract below). A stop that
+  arrives while a single model call is still in flight takes effect when that call returns
+  (the probe is checked between chunks/rounds), not by aborting the HTTP request itself.
 - The budget defaults here supersede the historical values in the 2026-12-16 section above
   (`max_steps` is now 64 / clamp [8,400], wall clock 1800 s by default).
 
@@ -550,6 +560,10 @@ locally in `partner-win` and wire to the partner side.
 - Planner stop on a cancelled action (`status="cancelled"`) and the caller-supplied
   `cancel_event` checks between streamed chunks and rounds. A cancelled action is never
   retried/replayed.
+- Turn-level stop wiring: `cua_run` supplies a cancel probe backed by the safety kill
+  switch and the job's `cancel_requested` flag. `POST /api/cancel/<job_id>` or the
+  operator kill switch now stops a planning turn between chunks/rounds, including while
+  no CUA action is in flight.
 - Risk gate: `confirm` forces the manual approval provider even in auto mode; `deny` is
   short-circuited before the pipeline/bridge; the planner feeds refusals back to the model.
 - Screenshot results carry `screenshot.path` and `screenshot_sha256` for honest surfacing.
@@ -583,12 +597,14 @@ locally in `partner-win` and wire to the partner side.
      `user_stop` / `user_yield` and/or a heartbeat state) and teach the partner side to
      treat it as stop/yield instead of ordinary feedback (server change; not implemented
      here).
-   The recommended minimal local change is (A): the bridge/desktop shell remembers the
-   action id it is executing and, on Esc×2 or real user input, aborts locally and calls the
-   existing cancel endpoint. Limitation: when no action is in flight (the model is streaming
-   and no CUA action is running), an action-level cancel has no target; stopping that turn
-   needs (B) or a session/turn stop signal, neither of which exists today.
-   Until one is wired, a local bridge stop alone does not reliably stop the partner run.
+   The recommended minimal local change is: on Esc×2 or real user input the
+   bridge/desktop shell aborts locally, releases held input, and calls the turn-level
+   `POST /api/cancel/<job_id>` (when it knows the job) and, if an action is in flight, the
+   action cancel endpoint. The turn-level call is now effective because `cua_run` supplies
+   the cancel probe described above; the action-level call stops the in-flight action. A
+   bridge that only holds the bridge token (no web session, no job id) still cannot report
+   a stop without (B), a bridge-authenticated stop/yield report. Until it is wired through
+   one of these channels, a local bridge stop alone does not reliably stop the partner run.
 6. **Pointer fallback for instant commands.** Instant `click` / `scroll up|down` without
    explicit coordinates send no `x`/`y`; the bridge should use the current cursor position
    (`GetCursorPos`) when `x`/`y` are absent, or return an explicit error. This
@@ -608,6 +624,8 @@ input hook, no real-machine Esc×2/yield test and no claim that these bridge beh
 - `tests/test_cua_instant.py` — instant grammar valid/invalid lines, command→action
   mapping, auto/manual/confirm/deny execution through a fake service, result text and
   screenshot surfacing.
+- `tests/test_cua_cancel.py` — the production cancel probe (safety kill switch, job
+  `cancel_requested`, error tolerance) and the `cua_run` wiring.
 - Grammar/planner/engine tests and existing CUA tests are maintained alongside the engine
   implementation; see `tests/test_cua_commands.py`, `tests/test_cua_planner*.py` and
   `tests/test_cua_engine*.py` when present.

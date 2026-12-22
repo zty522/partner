@@ -52,6 +52,53 @@ def _cua_session_id(contract: dict[str, Any], job_id: str) -> str:
     return f"cua:{message_id}" if message_id else f"cua:job:{job_id or 'unknown'}"
 
 
+def _cua_cancel_probe(workspace: str | Path, job_id: str, *, safety: Any = None,
+                      job_scope: str = "main", min_interval: float = 0.5):
+    """Return a callable telling a CUA turn whether it should stop.
+
+    The freefall planner accepts a cancel signal and checks it between streamed
+    model chunks and command rounds.  Without a production probe a long CUA
+    turn could only be stopped at an event-flow node boundary.  The probe is
+    read-only and polls, at most every ``min_interval`` seconds:
+
+    * the safety kill switch for the job scope (operator emergency stop), and
+    * the durable job's ``cancel_requested`` flag (the existing web
+      ``POST /api/cancel/<job_id>`` endpoint).
+
+    Errors are treated as "not stopped" so a broken optional probe cannot turn
+    an ordinary CUA turn into a failed one; the kill switch is still checked
+    fail-closed before the turn starts.  The planner only consults the probe
+    between chunks/rounds, so a stop takes effect as soon as the current chunk
+    or action returns.
+    """
+    state = {"next": 0.0, "last": False}
+    job_id = str(job_id or "")
+
+    def probe() -> bool:
+        now = time.monotonic()
+        if now < state["next"]:
+            return bool(state["last"])
+        stopped = False
+        if safety is not None:
+            try:
+                stopped = bool(safety.check_kill(scope_id=job_scope).get("stopped"))
+            except Exception:  # noqa: BLE001 - optional probe must not fail the turn
+                stopped = False
+        if not stopped and job_id:
+            try:
+                from partner.index.job_repository import init as init_job_repo
+
+                job = init_job_repo(workspace).get(job_id)
+                stopped = bool(job and int(job.get("cancel_requested") or 0))
+            except Exception:  # noqa: BLE001 - read-only probe, never a hard dependency
+                stopped = False
+        state["last"] = stopped
+        state["next"] = now + max(0.0, float(min_interval))
+        return stopped
+
+    return probe
+
+
 def _write_cua_turn_receipt(workspace: str | Path, job_id: str, event_id: str,
                             output: dict[str, Any]) -> None:
     """Persist the finished CUA turn result next to the workspace.
@@ -209,6 +256,7 @@ def cua_run(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
     extra_pre_hooks: list = []
     extra_post_hooks: list = []
     approval_wrapper = None
+    safety = None
     job_scope = "main"
     if not web_session_id:
         error = "missing web_session_id in contract"
@@ -261,13 +309,20 @@ def cua_run(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
             error = "safety guard unavailable"
             answer = "电脑操作没有完成：安全策略加载失败，未执行任何桌面动作。"
         if not error:
+            # 2026-12-22: the freefall planner checks this probe between streamed
+            # chunks and command rounds, so the safety kill switch and the web
+            # job-cancel endpoint can stop a long CUA turn mid-flight instead of
+            # waiting for the next event-flow node boundary.
+            cancel_probe = _cua_cancel_probe(
+                workspace, str(getattr(ctx, "job_id", "") or ""),
+                safety=safety, job_scope=job_scope)
             try:
                 result = run_cua_turn(
                     workspace=workspace, session_id=web_session_id, provider=provider,
                     user_text=request, model=model, cua_session_id=session_id,
                     approval_mode=approval_mode, auto_apps=auto_apps,
                     extra_pre_hooks=extra_pre_hooks, extra_post_hooks=extra_post_hooks,
-                    approval_wrapper=approval_wrapper)
+                    approval_wrapper=approval_wrapper, cancel_event=cancel_probe)
                 answer = str(result.get("text") or "").strip()
                 ok = bool(answer) and result.get("status") == "done"
                 chat_session_id = str(result.get("session_id") or web_session_id)
