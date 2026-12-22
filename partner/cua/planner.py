@@ -36,6 +36,7 @@ import asyncio
 import inspect
 import json
 import logging
+import re
 import time
 import types
 import uuid
@@ -51,14 +52,33 @@ from .commands import (
     GUIDE_ALLOWED_COMMANDS,
     LineParser,
     ParsedLine,
+    is_markup_line,
     parse_lines,
 )
 
 logger = logging.getLogger(__name__)
 
+
+def _strip_markup(text: str) -> str:
+    """Remove DSML/XML tool-call markup from a model answer.
+
+    deepseek-flash sometimes wraps commands (or its summary) in native
+    tool-call markup.  Raw markup must never reach the user-facing bubble.
+    """
+    lines: List[str] = []
+    for line in str(text or "").splitlines():
+        if is_markup_line(line):
+            continue
+        cleaned = re.sub(r"</?[^>]*(?:DSML|｜｜|invoke|parameter|function_calls)[^>]*>", "", line)
+        cleaned = cleaned.strip()
+        if cleaned:
+            lines.append(cleaned)
+    return "\n".join(lines).strip()
+
 PLANNER_SYSTEM_PROMPT = """You are Partner's computer-use planner. You operate the user's computer by emitting short command lines. Each complete line is executed immediately, in order, while you keep writing.
 
 Reply with command lines ONLY: one command per line, no prose, no numbering, no markdown, no code fences.
+Never emit DSML/XML tool-call markup (e.g. <｜｜DSML｜｜ calls> / invoke / parameter): write the plain command line only, e.g. `inspect 0 0 200 1200`.
 
 Commands (coordinates are RAW SCREEN PIXELS of the whole screen, origin top-left):
   screenshot                    capture the screen; the new screenshot is attached to the next round
@@ -98,6 +118,7 @@ How to work:
 GUIDE_SYSTEM_PROMPT = """You are Partner's guide-mode planner: you teach the user how to do something; you never operate the computer yourself.
 
 Reply with command lines ONLY: one command per line, no prose, no numbering, no markdown, no code fences.
+Never emit DSML/XML tool-call markup (e.g. <｜｜DSML｜｜ calls> / invoke / parameter): write the plain command line only, e.g. `inspect 0 0 200 1200`.
 
 The only accepted commands in guide mode:
   say "explanation"             the explanation shown to the user (write it in the user's language)
@@ -494,11 +515,20 @@ class FreefallPlanner:
             error = f"ERR_CUA_PLANNER: {type(exc).__name__}: {exc}"
             text = ""
             self._append_error("ERR_CUA_PLANNER", error)
-        if status == "done" and not str(text or "").strip():
-            status = "error"
-            error = error or "模型返回了空内容"
         if str(text or "").strip():
             text = self._compose_answer(text)
+        if status == "done" and not str(text or "").strip():
+            spoken = "\n".join(part for part in self.spoken if str(part).strip()).strip()
+            if spoken:
+                text = spoken
+            elif self.steps:
+                # The model answered only with unparsed tool-call markup: never
+                # surface raw markup; give the honest fallback instead.
+                text = (f"已执行 {len(self.steps)} 个电脑操作；模型未返回可读的总结，"
+                        "请查看步骤与截图。")
+            else:
+                status = "error"
+                error = error or "模型返回了空内容"
         elapsed = round(time.monotonic() - started, 3)
         self._append(
             "message/assistant",
@@ -665,7 +695,7 @@ class FreefallPlanner:
             return
         if self._round_rejected or self._round_errors or self._round_had_command:
             return
-        prose = "\n".join(line for line in self._round_prose if line).strip()
+        prose = _strip_markup("\n".join(line for line in self._round_prose if line))
         if prose:
             # A model that answers in plain prose (no command lines at all) is
             # treated as an implicit done: the prose is the final answer.
@@ -1013,7 +1043,7 @@ class FreefallPlanner:
         return "\n".join(lines)
 
     def _compose_answer(self, base: str) -> str:
-        text = str(base or "").strip()
+        text = _strip_markup(str(base or ""))
         if self.mode == "guide":
             # In guide mode `say` is the explanation, `done` the sign-off; the
             # final bubble must carry both so the user actually sees the steps.

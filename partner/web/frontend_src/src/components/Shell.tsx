@@ -30,7 +30,7 @@ function sameSnapshot(a: ChatListSnapshot, b: ChatListSnapshot): boolean {
   );
 }
 
-type ShellView = "chat" | "settings";
+type ShellView = "chat" | "settings" | "live";
 
 // Chat-first shell: topbar + fixed sidebar + main area. The sidebar holds
 // 新对话 / 对话记录 / 设置 — no other navigation entries (the former
@@ -64,7 +64,11 @@ export function Shell({ csrf, backend }: { csrf: string; backend?: BackendInfo }
   }, []);
 
   useEffect(() => {
-    document.title = view === "settings" ? "Partner · 设置" : "Partner · 对话";
+    document.title = view === "settings"
+      ? "Partner · 设置"
+      : view === "live"
+        ? "Partner · 实时控制台"
+        : "Partner · 对话";
   }, [view]);
 
   // Back from 设置 lands on the conversation view (new chat or an existing one).
@@ -82,6 +86,11 @@ export function Shell({ csrf, backend }: { csrf: string; backend?: BackendInfo }
 
   const handleOpenSettings = () => {
     setView("settings");
+    setSidebarOpen(false);
+  };
+
+  const handleOpenLive = () => {
+    setView("live");
     setSidebarOpen(false);
   };
 
@@ -190,6 +199,18 @@ export function Shell({ csrf, backend }: { csrf: string; backend?: BackendInfo }
 
           <button
             type="button"
+            className={"sidebar-foot shell-settings-btn shell-live-btn" + (view === "live" ? " active" : "")}
+            data-testid="shell-live"
+            aria-pressed={view === "live"}
+            onClick={handleOpenLive}
+          >
+            <span className="settings-glyph" aria-hidden="true">◉</span>
+            <span>实时控制台</span>
+            <span className="settings-hint" aria-hidden="true">屏幕 · 动作 · 取消</span>
+          </button>
+
+          <button
+            type="button"
             className={"sidebar-foot shell-settings-btn" + (view === "settings" ? " active" : "")}
             data-testid="shell-settings"
             aria-pressed={view === "settings"}
@@ -224,6 +245,16 @@ export function Shell({ csrf, backend }: { csrf: string; backend?: BackendInfo }
           {view === "settings" ? (
             <div className="view-pane settings-pane" data-testid="view-settings" style={{ display: "flex" }}>
               <SettingsView csrf={csrf} />
+            </div>
+          ) : null}
+          {view === "live" ? (
+            <div className="view-pane live-pane" data-testid="view-live" style={{ display: "flex" }}>
+              <iframe
+                className="live-frame"
+                data-testid="live-console-frame"
+                src="/cua-live"
+                title="实时控制台"
+              />
             </div>
           ) : null}
         </div>

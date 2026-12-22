@@ -239,6 +239,25 @@ describe("Shell (只对话: sidebar 新对话 + 对话记录 + 设置, chat-firs
     expect(screen.queryByTestId("view-settings")).toBeNull();
   });
 
+  it("opens the 实时控制台 view from the sidebar and returns to chat on conversation click", () => {
+    renderShell();
+    fireEvent.click(screen.getByTestId("shell-live"));
+    expect(document.title).toBe("Partner · 实时控制台");
+    expect(screen.getByTestId("view-live")).toBeInTheDocument();
+    const frame = screen.getByTestId("live-console-frame") as HTMLIFrameElement;
+    expect(frame.getAttribute("src")).toBe("/cua-live");
+    expect(frame.getAttribute("title")).toBe("实时控制台");
+    // chat stays mounted (hidden); the settings pane is not rendered
+    expect(screen.getByTestId("view-chat")).toHaveStyle({ display: "none" });
+    expect(screen.queryByTestId("view-settings")).toBeNull();
+
+    fireEvent.click(screen.getByText("桌面文件"));
+    expect(mocks.chatActions.open).toHaveBeenCalledWith("c2");
+    expect(document.title).toBe("Partner · 对话");
+    expect(screen.getByTestId("view-chat")).toHaveStyle({ display: "flex" });
+    expect(screen.queryByTestId("view-live")).toBeNull();
+  });
+
   it("opens the narrow-screen sidebar drawer via ☰ and closes it from the backdrop", () => {
     renderShell();
     const sidebar = screen.getByLabelText("主导航");

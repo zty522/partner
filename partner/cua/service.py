@@ -47,6 +47,24 @@ def _now() -> float:
     return time.time()
 
 
+def _replace_with_retry(src: Path, dst: Path, *, attempts: int = 40) -> None:
+    """``os.replace`` with retries for transient Windows sharing errors.
+
+    The web process, the executor and the bridge each read ``state.json``; a
+    reader holding the target open makes ``os.replace`` fail with
+    ``PermissionError`` (WinError 5/32) on Windows.  Retrying briefly lets the
+    reader close the handle instead of failing an approval.
+    """
+    for attempt in range(attempts):
+        try:
+            os.replace(src, dst)
+            return
+        except PermissionError:
+            if attempt == attempts - 1:
+                raise
+            time.sleep(0.01 if attempt < 10 else 0.05)
+
+
 def _action_id() -> str:
     return "act_" + uuid.uuid4().hex[:12]
 
@@ -121,7 +139,7 @@ class CuaService:
         payload = json.dumps(self._state, ensure_ascii=False, indent=1)
         try:
             tmp.write_text(payload, encoding="utf-8")
-            os.replace(tmp, self.state_path)
+            _replace_with_retry(tmp, self.state_path)
         finally:
             try:
                 if tmp.exists():

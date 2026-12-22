@@ -697,6 +697,52 @@ def parse_line(line: str, *, index: int = 0, width: Optional[int] = None,
 # ---------------------------------------------------------------------------
 
 
+_DSML_NAME_RE = re.compile(r'name\s*=\s*"([^"<\n]{1,200})')
+_DSML_TEXT_RE = re.compile(r">([^<>\n]{1,300})<")
+_DSML_INVOKE_RE = re.compile(r'invoke[^>\n]*name="([A-Za-z_][A-Za-z0-9_]*)"[^>\n]*>([^<]*)<')
+_MARKUP_LINE_RE = re.compile(r"^\s*</?[A-Za-z_][\w:.-]*(?:\s[^>]*)?>\s*$")
+
+
+def is_markup_line(line: str) -> bool:
+    """True for a DSML/XML tool-call markup line (never a command or prose)."""
+    s = str(line or "").strip()
+    if not s:
+        return False
+    if "DSML" in s or "｜｜" in s or "function_calls" in s:
+        return True
+    return bool(_MARKUP_LINE_RE.match(s))
+
+
+def _dsml_candidates(line: str) -> List[str]:
+    """Extract command-line candidates from native tool-call (DSML) markup.
+
+    deepseek-flash occasionally wraps a Freefall command in its native
+    tool-call markup, e.g. ``<｜｜DSML｜｜ invoke name="inspect 0 0 200 1200...``.
+    Their payload is either a usable command (``inspect 0 0 200 1200``) or
+    ignored; raw markup must never become the prose final answer.
+    """
+    s = str(line or "")
+    if not ("DSML" in s or "｜｜" in s or "function_calls" in s or "<invoke" in s):
+        return []
+    cands: List[str] = []
+    for m in _DSML_INVOKE_RE.finditer(s):
+        verb, text = m.group(1), _clean(m.group(2))
+        if verb in COMMAND_NAMES and text:
+            cands.append(f'{verb} "{text}"')
+    for m in _DSML_NAME_RE.finditer(s):
+        c = _clean(m.group(1))
+        if c:
+            cands.append(c)
+    for m in _DSML_TEXT_RE.finditer(s):
+        c = _clean(m.group(1))
+        if c:
+            cands.append(c)
+    stripped = _clean(re.sub(r"[<>｜]+", " ", re.sub(r"<[^>]*>", " ", s)))
+    if stripped:
+        cands.append(stripped)
+    return cands
+
+
 @dataclass
 class LineParser:
     """Incremental parser: feed streamed text, get complete lines back.
@@ -759,6 +805,17 @@ class LineParser:
                     and rest.lower() not in VERB_ALIASES):
                 return []
             line = rest
+        if ("DSML" in line or "｜｜" in line or "function_calls" in line
+                or is_markup_line(line)):
+            out: List[ParsedLine] = []
+            for cand in _dsml_candidates(line):
+                parsed = parse_line(cand, index=self.count, width=self.width, height=self.height)
+                if parsed.kind == "command":
+                    self.count += 1
+                    out.append(parsed)
+            # Markup is never prose: a model that falls back to tool-call markup
+            # must not turn its raw markup into the final user-facing answer.
+            return out
         parsed = parse_line(line, index=self.count, width=self.width, height=self.height)
         if parsed.kind == "command":
             self.count += 1
