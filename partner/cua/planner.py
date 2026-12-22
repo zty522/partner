@@ -121,8 +121,21 @@ def _normalize_conclusion(text: str) -> str:
     call still answered in command form (``done "任务没有完成。..."``) and the
     raw line leaked into the bubble.  Extract the quoted summary instead.
     """
+    raw = str(text or "").strip()
+    if not raw:
+        return ""
+    # 2026-12-23: the model sometimes answers with a multi-line ``done "..."``
+    # block whose closing quote is on a later line; the per-line regex cannot
+    # see it, so unwrap the whole block before splitting lines.
+    block = re.match(r'^done\s+["\u201c](?P<text>.*)$', raw, re.DOTALL)
+    if block and not _DONE_QUOTE_RE.match(raw.splitlines()[0].strip()):
+        inner = block.group("text").strip()
+        if inner.endswith('"') or inner.endswith("\u201d"):
+            inner = inner[:-1].rstrip()
+        if inner:
+            raw = inner
     lines: List[str] = []
-    for line in str(text or "").splitlines():
+    for line in raw.splitlines():
         stripped = line.strip()
         if not stripped:
             continue

@@ -713,6 +713,10 @@ def test_normalize_conclusion_unwraps_done_quotes():
     assert _normalize_conclusion('done \u201c任务没有完成。\u201d') == "任务没有完成。"
     assert _normalize_conclusion("普通段落文本。") == "普通段落文本。"
     assert _normalize_conclusion("第一行\n第二行") == "第一行\n第二行"
+    # 2026-12-23: a multi-line done block (closing quote on a later line) must
+    # also be unwrapped instead of leaking the `done "` shell into the bubble.
+    multi = 'done "尚未完成：没有点中那一行。\n实际情况：窗口被遮挡。\n结论：需要重试。"'
+    assert _normalize_conclusion(multi) == "尚未完成：没有点中那一行。\n实际情况：窗口被遮挡。\n结论：需要重试。"
 
 
 # ---------------------------------------------------------------------------
