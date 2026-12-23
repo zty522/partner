@@ -603,6 +603,8 @@ def _collect_images(attachments: list[dict[str, Any]], artifacts: list[dict[str,
         cua_step = step.get("cua") if isinstance(step.get("cua"), Mapping) else {}
         if not cua_step:
             continue
+        if chosen_shots is not None and str(cua_step.get("action_id") or "") not in chosen_shots:
+            continue
         url = _text(_first(cua_step.get("screenshot_url"), cua_step.get("url")))
         if not url and cua_step.get("action_id") and (cua_step.get("screenshot_sha256") or cua_step.get("screenshot")):
             base = _text(cua_step.get("action_id"))

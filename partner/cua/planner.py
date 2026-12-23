@@ -472,6 +472,7 @@ class FreefallPlanner:
         self._round_had_command = False
         self._round_errors = 0
         self._round_prose: List[str] = []
+        self._observation_streak = 0
         self._step_seq = 0
         self._call_seq = 0
         self._compat_seq = 0
@@ -901,6 +902,24 @@ class FreefallPlanner:
             return
         if self._check_limits(started):
             return
+        # Deterministic guard against visual dead loops: repeated observation
+        # commands without a state-changing action waste the whole 200-step/
+        # 30-minute budget.  A click/open/scroll/type/key resets the streak.
+        if name in {"screenshot", "inspect", "wait"}:
+            self._observation_streak += 1
+            if self._observation_streak > 5:
+                self._round_errors += 1
+                self._round_rejected = True
+                self.feedback.append(
+                    "observation loop stopped after 5 consecutive screenshot/inspect/wait commands; "
+                    "perform a state-changing action (click/open/scroll/key) or write a detailed done summary"
+                )
+                self._record_step({"tool": name, "command": raw, "ok": False,
+                                   "error": "repeated observation loop", "raw": raw},
+                                  round_no, label="观察循环已阻止")
+                return
+        else:
+            self._observation_streak = 0
         decision = assess_action(str(mapping.get("app") or ""), str(mapping.get("action") or ""),
                                  mapping.get("params") or {}, task=self.task)
         if decision is not None and str(getattr(decision, "decision", "")).lower() == "deny":
