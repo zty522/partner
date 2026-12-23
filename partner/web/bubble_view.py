@@ -532,6 +532,31 @@ def _image_entry(url: str, name: str, source: str, **extra: Any) -> dict[str, An
     return out
 
 
+def _selected_cua_shots(cua: Mapping[str, Any] | None) -> set[str] | None:
+    """Action ids whose screenshots belong in the bubble (2026-12-23).
+
+    The planner flags only the screenshots that are the actual result with
+    ``attach``; plain screenshots feed the model's next round but must not
+    flood the user's bubble.  Legacy records without the flag keep showing
+    every screenshot, and a flagged record with nothing attached falls back to
+    its last screenshot.
+    """
+    actions = [a for a in (cua or {}).get("actions") or [] if isinstance(a, Mapping)]
+    if not actions:
+        return None
+    if not any("attach" in a for a in actions):
+        return None
+    chosen = {str(a.get("action_id") or "") for a in actions if a.get("attach")}
+    chosen.discard("")
+    if not chosen:
+        shots = [a for a in actions
+                 if a.get("screenshot_url") or a.get("screenshot_sha256") or a.get("screenshot")]
+        if shots:
+            chosen.add(str(shots[-1].get("action_id") or ""))
+        chosen.discard("")
+    return chosen
+
+
 def _collect_images(attachments: list[dict[str, Any]], artifacts: list[dict[str, Any]],
                     cua: dict[str, Any] | None, steps: list[dict[str, Any]]) -> list[dict[str, Any]]:
     images: list[dict[str, Any]] = []
@@ -554,8 +579,11 @@ def _collect_images(attachments: list[dict[str, Any]], artifacts: list[dict[str,
         if _is_image_artifact(artifact):
             add(_image_entry(artifact.get("url", ""), artifact.get("name", ""), "artifact",
                              sha256=artifact.get("sha256"), artifact_id=artifact.get("artifact_id")))
+    chosen_shots = _selected_cua_shots(cua)
     for action in (cua or {}).get("actions") or []:
         if not isinstance(action, Mapping):
+            continue
+        if chosen_shots is not None and str(action.get("action_id") or "") not in chosen_shots:
             continue
         url = _text(_first(action.get("screenshot_url"), action.get("url")))
         if not url:
@@ -619,8 +647,11 @@ def _cua_screenshot_attachments(cua: Mapping[str, Any] | None) -> list[dict[str,
     """
     out: list[dict[str, Any]] = []
     seen: set[str] = set()
+    chosen_shots = _selected_cua_shots(cua)
     for action in (cua or {}).get("actions") or []:
         if not isinstance(action, Mapping):
+            continue
+        if chosen_shots is not None and str(action.get("action_id") or "") not in chosen_shots:
             continue
         url = _text(_first(action.get("screenshot_url"), action.get("url"))).strip()
         shot = action.get("screenshot") if isinstance(action.get("screenshot"), Mapping) else {}

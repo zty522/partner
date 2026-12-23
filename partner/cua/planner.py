@@ -132,9 +132,11 @@ def _is_uninformative_done(text: str) -> bool:
     t = str(text or "").strip()
     if not t:
         return True
-    if len(t) > 60:
-        return False
-    if re.search(r"\d", t):
+    # 2026-12-23: the user asked for a real summary, not a one-liner.  A long
+    # report (90+ characters) is always accepted; a short one that merely says
+    # "已打开/查看…消息" is rejected.  Short but concrete answers to small
+    # tasks ("已输入 hello") stay valid.
+    if len(t) >= 90:
         return False
     return bool(_GENERIC_DONE_RE.search(t))
 
@@ -208,7 +210,10 @@ Apps and playbooks:
 - WeChat 文件传输助手: `open "wechat"` -> `screenshot` -> click the 「文件传输助手」 row in the left chat list (or press ctrl+f, type "文件传输助手", press enter).
 - 文件传输助手 must be opened by clicking the 「文件传输助手」 row in the left chat list; do NOT use ctrl+alt+w or other app shortcuts (the safety gate refuses close-window chords).
 - Self-check: if a window titled 「文件传输助手」 (or the target chat name) is visible with message cards, the chat IS open — read it with screenshot/inspect and report the cards; do NOT keep clicking the left list to "confirm". WeChat opens each chat in its OWN window, so a blank main-window panel does NOT mean the chat is not open: check the visible-window list / the full-screen screenshot (the chat window may sit on top of other apps, e.g. titled 文件传输助手 with rect like [973,400,1587,1048]).
-- The `done "..."` summary MUST report what you actually saw: each message's time label + title/content (e.g. `昨天 20:59 《Skydive 快得飞起…》`), or state explicitly「今天 0 点后没有新消息，最近的是…」. A generic sentence such as "已打开并查看了今天的消息" is rejected — always include the concrete messages (or that there are none).
+- The `done "..."` summary MUST be a detailed report (typically 120+ characters): list each message you actually saw with its time label + title/content (e.g. `昨天 20:59 《Skydive 快得飞起…》`), what you opened/read (cards, articles, videos), and what remains unconfirmed. A generic sentence such as "已打开并查看了今天的消息" or a one-line list is rejected.
+- Date labels in WeChat: today's messages show only `HH:MM`; yesterday's show `昨天 HH:MM`; older ones show `星期X` or a date. If the newest card is `昨天 20:59`, there are NO messages today — say so explicitly ("今天 0 点后没有新消息；最近的是昨天 20:59 的…") instead of claiming you read today's messages.
+- Screenshots are for your own eyes: plain `screenshot` / `inspect X Y W H` feed the next round and are NOT attached to the user's bubble. Add the word `show` (e.g. `screenshot show`, `inspect X Y W H show`) for the 1–3 images that are the actual result the user asked for (the message cards or the opened article page). Attach the few relevant ones, not every desktop step.
+- Efficiency: after a screenshot, act on what you see; do not loop screenshot → wait → screenshot without a new action. Use `inspect` only when the text is unreadable; keep the run short and focused.
 - Search box: click the search box at the top of the chat list (around x≈250, y≈465) or press ctrl+f, wait 0.6, then `type "文件传输助手"`, wait 1.5, then click the first result row or press enter. If `type` fails with GetWindowRect, fall back to clicking the 「文件传输助手」 row in the chat list.
 
 - WeChat chat-list click precision: each chat row is only ~24 SCREEN pixels tall — a click 20 px too high selects the PREVIOUS chat (e.g. y=890 opens the row above, while 「文件传输助手」 sits at y≈914; the chat-list window is around x 130–330). Before clicking a row: `inspect 120 840 500 220` to zoom the list, convert the zoomed pixels back to SCREEN coordinates (see the formula in the tool result), click ONCE, `wait 1.2`, then `screenshot`; if the chat did not open, adjust y by ±12 screen pixels and retry ONCE. Alternative: click the 搜索 box at the top of the chat list (magnifier icon, around x≈250, y≈465), type 文件传输助手, wait 1.5, then click the first result row or press ENTER.
@@ -963,9 +968,10 @@ class FreefallPlanner:
                 # user nothing.  Require the conclusion to report what was seen
                 # (titles / times / senders) or state there is nothing new.
                 self.feedback.append(
-                    "done summary does not report what you actually saw: "
-                    f"{text!r}; list each message's time label and title/content you read, "
-                    "or state clearly that there are no new messages today"
+                    "done summary is too short or too generic (roughly 100+ characters expected): "
+                    f"{text!r}; write a detailed report: each message you actually saw with its "
+                    "time label and title/content, what you opened/read, and what remains unconfirmed "
+                    "(or state clearly that there are no new messages today)"
                 )
                 self.history.append({"command": raw, "ok": False,
                                      "detail": "uninformative done summary"})
@@ -1192,7 +1198,7 @@ class FreefallPlanner:
             budget = f"你已达到工具步数上限（{self.max_steps} 步）"
         instruction = (
             f"{budget}；不要再输出任何命令。"
-            "基于上面已经执行的命令、结果与反馈给出最终答复：完成了什么、结果是什么、"
+            "基于上面已经执行的命令、结果与反馈给出详细的最终报告（至少约 100 字）：完成了什么、你实际看到/打开的内容（时间标签、标题、要点）、"
             "哪些没做或未确认。不要声称没有验证过的事情。"
         )
         messages = self._build_messages(self._round_no or self.max_steps, started,

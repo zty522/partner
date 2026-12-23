@@ -227,10 +227,14 @@ class Command:
                     "params": {"x": a["x"], "y": a["y"], "dx": a["dx"], "dy": a["dy"],
                                "delta": a["dy"]}}
         if name == "inspect":
-            return {"app": target, "action": "screenshot",
-                    "params": {"region": [a["x"], a["y"], a["w"], a["h"]]}}
+            inspect_params: Dict[str, Any] = {"region": [a["x"], a["y"], a["w"], a["h"]]}
+            if a.get("attach"):
+                inspect_params["attach"] = True
+            return {"app": target, "action": "screenshot", "params": inspect_params}
         if name == "screenshot":
-            params = {"window": True} if a.get("window") else {}
+            params: Dict[str, Any] = {"window": True} if a.get("window") else {}
+            if a.get("attach"):
+                params = {**params, "attach": True}
             return {"app": target, "action": "screenshot", "params": params}
         if name == "type":
             return {"app": target, "action": "type", "params": {"text": a["text"]}}
@@ -595,7 +599,12 @@ def parse_line(line: str, *, index: int = 0, width: Optional[int] = None,
 
     if verb in ("drag", "scroll", "inspect"):
         arity = {"drag": "X1 Y1 X2 Y2", "scroll": "X Y DX DY", "inspect": "X Y W H"}[verb]
-        values = _nums(tokens, 4) if len(tokens) == 4 else None
+        toks = list(tokens)
+        inspect_attach = False
+        if verb == "inspect" and toks and toks[-1].lower() in ("show", "attach", "keep", "visible"):
+            inspect_attach = True
+            toks = toks[:-1]
+        values = _nums(toks, 4) if len(toks) == 4 else None
         if values is None:
             return prose_or_error(f"{verb} needs {arity}")
         if verb == "drag":
@@ -618,8 +627,11 @@ def parse_line(line: str, *, index: int = 0, width: Optional[int] = None,
             return error(f"inspect coordinates out of range: {values[0]},{values[1]}")
         if values[2] > MAX_COORDINATE or values[3] > MAX_COORDINATE:
             return error("inspect region too large")
-        return ok("inspect", {"x": values[0], "y": values[1],
-                              "w": values[2], "h": values[3]})
+        inspect_args: Dict[str, Any] = {"x": values[0], "y": values[1],
+                                        "w": values[2], "h": values[3]}
+        if inspect_attach:
+            inspect_args["attach"] = True
+        return ok("inspect", inspect_args)
 
     if verb in ("press", "key"):
         combo = parse_key_combo(rest)
@@ -634,13 +646,21 @@ def parse_line(line: str, *, index: int = 0, width: Optional[int] = None,
 
     if verb == "screenshot":
         window = False
+        attach = False
         if rest:
-            low_rest = rest.lower().strip()
-            if low_rest in ("window", "window=true", "window:true", "app"):
-                window = True
-            elif low_rest not in ("full", "screen", "desktop"):
-                return error("screenshot takes no arguments or 'window'")
-        return ok("screenshot", {"window": window})
+            for token in re.split(r"[\s,]+", rest.lower().strip()):
+                if token in ("window", "window=true", "window:true", "app"):
+                    window = True
+                elif token in ("show", "attach", "keep", "visible"):
+                    attach = True
+                elif token in ("full", "screen", "desktop"):
+                    continue
+                else:
+                    return error("screenshot takes no arguments, 'window' or 'show'")
+        shot_args: Dict[str, Any] = {"window": window}
+        if attach:
+            shot_args["attach"] = True
+        return ok("screenshot", shot_args)
 
     if verb == "wait":
         values = _nums(tokens, 1) if len(tokens) == 1 else None

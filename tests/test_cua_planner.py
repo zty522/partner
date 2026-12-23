@@ -764,7 +764,7 @@ def test_uninformative_done_is_rejected_and_the_round_continues(tmp_path):
     assert "并查看了" not in result.text
     # the first (generic) round was rejected -> feedback asks for the messages
     second = llm.calls[1]["messages"][-1]["content"]
-    assert "does not report what you actually saw" in second
+    assert "too short or too generic" in second
 
 
 def test_is_uninformative_done_classifier():

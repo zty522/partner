@@ -532,6 +532,9 @@ class CuaService:
                 "session_id": str(session_id or "default")[:160],
                 "action": str(action),
                 "params": dict(params),
+                # 2026-12-23: only screenshots flagged with `show` are attached
+                # to the user's bubble; plain screenshots stay model-only.
+                "attach": bool(params.get("attach")),
                 "params_summary": summarise_params(params),
                 "params_digest": params_digest(params),
                 "redact_regions": list(params.get("redact_regions") or []) if isinstance(params.get("redact_regions"), list) else [],
@@ -757,6 +760,7 @@ class CuaService:
             "params_digest": action.get("params_digest"),
             "model_fingerprint": action.get("model_fingerprint"),
             "allow_via": action.get("allow_via") or "",
+            "attach": bool(action.get("attach")),
             "status": action.get("status"),
             "decision": action.get("decision"),
             "reason": action.get("reason") or "",
